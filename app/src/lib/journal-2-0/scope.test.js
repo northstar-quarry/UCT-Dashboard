@@ -8,6 +8,7 @@ import {
   scopeToApiParams,
   scopeIsActive,
   scopeActiveCount,
+  symbolKey,
 } from './scope.js'
 
 // A fresh, fully-shaped scope built off EMPTY_SCOPE so deep-equal round-trips
@@ -130,6 +131,26 @@ describe('round-trip: scopeFromSearchParams(scopeToSearchParams(s)) deep-equals 
   })
 })
 
+describe('a symbol that is meant whole', () => {
+  it('is said in the address and to the server, and only with a symbol', () => {
+    const whole = mk({ symbol: 'NVDA', exact: true })
+    expect(scopeToSearchParams(whole).toString()).toBe('sc_sym=NVDA&sc_exact=1&sc_v=1')
+    expect(scopeFromSearchParams(scopeToSearchParams(whole))).toEqual(whole)
+    expect(scopeToApiParams(whole)).toMatchObject({ symbol: 'NVDA', symbol_exact: 'true' })
+    expect(scopeToSearchParams(mk({ exact: true })).toString()).toBe('')
+    expect(scopeToApiParams(mk({ exact: true })).symbol_exact).toBeUndefined()
+  })
+  it('letters alone are the beginning of one, as before, and nothing is said about it', () => {
+    const letters = scopeFromSearchParams(new URLSearchParams('sc_sym=NV&sc_v=1'))
+    expect(letters).toEqual(mk({ symbol: 'NV' }))
+    expect('symbol_exact' in scopeToApiParams(letters)).toBe(false)
+    expect(scopeFromSearchParams(new URLSearchParams('sc_exact=1'))).toEqual(mk())
+  })
+  it('does not count as a filter of its own', () => {
+    expect(scopeActiveCount(mk({ symbol: 'NVDA', exact: true }))).toBe(1)
+  })
+})
+
 describe('literal comma in a facet member', () => {
   it('is protected as %2C inside the stored URL value', () => {
     const p = scopeToSearchParams(mk({ setups: ['a,b'] }))
@@ -213,6 +234,13 @@ describe('scopeToApiParams — pagination (limit + offset)', () => {
     const paged = { ...mk(), limit: 100, offset: 200 }
     expect(scopeActiveCount(paged)).toBe(0)
     expect(scopeIsActive(paged)).toBe(false)
+  })
+})
+
+describe('symbolKey, how two symbols are compared', () => {
+  it('a share class is one stock with a dot or a hyphen; everything else stays as it is', () => {
+    expect(['BRK-B', 'brk.b', ' BRK.B '].map(symbolKey)).toEqual(['BRK-B', 'BRK-B', 'BRK-B'])
+    expect(['nvda', '/ES', '^VIX', '', null, undefined].map(symbolKey)).toEqual(['NVDA', '/ES', '^VIX', '', '', ''])
   })
 })
 

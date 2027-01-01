@@ -1280,9 +1280,15 @@ body {
   color: var(--text-muted);
   letter-spacing: 0.06em;
 }
-/* a chart whose axis is the member's money (an equity curve in dollars): blurred, not removed */
+/* A short figure in running text ("1 contract", "40 shares"): the four dots are wider than it and lay on the next word until 2026-12-31. */
+:root[data-privacy="on"] [data-private="short"] {
+  display: inline-block;
+  min-width: 1.6em;
+}
+/* a chart whose axis is the member's money (an equity curve in dollars): blurred, not removed, and without its colours
+   (until 2027-01-01 the daily bars stayed green and red behind the blur, which gives a day's result away) */
 :root[data-privacy="on"] [data-private-chart] {
-  filter: blur(10px);
+  filter: blur(10px) grayscale(1);
   pointer-events: none;
 }
 

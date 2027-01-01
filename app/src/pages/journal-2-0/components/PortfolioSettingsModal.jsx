@@ -155,6 +155,8 @@ function Basics({ of, settings }) {
   const size = kept != null && /* privacy: drawn in data-private (privately) */ usd(kept)
   const sizeHint = form.accountSize.trim() ? null : settings?.accountSizeIsDefault === true ? `Not set: ${size} is used until you fill it in.` : size && `Left empty, it stays ${size}.`
   const breakeven = Number(form.breakevenValue)
+  const wasNear = settings?.breakevenRange
+  const nearChanged = breakeven !== Number(wasNear?.value ?? 0) || (breakeven > 0 && form.breakevenUnit !== (wasNear?.unit ?? '$'))
   const near = form.breakevenUnit === '$' ? `$${/* privacy: a setting, not a result */ form.breakevenValue}` : `${form.breakevenValue}%`
   return (
     <>
@@ -162,7 +164,7 @@ function Basics({ of, settings }) {
         <FormRow long>
           <NumberSetting of={{ ...of, set: (patch) => set({ ...patch, sizeTouched: true }) }} name="accountSize" label="Account size" money privately
             placeholder={settings?.accountSizeIsDefault === true ? 'Not set' : undefined} hint={sizeHint || 'Position sizes and risk are worked out from it.'} />
-          <ChoiceField label="This account trades" value={form.tradingMode} options={TRADES} onChange={(v) => set({ tradingMode: v })} hint="What you leave out is hidden, never deleted." />
+          <ChoiceField label="This account trades" value={form.tradingMode} options={TRADES} onChange={(v) => set({ tradingMode: v })} hint="What you leave out is hidden from your lists, never deleted. It still counts in your results." />
         </FormRow>
       </Part>
       <Part title="When you log a position">
@@ -181,7 +183,7 @@ function Basics({ of, settings }) {
         <FormRow long>
           <ChoiceField label="A sale closes" value={form.positionClosing} options={CLOSINGS} onChange={(v) => set({ positionClosing: v })} hint="If you bought one symbol more than once." />
           <NumberWithUnit of={of} name="breakevenValue" unit="breakevenUnit" label="Counts as breakeven"
-            hint={breakeven > 0 ? `Within ${near} either way: neither a win nor a loss.` : 'Off: every trade is a win or a loss.'} />
+            hint={(breakeven > 0 ? `Within ${near} either way: neither a win nor a loss.` : 'Off: every trade is a win or a loss.') + (nearChanged ? ' Trades already closed keep their result.' : '')} />
         </FormRow>
       </Part>
       <Part title="Coach and community">
@@ -251,7 +253,7 @@ function SetupsAndTags({ of, checklist }) {
   const usual = (tags, name) => {
     const missing = tags.filter((t) => !form[name].includes(t))
     if (!missing.length) return null
-    const noun = name === 'mistakeTags' ? 'mistakes' : 'emotions'
+    const noun = name === 'mistakeTags' ? 'mistakes' : 'feelings'
     return <button type="button" className={s.quiet} aria-label={`Add the usual ${tags.length} ${noun}`} onClick={() => set((was) => ({ ...was, [name]: [...was[name], ...missing] }))}>Add the usual {tags.length}</button>
   }
   return (
@@ -308,9 +310,9 @@ function SetupsAndTags({ of, checklist }) {
         <Tags label="Mistakes" tags={form.mistakeTags} onRemove={(t) => set((was) => ({ ...was, mistakeTags: was.mistakeTags.filter((x) => x !== t) }))} />
         <AddRow of={of} name="newMistake" add={addMistake} label="New mistake" placeholder="New mistake">{usual(STANDARD_MISTAKES, 'mistakeTags')}</AddRow>
       </Part>
-      <Part title="Emotions" hint="To tag a closed trade with how you felt.">
-        <Tags label="Emotions" tags={form.emotionTags} onRemove={(t) => set((was) => ({ ...was, emotionTags: was.emotionTags.filter((x) => x !== t) }))} />
-        <AddRow of={of} name="newEmotion" add={addEmotion} label="New emotion" placeholder="New emotion">{usual(STANDARD_EMOTIONS, 'emotionTags')}</AddRow>
+      <Part title="Feelings" hint="To tag a closed trade with how you felt.">
+        <Tags label="Feelings" tags={form.emotionTags} onRemove={(t) => set((was) => ({ ...was, emotionTags: was.emotionTags.filter((x) => x !== t) }))} />
+        <AddRow of={of} name="newEmotion" add={addEmotion} label="New feeling" placeholder="New feeling">{usual(STANDARD_EMOTIONS, 'emotionTags')}</AddRow>
       </Part>
     </>
   )

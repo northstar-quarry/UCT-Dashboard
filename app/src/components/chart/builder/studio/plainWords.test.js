@@ -61,6 +61,10 @@ describe('refusals always offer a next step', () => {
     expect(r.text).not.toMatch(CODE)
     expect(r.steps.length).toBeGreaterThan(0)
   }
+  it("the assistant's own reason is said, whatever words it holds (2027-01-01, impossible_refuse-019)", () => {
+    const reason = 'UCT does not hold fund flows, so nothing was built. Either can be built as a separate, clearly named indicator if you want one.'
+    expect(friendlyRefusal({ gate: 'unsupported:js-declined', words: 'Plot the flows', reason }).text).toContain('UCT does not hold fund flows')
+  })
   it('a named indicator UCT cannot build yet: the closest thing it can, as a button (T10)', () => {
     const r = friendlyRefusal({ gate: 'named:formula', words: 'schaff trend cycle',
       reason: "the UCT Agent did not build that named indicator to UCT's checked formula, so nothing was changed -- Schaff Trend Cycle" })

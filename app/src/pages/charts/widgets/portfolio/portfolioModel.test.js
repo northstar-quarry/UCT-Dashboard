@@ -45,6 +45,10 @@ describe('a row', () => {
     expect(shareRow(pos({ raiseToBreakeven: true, breakevenStop: 105 }), { prices, today })).toMatchObject({ risk: 50, past: null, locked: 50 })
     expect(shareRow(pos({ side: 'Short', entryPrice: 130, stopPrice: 140, raiseToBreakeven: true, breakevenStop: 120 }), { prices, today })).toMatchObject({ risk: 100, locked: 100 })
   })
+  it('a broker’s position raised to breakeven: its stop is the entry, nothing is locked in, and it has no R', () => {
+    expect(shareRow(pos({ source: 'broker', stopPrice: 100, raiseToBreakeven: true, breakevenStop: 100 }), { prices, today })).toMatchObject({ stop: 100, risk: 100, locked: null, r: null })
+    expect(shareRow(pos({ source: 'broker', stopPrice: 100, raiseToBreakeven: true, breakevenStop: 105 }), { prices, today })).toMatchObject({ stop: 105, locked: 50, r: null })
+  })
   it('more shares: the new average, and a first stop left in profit becomes the stop now', () => {
     expect(addedTo(pos(), '10', '120')).toEqual({ shares: 20, entryPrice: 110 })
     expect(addedTo(pos(), '', '120')).toBe(null)
@@ -89,6 +93,16 @@ describe('a broker account', () => {
     expect(periodOf(b, 'year', today)).toMatchObject({ v: 20, since: '2026-12-23' })
     const shown = monthWeeks(b.days, '2026-12', today).reduce((s, w) => s + (w.v || 0), 0)
     expect(shown).toBe(periodOf(b, 'month', today).v)
+  })
+})
+
+describe('an option', () => {
+  const call = (o) => ({ id: 's1', accountId: 'b', underlying: 'CCC', strategyType: 'long_call', status: 'open', source: 'broker', entryDate: '2026-12-28', netEntry: 300, fees: 0,
+    legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 50, expiration: '2027-02-19', qty: 1, entryPrice: 3 }], ...o })
+  const opened = (o) => { const b = book({ accounts: [broker], options: [call(o), call({ id: 's2', status: 'closed', closedAt: '2026-12-29T18:00:00Z', pnlDollar: 40, ...o })] }); return [b.rows[0].opened, b.done[0].opened] }
+  it('was opened on its day; of one only seen in the broker’s list nobody knows since when it was held', () => {
+    expect(opened({ entryEstimated: false })).toEqual(['2026-12-28', '2026-12-28'])
+    expect(opened({ entryEstimated: true })).toEqual([null, null])
   })
 })
 

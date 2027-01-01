@@ -337,7 +337,7 @@ describe('TradeDetailPage renders from the page layout', () => {
   })
 })
 
-// Customize is the last row of the page's own "…" menu.
+// Customize is in the page's own "…" menu, last but for the delete.
 const more = () => screen.getByRole('button', { name: 'More for this trade' })
 const customizeRow = () => { fireEvent.click(more()); return screen.queryByRole('menuitem', { name: 'Customize this page' }) }
 const customize = () => fireEvent.click(customizeRow())
@@ -351,12 +351,12 @@ describe('Customize this page (P4a Task 7)', () => {
     expect(screen.getByRole('menuitem', { name: 'Save to Notebook' })).toBeInTheDocument()   // the menu did open
   })
 
-  it('with the switch on it is the menu\'s last row, and opens nothing until pressed', async () => {
+  it('with the switch on it is the menu\'s last row before the delete, and opens nothing until pressed', async () => {
     setFlags({ layouts: true })
     renderPage()
     await lazyArrived(['p-chart'])
     expect(customizeRow()).not.toBeNull()
-    expect(screen.getAllByRole('menuitem').at(-1)).toHaveTextContent('Customize this page')
+    expect(screen.getAllByRole('menuitem').slice(-2).map((r) => r.textContent)).toEqual(['Customize this page', 'Delete trade'])
     expect(screen.queryByTestId('editor-stub')).toBeNull()
   })
 

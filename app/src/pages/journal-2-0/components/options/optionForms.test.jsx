@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import AddOptionStrategyModal from './AddOptionStrategyModal'
 import CloseOptionStrategyModal from './CloseOptionStrategyModal'
@@ -65,6 +65,20 @@ describe('Log option strategy', () => {
     expect(box('Leg 1 strike')).toHaveFocus()
     expect(box('Leg 1 strike')).toHaveAttribute('aria-invalid', 'true')
     expect(onSave).not.toHaveBeenCalled()
+  })
+
+  // Friday's weekly, written down on Saturday: "This expiration is in the past.", and nothing else to press (until 2026-12-31).
+  it('one that has run out can be logged; only an expiration before the entry is refused', async () => {
+    const daysAgo = (n) => todayET(new Date(Date.now() - n * 864e5))
+    const { onSave } = open()
+    expect(box('Expiration *')).not.toHaveAttribute('min')       // the calendar offers past days too
+    type('Symbol', 'SPY'); type('Expiration *', daysAgo(1)); type('Leg 1 strike', '690'); type('Leg 1 price', '2')
+    press('Save strategy')                                       // the entry date still says today
+    expect(screen.getByRole('alert')).toHaveTextContent('The expiration can’t be before the entry.')
+    expect(box('Expiration *')).toHaveFocus()
+    expect(onSave).not.toHaveBeenCalled()
+    type('Entry date *', daysAgo(3)); press('Save strategy')
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ entry_date: daysAgo(3), legs: [expect.objectContaining({ expiration: daysAgo(1) })] })))
   })
 
   it('every leg on its own: its side, contracts and day; a strategy of one leg has no use for it', async () => {
@@ -172,6 +186,11 @@ describe('Close a strategy', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledWith({ exitPrices: { 0: 12, 1: 4 }, exitDate: todayET(), exitFees: 1, status: 'closed' }))
   })
 
+  it('names no opening day for a trade the broker had before it was connected', () => {
+    open({ strategy: { ...spread, entryEstimated: true } })
+    expect(screen.getByTestId('strategy-facts')).toHaveTextContent(/^Opened for \$500\.00 debit$/)
+  })
+
   it('expired: a price that was not typed is 0, one that was stays; and back again it is empty', async () => {
     const user = userEvent.setup(); const onSave = open()
     type('Leg 1 exit price', '1.5')
@@ -180,6 +199,33 @@ describe('Close a strategy', () => {
     await pick(user, 'How it ended', 'Closed'); expect(box('Leg 2 exit price')).toHaveValue(null)
     await pick(user, 'How it ended', 'Expired'); press('Close strategy')
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ status: 'expired', exitPrices: { 0: 1.5, 1: 0 } })))
+  })
+
+  it('what was written at opening stands over Notes, to read; the number of contracts is under the mask', () => {
+    open({ strategy: { ...spread, notes: 'Earnings run-up', legs: spread.legs.map((l) => ({ ...l, qty: 3 })) } })
+    expect(screen.getByText('Earnings run-up').compareDocumentPosition(screen.getByLabelText('Notes')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByLabelText('Notes')).toHaveValue('')
+    expect(screen.getByRole('group', { name: 'Legs' })).toHaveTextContent('Long 550 call ×3 Jan 15')
+    expect(screen.getAllByText('3').map((el) => el.hasAttribute('data-private'))).toEqual([true, true])
+  })
+
+  it('a day before the opening is refused at its field, but not for one that ran out, nor when nobody knows the opening day', async () => {
+    const user = userEvent.setup()
+    const filled = (props) => { const onSave = open(props); type('Leg 1 exit price', '12'); type('Leg 2 exit price', '4'); return onSave }
+    const first = filled()
+    type('Exit date *', '2025-12-10'); press('Close strategy')
+    expect(screen.getByRole('alert')).toHaveTextContent('The exit can’t be before the entry.')
+    expect(box('Exit date *')).toHaveFocus(); expect(first).not.toHaveBeenCalled()
+    type('Exit date *', '2026-12-03'); press('Close strategy')                    // the day itself
+    await waitFor(() => expect(first).toHaveBeenCalledTimes(1))
+    cleanup()
+    const late = filled({ strategy: { ...spread, entryEstimated: true } })
+    type('Exit date *', '2026-12-01'); press('Close strategy')
+    await waitFor(() => expect(late).toHaveBeenCalledTimes(1))
+    cleanup()
+    const ranOut = filled()
+    await pick(user, 'How it ended', 'Expired'); type('Exit date *', '2026-12-01'); press('Close strategy')
+    await waitFor(() => expect(ranOut).toHaveBeenCalledTimes(1))
   })
 
   it('a missing price is said at its field', () => {

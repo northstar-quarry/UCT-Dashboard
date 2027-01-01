@@ -1,6 +1,7 @@
 import { useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useVoice, getVoicePageHint } from '../context/VoiceContext'
+import { consentRefusal } from '../lib/aiConsent'
 import { addReloadCheck } from '../lib/reloadHolds'
 import useReadAloud from './useReadAloud'
 import { buildReadAloudPlan } from './readAloudPlans'
@@ -318,7 +319,10 @@ export default function useRealtimeSession() {
         body: JSON.stringify({ context, page_hint: pageHint }),
       })
       if (!r.ok) {
+        const notNow = await consentRefusal(r)
         if (ended()) return
+        // "Not now" to the AI question is an answer, not a failure. Until 2026-12-31 it was followed by "Couldn't start voice (error 428). Try again."
+        if (notNow) { voice.realtimeDisconnect(); return }
         const msg =
           r.status === 402 ? 'Voice needs a paid plan.'
           : r.status === 429 ? "You've hit this month's voice limit."

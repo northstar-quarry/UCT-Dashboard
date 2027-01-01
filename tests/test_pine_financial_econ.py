@@ -319,3 +319,52 @@ def test_fred_and_the_high_yield_spread_are_no_longer_refused_fields_they_are_fr
     notes = dc.data_turn_notes({"tf": "D"}, "plot the high yield credit spread")
     assert "FRED:BAMLH0A0HYM2" in {r["ticker"] for r in notes["data_reads_fred"]}
     assert "FRED:BAMLH0A0HYM2" in {r["ticker"] for r in notes.get("data_reads_inside") or []}
+
+
+# ── each release as first published, before UCT's own capture ─────────────────────────────────────
+OWN = [["2026-08-01", "2026-08-31", et(2026, 9, 28, 9), 4.9, "L", 1],          # a later history: never read
+       ["2026-09-01", "2026-09-30", et(2026, 10, 2, 8, 31), 4.2, "V", 2]]
+EARLIER = [["2026-06-01", "2026-06-30", et(2026, 7, 2, 23, 59), 4.0, "V", 10],
+           ["2026-07-01", "2026-07-31", et(2026, 8, 7, 23, 59), 4.1, "V", 11],
+           ["2026-06-01", "2026-06-30", et(2026, 8, 7, 23, 59), 4.05, "V", 12],   # that release's revision of June
+           ["2026-08-01", "2026-08-31", et(2026, 9, 4, 23, 59), 4.3, "L", 13],    # not as published: never read
+           ["2026-09-01", "2026-09-30", et(2026, 10, 2, 23, 59), 4.25, "V", 14]]  # UCT captured this one itself
+
+
+def test_the_earlier_releases_come_first_and_ucts_own_stand():
+    pts = pe.econ_points("unemployment_rate", pe.with_earlier_releases(OWN, EARLIER))
+    assert [(p["knownFrom"], p["v"]) for p in pts] == [("2026-07-06", 4.0), ("2026-08-10", 4.1), ("2026-10-02", 4.2)]
+    assert pe.with_earlier_releases(OWN, None) == OWN and pe.with_earlier_releases(None, None) is None
+
+
+def test_a_release_uct_missed_or_captured_late_is_the_agencys_copy_on_its_own_day():
+    own = [["2026-09-20", "2026-09-26", et(2026, 10, 1, 8, 31), 210.0, "V", 1],
+           ["2026-09-27", "2026-10-03", et(2026, 10, 20, 13), 205.0, "V", 2],       # captured twelve days late
+           ["2026-10-11", "2026-10-17", et(2026, 10, 22, 8, 31), 207.0, "V", 3]]
+    fred = [["2026-09-20", "2026-09-26", et(2026, 10, 1, 23, 59), 210.0, "V", 9],
+            ["2026-09-27", "2026-10-03", et(2026, 10, 8, 23, 59), 205.0, "V", 9],
+            ["2026-10-04", "2026-10-10", et(2026, 10, 15, 23, 59), 206.0, "V", 9],  # missed in between
+            ["2026-10-11", "2026-10-17", et(2026, 10, 22, 23, 59), 207.0, "V", 9],
+            ["2026-10-11", "2026-10-17", et(2026, 10, 29, 23, 59), 208.0, "V", 9],  # the revision beside the next release
+            ["2026-10-18", "2026-10-24", et(2026, 10, 29, 23, 59), 209.0, "V", 9]]  # missed at the end
+    pts = pe.econ_points("initial_claims", pe.with_earlier_releases(own, fred))
+    assert [(p["knownFrom"], p["v"]) for p in pts] == [("2026-10-01", 210.0), ("2026-10-09", 205.0), ("2026-10-16", 206.0),
+                                                       ("2026-10-22", 207.0), ("2026-10-30", 209.0)]
+
+
+def test_a_weekend_rate_is_not_a_release():
+    fri, sat = ["2026-10-02", "2026-10-02", et(2026, 10, 5, 23, 59), 4.1, "V", 1], ["2026-10-03", "2026-10-03", et(2026, 10, 5, 23, 59), 4.1, "V", 1]
+    assert pe.with_earlier_releases([], [fri, sat]) == [fri]
+
+
+def test_the_reader_joins_the_two_and_a_record_it_lacks_costs_nothing(monkeypatch):
+    from api.services import fred_series as fs
+    monkeypatch.setattr(pe, "read_release", lambda sym: OWN)
+    asked = []
+    monkeypatch.setattr(fs, "ask", lambda sid: asked.append(sid) or True)
+    monkeypatch.setattr(fs, "read_doc", lambda sid: {"rows": EARLIER} if sid == "UNRATE" else None)
+    assert len(pe.read_series("unemployment_rate", "USUNRATE")) == 4
+    assert pe.read_series("initial_claims", "USICSA") == OWN and asked == ["ICSA"]
+    assert pe.read_series("cpi_yoy", "USCPIYOY") == OWN and asked == ["ICSA"], "CPI's own history is unrevised"
+    monkeypatch.setattr(fs, "licence_refusal", lambda sid: "not cleared")
+    assert pe.read_series("unemployment_rate", "USUNRATE") == OWN

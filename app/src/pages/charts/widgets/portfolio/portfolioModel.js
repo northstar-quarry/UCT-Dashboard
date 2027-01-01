@@ -6,7 +6,7 @@
 // deposits and withdrawals taken out. An account typed in by hand has no daily value: it is the balance it started with, what closed
 // since and what is open now, and a closed trade counts on the day it closed.
 import { sortRows as sortGrid } from '../../../../lib/presentation/dataGrid/gridSort'
-import { activeStop, stopInProfit, brokerLiveSummary, currentPriceFor, openedTodayFill, preferBrokerMarks, realStop, todayReferenceFor, isBrokerPlaceholderStop } from '../../../../lib/journal-2-0'
+import { activeStop, stopInProfit, brokerLiveSummary, currentPriceFor, openedTodayFill, preferBrokerMarks, realStop, todayReferenceFor } from '../../../../lib/journal-2-0'
 import { isBrokerAccount, resolveHeadlineEquity } from '../../../journal-2-0/lib/accountHeadline'
 import { optionToRow } from '../../../journal-2-0/lib/openBook'
 import { strategyFace } from '../../../journal-2-0/lib/optionCalcs'
@@ -40,7 +40,7 @@ export function shareRow(p, { prices, today, prefer = false }) {
   const px = currentPriceFor(p, prices, prefer) ?? null
   const ref = (fin(snap?.price) || prefer) ? todayReferenceFor(p, snap, today, prefer) : undefined
   const stop = realStop(p)
-  const first = isBrokerPlaceholderStop(p) || !(p.stopPrice > 0) ? null : p.stopPrice
+  const first = realStop({ ...p, raiseToBreakeven: false })
   const each = first == null ? null : Math.abs(p.entryPrice - first)      // R stays on the stop it was opened with
   const has = fin(px)
   return {
@@ -63,6 +63,9 @@ export function shareRow(p, { prices, today, prefer = false }) {
   }
 }
 
+/** The day an option was opened, or null: of one that was only seen in the broker's list, nobody knows since when it was held. */
+const openedOn = (s) => (s.entryEstimated ? null : String(s.entryDate || '').slice(0, 10) || null)
+
 /** An open option strategy as a row. It has no stop, no R and no chart of its own: a press opens its stock. */
 export function optionRow(s, { marks, today }) {
   const o = optionToRow(s, marks)
@@ -75,7 +78,7 @@ export function optionRow(s, { marks, today }) {
   }
   return {
     id: s.id, kind: 'option', raw: s, accountId: s.accountId, broker: s.source === 'broker', sym: s.underlying, name: o.symbol, dir, side: dir > 0 ? 'Long' : 'Short',
-    qty: o.shares, avg: o.entryPrice, px: o.optCurrent, stop: null, opened: String(s.entryDate || '').slice(0, 10) || null,
+    qty: o.shares, avg: o.entryPrice, px: o.optCurrent, stop: null, opened: openedOn(s),
     value: o.optMarketValue, pnl: o.optPnlDollar, cost: Math.abs(s.netEntry || 0), pct: o.optPnlPercent == null ? null : o.optPnlPercent * 100, day, chg: null, sdist: null, r: null, risk: null,
     setup: s.setup || '', notes: s.notes || '',
   }
@@ -87,7 +90,7 @@ export function doneTrade(t, kind = 'share') {
     const f = strategyFace(t)
     const day = tradeDay(t.closedAt)
     const pnl = fin(t.pnlDollar) ? t.pnlDollar : null
-    return { id: `o${t.id}`, kind, accountId: t.accountId, sym: t.underlying, name: f.symbol, dir: f.long ? 1 : -1, qty: f.contracts, en: f.entryPrice, ex: f.exitPrice, opened: String(t.entryDate || '').slice(0, 10), closed: day, pnl, pct: pnl != null && t.netEntry ? pnl / Math.abs(t.netEntry) * 100 : null }
+    return { id: `o${t.id}`, kind, accountId: t.accountId, sym: t.underlying, name: f.symbol, dir: f.long ? 1 : -1, qty: f.contracts, en: f.entryPrice, ex: f.exitPrice, opened: openedOn(t), closed: day, pnl, pct: pnl != null && t.netEntry ? pnl / Math.abs(t.netEntry) * 100 : null }
   }
   return { id: t.id, kind, accountId: t.accountId, sym: t.symbol, name: t.symbol, dir: t.side === 'Short' ? -1 : 1, qty: t.shares, en: t.entryPrice, ex: t.exitPrice, opened: tradeDay(t.entryDate), closed: tradeDay(t.exitDate), pnl: netOf(t), pct: t.entryPrice ? (t.side === 'Short' ? -1 : 1) * (t.exitPrice - t.entryPrice) / t.entryPrice * 100 : null }
 }

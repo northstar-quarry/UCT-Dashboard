@@ -6,14 +6,15 @@ import { useIsTouch } from '../../../../../../hooks/useBreakpoint'
 import { money, moneySigned, rMultiple } from '../../../../../../lib/journal-2-0/format'
 import usePrivacyOn from '../../../../../../components/a11y/usePrivacyOn'
 import { drillBuilt, failureText } from '../../../../lib/builtWidgets'
-import { countNoun, dayLabel, tradeHref } from './builtModel'
-import { drillLines, onlySymbol, optionHref } from './drillLine'
+import { countNoun, dayLabel } from './builtModel'
+import { drillLines, onlySymbol } from './drillLine'
 import DrillLines, { ToChart } from './DrillLines'
 import InAppLink from '../../../../../../components/InAppLink'
 import LoadFailed from '../../../LoadFailed'
-import { floatPosition } from './drillFloat'
+import { floatPosition, floatWidth } from './drillFloat'
 import UIcon from '../../../../../../components/ui/UIcon'
 import { noteHref, openNoteInPlace } from '../../../../lib/noteHref'
+import { closedHref, optionHref } from '../../../../lib/tradeLinks'
 import styles from './builtViews.module.css'
 import { snapshotStyles as s } from '../SnapshotFrame'
 import { hideIfPrivate } from '../../../../../../lib/privacyMode'
@@ -25,7 +26,8 @@ import { watchSize } from '../../../../lib/watchers'
  * It asks `POST /api/j2/widget-definitions/drill` ONCE, when it opens (never on mount of the widget), with the
  * widget's own settings, the cell and the snapshot's count and time, so the server can say when the live rows
  * differ from the snapshot ("Live data; the snapshot was taken on Oct 24"). It lists up to 40 rows plus "and N more",
- * each trade linking to its own page (R-30), a flagged trade labelled "Flagged", and the server's note as given.
+ * each share trade linking to its own page (R-30) and each option trade to its window, a flagged trade labelled "Flagged",
+ * and the server's note as given.
  *
  * Desktop: a NON-modal dialog ANCHORED beside the mark that opened it, positioned inside the widget (`container`),
  * clamped to it, no taller than the widget's visible area, scrolled into view, and re-anchored when the widget or
@@ -41,8 +43,6 @@ import { watchSize } from '../../../../lib/watchers'
  * restore (to whatever held focus when it opened, the editor perhaps) can never win.
  */
 export const DRILL_MORE = (n) => `and ${n} more`
-/** A drilled options strategy's door (drillLine.js), and a note's. */
-export { optionHref }
 /** A drilled note opens in the note editor's own navigation (`lib/noteHref.js`, the one owner of the note link). */
 export const drillNoteHref = noteHref
 const TITLE = (what) => (what ? `Behind ${what}` : 'The rows behind this')
@@ -74,15 +74,15 @@ function rowText(sourceKey, r) {
       r.hasStop === false ? 'No stop set' : (typeof r.riskDollars === 'number' ? `${hideIfPrivate(money(r.riskDollars))} at risk` : null),
     ]
   }
-  return [
-    [r.symbol, r.side].filter(Boolean).join(' '), r.day,
+  return [      // be drill._trade_row: an option trade says what it was ("Call debit spread") in place of its side
+    [r.symbol, r.strategyId ? r.strategy || 'Option trade' : r.side].filter(Boolean).join(' '), r.day,
     typeof r.net === 'number' ? hideIfPrivate(moneySigned(r.net)) : 'no data',
     typeof r.r === 'number' ? rMultiple(r.r) : null, r.setup,
   ]
 }
 
-/** Where a drilled row goes, or null: a trade to its page, an options strategy to the options drawer, a note to the
- *  note. Each row names its own id field (be drill `_SHAPE`). */
+/** Where a drilled row goes, or null: a share trade to its page, an option trade to the options drawer (among closed trades
+ *  too), a note to the note. Each row names its own id field (be drill `_SHAPE`). */
 function rowLink(sourceKey, r) {
   const id = (k) => (typeof r[k] === 'string' && r[k] ? r[k] : null)
   // W10-R65: an OPEN strategy (the server's `open`) has no drawer that opens it (the Journal's drawer reads closed
@@ -93,7 +93,7 @@ function rowLink(sourceKey, r) {
   if (sourceKey === 'notes') return id('noteId') ? { href: drillNoteHref(r.noteId), note: r.noteId } : null
   if (sourceKey === 'open_positions' || sourceKey === 'trading_days') return null
   if (sourceKey === 'routine_history' || sourceKey === 'tracker_history') return null
-  return id('id') ? { href: tradeHref(r.id), note: null } : null
+  return closedHref(r) ? { href: closedHref(r), note: null } : null
 }
 
 // A drilled trade or position names its symbol: it opens on Charts (/charts?sym=, the app's deep link into the chart).
@@ -229,6 +229,8 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tries])
 
+  const lines = board && state.status === 'ok' ? drillLines(params?.sourceKey, state.data.rows, params?.asOf) : []
+  const floatW = floatWidth(lines)
   // Anchor beside the mark, inside the widget, before the first paint, and again whenever the widget or the
   // window resizes; then bring it into view. Its height is capped to the widget's visible area (the snapshot
   // frame is the scroller).
@@ -239,7 +241,7 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
     if (page) {
       const float = () => {
         const mark = opener?.isConnected && opener.getBoundingClientRect ? opener.getBoundingClientRect() : box.getBoundingClientRect()
-        const next = floatPosition(mark, win.innerWidth, win.innerHeight)
+        const next = floatPosition(mark, win.innerWidth, win.innerHeight, floatW)
         setPos((prev) => (prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
       }
       float()
@@ -261,7 +263,7 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
     window.addEventListener('resize', place)
     const stop = watchSize(box, place)
     return () => { window.removeEventListener('resize', place); stop() }
-  }, [sheet, container, opener, page, win])
+  }, [sheet, container, opener, page, win, floatW])
   useEffect(() => {
     if (sheet) return undefined
     closeRef.current?.focus({ preventScroll: Boolean(page) })
@@ -285,7 +287,6 @@ export default function DrillPanel({ params, cell, what: pressed, opener, onClos
   const unit = unitOf(params?.sourceKey)
   const name = board && what ? `${what}: the ${countNoun(unit, 2)} behind it` : TITLE(what)
   const gone = () => closeCb.current?.(false)
-  const lines = board && state.status === 'ok' ? drillLines(params?.sourceKey, state.data.rows, params?.asOf) : []
   const sym = onlySymbol(lines)
   const title = board && what ? <>{what}{n > 0 && <span className={styles.drillCount}>{`${n} ${countNoun(unit, n)}`}</span>}{sym && <ToChart sym={sym} onGone={gone} />}</> : name
   const again = () => { setState({ status: 'loading' }); setTries((k) => k + 1) }

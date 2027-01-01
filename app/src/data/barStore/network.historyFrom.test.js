@@ -7,10 +7,12 @@
 //   H2 CONTROL the same answer without the statement: due until the history says so (as before)
 //   H3 CONTROL the statement names an OLDER row than the rows held (a tail of an old name): still due
 //   H5 an unreadable statement is none   H6 an entry rebuilt shorter is due again
+//   H7, H8 (2026-12-31) `historySettled`, the range press's proof: the statement, or the history's own whole answer; never a partial one
+//   H9, H10 (review of #7029) `historyComing`: older rows still to come though no read may be out (a failed history's full read, a first partial)
 // Real network module over a fake request; synthetic prices.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRegistry } from './registry'
-import { createNetwork } from './network'
+import { createNetwork, PARTIAL_RETRY_MS } from './network'
 import { keyOf } from './types'
 import { fullBarsFor } from '../../utils/barsBackfill'
 
@@ -28,9 +30,12 @@ const bar = (t) => ({ t, o: 100, h: 101, l: 99, c: 100, v: 10 })
 const N = 80
 const FIRST = months(N, '2026-11-01')[0]
 
-function world({ from = FIRST } = {}) {
+function world({ from = FIRST, history = () => new Promise(() => {}), full = null } = {}) {
+  let split = false   // (the full read: a tail asked once the history answered)
+  let fulls = 0
   const request = vi.fn(async (url) => {
-    if (url.startsWith('/api/bars-history/')) return new Promise(() => {})      // the edge MISS: still out
+    if (url.startsWith('/api/bars-history/')) { const out = await history(); split = true; return out }      // (by default the edge MISS: still out)
+    if (full && split) { fulls++; return full() }
     const n = Number(/[?&]bars=(\d+)/.exec(url)[1])
     return { ticker: 'YNG', tf: 'M', bars: months(Math.min(n, N), '2026-11-01').map(bar), ...(from ? { history_from: from } : {}) }
   })
@@ -45,7 +50,7 @@ function world({ from = FIRST } = {}) {
     net.fetchOnce(key, { priority: 'visible' })
     await vi.advanceTimersByTimeAsync(20)
   }
-  return { registry, net, key, hist, ask }
+  return { registry, net, key, hist, ask, fulls: () => fulls }
 }
 
 describe('a D/W/M answer that states where its series starts settles the depth', () => {
@@ -87,5 +92,54 @@ describe('a D/W/M answer that states where its series starts settles the depth',
     w.registry.dispatch(w.key, { key: w.key, gen: s.gen, type: 'rest-full', payload: { ticker: 'YNG', tf: 'M', cache_key: 'other', bars: months(30, '2026-11-01').map(bar) } })
     expect(w.registry.peek(w.key).bars.length, 'non-vacuity: shorter now').toBeLessThan(N - 1)
     expect(w.net.deepPending(w.key)).toBe(true)
+    expect(w.net.historySettled(w.key), 'the proof outlived the rows it was of').toBe(false)
+  })
+  it('H7 the stated start settles it although no history joined (historyComplete never comes); without the statement it is not', async () => {
+    const w = world()
+    expect(w.net.historySettled(w.key), 'no rows').toBe(false)
+    await w.ask()
+    expect(w.net.historyComplete(w.key), 'non-vacuity: no other proof').toBe(false)
+    expect(w.net.historySettled(w.key)).toBe(true)
+    const no = world({ from: null })
+    await no.ask()
+    expect(no.net.historySettled(no.key)).toBe(false)
+  })
+  it.each([
+    ['whole', null, {}, true], ['partial', null, { partial: true }, false], ['failed', null, { sealed: false }, false],
+    ['partial, after a stated start', FIRST, { partial: true }, false], ['failed, after a stated start', FIRST, { sealed: false }, false],
+  ])('H8 the history answers %s', async (_n, from, more, want) => {
+    const w = world({ from, history: async () => ({ ticker: 'YNG', tf: 'M', sealed: true, bars: months(N, '2026-11-01').slice(0, -1).map(bar), ...more }) })
+    w.net.fetchOnce(w.key, { priority: 'visible', depth: fullBarsFor('M') || 0 })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(w.hist(), 'non-vacuity: it was asked').toBeGreaterThan(0)
+    expect(w.net.historySettled(w.key)).toBe(want)
+  })
+
+  // `full`: what the full read a failed history queues is answered
+  it.each([
+    ['whole', {}, null, false], ['partial', { partial: true }, null, true],
+    ['failed, the full read still out', { sealed: false }, () => new Promise(() => {}), true],
+    ['failed, the full read refused under load', { sealed: false }, () => Promise.reject(Object.assign(new Error('503'), { status: 503 })), true],
+    ['failed, the full read failed too (it is asked again)', { sealed: false }, () => Promise.reject(Object.assign(new Error('500'), { status: 500 })), true],
+    ['failed, the full read answered', { sealed: false }, null, false],
+  ])('H9 older rows still to come: the history %s', async (_n, more, full, want) => {
+    const w = world({ from: null, full, history: async () => ({ ticker: 'YNG', tf: 'M', sealed: true, bars: months(N, '2026-11-01').slice(0, -1).map(bar), ...more }) })
+    expect(w.net.historyComing(w.key), 'before anything was asked').toBe(false)
+    w.net.fetchOnce(w.key, { priority: 'visible', depth: fullBarsFor('M') || 0 })
+    await vi.advanceTimersByTimeAsync(200)
+    expect(w.hist(), 'non-vacuity: it was asked').toBeGreaterThan(0)
+    if (full) expect(w.fulls(), 'non-vacuity: the full read was asked').toBeGreaterThan(0)
+    expect(w.net.historyComing(w.key)).toBe(want)
+  })
+  it('H10 a second partial answer: its next ask is too far off for a press to wait for', async () => {
+    const w = world({ from: null, history: async () => ({ ticker: 'YNG', tf: 'M', sealed: true, partial: true, bars: months(N, '2026-11-01').slice(0, -1).map(bar) }) })
+    w.net.fetchOnce(w.key, { priority: 'visible', depth: fullBarsFor('M') || 0 })
+    await vi.advanceTimersByTimeAsync(200)
+    const asked = w.hist()
+    expect(w.net.historyComing(w.key)).toBe(true)
+    await vi.advanceTimersByTimeAsync(PARTIAL_RETRY_MS[0] + 200)
+    expect(w.hist(), 'non-vacuity: it was asked again').toBeGreaterThan(asked)
+    expect(w.net.historyComing(w.key)).toBe(false)
+    expect(w.net.historySettled(w.key), 'and it is no proof').toBe(false)
   })
 })

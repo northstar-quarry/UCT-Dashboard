@@ -26,7 +26,7 @@ export const MARKER_SHAPES = Object.freeze(['circle', 'square', 'arrowUp', 'arro
 
 /** The panes an output may name (`prelude.js`'s `__PANES`). Equal to `paneParts.PANE_PARTS` (asserted in
  *  jsLaneMultiPane.test.js); not imported, so this module stays a leaf. */
-export const SCRIPT_PANES = Object.freeze(['price', 'own', 'own2', 'own3', 'own4'])
+export const SCRIPT_PANES = Object.freeze(['price', 'own', 'own2', 'own3', 'own4', 'under'])
 
 /** The decimals an output may declare: the settings panel's own choices (`presentation.PLOT_PRECISION_CHOICES`, held equal by a test). */
 const PLOT_DECIMALS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])
@@ -34,12 +34,14 @@ const PLOT_DECIMALS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])
 /**
  * ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number ('Stage 3') instead of its name") THE NAMES
  * OF AN OUTPUT'S VALUES, as the legend may print them: `names: { 1: 'Accumulation', 2: 'Advance' }` on a `line`, a `step`
- * or a `value` the legend reads. At most 12, whole-number keys, each name 1 to 24 characters. The answer is a plain object
+ * or a `value` the legend reads. At most `OUTPUT_NAMES_MAX`, whole-number keys, each name 1 to 24 characters. The answer is a plain object
  * keyed by the whole number as text, or null: a declaration that is not ALL of that is ignored whole (the legend prints
  * the number, as before), never refused. The sandbox applies the same rule (`prelude.js`, held equal by
  * jsLaneValueNames.test.js); this reads what a STORED document carries, which no sandbox run vouches for.
  */
-export const OUTPUT_NAMES_MAX = 12
+/** (2027-01-01, session_seasonal-012) a slot for every 5 minutes of a day: at 12, a name for each hour was dropped whole and the
+ *  legend read "38.00" for the busiest quarter hour */
+export const OUTPUT_NAMES_MAX = 300
 export const OUTPUT_NAME_CHARS_MAX = 24
 export function outputNames(names) {
   if (names === null || typeof names !== 'object' || Array.isArray(names)) return null
@@ -199,11 +201,13 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     const valueNames = (o.type === 'line' || !o.type || o.type === 'step' || (o.type === 'value' && o.legend === true)) ? outputNames(o.names) : null
     if (valueNames) base.legend = { ...(base.legend || {}), names: valueNames }
     if (o.type === 'histogram' || o.type === 'line' || !o.type) {
+      // (2026-12-31, edit_followup-029) a histogram that names a width is drawn that wide
+      // (`pointInkPrimitive.js`, a pasted Pine histogram's own); one that names none fills its bar, as before
       // (2026-12-07, visual plan step 3) the script's own width and dash style (`prelude.js` meta), else the defaults
       // (2026-12-13) `style: 'circles'`: the chart's glyph-less markers plot, Pine's plot.style_circles (a dot per bar)
       // (2026-12-16, K025) coloured bar by bar too: each dot is a point of the series and carries its own colour
       const circles = o.type !== 'histogram' && o.lineStyle === 'circles'
-      const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width } : {}),
+      const style = o.type === 'histogram' ? { style: 'histogram', ...(o.width ? { width: o.width, bars: 'width' } : {}),
         ...(Number.isFinite(o.base) ? { base: o.base } : {}) }
         : circles ? { style: 'markers', ...(o.width ? { width: o.width } : {}) }
           : { style: 'line', width: o.width || 2, ...(o.lineStyle && o.lineStyle !== 'circles' ? { lineStyle: o.lineStyle } : {}) }
@@ -228,15 +232,19 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       // (2026-12-04, capability matrix B0060) the script's own shape, one the chart draws; else the arrow at the bar
       const shape = MARKER_SHAPES.includes(o.shape) ? { shape: o.shape } : {}
       // (2026-12-09, visual step 13) Pine's plotchar: the character as the marker's text, on a circle unless a shape is named
-      const char = typeof o.char === 'string' && o.char ? { text: o.char.slice(0, 24), ...(shape.shape ? {} : { shape: 'circle' }) } : {}
+      // ⭐⭐ (2026-12-31, looked at on a real chart: "each premarket high as a dash" drew a red dot with a dash under it) A CHARACTER
+      // OF AT MOST FOUR LETTERS IS DRAWN ALONE, centred where the mark stands, as a pasted Pine `plotchar` is (`pineMarks.js`): 16 px
+      // at the size a script does not name. Longer words, and a character beside another output's value, keep their shape
+      const bare = typeof o.char === 'string' && o.char.trim() && !shape.shape && !from.textFrom && !Number.isFinite(o.px) && Array.from(o.char).length <= 4
+      const char = bare ? { shape: 'circle', pine: 'tiny', char: o.char } : typeof o.char === 'string' && o.char ? { text: o.char.slice(0, 24), ...(shape.shape ? {} : { shape: 'circle' }) } : {}
       // (2026-12-16, capability K011: `text: 'CHoCH'` on a diamond drew the diamond alone) a marker's text that names no
       // output is the words themselves, written on every marker beside its own shape
-      const words = !char.text && !from.textFrom && typeof o.text === 'string' && o.text.trim() ? { text: o.text.trim().slice(0, 24) } : {}
+      const words = !bare && !char.text && !from.textFrom && typeof o.text === 'string' && o.text.trim() ? { text: o.text.trim().slice(0, 24) } : {}
       // (2026-12-13, M3) a marker AT A VALUE (`position: 'value'`): it rides the bar as an event (the column is 1 where it
       // marks) and is drawn at its price (`marker.at`, the `<key>__at` column); `size` the chart's multiplier
       const at = o.position === 'value' ? { at: `${key}__at` } : {}
       // (2026-12-16) a signal that names no size and carries no text is drawn at the caller's size (`jsScriptAnswer.MARKER_SIZE`)
-      const size = Number.isFinite(o.size) ? { size: o.size }
+      const size = bare ? { size: Math.max(0.25, 0.5 * (Number.isFinite(o.size) ? o.size : 1)) } : Number.isFinite(o.size) ? { size: o.size }
         : Number.isFinite(marker.size) && !at.at && !char.text && !words.text && !from.textFrom ? { size: marker.size } : {}
       // ⭐ (2026-12-22) a ported Deepvue program's size in pixels (`prelude.js`, `m.px`): drawn at Deepvue's scale
       // (`markerPrimitive.dvSide`); a Pine or JavaScript size names a multiplier and never sets it

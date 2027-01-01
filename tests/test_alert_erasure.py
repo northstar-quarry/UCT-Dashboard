@@ -794,7 +794,8 @@ def _auth_with_late_alert_rows(tmp_path):
     at.ensure_table(conn)
     conn.execute(f"INSERT INTO {at.TABLE} (user_id, deleted_at) VALUES (?, '2026-10-30')", (GONE,))
     conn.executescript(ia._SCHEMA)
-    from api.services import alert_durability, web_push, app_push, device_login, app_live_activity, push_senders
+    from api.services import alert_durability, web_push, app_push, device_login, app_live_activity, push_senders, discord_share
+    conn.executescript(discord_share._SCHEMA)
     conn.executescript(alert_durability._SCHEMA)
     conn.executescript(web_push._SCHEMA)
     conn.executescript(app_push._SCHEMA)
@@ -811,6 +812,9 @@ def _auth_with_late_alert_rows(tmp_path):
         _insert(conn, "app_push_settings", {"user_id": uid})
         _insert(conn, "push_community_sends", {"user_id": uid, "conversation": f"thread:{uid}", "sent_at": 1.0})
         _insert(conn, "app_live_activities", {"user_id": uid, "activity_id": f"w-{uid}", "platform": "ios"})
+        _insert(conn, "discord_share_links", {"user_id": uid, "discord_id": f"d-{uid}"})
+        _insert(conn, "discord_share_states", {"user_id": uid, "state": f"s-{uid}"})
+        _insert(conn, "discord_share_log", {"user_id": uid})
         _insert(conn, "app_device_credentials", {"user_id": uid, "id": f"c-{uid}"})
         _insert(conn, "app_session_handoffs", {"user_id": uid, "code_hash": f"h-{uid}"})
     conn.commit()
@@ -819,7 +823,8 @@ def _auth_with_late_alert_rows(tmp_path):
 
 _SWEPT_AUTH = ("inbound_alert_tokens", "inbound_alert_receipts", "user_alerts", "web_push_subscriptions",
                "app_push_devices", "app_push_prefs", "app_push_settings", "push_community_sends", "app_live_activities",
-               "app_device_credentials", "app_session_handoffs")
+               "app_device_credentials", "app_session_handoffs", "discord_share_links", "discord_share_states",
+               "discord_share_log")
 
 
 def test_the_live_sweep_deletes_late_alert_rows_in_every_store_and_auth_db(stores, tmp_path, monkeypatch):
@@ -1037,11 +1042,11 @@ def test_every_member_delete_in_every_alert_store_uses_an_index(stores):
 
 def test_every_auth_db_delete_the_sweep_runs_uses_an_index(tmp_path):
     from api.services import tombstone_sweep, inbound_alerts, alert_durability, web_push, app_push, device_login
-    from api.services import app_live_activity, push_senders
+    from api.services import app_live_activity, push_senders, discord_share
     from api.services import indicator_alert_service as ias, alert_fired_log as afl, alert_rev_migration as arm
     conn = sqlite3.connect(tmp_path / "auth.db")
     for ddl in (inbound_alerts._SCHEMA, alert_durability._SCHEMA, web_push._SCHEMA, app_push._SCHEMA,
-                device_login._SCHEMA, app_live_activity._SCHEMA, push_senders._SCHEMA,
+                device_login._SCHEMA, app_live_activity._SCHEMA, push_senders._SCHEMA, discord_share._SCHEMA,
                 ias._SCHEMA, afl._SCHEMA, arm._SCHEMA):
         conn.executescript(ddl)
     scans = []

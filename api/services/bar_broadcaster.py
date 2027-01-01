@@ -184,6 +184,12 @@ _SEED_SETTLE_MS = 2_000
 _COVER_LOOKBACK_MS = 60 * _MINUTE_MS
 #: Coverage: a first trade stamped this long before T was requested is a straggler, not the flow.
 _STRAGGLER_MS = 2_000
+#: ⛔ (2026-12-31) T GIVEN UP AND ASKED FOR AGAIN within seconds (a chart left and opened again before it was kept, or kept just after
+#: it was left): trades of the OLD subscription may still wait here, and the first of them was taken for the first of the new one. The
+#: trades of the pause, which the vendor never sent, were then fetched by nobody: the running candle lacked them (its high, its low)
+#: until the minute's own bar. What is stamped before the second asking, or so soon after it that the vendor cannot have answered yet,
+#: is not the new flow: the tape supplies it.
+_T_AGAIN_MS = 150
 
 
 class _Minute:
@@ -315,6 +321,7 @@ class BarBroadcaster:
         # frame twice (e.g. the closed bucket re-marked at the boundary).
         self._last_sent: dict[tuple[str, str], dict[int, dict]] = {}
         self._emit_throttle_ms: int = emit_throttle_ms_from_env()
+        self._emit_base_ms: int = self._emit_throttle_ms
         # `rest_post_close` on the frames it applies to (see `_rest_post_close_ended`); BARS_REST_POST_CLOSE_MARK_ENABLED=1
         # on stream-ingest (over the feed it rides in the batch's `ext.rpc`: no deploy order)
         self._mark_rpc: bool = (mark_rest_post_close if mark_rest_post_close is not None
@@ -344,7 +351,7 @@ class BarBroadcaster:
         self._cover_from: dict[str, int] = {}
         self._gap: dict = {}                # sym -> (minute M ms, first-trade ms B): see Coverage
         self._t_floor: dict = {}            # sym -> B+1: feed trades stamped before it are dropped
-        self._t_requested: dict = {}        # sym -> clock ms T was last requested (straggler guard)
+        self._flow_from: dict = {}          # sym -> a trade stamped before it (ms) is not the flow T was last requested for
         self._reseed_on_flow: set = set()   # seeded while coverage was still pending
         self._reseed_wanted: set = set()    # ...and their first trade has since arrived
         # D3 CP3 (G3): monotonic-ms of the last AM/A/T event received for this symbol,
@@ -542,7 +549,7 @@ class BarBroadcaster:
         self._cover_from.pop(sym, None)
         self._gap.pop(sym, None)
         self._t_floor.pop(sym, None)
-        self._t_requested.pop(sym, None)
+        self._flow_from.pop(sym, None)
         self._reseed_on_flow.discard(sym)
         self._reseed_wanted.discard(sym)
         self._day_volume.pop(sym, None)
@@ -629,7 +636,8 @@ class BarBroadcaster:
             mins = self._minutes.get(su)
             if not mins:
                 return None
-            for m in sorted(mins, reverse=True):
+            m = max(mins)         # nearly always priced: only else the whole map (up to three hours of minutes) is put in order
+            for m in ((m,) if mins[m].c is not None else sorted(mins, reverse=True)):
                 st = mins[m]
                 if st.c is not None:
                     trade_ts = st.last_ts if st.auth else (st.c_ts if st.last_ts is not None else None)
@@ -689,8 +697,8 @@ class BarBroadcaster:
             if kind == "T":
                 if self._cover_from.get(sym) == _COVER_PENDING:
                     t0 = int(payload["t"])
-                    if t0 < self._t_requested.get(sym, 0) - _STRAGGLER_MS:
-                        return    # stamped well before T was asked for: a straggler, not the flow
+                    if t0 < self._flow_from.get(sym, 0):
+                        return    # stamped well before T was asked for (a straggler), or the old subscription's: not the flow
                     self._first_trade(sym, t0)
                 counts = print_counts(payload.get("c"), int(payload["t"]))
                 if counts is IGNORED:
@@ -703,6 +711,105 @@ class BarBroadcaster:
             if minute is None:
                 return
             work = self._mark_dirty(sym, [minute], prev_hwm, force=(kind == "AM"))
+        self._run_flushes(sym, work)
+
+    def emit_no_sooner_than(self, ms: float) -> None:
+        """For now: a running candle goes out at most every `ms` (never sooner than BARS_EMIT_THROTTLE_MS says)."""
+        self._emit_throttle_ms = max(self._emit_base_ms, int(ms))
+
+    def push_trades(self, sym: str, trades: list) -> None:
+        """TRADES IN RUNS (ingest_core.apply_frames): one ticker's trades [(t, p, s, conditions: a tuple or None)] in the order they
+        came. The map is what `push_aggregate` for each of them leaves; its candles are looked at once, after the last one."""
+        sym = sym.upper()
+        self._last_tick_wall_ms[sym] = int(_time.monotonic() * 1000)
+        with self._lock:
+            if self._cover_from.get(sym) == _COVER_PENDING:
+                since = self._flow_from.get(sym, 0)
+                first = next((i for i, tr in enumerate(trades) if tr[0] >= since), None)
+                if first is None:
+                    return                   # stragglers, or the old subscription's: not the flow
+                self._first_trade(sym, trades[first][0])
+                if first:
+                    trades = trades[first:]
+            hwm, floor, pruned = self._hwm.get(sym), self._t_floor.get(sym), self._pruned_at.get(sym)
+            mins = self._minutes.get(sym)
+            judged: dict = {}                # conditions -> what such a print may move in the minute in hand
+            touched: list = []               # the minutes that took one
+            jumps: list = []                 # (the mark before, after) wherever one of those moved it into another minute
+            at = st = None                   # the minute in hand, and its state
+            open_ = False                    # is it one of this ticker's sessions?
+            for t, p, s, c in trades:
+                m = t // _MINUTE_MS * _MINUTE_MS
+                if m != at:
+                    at, st, judged, open_ = m, None, {}, _session_minute_ok(sym, m)
+                hl_ok = last_ok = vol_ok = True
+                if c:
+                    counts = judged.get(c)
+                    if counts is None:
+                        counts = judged[c] = print_counts(c, t)
+                    if counts is IGNORED:
+                        continue
+                    hl_ok, last_ok, vol_ok = counts
+                if not open_ or (hwm is not None and m < hwm - _RETAIN_MS):
+                    continue                 # `_accept_minute`
+                before = hwm
+                if floor is not None and t < floor:
+                    if hwm is None or t > hwm:
+                        hwm = t
+                        if m != pruned:
+                            self._bump_hwm(sym, t)
+                            pruned = m
+                    continue                 # coverage: at / before the first live trade: the seed's tape holds it
+                if st is None:
+                    if mins is None:
+                        mins = self._minutes.setdefault(sym, {})
+                    st = mins.get(m)
+                    if st is None:
+                        st = mins[m] = _Minute()
+                if hwm is None or t > hwm:
+                    hwm = t
+                    if m != pruned:
+                        self._bump_hwm(sym, t)
+                        pruned = m
+                st.seed_only = False
+                if st.last_ts is None or t > st.last_ts:
+                    st.last_ts = t
+                if st.auth:
+                    continue                 # the AM / completed REST bar for this minute already includes it
+                # `_fold_trade`
+                if vol_ok:
+                    st.v += s or 0
+                if last_ok:
+                    if st.o is None or t < st.o_ts:
+                        st.o, st.o_ts = p, t
+                    if st.c is None or t >= st.c_ts:
+                        st.c, st.c_ts = p, t
+                if hl_ok:
+                    if st.h is None or p > st.h:
+                        st.h = p
+                    if st.l is None or p < st.l:
+                        st.l = p
+                if m not in touched:
+                    touched.append(m)
+                if before is not None and before // _MINUTE_MS != hwm // _MINUTE_MS:
+                    jumps.append((before, hwm))
+            if hwm is not None:
+                self._bump_hwm(sym, hwm)
+            if not touched:
+                return
+            work = []
+            for k in self._sym_keys.get(sym) or ():       # `_mark_dirty`
+                tf, sess = _KEY_SPEC[k]
+                d = self._dirty.setdefault((sym, k), set())
+                for m in touched:
+                    d.add(tv_bucket_bounds(m, tf, sess)[0])
+                force = False
+                for old, new in jumps:
+                    was = tv_bucket_bounds(old, tf, sess)[0]
+                    if tv_bucket_bounds(new, tf, sess)[0] != was:
+                        d.add(was)
+                        force = True
+                work.append((k, force))
         self._run_flushes(sym, work)
 
     def push_minute_bar(self, sym: str, bar: dict) -> None:
@@ -767,13 +874,14 @@ class BarBroadcaster:
     # no seed yet / it failed ..... any bucket holding M or an earlier non-auth minute is not
     #     derived: never emitted, never snapshotted (a minute's AM still makes it derivable).
 
-    def trades_started(self, sym: str) -> None:
+    def trades_started(self, sym: str, again: bool = False) -> None:
         """Coverage: T was (re)requested for `sym` (see the block above). A seed mark from before
-        the restart no longer counts: the minutes since then miss the gap's trades."""
+        the restart no longer counts: the minutes since then miss the gap's trades.
+        `again`: it was given up a moment ago (_T_AGAIN_MS)."""
         su = sym.upper()
         with self._lock:
             self._cover_from[su] = _COVER_PENDING
-            self._t_requested[su] = self._clock_ms()
+            self._flow_from[su] = self._clock_ms() + (_T_AGAIN_MS if again else -_STRAGGLER_MS)
             self._gap.pop(su, None)
             self._t_floor.pop(su, None)
             self._reseed_on_flow.discard(su)

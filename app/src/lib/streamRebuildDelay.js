@@ -42,6 +42,7 @@ export function rebuildLeft(gathering, at, debounceMs) {
 // hours beside the others (the server takes the session per connection). The switch: data/barStore/liveSoonSwitch.js.
 // (2026-12-30) A name being typed may take one more than a hidden chart, one a letter: typed at 250 ms a letter, 83 of 3,597 tickers
 // (PAYC through P, PAYX and PAY) had their three behind them at their last letter, and their price came 160 ms after Enter.
+// (2026-12-31) ...and those of the names typed and the list rows pointed at are counted apart: they take no chart's turn, nor a chart theirs.
 export const QUICK_WINDOW_MS = 2000
 export const QUICK_MAX = 3
 export const QUICK_MAX_EARLY = 4

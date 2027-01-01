@@ -39,6 +39,7 @@ from api.services import door_edit_propagation               # (2026-12-22) a ru
 from api.services import door_reply_facts                    # (2026-12-22) the door's own lines, true and in plain words
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
+from api.services import door_maybe_edit                     # (2027-01-01) a change or a new indicator: the writer decides
 from api.services import door_saved_uses                     # (2026-12-30) a program built on their own saved indicators
 from api.services import door_in_view                       # (2026-12-22) nothing it draws is in view: said first
 from api.services import door_in_view_repair                # (2026-12-23) ...and its two machine-named causes repaired
@@ -51,6 +52,7 @@ from api.services import style_capabilities
 from api.services import door_repair_choice
 from api.services import door_reply_wording   # (2026-12-25) a wording fault goes to the reply check
 from api.services import door_repair_record   # (2026-12-25) what started a repair, and what shipped
+from api.services import door_review   # (2026-12-31) the finished build read against the member's words
 from api.services import door_repair_carry
 from api.services import door_threw                         # (2026-12-24) a build that stops with an error
 
@@ -168,6 +170,7 @@ def _contract_values() -> Dict[str, str]:
             # ⭐⭐ (2026-12-01) the daily and intraday codes among them, each under the formula lane's own rule
             "SCRIPT_DAILY_CODES": " or ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfBelowADayCodes"]),
             "SCRIPT_INTRADAY_CODES": ", ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfIntradayCodes"]),
+            "SCRIPT_INNER_CODES": ", ".join(f"`'{t}'`" for t in cc["scriptIntrabarMinutes"]),   # (2026-12-31)
             "MAX_DRAWINGS": str(caps["maxDrawings"]), "MAX_TABLE_CELLS": str(caps["maxTableCells"]),
             "MAX_TEXT_CHARS": str(caps["maxTextChars"]), "MAX_FUTURE_BARS": str(caps["maxFutureBars"]),
             "HELPER_TABLE": helper_table()}
@@ -724,12 +727,23 @@ def _probe_data_columns(ids: Any, n: int) -> Dict[str, List[Optional[float]]]:
             out[str(i)] = [None if j < PROBE_DATA_BLANK else round(100.0 + 10.0 * math.sin((j // 5) / 3.0 + k), 4)
                            for j in range(n)]
         out.update(_probe_options(n) if OPTIONS_READ in out else {})
+        out.update(_probe_pictures(list(out), n))
         return out
     except Exception:                              # noqa: BLE001
         return {}
 
 
 OPTIONS_READ = "EV-FOS-D0"                      # ``script_server_lane.OPTIONS_READ``: what ``bar.options()`` reads
+
+
+def _probe_pictures(ids: List[str], n: int) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-31) Made congress trades, segments and calls for a program that reads them: never a company's own words."""
+    from datetime import datetime, timezone
+
+    from api.services import chart_pictures
+    from api.services import script_server_lane as ssl
+    newest = datetime.fromtimestamp(1_700_000_000 + (n - 1) * 86400, tz=timezone.utc).date()
+    return {ssl.now_key(i): chart_pictures.probe(chart_pictures.READS[i][0], newest) for i in ids if i in chart_pictures.READS}
 
 
 def _probe_options(n: int) -> Dict[str, List[Optional[float]]]:
@@ -1131,7 +1145,7 @@ def lost_in_edit(prior_source: Any, source: Any, message: Any) -> List[str]:
     with its label is kept. The formula lane's rule (`edit_preserve.unasked_removals`), on a program. Never raises ([])."""
     try:
         from api.services import edit_preserve
-        if not isinstance(message, str) or edit_preserve.takes_away(message):
+        if not isinstance(message, str) or edit_preserve.takes_a_part_away(message):
             return []
         out: List[str] = []
         for kind, parse in (("setting", declared_inputs), ("output", declared_outputs)):
@@ -1494,7 +1508,7 @@ def reads_problem(source: str) -> Optional[str]:
         named = " ".join(data_registry.index_sentence(t) for t in symbols if data_registry.index_row(t))
         return (f"symbols lists {', '.join(symbols)}: each must be a US ticker (1 to 5 letters, or a class share such as "
                 "BRK.B) that is not an index's letters (use SPY, not SPX or VIX)" + (f". {named}" if named else ""))
-    bad = [t for t in declared_timeframes(source) if t not in cc["scriptTimeframes"]]
+    bad = [t for t in declared_timeframes(source) if t not in cc["scriptTimeframes"] and not _read_inside(source, t)]
     if bad:
         return f"timeframes lists {', '.join(bad)}; a script reads {' or '.join(cc['scriptTimeframes'])} only"
     used = {s.strip().upper() for s in _SYMBOL_CALL_RX.findall(source or "")}
@@ -1859,8 +1873,21 @@ def _tf_minutes(code: Any) -> Optional[int]:
 #: ⭐⭐ (2026-12-22, set x X051) a period's return counted back (`bar.ta.periodReturn('M', 1)`): from the days inside each bar on a
 #: weekly or monthly chart, so 'D' is declared on every chart (`prelude.js::__periodBack`)
 _PERIOD_BACK_RX = re.compile(r"""\bperiodReturn\s*\([^,()]+,""")
+#: ⭐⭐ (2027-01-01, multi_part-013) a VWAP from the start of the year, quarter or month: on an intraday chart that begins after the
+#: period did, its days before the chart come from the daily bars (`prelude.js::daysBefore`), so 'D' is declared
+_PERIOD_VWAP_RX = re.compile(r"""\bvwap(?:Bands)?\s*\(\s*['"]\w+['"]\s*,\s*['"][MQY]['"]""")
 #: a script that reads the days inside each bar (`bar.intrabars('D', ...)`), itself or through a helper that does
 _INTRABARS_D = re.compile(r"""\bbar\s*\.\s*intrabars\s*\(\s*['"]D['"]|""" + _PERIOD_BACK_RX.pattern + r"""|\bseasonality\s*\(""")
+
+
+def _read_inside(source: str, code: str) -> bool:
+    """⭐⭐ (2026-12-31) Does the program read ``code`` (minutes) INSIDE each bar (`bar.intrabars('5', ...)`), and never as a higher
+    timeframe (`bar.tf('5')`)? A code it does not write out (`bar.intrabars(bar.input.tf, ...)`) counts as read inside."""
+    if code not in dconv.cross_context()["scriptIntrabarMinutes"]:
+        return False
+    code_q = r"['\"]" + re.escape(code) + r"['\"]"
+    above = re.search(r"\bbar\s*\.\s*tf(?:Ta)?\s*\(\s*" + code_q, source)
+    return not above and bool(re.search(r"\bbar\s*\.\s*intrabars\s*\(\s*(?:" + code_q + r"|(?!['\"]))", source))
 
 
 def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
@@ -1878,7 +1905,7 @@ def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
         # ⭐⭐ (2026-12-19) the chart's OWN timeframe is read on its own bars (`script_server_lane.own_timeframe_read`):
         # only a LOWER one is sent back
         low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) < own
-               and not (inside and str(t).strip().upper() == "D")]
+               and not (inside and str(t).strip().upper() == "D") and not _read_inside(source, str(t).strip().upper())]
         if not low:
             return None
         cc = dconv.cross_context()
@@ -1959,7 +1986,9 @@ def with_listed_reads(source: Any) -> Any:
             if code[m.start():m.start() + 3] == "bar" and m.group(1).upper() not in have and known(m.group(1)):
                 have.add(m.group(1).upper())
                 missing.append(m.group(1))
-        if key == "timeframes" and "D" not in have and any(code.startswith("periodReturn", m.start()) for m in _PERIOD_BACK_RX.finditer(no_comments)):
+        if key == "timeframes" and "D" not in have and (
+                any(code.startswith("periodReturn", m.start()) for m in _PERIOD_BACK_RX.finditer(no_comments))
+                or any(code.startswith("vwap", m.start()) for m in _PERIOD_VWAP_RX.finditer(no_comments))):
             missing.append("D")
         if not missing:
             continue
@@ -2269,12 +2298,13 @@ def run_facts_block(message: Any, prior: Any, chart: Any) -> str:
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
               prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
               handoff: bool = False, core_only: bool = False, after_pine: bool = False,
-              picture: Optional[Mapping[str, str]] = None, run_facts: str = "") -> List[dict]:
+              picture: Optional[Mapping[str, str]] = None, run_facts: str = "",
+              maybe: Optional[Mapping[str, Any]] = None) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
-    _NAMED.set(named_text(message, turns, prior, kept, refused, picture))   # (2026-12-16) what the rule gates read
+    _NAMED.set(named_text(message, turns, prior or maybe, kept, refused, picture))   # (2026-12-16) what the rule gates read
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
-                                                    + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
+                                                    + _sc.edit_text(prior, "js") + door_maybe_edit.text(maybe) + _sc.kept_text(kept))}]
     out[0]["content"] += run_facts or ""   # ⭐⭐ (2026-12-19, dev asks M034, M036) a question: the working build's run
     # ⭐⭐ (2026-12-12, change B / J2) a NEW build is handed the closest proven programs (`js_examples`); an edit has its own
     # program, and a pasted Pine script is converted, never matched
@@ -2536,6 +2566,12 @@ def fit_choice(text: str, limit: "int | None" = None) -> str:
     text = " ".join(text.split())
     if len(text) <= limit:
         return text
+    cut = _fit_choice(text, limit)
+    # (2026-12-31) "Close above the high of a tight base (at least 5 weeks": a cut inside brackets ends before them
+    return cut[:cut.rfind("(")].rstrip(_CUT_EDGE) or cut if cut.count("(") > cut.count(")") else cut
+
+
+def _fit_choice(text: str, limit: int) -> str:
     head = text[:limit + 1]
     floor = limit // 2
     clause = max(head.rfind(mark) for mark in (", ", "; ", ": ", " (", " - ", ". "))
@@ -2640,14 +2676,19 @@ def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str,
 def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]], revision: int,
             contract_id: str, trace: Optional[Dict[str, Any]] = None, refused: Optional[Mapping[str, Any]] = None,
             cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None,
-            kept: Optional[str] = None, picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+            kept: Optional[str] = None, picture: Optional[Mapping[str, str]] = None,
+            maybe: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """One JavaScript authoring turn. NEVER raises. On success ``{ok, disposition: "answer", turn: "js", reply,
     script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program).
 
     ⭐⭐ (2026-12-02) ``turns`` (the recent turns) and ``prior`` (the working program, `definition_conversation.
     carried_script`) make it an EDIT, under the Pine lane's own rules (`script_conversation.unchanged_answer`,
-    `rewrite_note`, `with_kept_line`)."""
+    `rewrite_note`, `with_kept_line`).
+    ⭐⭐ (2027-01-01) ``maybe``: the program on screen when the words do not say whether it is to be changed
+    (`door_maybe_edit`): the first answer settles it, and it is ``prior`` from there on unless that answer is a new one."""
     trace = trace if trace is not None else {}
+    maybe = None if prior or refused or picture else maybe
+    offered = bool(maybe)
     rnd = int((refused or {}).get("round") or 0)
     trace["js"] = {"round": rnd}
     extra_state = {"tokens": {"input": 0, "output": 0}, "cost": 0.0, "attempts": 0, "last_call_s": 0.0}
@@ -2667,7 +2708,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                              handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
                              core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
                              after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")),
-                             picture=picture, run_facts=run_facts)
+                             picture=picture, run_facts=run_facts, maybe=maybe)
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -2681,6 +2722,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
         kept_tried = False      # (2026-12-22) has the kept-parts repair been sent (`door_followup_kept`)?
         propagation_tried = False   # (2026-12-22) has the added-line repair been sent (`door_edit_propagation`)?
+        reviewed: List[Any] = []    # (2026-12-31) [the reviewed answer, its faults, the reply check made beside it]
 
         # ⭐⭐ (2026-12-21) the member's earlier words: a number they named for a level lives there on a follow-up
         asked_before = [t["text"] for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "member"
@@ -2782,11 +2824,25 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # one reply-only call while the turn has room; no answer leaves the reply as written. DOOR_REPLY_CHECK=off
             elif reply and source and not held:
                 flagged = wording_only[1] if wording_only and wording_only[0] is answer else None
-                got = script_reply.checked_reply(message, source, reply, "js", prior_code=(prior or {}).get("source"),
-                                                 notes=door_reply_wording.notes_block(flagged) if flagged else "",
-                                                 last_call_s=extra_state["last_call_s"], user_id=user_id,
-                                                 market_date=market_date, cap_usd=cap_usd, calls=calls,
-                                                 trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
+                untrue = door_review.of_reply(reviewed[1]) if reviewed and reviewed[0] is answer else []
+                # (2026-12-31) the same check was made WHILE the review ran (`door_review.Beside`): its answer is used when
+                # these are the words it read and the review doubts none of them
+                beside = reviewed[2] if reviewed else None
+                if beside is not None and reviewed[0] is answer and not untrue:
+                    got = beside.take(calls, trace["js"])
+                else:
+                    if beside is not None:
+                        spent = beside.settle(calls)
+                        extra_state["cost"] += spent["usd"]
+                        extra_state["tokens"]["input"] += spent["input"]
+                        extra_state["tokens"]["output"] += spent["output"]
+                    got = script_reply.checked_reply(message, source, reply, "js", prior_code=(prior or {}).get("source"),
+                                                     notes="\n\n".join(x for x in (
+                                                         door_reply_wording.notes_block(flagged) if flagged else "",
+                                                         door_review.reply_notes(untrue)) if x),
+                                                     last_call_s=extra_state["last_call_s"], user_id=user_id,
+                                                     market_date=market_date, cap_usd=cap_usd, calls=calls,
+                                                     trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
                 extra_state["cost"] += got["usd"]
                 extra_state["tokens"]["input"] += got["input"]
                 extra_state["tokens"]["output"] += got["output"]
@@ -2965,7 +3021,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
         shape_repaired = False                      # (2026-12-13, rank 8) has a shape failure had its repair?
         shape_extra = 0                             # the one call past `MAX_CALLS` a late shape failure may get
-        while extra_state["attempts"] < MAX_CALLS + shape_extra:
+        review_extra = 0                            # (2026-12-31) ...and the one a reviewed build's repair may get
+        while extra_state["attempts"] < MAX_CALLS + max(shape_extra, review_extra):
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
             if not cost_guard.may_member_spend(market_date):
@@ -3022,6 +3079,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 answer = _scs.salvaged_answer(msg, "source")   # (diag 262168a) the text's own answer, before a re-ask
                 if answer is not None:
                     trace["js"]["salvaged"] = True
+            if offered and isinstance(answer, dict):   # (2027-01-01) a change of the program on screen, or one of its own?
+                is_new, answer = door_maybe_edit.decided(answer)     # (a repair's answer may say the mark again)
+                if maybe and not is_new:
+                    prior = maybe
+                    trace["js"]["edit"] = trace["js"]["maybe_edit"] = trace["could_be_new"] = True
+                    trace.pop("carried_new", None)
+                maybe = None
             reply = answer.get("reply") if isinstance(answer, dict) else None
             reply = reply_voice.fit(reply.strip(), REPLY_MAX_CHARS) if isinstance(reply, str) else ""   # never mid-word
             if isinstance(answer, dict) and answer.get("disposition") == "clarify":
@@ -3169,6 +3233,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if problem is None and prior is None and not declined:
                     from api.services import door_legend_reading as _legend
                     read = _legend.mend(source, message)
+                    if read and program_check(read)[0] is None:
+                        trace["js"][_legend.FLAG] = True
+                        source = answer["source"] = read
+                # (2027-01-01, stats_table-011) a value its reply says the legend shows is declared there, on any turn
+                if problem is None and not declined:
+                    from api.services import door_legend_reading as _legend
+                    read = _legend.claimed(source, reply)
                     if read and program_check(read)[0] is None:
                         trace["js"][_legend.FLAG] = True
                         source = answer["source"] = read
@@ -3521,6 +3592,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         verified(fallback[2]).findings, verdict.findings)):
                     trace["js"]["verify_repair_worse"] = list(door_repair_choice.codes_said(verdict.findings))
                     return ship(*fallback)
+                # (2026-12-31) the repair a review started, over a build the self-check had nothing against
+                if (reviewed and trace["js"].get(door_review.REPAIRED) and fallback is not None
+                        and fallback[0] is reviewed[0] and door_review.repair_broke(verified(fallback[2]), verdict)):
+                    trace["js"][door_review.WORSE] = True
+                    return ship(*fallback)
                 # ⭐⭐ (2026-12-24, `door_threw`) a repair that stops with an error never ships over a draft that ran
                 if fallback is not None and door_threw.keeps_draft(verified(fallback[2]), verdict):
                     trace["js"]["threw_kept_draft"] = True
@@ -3542,6 +3618,35 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         if line:
                             trace["js"][door_repair_keeps.LOSS_SAID] = True
                             reply = f"{reply} {line}".strip() if isinstance(reply, str) else line
+                # ⭐⭐ (2026-12-31) THE REVIEW (`door_review`, DOOR_REVIEW): a model that did not write this program reads it
+                # and its values on the chart's bars against the member's words, once a turn. A fault of the build it is
+                # sure of gets ONE repair, past `MAX_CALLS` when the turn has room; this program is the fallback, held to
+                # the same rules as any repair above. A fault of the words goes to the reply check (`ship`)
+                if not reviewed and door_review.mode() != "off" and not picture:
+                    door_turn_events.stage(door_turn_events.TESTING)
+                    # the reply check runs beside it, unless it must wait for a doubted sentence
+                    beside = None
+                    if reply and not (wording_only and wording_only[0] is answer):
+                        beside = door_review.Beside(lambda own_calls, own_trace, _s=source, _r=reply: script_reply.checked_reply(
+                            message, _s, _r, "js", prior_code=(prior or {}).get("source"),
+                            last_call_s=extra_state["last_call_s"], user_id=user_id, market_date=market_date,
+                            cap_usd=cap_usd, calls=own_calls, trace=own_trace, cap_chars=REPLY_MAX_CHARS))
+                    read = door_review.review(message, source, reply, verdict, turns=turns, chart=chart,
+                                              prior_source=(prior or {}).get("source"), user_id=user_id,
+                                              market_date=market_date, cap_usd=cap_usd, calls=calls, trace=trace["js"])
+                    extra_state["cost"] += read["usd"]
+                    extra_state["tokens"]["input"] += read["input"]
+                    extra_state["tokens"]["output"] += read["output"]
+                    acts = door_review.mode() == "on"
+                    reviewed[:] = [answer, read["faults"] if acts else [], beside]
+                    wrong = door_review.of_build(read["faults"]) if acts else []
+                    if wrong and dconv.another_call_fits("js_repair"):
+                        verify_repaired = True
+                        review_extra = max(0, extra_state["attempts"] + 1 - MAX_CALLS)
+                        fallback = (answer, reply, source)
+                        trace["js"][door_review.REPAIRED] = True
+                        messages = _with_repair(messages, tool_use_id, answer, door_review.repair_note(wrong))
+                        continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             door_repair_log.came_back("js", answer, problem, TOOL["input_schema"])

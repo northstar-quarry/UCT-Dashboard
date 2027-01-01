@@ -15,6 +15,22 @@ import sqlite3
 
 from api.services.auth_db import get_connection
 
+#: `source` of a trade that a broker sent: still that broker's, or moved to another account since (accounts.move_all_to), and then nobody's but
+#: the member's. Either way it has the name that the broker gave it.
+FROM_A_BROKER = ("broker", "moved")
+
+#: Between what was written while a trade ran and what was written as it closed.
+CLOSING_WORDS = "\n\n---\nClose: "
+
+
+def with_closing_words(notes: str | None, closing) -> str | None:
+    """The note of a trade that closes, an option's (options.close_strategy) or that of shares (trades.close_position): what was there, then the
+    words it was closed with. It stands here because the price server runs trades.py, and options.py is not among its files (railway.bars.json)."""
+    words = closing.strip() if isinstance(closing, str) else ""
+    if not words:
+        return notes
+    return f"{notes}{CLOSING_WORDS}{words}" if notes else f"Close: {words}"
+
 
 def trade_ref_for_row(row) -> str:
     # sqlite3.Row raises IndexError (not KeyError) on a missing key, so guard
@@ -23,23 +39,40 @@ def trade_ref_for_row(row) -> str:
     keys = row.keys()
     ext = row["external_id"] if "external_id" in keys else None
     source = row["source"] if "source" in keys else None
-    if source == "broker" and ext:
+    if source in FROM_A_BROKER and ext:
         return f"ext:{ext}"
     return f"id:{row['id']}"
 
 
+def called_now(user_id: str, former_ref: str, conn: sqlite3.Connection) -> str | None:
+    """The lasting name of a trade that went by this one before (`rename`), or None."""
+    row = conn.execute("SELECT trade_ref FROM j2_trade_former_refs WHERE user_id = ? AND former_ref = ?", (user_id, former_ref)).fetchone()
+    return row["trade_ref"] if row else None
+
+
+def _find(user_id: str, ref: str, table: str, conn: sqlite3.Connection):
+    """The row of `table` that a name means, or meant before the trade got another one."""
+    def row(name: str):
+        kind, _, value = name.partition(":")
+        column = {"ext": "external_id", "id": "id"}.get(kind)
+        return conn.execute(f"SELECT * FROM {table} WHERE user_id = ? AND {column} = ?", (user_id, value)).fetchone() if column else None
+
+    found = row(ref)
+    if found is None and (now := called_now(user_id, ref, conn)):
+        found = row(now)
+    return found
+
+
 def resolve_trade_by_ref(user_id: str, ref: str, conn: sqlite3.Connection):
-    if ref.startswith("ext:"):
-        return conn.execute(
-            "SELECT * FROM j2_trades WHERE user_id = ? AND external_id = ?",
-            (user_id, ref[4:]),
-        ).fetchone()
-    if ref.startswith("id:"):
-        return conn.execute(
-            "SELECT * FROM j2_trades WHERE user_id = ? AND id = ?",
-            (user_id, ref[3:]),
-        ).fetchone()
-    return None
+    return _find(user_id, ref, "j2_trades", conn)
+
+
+def filed_under(user_id: str, ref: str, conn: sqlite3.Connection) -> str:
+    """The name to file something under beside a trade that was read as `ref` a moment ago. Ask with the write lock in hand, in the transaction
+    that writes it: the night's record may be giving the trade another name just now. (Until 2026-12-30 a screenshot saved in that second was
+    filed under one that no trade has any more, and never seen again.)"""
+    row = resolve_trade_by_ref(user_id, ref, conn)
+    return trade_ref_for_row(row) if row is not None else called_now(user_id, ref, conn) or ref
 
 
 def ref_is_live(user_id: str, ref: str, conn: sqlite3.Connection) -> bool:
@@ -65,22 +98,85 @@ def orphaned_refs(user_id: str, refs: list[str], conn: sqlite3.Connection) -> li
     return [r for r in refs if not ref_is_live(user_id, r, conn)]
 
 
+#: for a WHERE over `j2_trade_reviews r`: the trade it is about is still there. One that was deleted has no name and no page
+REVIEWED_TRADE_IS_THERE = """(EXISTS (SELECT 1 FROM j2_trades t WHERE t.id = r.trade_id AND t.user_id = r.user_id)
+    OR EXISTS (SELECT 1 FROM j2_option_strategies o WHERE o.id = r.trade_id AND o.user_id = r.user_id))"""
+
+#: what is kept beside a trade, filed under its lasting name
+_KEPT_BESIDE = ("j2_trade_attachments", "j2_trade_plan_links", "j2_trade_plan_misses", "j2_trade_adherence", "j2_trade_excursions")
+#: what `rename` has to know: (table, column, which of the two names)
+_ASKED = (*((table, "trade_ref", "was") for table in _KEPT_BESIDE), ("j2_trade_former_refs", "trade_ref", "was"), ("j2_trade_former_refs", "former_ref", "now"))
+
+
+def rename(user_id: str, was: str, now: str, conn: sqlite3.Connection) -> bool:
+    """The trade goes on under another name: the broker's final record took the place of the day's fill, or one of two rows of the same
+    trade was kept. What was kept beside it moves along (what the new name has of its own stays), and the old name, which a note or a
+    review may hold, finds the trade from now on.
+
+    Until 2026-12-30 a screenshot, the plan and the ticked rules of a broker's share trade were gone from it the morning after.
+    Commits nothing. True: screenshots moved, so the caller moves their files once it has committed (`trade_attachments.relocate_ref_dir`)."""
+    if was == now:
+        return False
+    # Asked in one go: of the thousands of trades of a broker that is linked again few have anything, and everybody else waits meanwhile
+    has = conn.execute("SELECT " + ", ".join(f"EXISTS (SELECT 1 FROM {table} WHERE user_id = ? AND {column} = ?)" for table, column, _name in _ASKED),
+                       [v for _table, _column, name in _ASKED for v in (user_id, was if name == "was" else now)]).fetchone()
+    *beside, called_so, in_use_again = map(bool, has)
+    for table in (t for t, some in zip(_KEPT_BESIDE, beside) if some):
+        conn.execute(f"UPDATE OR IGNORE {table} SET trade_ref = ? WHERE user_id = ? AND trade_ref = ?", (now, user_id, was))
+        conn.execute(f"DELETE FROM {table} WHERE user_id = ? AND trade_ref = ?", (user_id, was))
+    if in_use_again:
+        conn.execute("DELETE FROM j2_trade_former_refs WHERE user_id = ? AND former_ref = ?", (user_id, now))
+    if called_so:
+        conn.execute("UPDATE j2_trade_former_refs SET trade_ref = ? WHERE user_id = ? AND trade_ref = ?", (now, user_id, was))
+    conn.execute("INSERT OR REPLACE INTO j2_trade_former_refs (user_id, former_ref, trade_ref) VALUES (?, ?, ?)", (user_id, was, now))
+    return beside[_KEPT_BESIDE.index("j2_trade_attachments")]
+
+
+def forget_measured(user_id: str, ref: str, conn: sqlite3.Connection) -> None:
+    """The trade has other prices, hours or another stop now: its best and worst price and what follows from them (exit efficiency, the R
+    really risked) go, and the next run works them out from the new ones (excursion_jobs skips a trade that has some). Until 2026-12-30
+    those of the day's fill stayed for good. Commits nothing."""
+    conn.execute("DELETE FROM j2_trade_excursions WHERE user_id = ? AND trade_ref = ?", (user_id, ref))
+
+
+def forget_matched(user_id: str, ref: str, conn: sqlite3.Connection) -> None:
+    """The trade was bought on another day than it said: a plan that was matched by itself goes by that day, and is looked for again
+    (plan_grading). One that names the trade, or that the member chose, stays. Commits nothing."""
+    conn.execute("DELETE FROM j2_trade_plan_links WHERE user_id = ? AND trade_ref = ? AND match_tier IN ('verdict', 'window')", (user_id, ref))
+    conn.execute("DELETE FROM j2_trade_plan_misses WHERE user_id = ? AND trade_ref = ?", (user_id, ref))
+
+
+def comes_back(user_id: str, row, conn: sqlite3.Connection) -> bool:
+    """Would the next sync bring this trade back, were it deleted? One that a broker sent, while its account is linked to that broker. Not
+    one that was read from the broker's list of holdings: that comes back only while the broker holds it, as an open one."""
+    return row["source"] == "broker" and not str(row["external_id"] or "").startswith("bkoptpos:") and conn.execute(
+        "SELECT 1 FROM j2_broker_accounts WHERE user_id = ? AND j2_account_id = ? AND status != 'disabled' LIMIT 1",
+        (user_id, row["account_id"])).fetchone() is not None
+
+
+def forget(user_id: str, row, conn: sqlite3.Connection) -> list[str]:
+    """The member deleted this trade: what was kept beside it goes with it (its screenshots, the plan it was matched with, the rules
+    ticked for it, its best and worst price). Left behind, the plan of a trade typed in by mistake stayed "acted on" and off the Setups
+    board, and its screenshots asked for another trade for good.
+
+    A trade that `comes_back` keeps all of it, and finds them again. Commits nothing; returns the screenshots' file names, to be removed
+    once the caller has committed (`trade_attachments.remove_files`)."""
+    ref = trade_ref_for_row(row)
+    if ref.startswith("ext:") and comes_back(user_id, row, conn):
+        return []
+    files = [r["filename"] for r in conn.execute(
+        "SELECT filename FROM j2_trade_attachments WHERE user_id = ? AND trade_ref = ?", (user_id, ref)).fetchall()]
+    for table in _KEPT_BESIDE + ("j2_trade_former_refs",):
+        conn.execute(f"DELETE FROM {table} WHERE user_id = ? AND trade_ref = ?", (user_id, ref))
+    return files
+
+
 def resolve_option_strategy_by_ref(user_id: str, ref: str, conn: sqlite3.Connection):
     """The option-strategy twin of `resolve_trade_by_ref` — same id:/ext:
     parsing, same generic identity scheme (an option strategy can carry
     source='broker'+external_id exactly like a trade, so it can resolve via
     EITHER form, not just id:)."""
-    if ref.startswith("ext:"):
-        return conn.execute(
-            "SELECT * FROM j2_option_strategies WHERE user_id = ? AND external_id = ?",
-            (user_id, ref[4:]),
-        ).fetchone()
-    if ref.startswith("id:"):
-        return conn.execute(
-            "SELECT * FROM j2_option_strategies WHERE user_id = ? AND id = ?",
-            (user_id, ref[3:]),
-        ).fetchone()
-    return None
+    return _find(user_id, ref, "j2_option_strategies", conn)
 
 
 def resolve_trade_ref_evidence(

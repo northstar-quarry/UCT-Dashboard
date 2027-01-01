@@ -48,17 +48,17 @@ export default function RiskLeftTodayEmbed({ attrs, height = 360, editable = fal
           {isNum(b.limit) && (
             <LimitBar label={DAILY_LIMIT_LABEL} limit={b.limit} used={b.used} left={b.left} testId="risk-bar" />
           )}
-          <Lines lines={b.lines} />
+          <Lines lines={b.lines} money />
         </section>
       ))}
       {asTable && charted && blocks.map((b, i) => (
         // Table form keeps each account's heading over its own sentences (review M-7).
         <section key={b.accountId || `u-${i}`} className={d.section} data-testid="risk-block">
           {b.name && <h3 className={d.heading}>{b.name}</h3>}
-          <Lines lines={b.lines} />
+          <Lines lines={b.lines} money />
         </section>
       ))}
-      <Lines lines={p.lines} testId="risk-lines" />
+      <Lines lines={p.lines} testId="risk-lines" money />
       {charted && toggle}
     </DedicatedShell>
   )

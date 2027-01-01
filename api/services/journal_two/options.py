@@ -26,8 +26,8 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two.filters import FilterSpec, strategies_where
-from api.services.journal_two.timeutil import compute_trading_day_et
-from api.services.journal_two.trade_refs import trade_ref_for_row
+from api.services.journal_two.timeutil import ET, compute_trading_day_et, is_over
+from api.services.journal_two.trade_refs import comes_back, forget, trade_ref_for_row, with_closing_words
 
 
 # ── Allowed strategy types (matches frontend StrategyTemplates.js keys) ──────
@@ -52,6 +52,26 @@ VALID_STATUSES = {"open", "closed", "expired", "assigned", "rolled"}
 
 class OptionValidationError(ValueError):
     """Raised on malformed strategy / leg payload."""
+
+
+def breakeven_range(conn: sqlite3.Connection, user_id: str, account_id: str) -> dict[str, Any]:
+    """What the member counts as neither a win nor a loss in this account: {enabled, unit, value}, or {}, also when it cannot be read."""
+    row = conn.execute("SELECT breakeven_range FROM j2_accounts WHERE id = ? AND user_id = ?", (account_id, user_id)).fetchone()
+    try:
+        near = json.loads((row["breakeven_range"] if row else None) or "{}")
+    except ValueError:
+        near = None
+    return near if isinstance(near, dict) else {}
+
+
+def result_of(near: dict[str, Any], pnl: float, net_entry: float) -> str:
+    """Win, loss or breakeven when an option trade ends: by the range the member set for breakeven (`near`), as a share trade is graded
+    (calculations.trade_result; a percent is one of what was paid or received). Within a cent it is neither, with a range or without.
+    (Until 2026-12-30 the range was asked of share trades alone, and +$30 was a win beside a share trade's "Within $50".)"""
+    from api.services.journal_two.calculations import trade_result
+    if near.get("enabled") and abs(pnl) > 0.01:
+        return trade_result(pnl, net_entry, 1, near)
+    return "Win" if pnl > 0.01 else "Loss" if pnl < -0.01 else "BE"
 
 
 def _now_iso() -> str:
@@ -180,13 +200,12 @@ def compute_days_to_expiration(
     legs: list[dict[str, Any]],
     as_of: Date | None = None,
 ) -> int | None:
-    """Minimum days across legs (nearest expiry). None if any invalid."""
-    as_of = as_of or Date.today()
+    """Days until the next leg expires, of those that still run; once the last one is over too, how long ago that was (negative). None if
+    any invalid."""
+    as_of = as_of or datetime.now(ET).date()
     try:
-        return min(
-            (Date.fromisoformat(l["expiration"]) - as_of).days
-            for l in legs
-        )
+        days = [(Date.fromisoformat(l["expiration"]) - as_of).days for l in legs]
+        return min((d for d in days if d >= 0), default=max(days, default=None))
     except (ValueError, TypeError, KeyError):
         return None
 
@@ -203,7 +222,7 @@ def classify_debit_credit(net_entry: float) -> str:
 # ── Validation ───────────────────────────────────────────────────────────────
 
 
-def _validate_leg(raw: dict[str, Any], idx: int) -> dict[str, Any]:
+def _validate_leg(raw: dict[str, Any], idx: int, entry_day: str) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise OptionValidationError(f"leg[{idx}] must be an object")
     side = raw.get("side")
@@ -228,11 +247,11 @@ def _validate_leg(raw: dict[str, Any], idx: int) -> dict[str, Any]:
         raise OptionValidationError(
             f"leg[{idx}].expiration must be YYYY-MM-DD"
         )
-    # Reject past expirations at create time. A user opening a strategy
-    # on a leg that expired yesterday is almost certainly a typo.
-    if exp_date < Date.today():
+    # An option that has run out can be written down as well: the open book offers to close it as expired. Only one that was over before it
+    # was opened is a typo. Until 2026-12-31 this was measured against today, and the server's day at that.
+    if exp_date.isoformat() < entry_day:
         raise OptionValidationError(
-            f"leg[{idx}].expiration {expiration} is in the past"
+            f"leg[{idx}].expiration {expiration} is before the entry date"
         )
     qty = raw.get("qty")
     if not isinstance(qty, int) or qty <= 0:
@@ -293,7 +312,8 @@ def _validate_create_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if len(raw_legs) > 8:
         raise OptionValidationError("max 8 legs per strategy")
 
-    legs = [_validate_leg(leg, i) for i, leg in enumerate(raw_legs)]
+    entry_iso = entry_dt.astimezone(timezone.utc).isoformat()
+    legs = [_validate_leg(leg, i, compute_trading_day_et(entry_iso)) for i, leg in enumerate(raw_legs)]
 
     # Single-underlying rule: nothing to check (we store underlying once
     # on the strategy row; legs don't have an underlying column).
@@ -325,7 +345,7 @@ def _validate_create_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "underlying": underlying.strip().upper(),
         "strategy_type": strategy_type,
         "direction": direction,
-        "entry_date": entry_dt.astimezone(timezone.utc).isoformat(),
+        "entry_date": entry_iso,
         "legs": legs,
         "fees": fees,
         "setup": setup,
@@ -340,6 +360,10 @@ def _validate_create_payload(payload: dict[str, Any]) -> dict[str, Any]:
 def _row_to_strategy(row: sqlite3.Row, legs: list[dict[str, Any]]) -> dict[str, Any]:
     keys = row.keys() if hasattr(row, "keys") else []
     bcv = row["broker_current_value"] if "broker_current_value" in keys else None
+    # Of a moved one no broker's list says any more that it has run out, and is worth nothing until its member ends it (option_marks).
+    if bcv is None and "source" in keys and row["source"] == "moved" and row["status"] == "open" and is_over(
+            max((leg["expiration"] for leg in legs), default=None)):
+        bcv = 0.0
     # The broker's PRIOR-session mark. Stored + served as EVIDENCE for the
     # disputed LEAP move (our feed 675->665 vs the broker's 655->665 on
     # 2026-08-29); deliberately NOT consumed by Today — see
@@ -356,6 +380,8 @@ def _row_to_strategy(row: sqlite3.Row, legs: list[dict[str, Any]]) -> dict[str, 
         "netEntry": float(row["net_entry"]),
         "fees": float(row["fees"]),
         "entryDate": row["entry_date"],
+        # What a broker already held when it was connected: the day above is the day of the first sync, not the day it was bought.
+        "entryEstimated": str((row["external_id"] if "external_id" in keys else None) or "").startswith("bkoptpos:"),
         "setup": row["setup"],
         "notes": row["notes"],
         "contextAtEntry": json.loads(row["context_at_entry"]),
@@ -628,35 +654,26 @@ def delete_strategy(
     strategy_id: str,
     conn: sqlite3.Connection | None = None,
 ) -> bool:
-    """Delete only when status='open'. Closed strategies are historical record.
+    """Delete one with its legs and what was kept beside it. One that has ended and would come back with the next sync stays
+    (`trade_refs.comes_back`). (Until 2026-12-30 nothing that had ended could be deleted: a trade typed in wrongly, or typed in and
+    imported as well, stayed in every number.)
 
-    Atomic: conditional DELETE on status='open' prevents the read-then-delete
-    race where a concurrent close would otherwise let us delete closed rows.
+    Atomic: the condition stands in the DELETE as well, so a sync or a close between the read and the write can't slip through.
     """
     owned = conn is None
     conn = conn or get_connection()
     try:
-        # First check existence + status — we want to distinguish
-        # "not found" (404) from "exists but closed" (400).
-        row = conn.execute(
-            "SELECT status FROM j2_option_strategies "
-            "WHERE id = ? AND user_id = ?",
-            (strategy_id, user_id),
-        ).fetchone()
+        # "Not found" (404) is told apart from "stays" (400).
+        row = conn.execute("SELECT id, external_id, status, source, account_id FROM j2_option_strategies WHERE id = ? AND user_id = ?",
+                           (strategy_id, user_id)).fetchone()
         if row is None:
             return False
-        if row["status"] != "open":
-            raise OptionValidationError(
-                "can only delete open strategies; closed ones are historical"
-            )
-        # Conditional delete re-checks status at write time; if a concurrent
-        # close flipped it to 'closed' between our read and this write,
-        # rowcount will be 0 and we return False.
-        cur = conn.execute(
-            "DELETE FROM j2_option_strategies "
-            "WHERE id = ? AND user_id = ? AND status = 'open'",
-            (strategy_id, user_id),
-        )
+        back = comes_back(user_id, row, conn)
+        if row["status"] != "open" and back:
+            raise OptionValidationError("This trade came from your broker: deleted here, it would come back with the next sync.")
+        cur = conn.execute("DELETE FROM j2_option_strategies WHERE id = ? AND user_id = ? AND (status = 'open' OR NOT ?)", (strategy_id, user_id, back))
+        if cur.rowcount:
+            forget(user_id, row, conn)      # no page adds a screenshot to an option trade, so there are no files to remove
         conn.commit()
         return cur.rowcount > 0
     finally:
@@ -694,6 +711,42 @@ def exit_is_date_only(row) -> bool:
     from api.services.journal_two.calendar import ET as _ET
     local = dt.astimezone(_ET)
     return local.microsecond == 0 and local.strftime("%H:%M:%S") == DATE_ONLY_CLOSE_ET
+
+
+def write_end(conn: sqlite3.Connection, strategy_row, legs: list, exits: list[float], *, status: str, closed_at: str, exit_fees: float) -> None:
+    """How an open trade ended, as the member says it, and what it made. `exits`: the exit price of each of `legs`. Commits nothing."""
+    legs_calc = [
+        {
+            "side": l["side"],
+            "contract_type": l["contract_type"],
+            "strike": l["strike"],              # the max_risk of spreads and condors reads the strikes and the last days
+            "expiration": l["expiration"],
+            "qty": l["qty"],
+            "entry_price": l["entry_price"],
+            "exit_price": exit_price,
+        }
+        for l, exit_price in zip(legs, exits)
+    ]
+    net_entry = float(strategy_row["net_entry"])
+    net_exit = compute_net_exit(legs_calc)
+    pnl = compute_pnl(net_entry, net_exit, float(strategy_row["fees"]), exit_fees)
+    pnl_pct = pnl / abs(net_entry) if abs(net_entry) > 1e-9 else 0.0
+    max_risk = compute_max_risk(strategy_row["strategy_type"], legs_calc, net_entry)
+    r_multiple = pnl / max_risk if max_risk is not None and max_risk > 0 else None
+    result = result_of(breakeven_range(conn, strategy_row["user_id"], strategy_row["account_id"]), pnl, net_entry)
+    conn.executemany("UPDATE j2_option_legs SET exit_price = ? WHERE id = ?", [(price, l["id"]) for l, price in zip(legs, exits)])
+    conn.execute(
+        "UPDATE j2_option_strategies SET status = ?, closed_at = ?, net_exit = ?, exit_fees = ?, pnl_dollar = ?, pnl_percent = ?, r_multiple = ?, "
+        "result = ?, updated_at = ?, trading_day_et = ?, ended_by_member = 1 WHERE id = ?",
+        (status, closed_at, net_exit, exit_fees, pnl, pnl_pct, r_multiple, result, _now_iso(), compute_trading_day_et(closed_at), strategy_row["id"]))
+
+
+def write_open(conn: sqlite3.Connection, strategy_id: str) -> None:
+    """The trade is open after all: what `write_end` wrote goes. Commits nothing."""
+    conn.execute("UPDATE j2_option_legs SET exit_price = NULL WHERE strategy_id = ?", (strategy_id,))
+    conn.execute(
+        "UPDATE j2_option_strategies SET status = 'open', closed_at = NULL, net_exit = NULL, exit_fees = 0, pnl_dollar = NULL, pnl_percent = NULL, "
+        "r_multiple = NULL, result = NULL, trading_day_et = NULL, ended_by_member = NULL, updated_at = ? WHERE id = ?", (_now_iso(), strategy_id))
 
 
 def close_strategy(
@@ -750,7 +803,10 @@ def close_strategy(
 
     owned = conn is None
     conn = conn or get_connection()
+    ours = not conn.in_transaction
     try:
+        if ours:      # locked before it reads: see trades.update_trade
+            conn.execute("BEGIN IMMEDIATE")
         strategy_row = conn.execute(
             "SELECT * FROM j2_option_strategies WHERE id = ? AND user_id = ?",
             (strategy_id, user_id),
@@ -759,6 +815,12 @@ def close_strategy(
             return None
         if strategy_row["status"] != "open":
             raise OptionValidationError("strategy is not open")
+        # As for shares (trades.close_position), but not for one that ran out: a broker that dates by settlement books a purchase of the last
+        # day after it. Until 2026-12-31 a slip of the year put an option's result into a month before it was bought.
+        from api.services.journal_two.option_trades import opened
+        bought, sold = compute_trading_day_et(opened(strategy_row)), compute_trading_day_et(exit_dt.astimezone(timezone.utc).isoformat())
+        if status != "expired" and bought and sold and sold < bought:
+            raise OptionValidationError("exitDate cannot be before entryDate")
 
         legs = conn.execute(
             "SELECT * FROM j2_option_legs WHERE strategy_id = ? "
@@ -787,91 +849,16 @@ def close_strategy(
                 )
             leg_updates.append((float(raw), leg["id"]))
 
-        # Compute aggregates
-        legs_w_exit = [
-            {**_row_to_leg(leg), "exit_price": ex}
-            for leg, (ex, _) in zip(legs, leg_updates)
-        ]
-        # _row_to_leg uses camelCase; normalize for compute functions.
-        # Include strike + contract_type + expiration because max_risk
-        # formulas for spreads/condors read them.
-        legs_calc = [
-            {
-                "side": l["side"],
-                "contract_type": l["contractType"],
-                "strike": l["strike"],
-                "expiration": l["expiration"],
-                "qty": l["qty"],
-                "entry_price": l["entryPrice"],
-                "exit_price": l["exit_price"],
-            }
-            for l in legs_w_exit
-        ]
-        net_entry = float(strategy_row["net_entry"])
-        net_exit = compute_net_exit(legs_calc)
-        fees = float(strategy_row["fees"])
-        pnl = compute_pnl(net_entry, net_exit, fees, exit_fees)
-
-        # P&L percent vs. net_entry (absolute) as risk denom — fallback to 1 for divide-safety
-        pnl_pct = pnl / abs(net_entry) if abs(net_entry) > 1e-9 else 0.0
-
-        # R-multiple vs max_risk
-        max_risk = compute_max_risk(
-            strategy_row["strategy_type"], legs_calc, net_entry,
-        )
-        if max_risk is not None and max_risk > 0:
-            r_multiple = pnl / max_risk
-        else:
-            r_multiple = None
-
-        # Result classification — Win if net positive pnl; Loss if negative; BE if ≈0
-        if pnl > 0.01:
-            result = "Win"
-        elif pnl < -0.01:
-            result = "Loss"
-        else:
-            result = "BE"
-
-        # Merge notes if provided
-        existing_notes = strategy_row["notes"] or ""
-        new_notes = existing_notes
-        if isinstance(notes_append, str) and notes_append.strip():
-            sep = "\n\n---\n" if existing_notes else ""
-            new_notes = f"{existing_notes}{sep}Close: {notes_append.strip()}"
-
-        conn.execute("BEGIN")
-        try:
-            for exit_price, leg_id in leg_updates:
-                conn.execute(
-                    "UPDATE j2_option_legs SET exit_price = ? WHERE id = ?",
-                    (exit_price, leg_id),
-                )
-            now = _now_iso()
-            closed_at_iso = exit_dt.astimezone(timezone.utc).isoformat()
-            conn.execute(
-                """
-                UPDATE j2_option_strategies
-                   SET status = ?, closed_at = ?, net_exit = ?,
-                       exit_fees = ?, pnl_dollar = ?, pnl_percent = ?,
-                       r_multiple = ?, result = ?, notes = ?,
-                       updated_at = ?, trading_day_et = ?
-                 WHERE id = ? AND user_id = ?
-                """,
-                (
-                    status, closed_at_iso,
-                    net_exit, exit_fees, pnl, pnl_pct,
-                    r_multiple, result, new_notes, now,
-                    compute_trading_day_et(closed_at_iso),
-                    strategy_id, user_id,
-                ),
-            )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+        new_notes = with_closing_words(strategy_row["notes"] or "", notes_append)
+        write_end(conn, strategy_row, legs, [exit_price for exit_price, _leg_id in leg_updates], status=status,
+                  closed_at=exit_dt.astimezone(timezone.utc).isoformat(), exit_fees=exit_fees)
+        conn.execute("UPDATE j2_option_strategies SET notes = ? WHERE id = ?", (new_notes, strategy_id))
+        conn.commit()
 
         return get_strategy(user_id, strategy_id, conn=conn)
     finally:
+        if ours and conn.in_transaction:      # refused, or not there: nothing was written
+            conn.rollback()
         if owned:
             conn.close()
 
@@ -906,6 +893,10 @@ def mark_expired(
             # Pass just the date string; close_strategy anchors at ET noon
             # so calendar bucketing lands on the correct day.
             exit_date = max(r["expiration"] for r in legs_rows)
+            if exit_date > compute_trading_day_et(_now_iso()):
+                # A calendar whose near leg has run out: closed at zero, the far one was counted as lost on a day that had not come
+                # (offered on the page until 2026-12-30).
+                raise OptionValidationError(f"one of its options still runs, until {exit_date}")
 
         return close_strategy(
             user_id,

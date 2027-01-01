@@ -24,6 +24,9 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from api.services.journal_two.timeutil import ET
+from api.services.journal_two.trade_refs import REVIEWED_TRADE_IS_THERE
+
 _log = logging.getLogger(__name__)
 
 
@@ -132,29 +135,24 @@ def _record_send(conn, *, user_id: str, account_id: str, week_start: str, ok: bo
 # ── Week computation ─────────────────────────────────────────────────────────
 
 def previous_week_monday_iso(today: date | None = None) -> str:
-    """Monday (ISO) of the just-finished trading week, given today.
+    """Monday (ISO) of the last trading week that is over, given a day that is over (`today`; without it the last one in New York, which
+    ends at 4 PM). A week is over with its Friday.
 
-    Sunday's job emails the Monday-Friday week that just closed, so the
-    Monday is `today - 6 days` when today is Sunday."""
-    d = today or date.today()
-    # Monday=0 ... Sunday=6
-    days_since_monday = d.weekday()
-    # If we're on Sunday (6), the just-finished week's Monday is 6 days back.
-    # If we run on Monday morning we still want the week that just ended
-    # (last Monday → 7 days back).
-    if days_since_monday == 0:  # Monday — want last week
-        monday = d - timedelta(days=7)
-    else:
-        monday = d - timedelta(days=days_since_monday)
-    return monday.isoformat()
+    A week's review is written once and stays. Until 2026-12-30 Tuesday to Thursday gave the running week: a recap asked for on a
+    Wednesday was written from three days, and the week never got another."""
+    d = today or (datetime.now(ET) - timedelta(hours=16)).date()
+    monday = d - timedelta(days=d.weekday())
+    return (monday if d.weekday() >= 4 else monday - timedelta(days=7)).isoformat()
 
 
 def _format_week_range(monday_iso: str) -> str:
     monday = date.fromisoformat(monday_iso)
     friday = monday + timedelta(days=4)
     if monday.month == friday.month:
-        return f"{monday.strftime('%b')} {monday.day}–{friday.day}, {monday.year}"
-    return f"{monday.strftime('%b %d')} – {friday.strftime('%b %d')}, {monday.year}"
+        return f"{monday:%b} {monday.day}–{friday.day}, {monday.year}"
+    # over New Year both years, as on the calendar page: "Dec 28 – Jan 01, 2026" stood over that week (until 2026-12-30)
+    first = f"{monday:%b} {monday.day}" + (f", {monday.year}" if monday.year != friday.year else "")
+    return f"{first} – {friday:%b} {friday.day}, {friday.year}"
 
 
 # ── Stat strip ───────────────────────────────────────────────────────────────
@@ -171,32 +169,40 @@ def _fetch_week_stats(conn, *, user_id: str, account_id: str, week_start: str) -
         "trade_count": 0,
         "win_rate": None,
         "avg_r": None,
+        "r_count": 0,
         "post_mortems": 0,
         "interventions": 0,
     }
+    from api.services.journal_two import coach_data_assembler
     try:
-        from api.services.journal_two import coach_data_assembler
         data = coach_data_assembler.assemble_week(
             user_id=user_id, account_id=account_id,
             week_start=week_start, conn=conn,
         )
-        agg = data.get("aggregates") or {}
+        # the week's figures stand under "week"; read beside it, every e-mail said "0 trades" (until 2026-12-30)
+        agg = (data.get("week") or {}).get("aggregates") or {}
         out["trade_count"] = int(agg.get("trade_count") or 0)
         wr = agg.get("win_rate")
         out["win_rate"] = round(wr * 100, 1) if wr is not None else None
         avg_r = agg.get("avg_r")
         out["avg_r"] = round(avg_r, 2) if avg_r is not None else None
+        out["r_count"] = int(agg.get("r_count") or 0)
     except Exception as e:  # noqa: BLE001
         _log.warning("[compass_email_digest] aggregate fetch failed: %s", e)
 
     week_end = (date.fromisoformat(week_start) + timedelta(days=6)).isoformat()
+    # The e-mail of all accounts together counts what was written and warned in each of them (and the warnings about all of them, which are
+    # filed under its own name). It asked for its own name alone, and always said 0.
+    ids = coach_data_assembler.filed_under(conn, user_id, account_id)
+    mine, among = [user_id, *ids], f"user_id = ? AND account_id IN ({','.join('?' * len(ids))})"
     try:
         row = conn.execute(
-            """SELECT COUNT(*) AS n FROM j2_trade_reviews
-                WHERE user_id = ? AND account_id = ?
+            f"""SELECT COUNT(*) AS n FROM j2_trade_reviews r
+                WHERE {among}
                   AND forgotten = 0
-                  AND DATE(created_at) BETWEEN ? AND ?""",
-            (user_id, account_id, week_start, week_end),
+                  AND DATE(created_at) BETWEEN ? AND ?
+                  AND {REVIEWED_TRADE_IS_THERE}""",
+            (*mine, week_start, week_end),
         ).fetchone()
         if row:
             out["post_mortems"] = int(row["n"] or 0)
@@ -204,12 +210,10 @@ def _fetch_week_stats(conn, *, user_id: str, account_id: str, week_start: str) -
         pass
 
     try:
-        row = conn.execute(
-            """SELECT COUNT(*) AS n FROM j2_interventions
-                WHERE user_id = ? AND account_id = ?
-                  AND DATE(created_at) BETWEEN ? AND ?""",
-            (user_id, account_id, week_start, week_end),
-        ).fetchone()
+        # `fired_at`: asked for "created_at", which this table does not have, every e-mail said "0 Interventions" (2026-12-30)
+        first, last = coach_data_assembler._et_bounds(week_start, 7)
+        row = conn.execute(f"SELECT COUNT(*) AS n FROM j2_interventions WHERE {among} AND fired_at >= ? AND fired_at < ?",
+                           (*mine, first.isoformat(), last.isoformat())).fetchone()
         if row:
             out["interventions"] = int(row["n"] or 0)
     except Exception:
@@ -236,10 +240,14 @@ def _stat_strip_html(stats: dict[str, Any]) -> str:
     avg_r_str = f"{avg_r:+.2f}R" if avg_r is not None else "—"
     avg_r_color = "#4ade80" if (avg_r is not None and avg_r > 0) else "#f87171" if avg_r is not None else "#6b6a60"
 
+    # an option trade that a broker imported has no R: say over how many the average is
+    n, over = stats.get("trade_count") or 0, stats.get("r_count") or 0
+    avg_r_label = f"Average R ({over} of {n} trades)" if 0 < over < n else "Average R"
+
     cells = [
         _stat_cell("Trades", str(stats.get("trade_count") or 0), "#e8e0d0"),
         _stat_cell("Win Rate", win_str, win_color),
-        _stat_cell("Average R", avg_r_str, avg_r_color),
+        _stat_cell(avg_r_label, avg_r_str, avg_r_color),
         _stat_cell("Post-Mortems", str(stats.get("post_mortems") or 0), "#c9a84c"),
         _stat_cell("Interventions", str(stats.get("interventions") or 0), "#c9a84c"),
     ]
@@ -276,8 +284,9 @@ def compose_digest_html(
     this_weeks_focus: str | None,
     stats: dict[str, Any],
     base_url: str = _BASE_URL,
+    note: str = "",
 ) -> str:
-    """Build the full digest email body (already wrapped via _wrap_html)."""
+    """Build the full digest email body (already wrapped via _wrap_html). `note`: a line under the figures."""
     from api.services.email_service import _wrap_html, _button_html
 
     week_range = _format_week_range(week_start)
@@ -293,6 +302,7 @@ def compose_digest_html(
         f'<p style="font-size:13px;color:#a8a290;margin:0 0 4px;">Hi {display_name},</p>'
         f'<p style="font-size:13px;color:#a8a290;margin:0 0 8px;">Here\'s your weekly review.</p>'
         f"{_stat_strip_html(stats)}"
+        + (f'<p style="font-size:12px;color:#a8a290;margin:0 0 8px;">{note}</p>' if note else "") +
         f"{_focus_pullout_html(this_weeks_focus)}"
         '<div style="border-top:1px solid #2a2b28;margin:20px 0 12px;"></div>'
         f"{_md_to_html(review_body)}"
@@ -366,9 +376,13 @@ def send_digest_for_account(
                 metadata = json.loads(metadata)
             except Exception:
                 metadata = {}
-        focus = metadata.get("this_weeks_focus") if isinstance(metadata, dict) else None
+        metadata = metadata if isinstance(metadata, dict) else {}
+        focus = metadata.get("this_weeks_focus")
 
         stats = _fetch_week_stats(_conn, user_id=user_id, account_id=account_id, week_start=ws)
+        from api.services.journal_two.coach_data_assembler import counted_shares_only
+        note = ("The review below was written when only share trades were counted. Its own figures leave out this week's option trades."
+                if body.strip() and counted_shares_only(_conn, user_id)({"account_id": account_id}, {**metadata, "week_start": ws}) else "")
 
         # Skip dead weeks (no trades + no interventions + no post-mortems)
         if (stats["trade_count"] == 0 and stats["post_mortems"] == 0
@@ -386,6 +400,7 @@ def send_digest_for_account(
             review_body=body,
             this_weeks_focus=focus,
             stats=stats,
+            note=note,
         )
         subject = f"Your Week with Compass — {_format_week_range(ws)}"
         ok = send_email(user_row["email"], subject, html)
@@ -446,8 +461,12 @@ def run_unified_for_all_users() -> dict[str, int]:
         rows = conn.execute(
             "SELECT DISTINCT user_id FROM j2_accounts WHERE compass_enabled = 1",
         ).fetchall()
+        from api.services import ai_consent as _ai_consent
         for r in rows:
             uid = r["user_id"]
+            if not _ai_consent.has_consent(uid):  # AI consent (App Store 5.1.2(i)): no yes on file -> nothing of theirs goes to a provider.
+                skipped += 1
+                continue
             try:
                 state = unified_coach.get_or_create(conn, uid)
                 if not state["compassEnabled"]:

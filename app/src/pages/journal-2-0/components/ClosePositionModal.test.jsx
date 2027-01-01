@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { applyPrivacy, PRIVACY_MASK } from '../../../lib/privacyMode'
 import ClosePositionModal from './ClosePositionModal'
 
 const YSS = {
@@ -83,7 +84,6 @@ describe('ClosePositionModal', () => {
   })
 
   it('shows preview of P&L and R-multiple', async () => {
-    const user = userEvent.setup()
     render(<ClosePositionModal position={YSS} currentPrice={35.53} onSave={vi.fn()} onClose={vi.fn()} />)
 
     // With defaults (250 shares @ 35.53): P&L = (35.53 - 29.57) * 250 = $1,490
@@ -125,6 +125,77 @@ describe('ClosePositionModal: fees', () => {
     render(<ClosePositionModal position={raised} currentPrice={34.5} onSave={vi.fn()} onClose={vi.fn()} />)
     expect(screen.getByText('+3.0R')).toBeInTheDocument()
     expect(screen.getByTestId('position-facts').textContent).toMatch(/stop \$29\.57$/)
+  })
+})
+
+// The server puts what was written at opening before the words of this form (trades.close_position): the form shows it, so nobody types it again.
+describe('ClosePositionModal: what was written at opening', () => {
+  it('stands over the Notes field to read, and only what is typed now is sent', async () => {
+    const onSave = vi.fn().mockResolvedValue({})
+    render(<ClosePositionModal position={{ ...YSS, notes: 'Breakout over 29.\nVolume was there.' }} currentPrice={35.53} onSave={onSave} onClose={vi.fn()} />)
+    const words = screen.getByRole('region', { name: 'Your notes so far, kept with the trade' })
+    expect(words.textContent).toBe('Breakout over 29.\nVolume was there.')
+    expect(words).toHaveAttribute('tabindex', '0')      // long ones scroll in their own place: the keyboard reaches them
+    const notes = screen.getByLabelText('Notes')
+    expect(words.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(words.closest('input, textarea, label, [contenteditable]')).toBeNull()
+    expect(notes).toHaveValue('')
+    fireEvent.change(notes, { target: { value: ' scale out ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close position' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ notes: 'scale out' })))
+  })
+
+  it.each([[null], [''], ['  ']])('%o takes no room', (notes) => {
+    render(<ClosePositionModal position={{ ...YSS, notes }} currentPrice={35.53} onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.queryByText(/notes so far/)).toBeNull()
+  })
+})
+
+describe('ClosePositionModal: the exit day', () => {
+  // Opened at 8:30 in the evening of the 9th in New York: the stored moment reads the 10th, and the form refused the 9th.
+  it.each([['2026-04-09', true], ['2026-04-08', false]])('%s, for one opened in the evening of April 9', async (day, fits) => {
+    const onSave = vi.fn().mockResolvedValue({})
+    render(<ClosePositionModal position={{ ...YSS, entryDate: '2026-04-10T00:30:00+00:00' }} currentPrice={35.53} onSave={onSave} onClose={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('Exit date *'), { target: { value: day } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close position' }))
+    if (fits) await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ exitDate: day })))
+    else expect(screen.getByRole('alert')).toHaveTextContent('The exit can’t be before the entry.')
+    expect(onSave).toHaveBeenCalledTimes(fits ? 1 : 0)
+  })
+})
+
+describe('ClosePositionModal: while figures are hidden', () => {
+  afterEach(() => { cleanup(); applyPrivacy(document.documentElement, false) })
+  /** What can be read of the window: its words without what the mask covers, and what stands in its fields. */
+  const shown = () => {
+    const words = screen.getByRole('dialog').cloneNode(true)
+    words.querySelectorAll('[data-private]').forEach((el) => el.remove())
+    return words.textContent + [...screen.getByRole('dialog').querySelectorAll('input, textarea')].map((el) => `|${el.value}|${el.placeholder}`).join('')
+  }
+
+  it('the number of shares is given away nowhere, and left alone the form closes all of them', async () => {
+    applyPrivacy(document.documentElement, true)
+    const onSave = vi.fn().mockResolvedValue({})
+    render(<ClosePositionModal position={YSS} currentPrice={35.53} onSave={onSave} onClose={vi.fn()} />)
+    expect(screen.getByLabelText('Shares to close')).toHaveAttribute('placeholder', 'All')
+    expect(shown()).not.toMatch(/250|1,490/)
+    fireEvent.change(screen.getByLabelText('Shares to close'), { target: { value: '300' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close position' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(`You can’t close more than ${PRIVACY_MASK} shares.`)
+    expect(shown()).not.toMatch(/250/)
+    fireEvent.change(screen.getByLabelText('Shares to close'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close position' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ shares: 250 })))
+  })
+
+  it('CONTROL: with figures shown the field holds the number, and cannot stay empty', () => {
+    const onSave = vi.fn()
+    render(<ClosePositionModal position={YSS} currentPrice={35.53} onSave={onSave} onClose={vi.fn()} />)
+    expect(shown()).toMatch(/250/)
+    fireEvent.change(screen.getByLabelText('Shares to close *'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close position' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter how many shares to close.')
+    expect(onSave).not.toHaveBeenCalled()
   })
 })
 

@@ -39,7 +39,7 @@ describe('a window opened from inside a card', () => {
 })
 
 describe('a widget with nothing in it', () => {
-  const EMPTY = 'No closed share trades in this range. Widen the range, or log a trade.'
+  const EMPTY = 'No closed trades in this range. Widen the range, or log a trade.'
   const card = (over = {}) => ({ payload: { view: 'number', sourceKey: 'closed_trades', empty: EMPTY, measures: [], rows: [], scope: {}, ...over } })
   it('says "log a trade" once, and that is the link', () => {
     const { container } = render(<EngineWidget card={card()} />)
@@ -127,7 +127,7 @@ describe('a map of trades (one dot each) on a board', () => {
   const ticks = (c, axis) => [...c.querySelectorAll(`[data-tick="${axis}"]`)].map(t => t.textContent)
   it('has round values up its side and along its foot, not the two odd ends of the data', () => {
     const { container } = render(<ScatterView params={params} width={600} height={300} board />)
-    expect(ticks(container, 'y')).toEqual(['$0', '$1k', '$2k', '$3k', '$4k'])
+    expect(ticks(container, 'y')).toEqual(['$0', '$1K', '$2K', '$3K', '$4K'])
     expect(ticks(container, 'x')).toEqual(['5', '10', '15', '20'])
   })
   it('CONTROL: in a note it is drawn as it was', () => {

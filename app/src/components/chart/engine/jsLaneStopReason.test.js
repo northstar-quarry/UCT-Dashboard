@@ -48,6 +48,29 @@ describe('a JavaScript indicator that drew nothing', () => {
   })
 })
 
+// ⭐⭐ (2026-12-31, relative_strength-027) a program of drawings whose only output is a fixed level holds no column: "Still
+// calculating" stood over it for good
+describe('a program with no column of its own', () => {
+  const LEVEL = { a: { type: 'hline', price: 1, label: 'One' } }
+  const level = (body, pane = 'own', outputs = LEVEL) => definitionFromScript({ source: `indicator({ pane: '${pane}', outputs: { a: { type: 'hline', price: 1 } },\n compute(bar) { ${body} } })`, name: 'Mine' }, { pane, outputs, inputs: {} }, { id: ID })
+  it('⭐⭐ THE CASE: once its run is done nothing says it is still calculating, with drawings and without', () => {
+    expect(onChart(level("if (bar.isLast) bar.label('x', bar.index, 1, 'here'); return { a: null }"))).toBe(null)
+    registry.uninstallUserDefinition(ID); resetScriptColumns(); resetRuntimeErrorNotices()
+    expect(onChart(level('return { a: null }'))).toBe(null)
+  })
+  it('a pane\'s own copy of the record is finished too, and a record nobody finished is not', () => {
+    const d = level('return { a: null }', 'own', { a: LEVEL.a, b: { type: 'hline', price: 2, label: 'Two', pane: 'price' } })
+    expect(registry.installUserDefinitions([d]).errors).toEqual([])
+    const part = registry.getDefinition(`${ID}~price`), cols = registry.computeFor(part, bars, {}, { newestBarIsForming: false })
+    expect(Object.keys(cols)).toEqual([])
+    expect(scriptRunPendingOf(part, cols)).toBe(null)
+    expect(scriptRunPendingOf(part, {})).toMatchObject({ what: 'values' })
+  })
+  it('⛔ one that stops still says why', () => {
+    expect(onChart(level('return { a: nope.x }'))).toMatch(/stopped with an error/)
+  })
+})
+
 describe('each stop, in words', () => {
   const def = docOf('return {}')
   const refused = (guard, message) => withColumnErrors({}, { a: { guard, message } })

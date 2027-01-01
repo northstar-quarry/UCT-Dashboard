@@ -12,6 +12,7 @@
  * write path, nothing for the offline layer to learn.
  */
 
+import { isNotNow } from '../../../lib/aiConsent'
 import { isOfferable } from './kindOfNoteOffer'
 import { asNoteTypeName } from './noteKinds'
 
@@ -61,6 +62,7 @@ export async function requestAutofill(noteId, { signal } = {}) {
   if (!res.ok) {
     const err = new Error(typeof body?.detail === 'string' && body.detail ? body.detail : AUTOFILL_FAILED_SENTENCE)
     err.status = res.status
+    err.notNow = isNotNow(body?.detail)      // asked whether AI may read it, the member said "Not now"
     throw err
   }
   return {

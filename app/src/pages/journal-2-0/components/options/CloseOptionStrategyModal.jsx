@@ -5,9 +5,9 @@
 import { useId, useState } from 'react'
 import { money } from '../../../../lib/journal-2-0'
 import { dateWord } from '../../../../lib/journal-2-0/format'
-import { todayET } from '../../lib/calendar'
+import { todayET, tradeDay } from '../../lib/calendar'
 import { computeMaxRisk, computeNetExit, computePnl, strategyFace } from '../../lib/optionCalcs'
-import { AreaField, CancelButton, ChoiceField, FormRow, FormWindow, MainButton, NumberBox, NumberField, Result, TextField } from '../formParts'
+import { AreaField, CancelButton, ChoiceField, FormRow, FormWindow, MainButton, NotesSoFar, NumberBox, NumberField, Result, TextField } from '../formParts'
 import f from '../formParts.module.css'
 import o from './optionForm.module.css'
 
@@ -41,7 +41,10 @@ export default function CloseOptionStrategyModal({ strategy, defaultFeePerContra
   const problemWith = () => {
     const leg = legs.find((l) => priceOf(l) === '' || !(Number(priceOf(l)) >= 0))
     if (leg) return { field: leg.legIndex, words: priceOf(leg) === '' ? 'Enter the exit price.' : 'A price can’t be below zero.' }
-    return exitDate ? null : { field: 'exitDate', words: 'Enter the exit date.' }
+    if (!exitDate) return { field: 'exitDate', words: 'Enter the exit date.' }
+    // As for shares; not for one that ran out, nor while nobody knows since when it is held (options.close_strategy).
+    if (status !== 'expired' && strategy.entryDate && !strategy.entryEstimated && exitDate < tradeDay(strategy.entryDate)) return { field: 'exitDate', words: 'The exit can’t be before the entry.' }
+    return null
   }
 
   const save = async () => {
@@ -71,7 +74,7 @@ export default function CloseOptionStrategyModal({ strategy, defaultFeePerContra
       foot={<><CancelButton onClick={onClose} disabled={saving} /><MainButton onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Close strategy'}</MainButton></>}
     >
       <p className={f.facts} data-testid="strategy-facts">
-        {strategy.entryDate ? `Opened ${dateWord(strategy.entryDate)} for ` : 'Opened for '}<span data-private>{money(Math.abs(strategy.netEntry))}</span>{way}
+        {strategy.entryDate && !strategy.entryEstimated ? `Opened ${dateWord(strategy.entryDate)} for ` : 'Opened for '}<span data-private>{money(Math.abs(strategy.netEntry))}</span>{way}
       </p>
       <div role="group" aria-label="Legs">
         <div className={o.legs} data-legs="close">
@@ -79,7 +82,7 @@ export default function CloseOptionStrategyModal({ strategy, defaultFeePerContra
           {legs.map((l, i) => (
             <div key={l.id ?? l.legIndex} className={o.leg}>
               <span className={o.kind}>
-                {l.side === 'buy' ? 'Long' : 'Short'} {l.strike} {l.contractType}{l.qty > 1 ? ` ×${l.qty}` : ''} <small>{dateWord(l.expiration)}</small>
+                {l.side === 'buy' ? 'Long' : 'Short'} {l.strike} {l.contractType}{l.qty > 1 && <> ×<span data-private="short">{l.qty}</span></>} <small>{dateWord(l.expiration)}</small>
               </span>
               <span className={o.entry}>{/* privacy: price */ dollars(l.entryPrice)}</span>
               <NumberBox aria-label={`Leg ${i + 1} exit price`} money autoFocus={i === 0} value={priceOf(l)} wrong={wrong?.field === l.legIndex}
@@ -93,6 +96,7 @@ export default function CloseOptionStrategyModal({ strategy, defaultFeePerContra
         <TextField label="Exit date" needed type="date" max={todayET()} value={exitDate} onChange={setExitDate} wrong={wrong?.field === 'exitDate'} />
         <NumberField label="Exit fees" money value={feesNow} onChange={setFees} hint={fees == null && usualFees !== '' && 'From your fee per contract.'} />
       </FormRow>
+      <NotesSoFar>{strategy.notes}</NotesSoFar>
       <AreaField label="Notes" id={notesId} value={notes} onChange={setNotes} />
     </FormWindow>
   )

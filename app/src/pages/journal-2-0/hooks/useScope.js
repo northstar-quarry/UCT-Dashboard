@@ -30,6 +30,7 @@
 import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
+  SCOPE_KEYS,
   scopeFromSearchParams,
   scopeToSearchParams,
   scopeToApiParams,
@@ -38,18 +39,6 @@ import {
 } from '../../../lib/journal-2-0/scope'
 import useJ2SelectedAccount from './useJ2SelectedAccount'
 import { useBoardScope } from '../lib/boardScope'
-
-/** Every canonical scope URL key — the ONLY keys a scope write may touch. */
-const SC_KEYS = [
-  'sc_acct',
-  'sc_from',
-  'sc_to',
-  'sc_sym',
-  'sc_side',
-  'sc_setup',
-  'sc_tag',
-  'sc_v',
-]
 
 /** The `useJ2SelectedAccount` "all accounts" sentinel (localStorage form). */
 const ALL_ACCOUNTS = '_all_'
@@ -65,7 +54,7 @@ function normAccount(id) {
  */
 function writeScope(prev, nextScope) {
   const next = new URLSearchParams(prev)
-  for (const k of SC_KEYS) next.delete(k)
+  for (const k of SCOPE_KEYS) next.delete(k)
   for (const [k, v] of scopeToSearchParams(nextScope).entries()) next.set(k, v)
   return next
 }
@@ -103,6 +92,7 @@ export default function useScope() {
       setSearchParams(
         (prev) => {
           const base = { ...scopeFromSearchParams(prev), acct: liveAcct }
+          if (key === 'symbol') base.exact = false        // what is typed here is the beginning of a symbol
           return writeScope(prev, { ...base, [key]: value })
         },
         { replace: true },
@@ -134,7 +124,7 @@ export default function useScope() {
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev)
-        for (const k of SC_KEYS) next.delete(k)
+        for (const k of SCOPE_KEYS) next.delete(k)
         return next
       },
       { replace: true },

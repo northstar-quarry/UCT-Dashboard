@@ -462,7 +462,7 @@ function _diagSlot(vtf, intraday, sess) {
  *  its commit, of what the first frame is built
  *  from and, when it is not the device copy, which rule refused it (data/deviceStore/diag.js). Read by no
  *  decision; a failure here never costs the switch. */
-function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
+function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null, member = null) {
   if (!DIAG) return
   try {
     const intraday = INTRADAY.has(String(tf))
@@ -524,8 +524,12 @@ function noteDeviceFor(sym, tf, sess, outcome, pre = null, gate, route = null) {
     // shown without a wait; one that waited says it behind its `prep:` (notePrep)
     let vouched = null
     try { vouched = intraday && !left ? storePrefetch.vouchedBy?.(sym, vtf, { ...sess, ending: true }) ?? null : null } catch { vouched = null }
-    const hold = vouched && route !== 'prepare' ? `vouched:${vouched}` : null
-    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold, vouched, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, rt, join })
+    // (2027-01-01) 'listing-day': fewer rows than the view, shown because they begin on the listing day (prefetch.byListingDay)
+    let listed = false
+    try { listed = intraday && !left && storePrefetch.byListingDay?.(sym, vtf, { ...sess, need: routeView(tf, viewNeed(member, tf)).need }) === true } catch { listed = false }
+    const words = [vouched && `vouched:${vouched}`, listed && 'listing-day'].filter(Boolean).join('|')
+    const hold = route !== 'prepare' && words ? words : null
+    const rec = noteDeviceSwitch({ sym, tf: String(tf), bars, at: performance.now(), shown: null, outcome: out, hold, words, vouched, painted: left ? 'none' : v.held, reason: v.reason, why: null, pack: null, queue, pre, gate, lag: null, route, wait, settle, ops, rt, join })
     if (left) return rec
     // `lag` (2026-12-08): the live overlay's age at this commit, wall s since its `through` (diag.js), asked of the leader
     const wall = Date.now()
@@ -603,6 +607,9 @@ function tailAheadFor(sym, tf, sess, guess = false) {
   try { return storePrefetch.tailAhead(sym, base, { showExtended: sess?.showExtended, lane: guess ? 'guess' : 'typed' }) } catch { return undefined }
 }
 
+/** (2026-12-31) The charts go to `sym` (prefetch switchedTo): its live price keeps its place on the stream, other tickers' leave it. */
+const tellSwitch = (sym) => { if (BARSTORE) try { storePrefetch.switchedTo?.(sym) } catch { /* what was asked ahead, nothing else */ } }
+
 /** ⭐ (2026-11-21, the cold switch) Wake `cb` on each change of the entry (sym, tf) shows, instead of polling it
  *  every POLL_MS; null under the legacy source (no store to watch: the caller polls). */
 // ⛔ DEVICE STORE ON ONLY (2026-11-21, to ship in the chart train): with the device store off, every waiter keeps
@@ -634,7 +641,24 @@ const NO_DECISION = () => null
  * @param member       the identity this chart PAINTS under (chart/paintLog PaintMemberContext: the same token its
  *                     host provides to its StockChart), or null. Only the switch-speed instrument reads it.
  */
-export default function useSymbolHandoff(requestedSym, tf, { enabled = true, showExtended, group = null, settle = null, scope = null, member = null } = {}) {
+/**
+ * ⚡ (2026-12-31, GOAL1230H: a ticker typed into a Multi Chart cell was on screen in the 2nd or 3rd frame after Enter, on a linked board
+ * in the 1st, with the same hidden chart drawn) A CHART IN NO GROUP SHOWS ITS HIDDEN LAYER IN THE PRESS. The effect below decides after
+ * React's first render, and its answer is a second one, in a task of its own: the browser paints a frame between them. Here the press
+ * itself asks what decideGroupShow asks of every linked chart (decisionGateFor), and the double buffer swaps its layers by its own
+ * proof (chart/flipReady setFlipSwap) or not at all. True: `sym` is on screen; the host writes it now, and `swapped` (below) takes it
+ * in the render it arrives in. False: nothing was touched, the press is an ordinary one.
+ */
+export function swapInPress(member, sym, tf, showExtended) {
+  const sess = sessOf(showExtended, member, tf)
+  if (decisionGateFor(sym, tf, sess, null, null, viewNeed(member, tf), member) !== null || !flipSwapApply(member, sym)) return false
+  tellSwitch(sym)
+  const r = noteDeviceFor(sym, tf, sess, null, null, null, null, member)
+  if (r) { r.shown = r.at; r.quiet = quietFor(sym, tf) }
+  return true
+}
+
+export default function useSymbolHandoff(requestedSym, tf, { enabled = true, showExtended, group = null, settle = null, scope = null, member = null, swapped = null } = {}) {
   // Seed with the request so a FIRST mount never lags — there is no previous
   // chart to protect, and lagging here would be a blank chart on page load.
   const [displayedSym, setDisplayedSym] = useState(requestedSym)
@@ -680,6 +704,8 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       && memberId in decision.tfs) {
     setDisplayedSym(requestedSym)
   }
+  // ...and a symbol the press itself already put on screen (swapInPress): nothing to prepare or to wait for
+  if (requestedSym && swapped?.current === requestedSym && requestedSym !== displayedSym) setDisplayedSym(requestedSym)
   // the member's view, for canShowNow: written each commit, read by the key handler (never during a render)
   const viewRef = useRef({ tf, showExtended, member })
   // this chart's device read in the key press, LATEST-ONLY (handoffGroups.latestOnly): a held arrow never queues
@@ -715,8 +741,9 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       freshenWould: (sym) => flipFreshenWould(member, sym),
       freshenForSwap: (sym) => flipFreshen(member, sym),
       showDecided: (sym) => {
+        tellSwitch(sym)
         lastOutcomeRef.current = null   // the synchronous warm path, as the effect's same-tick commit records it
-        const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null)
+        const r = noteDeviceFor(sym, viewRef.current.tf, sessOf(viewRef.current.showExtended, member, viewRef.current.tf), null, null, null, null, member)
         if (r) { r.shown = r.at; r.quiet = quietFor(sym, viewRef.current.tf) }   // (shown in the key's own task: its commit is its show)
       },
     }))
@@ -793,6 +820,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
 
     function run() {
       const gen = ++genRef.current
+      tellSwitch(requestedSym)
       // (the hang guard's origin: the oldest request this chart has left unshown, see unshownSinceRef)
       if (unshownSinceRef.current == null) unshownSinceRef.current = Date.now()
       const startedAt = unshownSinceRef.current
@@ -869,7 +897,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         if (noted || shown || genRef.current === gen) return
         noted = true
         const g = gateRef.current
-        notePrep(noteDeviceFor(requestedSym, tf, sess, 'left', pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow))
+        notePrep(noteDeviceFor(requestedSym, tf, sess, 'left', pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow, member))
       }
       // ⭐ (diagnostics, 2026-12-19) EVERY PREPARE NAMES WHY IT WAS ONE (`prep`, prepWhy: read when the route was decided), and a
       // record whose `hold` is otherwise empty carries it there as 'prep:<why>' (the field a sweep's probe already reads); a
@@ -877,7 +905,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
       const notePrep = (r) => {
         if (!r || prepNow == null) return
         r.prep = prepNow
-        if (r.hold == null) r.hold = `prep:${prepNow}${r.vouched ? `|vouched:${r.vouched}` : ''}`
+        if (r.hold == null) r.hold = `prep:${prepNow}${r.words ? `|${r.words}` : ''}`
       }
       // ⛔⛔ (2026-12-10: 1h charts shown as one candle) THE COPY THIS SWITCH DECIDED ON STAYS HELD UNTIL IT IS SHOWN. A chart ready at
       // once waits for its panes' columns and for the rest of its linked group, its rows pinned by nothing: a page over its
@@ -905,7 +933,7 @@ export default function useSymbolHandoff(requestedSym, tf, { enabled = true, sho
         if (noted) return
         noted = true
         const g = gateRef.current
-        rec = noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow) || null
+        rec = noteDeviceFor(requestedSym, tf, sess, lastOutcomeRef.current, pre, scoped ? (g && g.sym === requestedSym ? g.gate : 'unasked') : undefined, routeNow, member) || null
         if (rec && holdNow && (lastOutcomeRef.current === 'hang' || lastOutcomeRef.current === 'chain')) rec.hold = holdNow()
         else if (rec && holdNow && released) rec.hold = `released:${holdNow() ?? 'covered'}`
         if (rec) rec.quiet = quiet ?? quietFor(requestedSym, tf)

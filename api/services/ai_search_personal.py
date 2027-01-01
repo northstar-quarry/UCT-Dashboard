@@ -4,6 +4,8 @@ position-aware answer. Read-only. Every sub-read is best-effort — a failure dr
 that slice, never the answer. Personal data NEVER reaches Perplexity or the log."""
 from __future__ import annotations
 import logging, os, threading, time
+
+from api.services.placeholder_stop import is_placeholder_stop, stop_now
 _log = logging.getLogger(__name__)
 
 _BLOCK_CAP = 3600            # mirror the router's _CTX_BUDGET (2600→3600, 2026-08-28)
@@ -124,9 +126,10 @@ def _fmt_positions(user_id, account_id, query_tickers):
     for p in positions:
         sym = (p.get("symbol") or "").upper()
         if not sym: continue
-        entry = p.get("entryPrice"); shares = p.get("shares"); stop = p.get("stopPrice")
+        entry = p.get("entryPrice"); shares = p.get("shares")
+        stop, moved = stop_now(p.get("stopPrice"), p.get("raiseToBreakeven"), p.get("breakevenStop"))      # where it is today
         side = (p.get("side") or "long").lower()
-        placeholder = (stop is None) or (stop == entry)
+        placeholder = not moved and is_placeholder_stop(stop, entry)      # none, 0 (logged without one) or the broker's
         est = bool(p.get("entryEstimated"))
         parts = [f"{sym} {side}", f"entry ${entry}" + (" (est.)" if est else "")]
         # live P&L: broker mark first, else shared live cache; blank on miss
@@ -156,7 +159,8 @@ def _fmt_heat(user_id, account_id):
     return ("EXPOSURE: " + "; ".join(bits)) if bits else ""
 
 def _fmt_edge(user_id, account_id):
-    # edge_for_setups returns {setup_name: {n, avg_r, total_r, win_rate, verdict, muted, note}}
+    # edge_for_setups returns {setup_name: {n, r_n, avg_r, total_r, win_rate, verdict, muted, note}}; the average is over the r_n trades
+    # that have an R (a broker's option trades have none), so that is the number beside it
     try:
         e = _edge_for(user_id, account_id)
     except Exception:
@@ -166,7 +170,8 @@ def _fmt_edge(user_id, account_id):
     out = []
     for setup, d in list(e.items())[:6]:
         if d.get("avg_r") is not None:
-            out.append(f"{setup} {d['avg_r']:+.2f}R" + (f"/{d.get('n')}t" if d.get("n") else ""))
+            n = d.get("r_n", d.get("n"))
+            out.append(f"{setup} {d['avg_r']:+.2f}R" + (f"/{n}t" if n else ""))
         elif d.get("note"):
             out.append(f"{setup} ({d['note']})")
     return ("YOUR EDGE BY SETUP: " + "; ".join(out)) if out else ""

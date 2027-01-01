@@ -60,6 +60,7 @@ def _offline(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     for k in ("FFSEED_ETH_OLDER", "FFSEED_ETH_OLDER_READ", "FFSEED_ETH_OLDER_REST", "FFSEED_ETH_OLDER_DROP", "FFSEED_SERVED",
               "FFSEED_SERVED_TFS", "FFSEED_SERVED_PACKS", "FFSEED_SERVED_PACE", "FFSEED_SERVED_DOOR", "FFSEED_SERVED_BUDGET_S", "FFSEED_ETH_DEPTH",
+              "FFSEED_SERVED_VENDOR_SLOW_S",
               "FFSEED_ETH_ENABLED", "FFSEED_ETH_EXT", "FFSEED_ETH_1M_PARTS"):
         monkeypatch.setenv(k, "")                       # (so that whatever a test writes there goes with the test)
         monkeypatch.delenv(k)
@@ -238,7 +239,8 @@ def test_P1_the_kept_page_is_the_charts_own_first_answer_through_the_session():
     door = _door(table)                                                 # (the server already holds the two later sessions)
     store = older.Store(older.path_of(PAGE), PAGE, write=True)
     assert _read(store, door, ("AAA",)) is None
-    assert [c[3] for c in door.calls] == [sv.url_for("AAA", tf, eth=True) for tf in TFS], "one read a page, the chart's own"
+    asked = [sv.url_for("AAA", tf, eth=True) for tf in older.READ_FIRST]
+    assert [c[3] for c in door.calls] == asked, "one read a page, the chart's own"
     pages = store.pages("AAA")
     assert set(pages) == set(TFS)
     for tf, p in pages.items():
@@ -780,7 +782,7 @@ def test_F1_a_pass_writes_its_file_whole_and_takes_the_older_one_away(weekend, c
 
 
 def test_F2_a_pass_the_process_did_not_live_through_goes_on_where_it_stopped(weekend, monkeypatch):
-    monkeypatch.setattr(older, "BLOCK_NAMES", 1)
+    monkeypatch.setattr(older, "BLOCK_READS", 3)
     real, n = older.Store.commit, [0]
 
     def dies(self):
@@ -789,7 +791,7 @@ def test_F2_a_pass_the_process_did_not_live_through_goes_on_where_it_stopped(wee
         if n[0] == 2:
             raise KeyboardInterrupt                                     # (nothing of this module catches it)
     monkeypatch.setattr(older.Store, "commit", dies)
-    weekend.say = {("AAA", "5"): {"filling": True}}
+    weekend.say = {("AAA", "60"): {"filling": True}}
     with pytest.raises(KeyboardInterrupt):
         _pass(weekend)
     assert _have() == [f"{FRI}.db.part"] and older.for_build(FRI, 1000, None) is None, "no build sees half a pass"
@@ -797,7 +799,7 @@ def test_F2_a_pass_the_process_did_not_live_through_goes_on_where_it_stopped(wee
     asked = len(weekend.calls)
     out = _pass(weekend)
     assert _have() == [f"{FRI}.db"] and out["kept"] == 14 and out["refused"] == {"filling": 1}
-    assert {c[1] for c in weekend.calls[asked:]} == {"CCC"}, "nothing of the two blocks it had written is asked again"
+    assert {c[2] for c in weekend.calls[asked:]} == set(older.READ_FIRST[2:]), "nothing of its two blocks is asked again"
 
 
 def test_F3_a_pass_that_had_to_stop_leaves_the_older_file_in_use_and_the_next_one_finishes_it(weekend, caplog):
@@ -897,7 +899,7 @@ def test_F8b_nothing_else_drops_a_page(weekend, monkeypatch, caplog):
 
 
 def test_F8c_a_pass_that_died_behind_the_drop_keeps_what_it_has_read_since(weekend, monkeypatch):
-    monkeypatch.setattr(older, "BLOCK_NAMES", 1)
+    monkeypatch.setattr(older, "BLOCK_READS", 3)
     _pass(weekend)
     monkeypatch.setenv("FFSEED_ETH_OLDER_DROP", "all")
     real = older.Store.commit
@@ -905,14 +907,14 @@ def test_F8c_a_pass_that_died_behind_the_drop_keeps_what_it_has_read_since(weeke
     def dies(self):
         real(self)
         raise KeyboardInterrupt
-    monkeypatch.setattr(older.Store, "commit", dies)                     # (behind the first name)
+    monkeypatch.setattr(older.Store, "commit", dies)                     # (behind the first timeframe)
     again = _start("2026-11-21T07:00Z/again")
     with pytest.raises(KeyboardInterrupt):
         _pass(weekend, again)
     monkeypatch.setattr(older.Store, "commit", real)
     asked = len(weekend.calls)
     assert _pass(weekend, again)["kept"] == 15
-    assert {c[1] for c in weekend.calls[asked:]} == {"BBB", "CCC"}
+    assert {c[2] for c in weekend.calls[asked:]} == set(older.READ_FIRST[1:])
 
 
 def test_F8d_the_list_is_used_by_whichever_start_goes_first_behind_the_restart(weekend, monkeypatch, caplog):
@@ -1010,18 +1012,45 @@ def _many(n, tf="5"):
     return names, door
 
 
-def test_R1_a_block_is_read_timeframe_by_timeframe_kept_when_it_is_done_and_named_in_one_line(caplog, monkeypatch):
-    monkeypatch.setattr(older, "BLOCK_NAMES", 2)
+def _answers(door, names, layer, secs):
+    """From here on `door` takes `secs` seconds for an answer to one of `names`, and says `layer` of it."""
+    fetch, names = door.fetch, set(names)
+
+    def answer(path):
+        if path.split("/api/bars/")[1].split("?")[0] not in names:
+            return fetch(path)
+        was, door.latency = door.latency, secs
+        try:
+            status, headers, body = fetch(path)
+        finally:
+            door.latency = was
+        return status, {**headers, "server-timing": f'bars;desc="{layer}";dur=9'}, body
+    door.fetch = answer
+
+
+def test_R1_the_whole_list_at_one_timeframe_after_the_other_each_block_kept_and_named_in_one_line(caplog, monkeypatch):
+    monkeypatch.setattr(older, "BLOCK_READS", 2)
     door = _door(_table(), PAGE)
     store = older.Store(older.path_of(PAGE), PAGE, write=True)
     commits = []
     monkeypatch.setattr(older.Store, "commit", lambda self: commits.append(len(door.calls)) or self._c.commit())
     assert _read(store, door) is None
-    assert [c[1:3] for c in door.calls] == [(s, tf) for block in (("AAA", "BBB"), ("CCC",)) for tf in TFS for s in block]
-    assert commits == [10, 15]
+    assert sorted(older.READ_FIRST) == sorted(TFS) and older.READ_FIRST[0] == "60"
+    assert [c[1:3] for c in door.calls] == [(s, tf) for tf in older.READ_FIRST for s in SYMS]
+    assert commits == [2, 3, 5, 6, 8, 9, 11, 12, 14, 15]
     lines = _blocks(caplog)
-    assert "block 1 of 2, AAA to BBB: 10 reads, 10 pages kept, not kept {}, 0 failed" in lines[0]
-    assert "block 2 of 2, CCC to CCC: 5 reads, 5 pages kept" in lines[1] and len(lines) == 2
+    assert "block 1 of 10, 60m, AAA to BBB: 2 reads, 2 pages kept, not kept {}, 0 failed" in lines[0]
+    assert "block 2 of 10, 60m, CCC to CCC: 1 reads, 1 pages kept" in lines[1] and len(lines) == 10
+    assert "0 rests" in lines[0]
+
+
+def test_R1b_a_pass_that_ends_early_has_the_whole_list_at_60m():
+    names = [f"N{i:02d}" for i in range(12)]
+    door = _door(_table(names), PAGE)
+    store = older.Store(older.path_of(PAGE), PAGE, write=True)
+    assert _read(store, door, names, end=door.t + 3.5) == "deadline"
+    kept = {(s, tf) for s in names for tf in store.pages(s)}
+    assert {s for s, tf in kept if tf == "60"} == set(names) and 12 < len(kept) < 24
 
 
 def test_R2_five_reads_a_second_the_ones_that_ask_the_vendor_among_them():
@@ -1045,6 +1074,7 @@ def _bad_try():
 
 def test_R3_the_stop_rule_failed_reads_half_the_pace_then_end_the_pass(caplog, monkeypatch):
     monkeypatch.setattr(sv, "BREAKER_FAILS", 10 ** 6)                   # (the Reader's own breaker is not what is asked here)
+    monkeypatch.setattr(older, "BLOCK_READS", 100)
     names, door = _many(400)
     for s in names[100:106] + names[300:306]:                           # six names of the second block, six of the fourth
         door.script[(s, "5")] = [_bad_try()]                            # ...each answered at its second try
@@ -1087,7 +1117,8 @@ def test_R4_five_failed_reads_in_a_block_are_no_reason_and_one_name_that_never_a
 
 @pytest.mark.parametrize("first, later, slow", [(0.2, 0.41, True), (0.2, 0.39, False), (0.05, 0.29, False),
                                                 (0.05, 0.31, True)])
-def test_R5_the_stop_rule_a_median_answer_twice_the_first_blocks(caplog, first, later, slow):
+def test_R5_the_stop_rule_a_median_answer_twice_the_first_blocks(monkeypatch, caplog, first, later, slow):
+    monkeypatch.setattr(older, "BLOCK_READS", 100)
     names, door = _many(300)
     door.latency = first
     fetch = door.fetch
@@ -1105,6 +1136,24 @@ def test_R5_the_stop_rule_a_median_answer_twice_the_first_blocks(caplog, first, 
     else:
         assert why is None and "half the pace" not in caplog.text
     assert store.meta("first a pass") == pytest.approx(first, abs=0.01), "a pass that goes on is held to the same first block"
+
+
+@pytest.mark.parametrize("own, ends", [(0.06, False), (0.7, True)])
+def test_R5b_the_median_is_that_of_bars_apis_own_answers(monkeypatch, caplog, own, ends):
+    """A block of which seven in ten wait 1.2 s for the vendor is no slow server; with slow answers of its own it is one."""
+    monkeypatch.setattr(older, "BLOCK_READS", 200)
+    names, door = _many(600)
+    _answers(door, [s for i, s in enumerate(names) if i >= 200 and i % 10 < 7], "fetch", 1.2)
+    _answers(door, [s for i, s in enumerate(names) if i >= 200 and i % 10 >= 7], "sqlite", own)
+    store = older.Store(older.path_of(PAGE), PAGE, write=True)
+    why = _read(store, door, names, ("5",))
+    lines = _blocks(caplog)
+    assert len(lines) == 3 and "140 with a vendor read behind them" in lines[1]
+    if ends:
+        assert why == "the stop rule at half the pace: the median answer took 0.70 s, the first block's 0.05 s"
+        assert "half the pace from here" in lines[1]
+    else:
+        assert why is None and "half the pace" not in caplog.text and f"median {own:.2f} s" in lines[2]
 
 
 def test_R6_no_read_begins_while_bars_api_restarts(monkeypatch, caplog):
@@ -1134,7 +1183,7 @@ def test_R7_the_reads_end_at_their_deadline_and_a_name_not_reached_is_not_noted(
 
 
 def test_R8_a_lake_that_failed_is_opened_anew_by_the_next_block(monkeypatch):
-    monkeypatch.setattr(older, "BLOCK_NAMES", 1)
+    monkeypatch.setattr(older, "BLOCK_READS", 1)
     table = _young(("AAA", "BBB", "CCC"))
     good, made = _lake(table, 0, "BBB"), []
     good.indexes["CCC"] = good.indexes["BBB"]
@@ -1147,6 +1196,53 @@ def test_R8_a_lake_that_failed_is_opened_anew_by_the_next_block(monkeypatch):
     older.read_pages(store, [(s, ("5",)) for s in SYMS], 1000, "p", reads=_reads(door), lake=lake, end=9e12, now=door.now,
                      sleep=door.sleep, threads=1)
     assert len(made) == 2 and store.counts()["refused"] == {"lake_unread": 1} and store.pages("BBB")["5"].whole
+
+
+@pytest.mark.parametrize("layer, secs, setting, rests", [
+    ("sd-deadline", 2.3, None, False),                                  # bars-api gave the vendor up after 2.0 s
+    ("fetch", 4.9, None, False), ("fetch", 5.1, None, True),            # ...and VENDOR_SLOW_S is the end of that
+    ("sqlite", 2.3, None, True), ("stale-swr", 2.3, None, True),        # from its own rows: bars-api itself is slow
+    ("sd-deadline", 2.3, "2", True),                                    # the way back: every answer over 2 s
+    ("sd-deadline", 5.1, "8", False), ("sqlite", 2.3, "8", True)])
+def test_R9_an_answer_that_waited_for_the_vendor_does_not_rest_the_reads(monkeypatch, caplog, layer, secs, setting, rests):
+    if setting:
+        monkeypatch.setenv("FFSEED_SERVED_VENDOR_SLOW_S", setting)
+    names, door = _many(4)
+    _answers(door, names, layer, secs)
+    store = older.Store(older.path_of(PAGE), PAGE, write=True)
+    assert _read(store, door, names, ("5",)) is None and store.counts()["kept"] == 4
+    at = [c[0] for c in door.calls]
+    assert [round(b - a - secs, 3) for a, b in zip(at, at[1:])] == ([30.0, 120.0, 120.0] if rests else [0.0] * 3)
+    assert f"{4 if rests else 0} rests" in _blocks(caplog)[0]
+
+
+def test_R10_a_server_that_is_slow_itself_slows_the_reads_and_ends_them(monkeypatch, caplog):
+    """Overloaded from the second block on: each answer of its own takes 2.5 s, those that ask the vendor too."""
+    monkeypatch.setattr(older, "BLOCK_READS", 80)
+    names, door = _many(320)
+    _answers(door, [s for i, s in enumerate(names) if i >= 80 and i % 4], "sqlite", 2.5)
+    _answers(door, [s for i, s in enumerate(names) if i >= 80 and not i % 4], "fetch", 4.5)
+    store = older.Store(older.path_of(PAGE), PAGE, write=True)
+    reads = _reads(door)
+    assert _read(store, door, names, ("5",), reads=reads) == \
+        "the stop rule at half the pace: the median answer took 2.50 s, the first block's 0.05 s"
+    lines = _blocks(caplog)
+    assert len(lines) == 3 and "60 rests" in lines[1] and "half the pace from here" in lines[1]
+    assert reads.gets == 240 and store.counts()["kept"] == 240, "what was read stays, the fourth block is never asked"
+    at = {c[1]: c[0] for c in door.calls}
+    assert at["N0082"] - at["N0081"] == pytest.approx(2.5 + 30.0) and at["N0083"] - at["N0082"] == pytest.approx(122.5)
+
+
+def test_R11_a_pass_has_eight_reads_in_flight(weekend, monkeypatch):
+    """(5 a second, and at 5m and 1m two answers in three wait for the vendor, up to 2.3 s)"""
+    seen, real = set(), older.lo.read_judge
+
+    def read_judge(*a, threads, **kw):
+        seen.add(threads)
+        return real(*a, threads=1, **kw)
+    monkeypatch.setattr(older.lo, "read_judge", read_judge)
+    older.run_read(_start(), FRI, reads=_reads(weekend), lake=Tree().lake, now=weekend.now, sleep=weekend.sleep)
+    assert seen == {8}
 
 
 # ---- T: the starts --------------------------------------------------------------------------------------------------------

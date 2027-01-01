@@ -13,7 +13,8 @@ const mockTrades = { trades: [], failed: false, error: null, refresh: vi.fn() }
 const mockAsked = []
 vi.mock('../../hooks/useJ2Trades', () => ({ default: (params) => { mockAsked.push(params); return mockTrades } }))
 let mockOptions = []
-vi.mock('../../hooks/useJ2OptionStrategies', () => ({ default: ({ status }) => ({ strategies: status === 'ended' ? mockOptions : [] }) }))
+const mockOptionsRead = { error: null, failed: false, refresh: vi.fn() }
+vi.mock('../../hooks/useJ2OptionStrategies', () => ({ default: ({ status }) => ({ strategies: status === 'ended' ? mockOptions : [], ...mockOptionsRead }) }))
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-24T15:00:00Z'))
@@ -73,6 +74,11 @@ describe('the week view', () => {
     const { container } = draw([day('2026-12-21')])
     expect(words(container)).toEqual(['Sun20', 'Mon21+$5,009.913 trades+5.01%', 'Tue22No trades', 'Wed23No trades', 'Thu24No trades yet', 'Fri25', 'Sat26'])
   })
+  it('by R, a day whose trades had none has a dash, as its trades have', () => {
+    mockTrades.trades = [trade('a', 'NVDA', '2026-12-21T19:00:00+00:00', 12.5, null)]
+    const { container } = draw([day('2026-12-21', { tradeCount: 1, rSum: null }), day('2026-12-22', { tradeCount: 1, rSum: 0 })], { mode: 'r' })
+    expect(words(container).slice(1, 3)).toEqual(['Mon21NVDA+$5,009.911 trade—NVDA—', 'Tue22+$5,009.911 trade0R'])
+  })
   it('claims nothing about a day before the week is read', () => {
     const { container } = draw([], { known: false })
     expect(words(container)).toEqual(['Sun20', 'Mon21', 'Tue22', 'Wed23', 'Thu24', 'Fri25', 'Sat26'])
@@ -111,6 +117,20 @@ describe('the week view', () => {
     expect(screen.getByText("Couldn't load the trades of this week.")).toBeInTheDocument()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
     expect(mockTrades.refresh).toHaveBeenCalled()
+  })
+  it('says it of the option trades too: the day\'s figures count them and the list under them does not have them', async () => {
+    Object.assign(mockOptionsRead, { error: new Error('500'), failed: true })
+    mockTrades.refresh.mockClear()
+    const { unmount } = draw([day('2026-12-21')])
+    expect(screen.getByText("Couldn't load the option trades of this week.")).toBeInTheDocument()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
+    expect(mockOptionsRead.refresh).toHaveBeenCalledTimes(1)
+    expect(mockTrades.refresh).not.toHaveBeenCalled()      // only what failed is asked for again
+    unmount()
+    Object.assign(mockTrades, { error: new Error('500'), failed: true })
+    draw([day('2026-12-21')])
+    expect(screen.getByText("Couldn't load the trades of this week and its option trades.")).toBeInTheDocument()
+    Object.assign(mockOptionsRead, { error: null, failed: false })
   })
   it('gives the weekend a full column only when something was traded in it', () => {
     const { container, unmount } = draw([day('2026-12-21')])
@@ -168,6 +188,13 @@ describe('the year view', () => {
     expect([...container.querySelectorAll('[data-today]')].map((d) => [d.dataset.date, d.textContent])).toEqual([['2026-12-24', '24']])
     expect(screen.getByRole('button', { name: 'Open December 2026' }).textContent).toBe('December+$5,010')
     expect(screen.getByRole('button', { name: 'Open November 2026' }).textContent).toBe('November')
+  })
+  it('by R, a month is the R of the days that have one; a day and a month without any have a dash', () => {
+    const at = (date, rSum) => day(date, { rSum, tradeCount: 1 })
+    draw({ mode: 'r', days: [at('2026-10-05', null), at('2026-11-03', null), at('2026-11-04', -0.5), at('2026-12-21', 1), at('2026-12-22', -1)] })
+    const month = (name) => screen.getByRole('button', { name: `Open ${name} 2026` }).textContent
+    expect([month('September'), month('October'), month('November'), month('December')]).toEqual(['September', 'October—', 'November-0.5R', 'December0R'])
+    expect(square('2026-10-05').getAttribute('aria-label')).toBe('Monday, October 5, +$5,009.91, —, 1 trade')
   })
   it('a month\'s name opens that month', () => {
     const onMonth = vi.fn(); draw({ onMonth })

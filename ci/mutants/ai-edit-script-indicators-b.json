@@ -223,7 +223,7 @@
    "id": "AE-55",
    "mutant": "R2-1(b): a build verb over a recognised indicator is asked about instead of built",
    "file": "api/services/definition_conversation.py",
-   "from": "_names_another_indicator(words, chart, can_add) else CARRIED_NEW\n",
+   "from": "_names_another_indicator(words, chart, can_add) else unsure()\n",
    "to": "_names_another_indicator(words, chart, can_add) else CARRIED_ASK\n",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "recognised_indicator_stays_a_new_one"
@@ -259,7 +259,7 @@
    "id": "AE-59",
    "mutant": "a shared word beside a named other indicator rewrites the script on screen",
    "file": "api/services/definition_conversation.py",
-   "from": "                return CARRIED_NEW\n            refers = True",
+   "from": "                return unsure()\n            refers = True",
    "to": "                pass\n            refers = True",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ai_edit_script_indicators.py",
    "expectRed": "shared_word_alone"

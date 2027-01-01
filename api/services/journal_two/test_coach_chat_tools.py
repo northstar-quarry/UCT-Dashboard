@@ -299,7 +299,7 @@ def test_analyze_day_of_week_returns_weekday_buckets(db_conn):
 def test_analyze_hold_duration_returns_winner_loser_compare(db_conn):
     from api.services.journal_two import coach_chat_tools as tools
     acc = _seed_account(db_conn)
-    # Winners with 4-day holds, losers with 1-day holds (classic "cutting winners")
+    # Winners with 4-day holds, losers with 1-day holds: what a trader wants (called "cutting winners" here until 2026-12-30)
     for _ in range(3):
         _insert_trade(db_conn, user_id="u_chat", account_id=acc["id"],
                       exit_iso=f"{_DAY_B}T20:00:00+00:00",
@@ -313,7 +313,7 @@ def test_analyze_hold_duration_returns_winner_loser_compare(db_conn):
     )
     assert result["winners"]["avg_days"] == 4.0
     assert result["losers"]["avg_days"] == 1.0
-    assert result["hint"] in {"cutting_winners_short", "holding_losers", "balanced"}
+    assert result["hint"] == "balanced"
 
 
 def test_analyze_sequence_returns_post_outcome_stats(db_conn):

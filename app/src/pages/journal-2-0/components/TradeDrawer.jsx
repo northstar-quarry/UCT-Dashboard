@@ -7,17 +7,26 @@
  *   onClose()
  */
 import { useState } from 'react'
+import { useSWRConfig } from 'swr'
+import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import Sheet from '../../../components/mobile/Sheet'
 import CompassAssistButton from '../../../components/voice/CompassAssistButton'
 import UIcon from '../../../components/ui/UIcon'
 import { useIsPaid } from '../../../context/AuthContext'
 import useMobileSWR from '../../../hooks/useMobileSWR'
 import { money, moneySigned, percent, rMultiple as fmtR, dateWord } from '../../../lib/journal-2-0'
-import { useJournalToast, JournalToast } from '../lib/useJournalToast'
+import useCanDelete from '../hooks/useCanDelete'
+import useJ2Settings from '../hooks/useJ2Settings'
+import { dayInOnePiece } from '../lib/optionCalcs'
+import { NO_OPTION_R } from '../lib/tradeLog'
+import { saveSetup } from '../lib/tradeSetup'
+import MenuButton from '../board/MenuButton'
 import CaptureMenu from './CaptureMenu'
+import DeleteTrade from './DeleteTrade'
 import LinkedNotesPanel from './notebook/LinkedNotesPanel'
 import { Field, Figure, NoFigure, Signed } from './pageParts'
 import ResearchMenu from './ResearchMenu'
+import Toast from './Toast'
 import { outcomeModel, tradeChartWindow } from './trade/tradePageModel'
 import TradeReview from './TradeReview'
 import f from './formParts.module.css'
@@ -42,33 +51,60 @@ function Story({ trade }) {
   const ended = ENDED[status] || (back == null ? 'closed' : <>{debit ? 'sold' : 'bought back'} for <span data-private>{money(back)}</span></>)
   return (
     <p className={f.facts} data-testid="option-story">
-      {debit ? 'Paid ' : 'Received '}<span data-private>{money(Math.abs(netEntry))}</span> on {dateWord(trade.entryDate)}, {ended} on {dateWord(trade.exitDate)}
+      {debit ? 'Paid ' : 'Received '}<span data-private>{money(Math.abs(netEntry))}</span>{trade.entryDate && ` on ${dateWord(trade.entryDate)}`}, {ended} on {dateWord(trade.exitDate)}
       {trade.fees > 0 && <>. Fees <span data-private>{money(trade.fees)}</span></>}.
     </p>
   )
 }
 
+/** The setup, from the member's own list. */
+function Setup({ trade, setup, onSetup }) {
+  const { mutate } = useSWRConfig()
+  const { settings } = useJ2Settings()
+  const [failed, setFailed] = useState(false)
+  const setups = settings?.setups || []
+  const names = !setup || setups.includes(setup) ? setups : [setup, ...setups]      // one taken off the list since
+  const pick = async (next) => {
+    onSetup(next)
+    setFailed(false)
+    const { saved, setup: has } = await saveSetup(mutate, { ...trade, setup: setup || null }, next || null)
+    if (saved) return
+    onSetup(has || '')
+    setFailed(true)
+  }
+  return (
+    <Field label="Setup">
+      <ChoiceMenu ariaLabel="Setup" value={setup} options={[{ value: '', label: 'No setup' }, ...names.map((n) => ({ value: n, label: n }))]} onChange={pick} />
+      {failed && <p className={p.wrong} role="alert">That was not saved. Nothing is lost: try again.</p>}
+    </Field>
+  )
+}
+
 function OptionTrade({ trade, accountId, onClose }) {
   const isPaid = useIsPaid()
+  const canDelete = useCanDelete(trade)
+  const [setup, setSetup] = useState(trade.setup || '')      // here, because the window keeps the trade as it was when it was opened
   const [capture, setCapture] = useState(null)
-  const [said, setSaid] = useJournalToast()
-  // How the option itself moved, when its own daily prices are known; the stock's say nothing about what it could be sold for.
+  const [deleting, setDeleting] = useState(false)
+  const [said, setSaid] = useState(null)
+  // How the option itself moved, when its own daily prices are known; the stock's say nothing about what it could be sold for. Of one that
+  // the broker only listed nobody knows the days before: a figure of the whole holding time would leave them out without a word.
   const { data: moves } = useMobileSWR(trade.id ? `/api/j2/strategies/${trade.id}/excursion` : null, fetcher, { revalidateOnFocus: false, refreshInterval: 0 })
-  const own = moves?.dataQuality === 'option_daily' ? moves : null
+  const own = trade.entryDate && moves?.dataQuality === 'option_daily' ? moves : null
   const { legs = [], notes } = trade.strategy || {}
   const stock = trade.underlying || trade.symbol       // its label ("NVDA Jan 15 $140C") is no ticker
   const out = outcomeModel(trade, own)
-  const about = `Closed option trade · ${trade.symbol}, ${trade.side} · entered ${dateWord(trade.entryDate)} at ${/* privacy: spoken to the member's own Compass, never drawn */ money(trade.entryPrice)}`
+  const about = `Closed option trade · ${trade.symbol}, ${trade.side} · entered ${trade.entryDate ? `${dateWord(trade.entryDate)} ` : ''}at ${/* privacy: spoken to the member's own Compass, never drawn */ money(trade.entryPrice)}`
     + ` · exited ${dateWord(trade.exitDate)} at ${/* privacy: spoken to the member's own Compass, never drawn */ money(trade.exitPrice)}`
-    + ` · ${/* privacy: spoken to the member's own Compass, never drawn */ moneySigned(out.netPnl)} (${percent(out.pnlPct, { signed: true, dp: 1 })})${trade.setup ? ` · setup: ${trade.setup}` : ''}`
+    + ` · ${/* privacy: spoken to the member's own Compass, never drawn */ moneySigned(out.netPnl)} (${percent(out.pnlPct, { signed: true, dp: 1 })})${setup ? ` · setup: ${setup}` : ''}`
 
   return (
     <>
       <Sheet
         open onClose={onClose} maxWidth={560} labelledByTitle
-        title={<div className={f.head}><h2>{trade.symbol}</h2><span className={f.headNote}>{[trade.side, trade.result].filter(Boolean).join(' · ')}</span></div>}
+        title={<div className={f.head}><h2>{dayInOnePiece(trade.symbol)}</h2><span className={f.headNote}>{[trade.side, trade.result].filter(Boolean).join(' · ')}</span></div>}
         footer={(
-          <div className={s.acts}>
+          <div className={s.acts} data-more={canDelete ? '' : undefined}>
             <ResearchMenu symbol={stock} from="option" fromId={trade.id} className={p.act}>Research</ResearchMenu>
             <button type="button" className={p.act} onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
@@ -77,6 +113,10 @@ function OptionTrade({ trade, accountId, onClose }) {
               <UIcon name="journal" size={14} gold={false} />Save to Notebook
             </button>
             <CompassAssistButton className={p.act} pageHint={about} ariaLabel="Talk about this trade" label={<><UIcon name="mic" size={14} gold={false} />Talk about it</>} />
+            {canDelete && (
+              <MenuButton label="More for this trade" menuLabel="This trade" title="More" testId="trade-menu" className={p.act}
+                items={[{ label: 'Delete trade', icon: 'trash', danger: true, run: () => setDeleting(true) }]} />
+            )}
           </div>
         )}
       >
@@ -87,7 +127,7 @@ function OptionTrade({ trade, accountId, onClose }) {
               <Signed n={out.pnlPct}>{percent(out.pnlPct, { dp: 2, signed: true })}</Signed>
             </Figure>
             <Figure name="R-multiple">
-              {out.r == null ? <NoFigure why="The most this strategy could lose is not known, so there is no risk to measure by." /> : <Signed n={out.r}>{fmtR(out.r)}</Signed>}
+              {out.r == null ? <NoFigure why={NO_OPTION_R} /> : <Signed n={out.r}>{fmtR(out.r)}</Signed>}
             </Figure>
             <Figure name="Held">{out.holdLabel}</Figure>
             {own && (
@@ -108,7 +148,7 @@ function OptionTrade({ trade, accountId, onClose }) {
               <tbody>
                 {legs.map((l) => (
                   <tr key={l.id ?? l.legIndex}>
-                    <td>{l.side === 'buy' ? 'Long' : 'Short'} {l.strike} {l.contractType}{l.qty > 1 && <> ×<span data-private>{l.qty}</span></>} <span className={s.until}>{dateWord(l.expiration)}</span></td>
+                    <td>{l.side === 'buy' ? 'Long' : 'Short'} {l.strike} {l.contractType}{l.qty > 1 && <> ×<span data-private="short">{l.qty}</span></>} <span className={s.until}>{dateWord(l.expiration)}</span></td>
                     <td className={s.price}>{/* privacy: price */ money(l.entryPrice)}</td>
                     <td className={s.price}>{/* privacy: price */ money(l.exitPrice)}</td>
                   </tr>
@@ -116,19 +156,19 @@ function OptionTrade({ trade, accountId, onClose }) {
               </tbody>
             </table>
           )}
-          {(trade.setup || notes) && (
-            <div className={p.fields}>
-              {trade.setup && <Field label="Setup"><p className={s.words}>{trade.setup}</p></Field>}
-              {notes && <Field label="Notes"><p className={s.words}>{notes}</p></Field>}
-            </div>
-          )}
+          <div className={p.fields}>
+            <Setup trade={trade} setup={setup} onSetup={setSetup} />
+            {notes && <Field label="Notes"><p className={s.words}>{notes}</p></Field>}
+          </div>
           {trade.id != null && <LinkedNotesPanel tradeRef={String(trade.id)} tradeRefType={trade.isOption ? 'option_strategy' : 'equity_trade'} />}
           {isPaid && (
             <TradeReview trade={trade} accountId={accountId} heading="h3" className={s.review} askingClass={s.asking} />
           )}
         </div>
       </Sheet>
-      <JournalToast msg={said} />
+      {deleting && <DeleteTrade trade={trade} onGone={onClose} onClose={() => setDeleting(false)} />}
+      {/* over the window: the small line beside a button of the page lay behind it */}
+      <Toast message={said} onDismiss={() => setSaid(null)} />
       <CaptureMenu
         open={!!capture}
         onClose={() => setCapture(null)}

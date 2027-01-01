@@ -217,6 +217,7 @@
 @keyframes jbWait { to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .waiting { animation: none; opacity: 1; } }
 .wNote { margin: 0; color: var(--set-dim); font-size: 13px; line-height: 1.45; padding: 8px 0; }
+.wNote[data-wrong] { color: var(--set-bad); }
 .wEmpty { display: grid; place-content: center; flex: 1; min-height: 40px; text-align: center; }
 .wEmpty .wNote { padding: 0; }
 /* The figures of a number tile sit in the middle of the room it has. */
@@ -241,7 +242,11 @@
 /* No colour on a cell itself: a signed figure keeps its up or down tone, the rest inherit the table's. */
 .wInner.wInner td { height: var(--jb-row, auto); padding: 5px 8px; border-bottom: 1px solid var(--set-line); transition: background 0.12s ease; }
 .wInner.wInner [data-shared] td { padding-top: 0; padding-bottom: 0; }
-@media (max-width: 1024px) { .wInner.wInner [data-shared] td { height: max(30px, var(--jb-row, 30px)); } }
+@media (max-width: 1024px) {
+  .wInner.wInner [data-shared] td { height: max(30px, var(--jb-row, 30px)); }
+  /* A row that opens its trades is as high as a finger. (Until 2026-12-31 it was 30 px, with the next one directly under it.) */
+  .wInner.wInner tr[data-built-cell] td { height: max(var(--tap-min, 44px), var(--jb-row, 30px)); }
+}
 .wInner.wInner td:first-child { color: var(--set-rest); font-weight: 500; }
 .wInner.wInner tbody tr:last-child td { border-bottom: 0; }
 .wInner tbody tr:hover td { background: color-mix(in srgb, var(--set-tint) 4%, transparent); }
@@ -290,6 +295,7 @@
   position: fixed; z-index: 60; top: 72px; right: 16px; width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 96px);
   display: flex; flex-direction: column; background: var(--set-panel); border: 1px solid var(--set-outline); border-radius: 12px;
   box-shadow: var(--set-shadow-window); color: var(--set-text); overflow: hidden;
+  outline: none;          /* it has the keyboard itself when what had it is gone (lib/keyboardKept.js), and is no control */
 }
 /* A window with tabs keeps one height. */
 .panel[data-tabbed] { height: calc(100vh - 96px); }
@@ -345,7 +351,7 @@
 /* What can be done to a board, on one line. */
 .acts { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 3px 12px; }
 .acts .quiet { font-size: 12.5px; }
-.acts .quiet:disabled { opacity: 0.4; cursor: default; }
+.quiet:disabled { opacity: 0.4; cursor: default; }
 .quiet[data-danger]:hover:not(:disabled) { color: var(--set-bad); }
 /* Short names to tick, two to a line. */
 .ticks { display: grid; grid-template-columns: 1fr 1fr; padding: 4px 0; }
@@ -380,7 +386,7 @@
 .section { appearance: none; min-height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: var(--set-dim); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
 .section:hover { color: var(--set-text); background: var(--set-card); }
 .section[aria-selected='true'] { color: var(--set-bright); background: var(--set-selected); }
-.atStart { align-self: flex-start; padding: 2px 4px; }
+.restore { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
 .said { color: var(--set-dim); font-size: 12.5px; margin: 0; padding: 0 4px; }
 .said:empty { display: none; }
 
@@ -510,7 +516,8 @@
 }
 @container (max-width: 260px) {
   .wInner.wInner :is(th, td) { padding-left: 3px !important; padding-right: 3px !important; font-size: 12px; }
-  .wInner.wInner th { font-size: 11px; }
+  /* (one line height for every heading: until 2027-01-01 only the first had it, and stood 2px lower than the others) */
+  .wInner.wInner th { font-size: 11px; line-height: 1.25; }
   .wInner.wInner :is(th, td):first-child { white-space: normal; overflow-wrap: normal; line-height: 1.25; padding-left: 0 !important; }
 }
 /* No pointer to hover with (a phone, a tablet): a widget's menu button is always shown. Without this a widget with
@@ -632,6 +639,7 @@
   .more { min-width: 44px; justify-content: center; }
   .addTab { width: 44px; height: 44px; }
   .section, .acts .quiet, .panelFoot .quiet { min-height: 40px; }
+  .restore .quiet { min-height: var(--tap-min, 44px); }
   .ticks > .row, .kind { min-height: 44px; }
   .head button[aria-haspopup='listbox'] { height: 40px; min-height: 40px; }
   .tab { height: 44px; }

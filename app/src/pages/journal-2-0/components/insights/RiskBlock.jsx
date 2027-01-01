@@ -4,7 +4,8 @@
  *
  *   - Under 10 decided trades the server sends no figures, and this says so in one line.
  *   - The sentence about losing streaks comes first in words: five losses in a row are normal at most win rates.
- *   - A trade without a stop has no R. It is counted out loud, never dropped in silence.
+ *   - A trade without an R (a share trade without a stop, an option trade without a limit to its loss) is counted out loud,
+ *     never dropped in silence. `from`: where each R came from (`rSources`).
  */
 import { useMemo } from 'react'
 import { money } from '../../../../lib/journal-2-0'
@@ -23,7 +24,8 @@ const rangeWord = (bin) => bin.replace('..', ' to ').replace(/(-?\d+)/g, '$1R')
 const endOf = (bin) => `${bin.replace(/^.*(<|\.\.)\s*/, '')}R`
 const aYear = (v) => (v == null || !Number.isFinite(v) ? null : v >= 1 ? `about ${plural(Math.round(v), 'time')} a year` : 'less than once a year')
 
-export default function RiskBlock({ risk, trueR = 0 }) {
+export default function RiskBlock({ risk, from }) {
+  const { trueR = 0, maxRisk = 0 } = from || {}
   const kit = useKit()
   const { ink } = kit
   const rHistogram = risk?.rHistogram
@@ -51,7 +53,7 @@ export default function RiskBlock({ risk, trueR = 0 }) {
         <Figures>
           <Figure label="Max drawdown" value={money(below(maxDrawdownDollar))} sign={below(maxDrawdownDollar)} money lead />
           <Figure label="Drawdown now" value={money(below(currentDrawdownDollar))} sign={below(currentDrawdownDollar)} money />
-          <Figure label="Expectancy" value={rText(expectancyR)} sign={expectancyR} note="a trade" />
+          <Figure label="Average R" value={rText(expectancyR)} sign={expectancyR} note="a trade" />
           <Figure label="Win rate" value={rateText(winRate, decisiveCount, Math.round(winRate * decisiveCount))} />
           <Figure label="Longest winning streak" value={run(longestWin, 'win')} />
           <Figure label="Longest losing streak" value={run(longestLoss, 'loss', 'losses')} />
@@ -64,8 +66,8 @@ export default function RiskBlock({ risk, trueR = 0 }) {
       {rHistogram?.length > 0 && (
         <Part
           title="Results in R"
-          help={<><p>R is the result of a trade against what you risked on it: 2R made twice the risk, -1R lost all of it.</p>{trueR > 0 && <p>{plural(trueR, 'trade')} from your broker came without a stop. For {trueR === 1 ? 'it' : 'them'}, R is the result against the trade&rsquo;s own worst moment.</p>}</>}
-          hint={noRCount > 0 ? `${plural(noRCount, 'trade')} without a stop ${noRCount === 1 ? 'is' : 'are'} not in it` : null}
+          help={<><p>R is the result of a trade against what you risked on it: 2R made twice the risk, -1R lost all of it.</p>{trueR > 0 && <p>{plural(trueR, 'trade')} from your broker came without a stop. For {trueR === 1 ? 'it' : 'them'}, R is the result against the trade&rsquo;s own worst moment.</p>}{maxRisk > 0 && <p>The R of an option trade is its result against the most it could lose.</p>}</>}
+          hint={noRCount > 0 ? `${plural(noRCount, 'trade')} without an R ${noRCount === 1 ? 'is' : 'are'} not in it` : null}
         >
           <Chart option={hist} height={220} label="Number of trades by result in R" />
         </Part>

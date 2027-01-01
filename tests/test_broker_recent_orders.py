@@ -4,6 +4,8 @@ lands (or after the age cap). SnapTrade transactions are never intraday —
 this rail is what makes same-day fills appear in the journal."""
 from __future__ import annotations
 
+import sqlite3
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,7 +14,7 @@ from cryptography.fernet import Fernet
 from api.services import auth_db
 from api.services.journal_two.db import ensure_schema
 from api.services.journal_two.broker import (
-    activities_store, connections, recent_orders, snaptrade_client as snap, sync,
+    activities_store, connections, recent_orders, service, snaptrade_client as snap, sync,
 )
 
 
@@ -270,15 +272,20 @@ def test_prune_provisional_on_matching_real_activity(env):
     assert ids == {"real-9"}
 
 
+def _fill(ident, days_ago, how="SELL", units=3, price=20, symbol="F"):
+    return {"id": ident, "type": how, "units": units, "price": price, "symbol": {"symbol": symbol},
+            "trade_date": (NOW - timedelta(days=days_ago)).isoformat()}
+
+
 def test_prune_provisional_age_cap(env):
+    """A fill the broker never booked goes after three days: when its records have come as far as its day, a week at most."""
     ba_id = env["ba"]["id"]
-    old = (NOW - timedelta(days=5)).isoformat()
-    activities_store.store_activities("u1", ba_id, [
-        {"id": "intraday:old", "type": "SELL", "units": 3, "price": 20,
-         "symbol": {"symbol": "F"}, "trade_date": old},
-    ])
-    removed = activities_store.prune_provisional("u1", ba_id, [])
-    assert removed == 1
+    activities_store.store_activities("u1", ba_id, [_fill("intraday:old", 5)])
+    assert activities_store.prune_provisional("u1", ba_id, []) == 0                                       # a long weekend: nothing has come yet
+    assert activities_store.prune_provisional("u1", ba_id, [_fill("r1", 7, symbol="X")]) == 0             # nor has its day
+    assert activities_store.prune_provisional("u1", ba_id, [_fill("r2", 4, symbol="X")]) == 1             # it has, without this fill
+    activities_store.store_activities("u1", ba_id, [_fill("intraday:older", 8)])
+    assert activities_store.prune_provisional("u1", ba_id, []) == 1
 
 
 @pytest.mark.asyncio
@@ -324,6 +331,117 @@ async def test_on_open_check_outside_market_hours_skips(env, monkeypatch):
     recent_orders._reset_poll_budget_for_tests()
     out = await recent_orders.check_user_now("u1")
     assert out.get("skipped") is True
+
+
+# ── when new trades were last asked for (the broker line says it) ─────────────
+
+@pytest.fixture
+def looks(env, monkeypatch):
+    """`looks(orders)`: the member opens the Journal and the broker answers with these, or with what is thrown. `looks(orders, sweep=True)`:
+    the five-minute sweep. `looks.said()`: what the page is told, by both answers that carry it."""
+    monkeypatch.setattr(recent_orders, "_in_market_window", lambda *a: True)
+    monkeypatch.setattr(sync, "_user_is_paid", lambda *a: True)
+    recent_orders._reset_backlog_throttle_for_tests()
+
+    async def look(orders, *, sweep=False):
+        def answer(**kw):
+            if isinstance(orders, Exception):
+                raise orders
+            return _Resp({"orders": orders})
+        snap.configure(_Group(account_information=_Group(get_user_account_recent_orders=answer)))
+        recent_orders._reset_poll_budget_for_tests()
+        return await (recent_orders.poll_all_accounts() if sweep else recent_orders.check_user_now("u1"))
+
+    def said():
+        status, trust = (f("u1")["accounts"][0] for f in (service.status, service.trust_summary))
+        assert status["fillsCheckedAt"] == trust["fillsCheckedAt"]
+        assert status["lastSyncAt"] is trust["lastSyncAt"] is None        # the full sync is told apart from it
+        return status["fillsCheckedAt"]
+    look.said = said
+    yield look
+    recent_orders._reset_poll_budget_for_tests()
+    recent_orders._reset_backlog_throttle_for_tests()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sweep", (False, True), ids=("as the Journal opens", "every five minutes"))
+@pytest.mark.parametrize("orders", ([], [_order()]), ids=("nothing new", "a new trade"))
+async def test_a_look_that_worked_says_when_it_was(looks, orders, sweep):
+    """Until 2026-12-31 only the full sync had a time: "Up to date, 14 hours ago" stood over trades that were asked for minutes ago."""
+    assert looks.said() is None
+    before = datetime.now(timezone.utc)
+    await looks(orders, sweep=sweep)
+    first = looks.said()
+    assert before <= datetime.fromisoformat(first) <= datetime.now(timezone.utc)
+    time.sleep(0.02)                                                   # a Windows clock moves every 16 ms
+    await looks(orders, sweep=sweep)
+    assert looks.said() > first
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sweep", (False, True))
+async def test_a_look_that_failed_leaves_the_time_as_it_was(looks, sweep):
+    await looks([], sweep=sweep)
+    was = looks.said()
+    assert was
+    await looks(RuntimeError("the broker does not answer"), sweep=sweep)
+    assert looks.said() == was
+    conn = auth_db.get_connection()
+    conn.execute("DELETE FROM j2_broker_users")                       # nobody to ask as
+    conn.commit()
+    conn.close()
+    await looks([], sweep=sweep)
+    assert looks.said() == was
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sweep", (False, True))
+async def test_a_look_whose_trade_is_not_built_yet_is_not_a_look(looks, monkeypatch, sweep):
+    """The fill is in the ledger and the database was busy as the trades were built: the member cannot see it, so nothing claims it was
+    checked. The next look makes up for it."""
+    from api.services.journal_two.broker import reconstruct
+    with monkeypatch.context() as m:
+        m.setattr(reconstruct, "reconstruct_account", lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")))
+        await looks([_order()], sweep=sweep)
+    assert looks.said() is None
+    await looks([_order()], sweep=sweep)
+    assert looks.said() is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sweep", (False, True))
+async def test_a_busy_database_costs_the_time_and_nothing_else(looks, sweep):
+    writer = sqlite3.connect(auth_db._DB_PATH)
+    writer.execute("BEGIN IMMEDIATE")
+    began = time.monotonic()
+    out = await looks([], sweep=sweep)
+    assert time.monotonic() - began < 2.9                              # a write waits three seconds as a rule
+    writer.rollback()
+    writer.close()
+    assert out == ({"polled": 1, "newFills": 0, "errors": 0} if sweep else {"checked": 1, "newFills": 0})
+    assert looks.said() is None
+    await looks([], sweep=sweep)
+    assert looks.said() is not None
+
+
+def test_the_time_of_a_look_never_goes_back(env):
+    later, earlier = NOW.isoformat(), (NOW - timedelta(minutes=5)).isoformat()
+    for asked_at in (later, earlier):
+        connections.record_fills_checked([env["ba"]["id"]], asked_at)
+    link = connections.get_broker_account("u1", env["ba"]["id"])
+    assert (link["fillsCheckedAt"], link["updatedAt"]) == (later, env["ba"]["updatedAt"])
+    connections.record_fills_checked([], later)                         # nobody was asked
+
+
+def test_a_database_from_before_gets_the_time_with_every_link_in_it(env):
+    conn = auth_db.get_connection()
+    try:
+        conn.execute("ALTER TABLE j2_broker_accounts DROP COLUMN fills_checked_at")
+        conn.commit()
+        ensure_schema(conn)
+        assert conn.execute("SELECT id, fills_checked_at FROM j2_broker_accounts").fetchall()[0][:] == (env["ba"]["id"], None)
+    finally:
+        conn.close()
 
 
 def test_prune_provisional_matches_settlement_day_offset(env):
@@ -505,3 +623,13 @@ def test_prune_matching_is_contract_aware(env):
                    "trade_date": NOW.isoformat()}
     removed = activities_store.prune_provisional("u1", ba["id"], [option_real])
     assert removed == 1        # the true replacement lands → provisional gone
+
+
+@pytest.mark.parametrize("strike,removed", [(250, 1), ("250", 1), ("250.00", 1), (255.0, 0), (None, 0)])
+def test_prune_matching_reads_a_strike_as_a_number(env, strike, removed):
+    """The day's fill says 250.0. Compared as text, a record that says 250 left it standing, and the trade counted twice."""
+    ba = env["ba"]
+    activities_store.store_activities("u1", ba["id"], [recent_orders.order_to_provisional_option_activity(_opt_order())])
+    real = {"id": "real-opt", "type": "BUY", "units": 3, "price": 11.5, "symbol": {"symbol": "BA"}, "trade_date": NOW.isoformat(),
+            "option_symbol": {"strike_price": strike, "expiration_date": "2027-01-15", "option_type": "CALL"}}
+    assert activities_store.prune_provisional("u1", ba["id"], [real]) == removed

@@ -619,6 +619,19 @@ def test_i3_an_estimated_entry_reads_as_date_only(I):
     assert _sug(I, stop, d) == ["i0"]                        # only the timing rules refuse
 
 
+def test_i3_an_option_that_was_only_listed_reads_as_date_only_too(I):
+    """Nobody knows when it was opened: it carries the moment it was first seen in the broker's list."""
+    d = "2026-10-26"
+    with _conn() as c:
+        sid = strategy_at(c, A, day=d, pnl=20.0, entry=f"{d}T14:00:00Z", closed=f"{d}T14:30:00Z")
+        c.commit()
+    assert _sug(I, COOL, d) == ["i0"] and _sug(I, REVENGE, d) == ["i0"]
+    with _conn() as c:
+        c.execute("UPDATE j2_option_strategies SET external_id = 'bkoptpos:x' WHERE id = ?", (sid,))
+        c.commit()
+    assert _sug(I, COOL, d) == [] and _sug(I, REVENGE, d) == []
+
+
 def test_i4_win_rate_no_decided_trades_sentence(I):
     r = routine()
     with _conn() as c:

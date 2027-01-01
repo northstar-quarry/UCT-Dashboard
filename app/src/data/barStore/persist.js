@@ -51,12 +51,12 @@ import {
 } from '../../utils/barsIDB'
 import { TAIL_ENTRY_MAX_BARS, HIST_PERSIST_MAX_BARS, historyLagsTail } from '../../utils/historyPrepend'
 import { ACTION, DEV_SRC, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
-import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince, copiesDisagree } from './reducer'
+import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince, copiesDisagree, unaskedFrom } from './reducer'
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
-import { deviceCopyFresh, savedWmBehind } from '../deviceStore/fresh'
+import { deviceCopyFresh, deviceCopyOfLastNight, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { pressDayMarkOn, pressLeftWorkOn, pressPriceDisputeOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
+import { pressDayMarkOn, pressLeftWorkOn, pressListingDayOn, pressPriceDisputeOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -264,6 +264,8 @@ function _metaOf(s, sealedT, sealedH) {
     serverFrom: s.serverFrom ?? null,
     // ⭐ (2026-12-09) optional: the oldest row of the name's whole series (reducer `wholeFrom`; older copies: absent -> unknown)
     wholeFrom: s.wholeFrom ?? null,
+    // (2026-12-31) only while a stretch between an older copy and the first answer is still to be asked for (reducer `unaskedFrom`)
+    ...(unaskedFrom(s) != null ? { fullFrom: s.fullFrom } : null),
     // ⭐ (2026-12-22) only for an entry under a series-start statement (reducer `seriesStart`): part of the record's stamp
     // (barsMerge `seriesStartStamp`), so this write REPLACES a record written before the statement, never merges into it.
     // Absent for every other entry: its meta, and so its stamp, are what they always were.
@@ -340,6 +342,7 @@ export function decodeEntry(key, entry, { extended = null } = {}) {
   // (2026-12-09) the whole-series mark comes back with the copy: a thin name reloaded paints whole at once, while the rows
   // restored still reach back to it (prefetch holdsWholeSeries)
   if (m.wholeFrom != null) out.whole_from = m.wholeFrom
+  if (m.fullFrom != null) out.full_from = m.fullFrom
   // (2026-12-22, review of #5884 item 4) the series-start statement the copy was written under (`_metaOf`): an entry under
   // the same statement takes its rows from `from` (reducer `_copyUnder`), so a stitched symbol keeps its stitched rows
   if (m.seriesStart && Number.isSafeInteger(m.seriesStart.own)) out.saved_series_start = { own: m.seriesStart.own, from: m.seriesStart.from ?? m.seriesStart.own }
@@ -406,6 +409,7 @@ export function createPersist({
   registry, io = null, debounceMs = PERSIST_DEBOUNCE_MS, idle = _defaultIdle, now = () => Date.now(), stamp = now,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), device = undefined,
   onDeviceKill = null, onScreen = null, answerPending = null, shown = onScreen,
+  lakeFrom = null,   // (key) -> the first second the history lake holds of it, by the index in this page, or null (`heldFromListing`)
   steady = now,   // the steady clock (lib/serverClock steadyNow): how long ago
   lastInput = _lastPressOrInput, pressNow = () => Date.now(), quietMs = INPUT_QUIET_MS, holdMaxMs = INPUT_QUIET_HOLD_MAX_MS,
   yieldTask = nextTask,   // a later task (`_buildAhead`: a local copy's rows built ahead of its dispatch, a chunk a task)
@@ -488,6 +492,10 @@ export function createPersist({
    * absent, a copy a chart already shows (the chart's rule), or a key released (`releaseWm`: NO ANSWER NEVER MEANS NO CHART).
    */
   const _dAnswered = new Set()
+  // (TERM-033, lib/swallowedFetch.census) A read for `wholeStart` that FAILED: a miss, and COUNTED, so a page whose device reads
+  // fail says so instead of reading like a device that holds no whole copy.
+  let _startReadFailures = 0
+  const _startReadFailed = () => { _startReadFailures += 1; return null }
   const _dAnswer = (sym) => {
     const S = String(sym || '').toUpperCase()
     if (!S || _dAnswered.has(S)) return
@@ -811,6 +819,8 @@ export function createPersist({
    *  server's answer refused included, and taken back when a newer one names the series without the listing (a night's pack whose
    *  daily series begins earlier). `heldFromListing` reads it. Bounded. */
   const listedFirst = new Map()
+  /** (2027-01-01) symbol → the first day ('YYYY-MM-DD') of its whole daily series, by the newest device copy offered. Bounded. */
+  const firstDay = new Map()
   /**
    * ⭐ A NEWER RE-READ THAT FOUND NOTHING IS NOT ASKED AGAIN AT ONCE (review of #2565, P6-L1). key → {through, at}: the held
    * copy's stamp a `newer` read was asked against, and when it answered "nothing newer". The device applies a minute's frame
@@ -949,6 +959,7 @@ export function createPersist({
     if (before.priceDispute && !before.restSeen) { _note(key, 'disputed', got, before); return false }   // (`_disputeOf`: only the server's answer ends it)
     if (got.rthListed === true) _noteListed(key, got.rthWholeFrom)
     else if (Number.isFinite(got.rthWholeFrom)) listedFirst.delete(key)
+    if (got.listedOn !== undefined) _noteDay(p.sym, got.listedOn)
     const held = devThrough.get(key)
     // What nearly every warm of a device-held key ends in. It reads no row: the count above is `got.n`, and for an
     // entry the device already holds `_joinRefused` returns before it reads one either. (The saving is the lazy
@@ -1060,6 +1071,11 @@ export function createPersist({
     listedFirst.delete(key)
     listedFirst.set(key, first)
     if (listedFirst.size > 1000) listedFirst.delete(listedFirst.keys().next().value)
+  }
+  function _noteDay(sym, day) {
+    firstDay.delete(sym)
+    if (day) firstDay.set(sym, day)
+    if (firstDay.size > 2000) firstDay.delete(firstDay.keys().next().value)
   }
   /** (rth_whole) the first bar of the copy the entry holds when the pack names it whole; forgotten for one it does not. */
   function _noteRth(key, first) {
@@ -1736,6 +1752,26 @@ export function createPersist({
       return !!bars?.length && bars[0].t <= f
     },
     /**
+     * ⭐ (2026-12-30) WHERE DOES `key`'s SERIES START, AS THE DEVICE'S COPY SAYS IT? The first bar (unix s) of its D / W / M copy when
+     * that copy is the WHOLE series (`wholeFrom`) and last night's (deviceStore/fresh `deviceCopyOfLastNight`); else null. A
+     * number or null where the copy is in memory, a promise of one where it must be read. For a key the SERVER filled first: the
+     * copy never joins it (`_joinRefused` 'answered'), so `deviceWhole` above cannot speak for it. Only the copy's word is
+     * used here, none of its rows (network `_askCopyStart`). Changes nothing; never throws, never
+     * rejects: a read that FAILS is counted (`wholeStartFailures`) and states no start, so the history is waited for as before.
+     */
+    wholeStart(key, { urgent = false } = {}) {
+      const p = parseKey(key)
+      const tf = p && isDateTf(p.tf) ? _devTf(p, key) : null
+      if (tf == null || deviceStoreKillSeen()) return null
+      const word = (got) => (got && !deviceStoreKillSeen() && Number.isFinite(got.wholeFrom) && deviceCopyOfLastNight(got.through, now()) ? got.wholeFrom : null)
+      let got = null
+      try { got = DEV.peek(p.sym, tf) } catch { got = null }
+      if (got) return word(got)
+      return Promise.resolve().then(() => _devRead(p, tf, urgent)).then(word).catch(_startReadFailed)
+    },
+    /** Diagnostics: how many reads for `wholeStart` failed on this page. */
+    wholeStartFailures: () => _startReadFailures,
+    /**
      * (2026-12-07) Is `key`'s entry a device copy that holds EVERY regular-session bar the server can serve of its
      * symbol (rthFirst)? Then a regular-hours view of it has nothing more to wait for: it paints at once however few
      * rows it holds (prefetch `_viewRows`). Read against the entry NOW: still the device's copy, still starting at that
@@ -1758,12 +1794,19 @@ export function createPersist({
      * 2026-03-26). A regular-session row that is EARLIER: the name is out of date, and more may come. Rows of the pre-market in
      * front of the bar are not looked at. Nor a copy with a hole marked in it (`localHoleFrom`: the reducer's rule for the mark
      * `whole_from` too). Never once this page has seen the device store's kill. Switch `uct.press.wholeName`.
+     * ⭐ (2027-01-01: five wide clicks of 69 waited for it) THE PACK NEED NOT NAME THE SERIES: 'day' when the first regular-session row
+     * is of the day the daily series begins AND the lake's index in this page names nothing older than the first row held. ⛔ BOTH: for
+     * 189 of 5,128 tickers listed since June 2023 the lake holds an earlier company's bars, which would join under the picture.
+     * Switch `uct.press.listingDay`.
      */
     heldFromListing(key) {
-      const f = listedFirst.get(key)
-      if (f === undefined || !pressWholeNameOn() || deviceStoreKillSeen()) return false
-      const s = registry.peek(key)
-      return !!s && s.localHoleFrom == null && s.bars.find((b) => isRthBar(b.t))?.t === f
+      if (deviceStoreKillSeen()) return false
+      const f = pressWholeNameOn() ? listedFirst.get(key) : undefined
+      const day = pressListingDayOn() ? firstDay.get(parseKey(key)?.sym) : undefined
+      const s = f === undefined && day === undefined ? null : registry.peek(key)
+      const first = s && s.localHoleFrom == null ? s.bars.find((b) => isRthBar(b.t))?.t : undefined
+      if (first === undefined) return false
+      return first === f || (day !== undefined && etDateOf(first) === day && lakeFrom?.(key) >= s.bars[0].t && 'day')
     },
     /** Write every pending key now (page hide / the app hidden / tests): the watched keys' and the warm answers' (writeSoon). */
     async flush() {

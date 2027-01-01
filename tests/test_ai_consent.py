@@ -64,6 +64,7 @@ MEMBER_CONTENT_ROUTES = [
     ("POST", "/api/agent/turn/stream"),
     ("POST", "/api/user-definitions/converse"), ("POST", "/api/user-definitions/propose"),
     ("POST", "/api/pine/translate"), ("POST", "/api/indicator-vision/candidates"), ("POST", "/api/chart-picture/read"),
+    ("POST", "/api/chart-picture/custom"), ("POST", "/api/chart-picture/change"),
     ("POST", "/api/screener/compile"),
     ("POST", "/api/breadth-monitor/custom/compile"), ("POST", "/api/breadth-monitor/custom/ask"),
     ("POST", "/api/research/explain/NVDA"), ("POST", "/api/research/compare/NVDA/AMD/explain"),
@@ -281,5 +282,5 @@ def test_every_background_job_that_sends_member_content_checks_consent():
     from api.services import ai_search_briefings
     from api.services.journal_two import coach_email_digest, note_semantic
     for fn in (ai_search_briefings.run_due, ai_search_briefings.run_weekly_deep,
-               coach_email_digest.run_for_all_enabled_accounts, note_semantic.run_sweep):
+               coach_email_digest.run_for_all_enabled_accounts, coach_email_digest.run_unified_for_all_users, note_semantic.run_sweep):
         assert "_ai_consent." in inspect.getsource(fn), fn.__qualname__

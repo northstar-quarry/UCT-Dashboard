@@ -53,10 +53,36 @@ _DAY = "COALESCE(trading_day_et, substr(exit_date, 1, 10))"
 DAY_SQL = _DAY
 
 
+def close_order(t: str = "", *, closed: str = "exit_date", newest_first: bool = False) -> str:
+    """The ORDER BY of closed trades: one order for every list, streak and "last 20 trades" (`option_trades.place` is the same in Python,
+    `closedLast` in the page's lib/tradeLog.js).
+
+    The New York day of the close, then its moment. A broker that sends the day alone gives all trades of a day one moment, and one sale
+    can close two purchases: of those, the one that was opened first comes first. Then the broker's own name of the trade, which a new
+    import keeps (its id is a new one each time), and the id. (Until 2026-12-30 each page broke such a tie in its own way: "Last 20
+    trades" was +$560 on Performance and +$240 on Insights.)"""
+    way = " DESC" if newest_first else ""
+    return ", ".join(by + way for by in (
+        f"COALESCE({t}trading_day_et, substr({t}{closed}, 1, 10))", f"julianday({t}{closed})", f"julianday({t}entry_date)",
+        f"CASE WHEN {t}source IN ('broker', 'moved') THEN {t}external_id END", f"{t}id"))
+
+
 def _has_any(column: str, n: int) -> str:
     """A trade carries at least one of `n` tags in a JSON-array TEXT column (nullable)."""
     return (f"EXISTS (SELECT 1 FROM json_each(COALESCE({column},'[]'))"
             f" WHERE value IN ({','.join('?' * n)}))")
+
+
+def one_symbol(text: str) -> str:
+    """A symbol as two are compared. A share class has a hyphen here (BRK-B, `symbol_normalize`), and a dot at many brokers, in a member's own
+    typing and on an option trade put in by hand: they are one stock. (Until 2026-12-31 a filter for "BRK.B" found nothing.)"""
+    return text.strip().upper().replace(".", "-")
+
+
+def _symbol_is(column: str, spec: FilterSpec) -> str:
+    """`column` is the filter's symbol, or begins with it. Its parameter is `one_symbol(spec.symbol)`."""
+    own = f"REPLACE(UPPER({column}), '.', '-')"
+    return f"AND {own} = ?" if spec.symbol_exact else f"AND {own} LIKE ? || '%'"
 
 
 def trades_where(spec: FilterSpec, *, user_id: str | None = None,
@@ -78,9 +104,8 @@ def trades_where(spec: FilterSpec, *, user_id: str | None = None,
         frag.append(f"AND {_DAY} <= ?")
         params.append(spec.date_to)
     if spec.symbol:
-        frag.append("AND UPPER(symbol) = ?" if spec.symbol_exact
-                    else "AND UPPER(symbol) LIKE ? || '%'")
-        params.append(spec.symbol.strip().upper())
+        frag.append(_symbol_is("symbol", spec))
+        params.append(one_symbol(spec.symbol))
     if spec.sides:
         frag.append(f"AND side IN ({','.join('?' * len(spec.sides))})")
         params.extend(spec.sides)
@@ -112,17 +137,16 @@ def trades_where(spec: FilterSpec, *, user_id: str | None = None,
         if account_id:
             owner += " AND account_id = ?"
             owner_params.append(account_id)
-        # The board engine's own order (widget_engine/compile.CLOSED_ORDER), so both name the same N trades.
         frag = [f"AND id IN (SELECT id FROM j2_trades WHERE {owner} {inner}"
                 f" {ANALYTICS_INCLUDED_SQL if aggregate else ''}"
-                f" ORDER BY {_DAY} DESC, julianday(exit_date) DESC, id DESC LIMIT ?)"]
+                f" ORDER BY {close_order(newest_first=True)} LIMIT ?)"]
         params = [*owner_params, *params, int(spec.last_n)]
     return (" ".join(frag), params)
 
 
 #: An option trade's side, as the trade log names it (app/.../lib/optionCalcs.js strategyFace): a single leg by its
 #: own name, several legs by what they cost, where money received is short.
-_OPTION_SIDE = ("CASE WHEN {t}strategy_type IN ('long_call', 'long_put') THEN 'Long'"
+OPTION_SIDE_SQL = ("CASE WHEN {t}strategy_type IN ('long_call', 'long_put') THEN 'Long'"
                 " WHEN {t}strategy_type IN ('short_call', 'short_put') OR {t}net_entry < 0 THEN 'Short'"
                 " ELSE 'Long' END")
 
@@ -140,11 +164,10 @@ def strategies_where(spec: FilterSpec | None, *, alias: str = "") -> tuple[str, 
     t = f"{alias}." if alias else ""
     frag, params = [], []
     if spec.symbol:
-        frag.append(f"AND UPPER({t}underlying) = ?" if spec.symbol_exact
-                    else f"AND UPPER({t}underlying) LIKE ? || '%'")
-        params.append(spec.symbol.strip().upper())
+        frag.append(_symbol_is(f"{t}underlying", spec))
+        params.append(one_symbol(spec.symbol))
     if spec.sides:
-        frag.append(f"AND {_OPTION_SIDE.format(t=t)} IN ({','.join('?' * len(spec.sides))})")
+        frag.append(f"AND {OPTION_SIDE_SQL.format(t=t)} IN ({','.join('?' * len(spec.sides))})")
         params.extend(spec.sides)
     if spec.setups:
         frag.append(f"AND {t}setup IN ({','.join('?' * len(spec.setups))})")

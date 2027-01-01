@@ -34,7 +34,8 @@ repair of the whole universe). Coverage is checkpointed into bars.db itself ever
 `BARS_LIVE_CKPT_S` (see `save_checkpoint`). On boot the checkpoint is read back: if the
 web pod's socket is the SAME one (same epoch), every ticker it covered is covered again
 at once, because every push it acknowledged was committed to this database before the
-acknowledgement; otherwise each ticker repairs only from where that feed stopped. The
+acknowledgement; otherwise, and when that socket's boundary bucket was not over yet
+(`_boundary_over`), each ticker repairs only from where that feed stopped. The
 checkpoint lives in bars.db so a database replaced by an R2 snapshot carries none,
 and the tier then does a full repair, as before.
 
@@ -108,6 +109,7 @@ _state = {
     "watermark_ms": None,         # newest minute the stream has delivered
     "watermark_epoch": None,      # the epoch `watermark_ms` was pushed in (it only grows within one)
     "pushes": 0,
+    "past_b0": 0,                 # this epoch's pushes applied B0_OVER_S or more after its boundary bucket ended
     "rows_written": 0,
     "daily_last_ok_mono": None,
     "daily_last_ok_wall": None,   # time.time() of the same success: compared against a session's CLOSE (review of #3001)
@@ -780,7 +782,8 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
     with _lock:
         if epoch is not None and epoch != _state["epoch_ms"]:
             r, _restored = _restored, None
-            if r is not None and r["epoch_ms"] == epoch and r["first_full_bucket_ms"] is not None:
+            same = r is not None and r["epoch_ms"] == epoch and r["first_full_bucket_ms"] is not None
+            if same and _boundary_over(r):
                 _adopt_restored_locked(r)
             else:
                 if r is not None:
@@ -789,6 +792,10 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
                 # older forwarder has none, and its seq was the acknowledged count + 1). A seq gap alone is harmless:
                 # a seq names one payload, and an unacknowledged one never reached a store.
                 missed = int(payload.get("acked") or 0) > 0 if "acked" in payload else seq > 1
+                if same:
+                    missed = missed and _now_wall() < r["first_full_bucket_ms"] / 1000.0 - RESYNC_SPARE_S
+                    _log.info("[bars-live] same socket as before the restart, its boundary bucket was not over: %d tickers "
+                              "are repaired again (%s)", len(r["covered"]), "resync" if missed else "no resync")
                 if missed:
                     _state["resyncs_requested"] += 1
                     return {"accepted": 0, "resync": True, "epoch_ms": _state["epoch_ms"]}
@@ -831,8 +838,9 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
             _b0_ver[sym] = _b0_ver.get(sym, 0) + 1
             moved_b0.add(sym)
         # Only a ticker holding the provider's half of the boundary bucket is rebuilt: one
-        # covered by a restored checkpoint has its boundary row on disk already, and the
-        # stream's minutes alone would overwrite it with a partial bucket.
+        # covered by a restored checkpoint has its boundary row on disk already (it is taken
+        # over only once that bucket was over: `_boundary_over`), and the stream's minutes
+        # alone would overwrite it with a partial bucket.
         rebuild = [s_ for s_ in moved_b0 if s_ in _covered5 and s_ in _b0_provider]
         m1_epoch = _state["epoch_ms"]
         m1_rows = _ingest_m1_locked(payload, parsed1) if enabled1() else None
@@ -867,6 +875,8 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
         if epoch is not None and _state["epoch_ms"] == w_epoch == epoch:
             done = _state.get("applied")
             _state["applied"] = (epoch, max(seq, done[1] if done and done[0] == epoch else 0))
+            if _now_wall() >= min_ts + B0_OVER_S:
+                _state["past_b0"] += 1
     _checkpoint_after_push()
     out = {"accepted": n, "epoch_ms": _state["epoch_ms"]}
     if n1 is not None:
@@ -1077,9 +1087,34 @@ def _uncover1_locked() -> None:
         _m1_wakeup.set()
 
 
+#: A push applied this long after the boundary bucket's end counts for its being over (`_boundary_over`).
+B0_OVER_S = 60.0
+#: A resync begins the forwarder's next epoch at the bucket running when the ANSWER gets there. It brings every minute of
+#: this epoch's boundary bucket again only while that one still runs, so with less than this left of it none is asked for.
+RESYNC_SPARE_S = 20.0
+
+
+def _boundary_over(r: dict) -> bool:
+    """Was the boundary bucket of this checkpoint's epoch over, every minute of it applied, when the checkpoint was saved?
+
+    ⛔ (2026-12-31, 12:20 ET) The feed and this tier were replaced in the same minute. The old process had begun the feed's
+    new epoch, repaired its first 11 tickers (the members' list: the names looked at most) and saved them as covered while
+    the 12:20 candle was two minutes old. The new process took them over. A boundary row is rebuilt from the stream's
+    minutes only where the provider's half of it is held (`_b0_provider`), which no checkpoint carries: the 12:20 candle of
+    exactly those names kept two of its five minutes for the rest of the session, a hole in every 5m chart opened after it,
+    and the 15m, 30m and 60m candles over it lacked the volume.
+
+    Over is proven by a minute of a later bucket (`watermark_ms` comes only with a push that carried every dirty row). In a
+    night or on a holiday none comes, so two pushes applied B0_OVER_S or more after its end prove it too (`b0_over`). ⛔ One
+    does not: the forwarder sends one push at a time and sends it again as it was BUILT until it is acknowledged, so the
+    first may be older than the bucket's last minutes; the second was built after it, and every push carries all of them."""
+    return bool(r.get("b0_over")) or int(r.get("watermark_ms") or 0) >= int(r["first_full_bucket_ms"])
+
+
 def _adopt_restored_locked(r: dict) -> None:
     """The socket outlived this process: what it covered before the restart is covered."""
     _state["epoch_ms"] = r["epoch_ms"]
+    _state["past_b0"] = 2                       # (`_boundary_over`: known, whatever this process is saved with first)
     _state["first_full_bucket_ms"] = r["first_full_bucket_ms"]
     _state["watermark_ms"] = r["watermark_ms"]
     _state["watermark_epoch"] = r["epoch_ms"]   # (the restored proof belongs to this epoch: later pushes only grow it)
@@ -1102,8 +1137,9 @@ def _gaps_from_restored_locked(r: dict) -> None:
     feed stopped (or in full, when that is older than BACKFILL_DAYS)."""
     if enabled1():
         _gaps1_from_restored_locked(r)
-    wm = r.get("watermark_ms")
-    if not wm:
+    # (no minute yet in this database's life: a covered ticker is whole up to that epoch's boundary bucket)
+    wm = r.get("watermark_ms") or (r.get("first_full_bucket_ms") or 0) - BUCKET_S * 1000
+    if wm <= 0:
         return
     stop = (int(wm) // 1000) // BUCKET_S * BUCKET_S
     if stop < int(time.time()) - BACKFILL_DAYS * 86400:
@@ -1144,6 +1180,7 @@ def _checkpoint_body_locked() -> Optional[dict]:
     body = {"v": 1, "epoch_ms": _state["epoch_ms"],
             "first_full_bucket_ms": _state["first_full_bucket_ms"],
             "watermark_ms": _state["watermark_ms"], "covered": sorted(_covered5),
+            "b0_over": _state["past_b0"] >= 2,
             "gaps": gaps, "complete": sorted(_history5_complete)}
     if enabled1():
         # Additive fields, same `v`: a body without them (older, or 1m off) still loads.
@@ -1332,6 +1369,7 @@ def load_checkpoint() -> int:
         n += len(covered)
         _restored = {"epoch_ms": body.get("epoch_ms"),
                      "first_full_bucket_ms": body.get("first_full_bucket_ms"),
+                     "b0_over": bool(body.get("b0_over")),
                      "watermark_ms": body.get("watermark_ms"), "covered": covered}
         if enabled1():
             # 1m fields are optional: an older body (or one saved with 1m off) has none.
@@ -1366,6 +1404,7 @@ def _begin_epoch_locked(epoch: int, ffb: Optional[int]) -> None:
             _gap_from[sym] = stop if prev is None else min(prev, stop)
     _state["epoch_ms"] = epoch
     _state["first_full_bucket_ms"] = ffb
+    _state["past_b0"] = 0
     _covered5.clear()
     _coverage_removed()
     _b0_stream.clear()

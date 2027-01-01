@@ -69,6 +69,7 @@ from jsonschema import Draft202012Validator
 from api.services import ast_interpret, ast_lint, call_expansions, conversation_preflight, user_definitions
 from api.services import definition_concierge as dc
 from api.services import chart_twins
+from api.services import door_maybe_edit   # (2027-01-01) a change or a new indicator: the writer decides
 from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
 from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
@@ -340,7 +341,10 @@ CHOICE_MAX_CHARS = _choice_max_chars()
 #: back. So the room is a number the door keeps for the assistant and TELLS it each turn, and the door's phrase is
 #: whatever is left of the schema's limit: DERIVED from it, never a second number.
 ROOM_FOR_THE_ASSISTANTS_WORDS = 28
-BARS_PHRASE_MAX_CHARS = CHOICE_MAX_CHARS - ROOM_FOR_THE_ASSISTANTS_WORDS
+#: (2026-12-31) the schema's limit is 140 now and a tab opened before it takes 80 (`with_choices_this_tab_takes`): the
+#: phrase still fits the shorter one, so the two never disagree about what a choice must hold.
+OLDER_CHOICE_MAX = 80
+BARS_PHRASE_MAX_CHARS = min(CHOICE_MAX_CHARS, OLDER_CHOICE_MAX) - ROOM_FOR_THE_ASSISTANTS_WORDS
 #: the form the door can always write, when even the shortest time words would not fit
 BARS_PHRASE_LAST_RESORT = "these bars in place of days"
 
@@ -1171,6 +1175,7 @@ CALL_SECONDS: Mapping[str, Tuple[Tuple[float, float], Tuple[float, float]]] = {
     "js": ((17.0, 25.0), (38.0, 54.0)), "js_repair": ((15.0, 22.0), (26.0, 40.0)),
     "pine": ((12.0, 18.0), (28.0, 32.0)), "pine_repair": ((21.0, 25.0), (21.0, 25.0)),
     "compare": ((4.0, 5.0), (4.0, 5.0)),
+    "review": ((8.0, 13.0), (10.0, 15.0)),         # (2026-12-31) the local rig, `door_review`
 }
 #: is this turn building from a picture (`_with_script_lane`)? Its calls run longer.
 _PICTURE_TURN: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_picture_turn", default=False)
@@ -7673,6 +7678,7 @@ _DATA_WORD = re.compile(r"[a-z0-9]+(?:/[a-z0-9]+)?")
 #: `_DATA_PHRASE_READS` is the same table for the market series; the two merge into one when both have landed.)
 _ECON_PHRASE_READS: Tuple[Tuple["re.Pattern[str]", Tuple[str, ...]], ...] = tuple(
     (re.compile(rx, re.I), tickers) for rx, tickers in (
+        (r"\bsahm\b", ("FRED:SAHMREALTIME", "FRED:UNRATE")),
         (r"\bgdp\b|\bgross\s+domestic\s+product\b", ("FRED:GDP", "FRED:GDPC1")),
         (r"\bnfp\b|\bnon[\s-]?farm\b|\bpayrolls?\b|\bjobs\s+report\b", ("FRED:PAYEMS",)),
         (r"\bcore\s+pce\b", ("FRED:PCEPILFE",)),
@@ -7861,9 +7867,9 @@ DATA_GAPS: Tuple[Dict[str, Any], ...] = (
     # ⭐⭐ E108 (2026-11-30) open interest, analyst ratings / price targets / upgrades / downgrades, 13F institutional
     # ownership and the news SENTIMENT left this table: `pine_financial_more` (and the news store's sentiment) serve them
     # to a formula, and the rail below would catch a row still calling them missing. What the headlines or posts SAY
-    # (their text) is still no read.
-    {"id": "news_text", "label": "news headlines and social posts (what the headlines or posts say)", "econ": False,
-     "asked": ("headlines", "tweets", "twitter", "social media", "reddit", "stocktwits")},
+    # (their text) was still no read; (2026-12-31) headlines are one (`chart_lists`), social posts are not.
+    {"id": "news_text", "label": "social posts (tweets, Reddit or Stocktwits)", "econ": False,
+     "asked": ("tweets", "twitter", "social media", "reddit", "stocktwits")},
     # ⭐⭐ (2026-11-30, gaps #5 + #8) what the sector / industry / theme reads do NOT hold (`universe_pit.READS` serves
     # a stock's own sector fund, its group's rank and its group's breadth, point in time)
     # ⭐⭐ (2026-12-01, lane D1) the label was false: UCT DOES build a theme price index (`/api/theme-index/<theme>`,
@@ -7875,11 +7881,11 @@ DATA_GAPS: Tuple[Dict[str, Any], ...] = (
                                     "fund, its industry group's rank and its sector's, industry's or theme's breadth)"),
      "econ": False,
      "asked": ("industry index", "theme index", "group index", "peer group", "peer list", "peers", "peer stocks")},
-    {"id": "exchange_volume_breadth", "label": ("an exchange's own up and down volume, TICK or TRIN (NYSE's or "
-                                                "Nasdaq's official figures; UCT reads its own over its breadth "
-                                                "universe)"), "econ": False,
-     "asked": ("nyse up volume", "nyse down volume", "nasdaq up volume", "nasdaq down volume", "nyse tick",
-               "tick index", "nyse trin", "official up volume")},
+    # (2026-12-31) up and down volume of the NYSE and of Nasdaq are read (UCT's own count, `NYSE:UVOL` ...): TICK is not
+    {"id": "exchange_volume_breadth", "label": ("an exchange's own TICK or TRIN, or the official up and down volume it "
+                                                "publishes (UCT counts the up and down volume of the NYSE's and Nasdaq's "
+                                                "stocks itself, once a day)"), "econ": False,
+     "asked": ("nyse tick", "tick index", "nyse trin", "official up volume")},
 )
 DATA_GAP_IDS = frozenset(g["id"] for g in DATA_GAPS)
 DATA_GAP_SOURCES_MAX = 3
@@ -9768,8 +9774,9 @@ DAYS_CHART_NOTE = ("Built for this chart, whose bars are days: the previous day 
 
 #: ⭐ (2026-12-06, diag fc76b4b class X) what the member is told when a read that exists only once a day was built on a
 #: chart below a day: it was built with no word of it, and the intraday line looked flat or broken
-DAILY_ONLY_READ_NOTE = ("{name} exists only as a daily value: it updates once per day and holds the same value across "
-                        "the intraday bars of each session (each bar shows the last finished day).")
+#: what the sentence says, whatever the read's name (`door_reply_facts.daily_notes_true` finds it by these words)
+DAILY_ONLY_SAID = "is a once-a-day figure: each bar here shows the last finished day's value."
+DAILY_ONLY_READ_NOTE = "{name} " + DAILY_ONLY_SAID
 DAILY_ONLY_NOTES_MAX = 3
 
 
@@ -12786,6 +12793,27 @@ def _door_offer(pointer: Mapping[str, Any], revision: Any, view: Any, trace: Dic
             "not_understood": read.get("not_understood") or [],
             "unavailable": read.get("unavailable") or [],
             "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0, "attempts": 0, "model": None}
+
+
+#: (2026-12-31) a browser whose schema lets a choice be as long as this one's (`CHOICE_MAX_CHARS`); any other takes `OLDER_CHOICE_MAX`
+ACCEPTS_LONG_CHOICE = "choice.long"
+
+
+def with_choices_this_tab_takes(result: Any, accepts: Any) -> Any:
+    """``result`` with each question's choices inside what this browser's own validator accepts: a tab opened before the
+    longer choices (`ACCEPTS_LONG_CHOICE` not in ``accepts``) gets them at `OLDER_CHOICE_MAX`. Never raises."""
+    try:
+        env = result.get("envelope") if isinstance(result, Mapping) else None
+        qs = env.get("questions") if isinstance(env, Mapping) else None
+        if not qs or (isinstance(accepts, list) and ACCEPTS_LONG_CHOICE in accepts):
+            return result
+        from api.services.script_js_conversation import fit_choice
+        fitted = [{**q, "choices": list(dict.fromkeys(fit_choice(c, OLDER_CHOICE_MAX) for c in q["choices"]))}
+                  if isinstance(q, Mapping) and q.get("choices") else q for q in qs]
+        return {**result, "envelope": {**env, "questions": fitted}}
+    except Exception:                                      # noqa: BLE001
+        logger.exception("[converse] a question's choices could not be fitted")
+        return result
 
 
 def accepts_note_by(accepts: Any) -> bool:
@@ -16582,6 +16610,7 @@ ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_
 
 #: the JavaScript lane's step flags `routes_of` names when they fired (closed: a key is code, its value is never read out)
 JS_STEP_FLAGS = (
+    "review_repaired", "review_repair_worse",       # (2026-12-31) `door_review`
     "door_lines_cut", "door_line_said",            # (2026-12-23) `door_reply_lines.composed`
     "vague_new_build", "yes_no_offer", "shape", "shape_extra", "spec_repair", "verify_repaired", "rewrite_repaired",
     "crowded_marks_repaired", "crowded_marks_said", "crowded_marks_lost",   # (2026-12-23) `door_crowded_marks`
@@ -16589,6 +16618,7 @@ JS_STEP_FLAGS = (
     "mended_no_output", "benchmark_setting", "blank_on_probe", "stops_first", "repaint_repaired", "false_claim",
     "false_limit", "salvaged", "rewrite_fallback", "cut_at_cap", "no_room_for_repair", "ttm_quarter_soft",
     "later_mended",
+    "maybe_edit",                                      # (2027-01-01) `door_maybe_edit`
     "short_line_repaired", "short_line_said",        # (2026-12-24) `door_short_line`
     "mended_shape",
     "picture_repair_late", "picture_mismatch_said",     # (2026-12-22) `door_picture_facts`
@@ -16995,6 +17025,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result = with_unserved_said(result, message)                   # ⭐⭐ a named series not served now: said by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
+    result = with_choices_this_tab_takes(result, accepts)              # (2026-12-31) and choices its validator accepts
     if door_value is None:
         result = with_built_truth_said(result, message)                # ⭐⭐ (speed5) the reply read against the build
         # ⭐⭐ (2026-12-11, REPORT-1200 reply truth) the reply describes the FINAL build as drawn: no hidden repair, no
@@ -17799,6 +17830,11 @@ _NEW_CUE = re.compile(
     r"\b(?:a|another|one\s+more)\s+(?:new|separate|different|second)\b|\bnew\s+(?:indicator|script|one|study)\b"
     r"|\bstart\s+(?:over|again|fresh|a\s+new)\b|\bfrom\s+scratch\b|\bforget\s+(?:it|this|that|the\s+script)\b"
     r"|\bsomething\s+else\b|\b(?:separate|different|unrelated)\s+(?:thing|idea|one|question|request)\b|^\W*next\s+(?:one|up|idea)\b", re.I)
+#: (2027-01-01) ...said outright. "a separate pane", "a second target" are the cue's words and no such thing
+_PLAINLY_NEW = re.compile(
+    r"\b(?:new|separate|different|second|another|unrelated)\s+(?:[\w%/.-]+\s+){0,3}?(?:indicator|script|study|one|strategy|thing|idea|"
+    r"question|request)\b|\bstart\s+(?:over|again|fresh|a\s+new)\b|\bfrom\s+scratch\b|\bforget\s+(?:it|this|that|the\s+script)\b"
+    r"|\bsomething\s+(?:else|(?:\w+\s+)?different)\b|^\W*next\s+(?:one|up|idea)\b", re.I)
 #: ⭐⭐ (2026-12-06 diag fc76b4b class B) the parts of price structure a script marks: "alert me on new swing highs"
 #: after a script build is a change of that script, never a new indicator
 _CHART_PART = (r"(?:highs?|lows?|swings?|pivots?|tops?|bottoms?|peaks?|troughs?|breakouts?|breakdowns?|"
@@ -18295,7 +18331,13 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
     one was a change. ASK is left for words that say neither ("hmm", "draw something cool"). Never raises (EDIT when it cannot tell).
     ⭐⭐ (2026-12-23) ``unplaced``: a dict from the caller that keeps the script on the fallback's reading when the words
     go on from the conversation (`unplaced_goes_on`); ``unplaced["unplaced"]`` names the rule. Without one (the picture
-    check), the fallback is NEW as before."""
+    check), the fallback is NEW as before.
+    ⭐⭐ (2027-01-01) ``unplaced["unsure"]``: this NEW is a reading of last resort, the member did not plainly say it
+    (`door_maybe_edit`: the writer sees the program and decides)."""
+    def unsure() -> str:
+        if isinstance(unplaced, dict) and not (code_paste.kind_of(message) or door_maybe_edit.CODE.search(message)):
+            unplaced[door_maybe_edit.UNSURE] = True
+        return CARRIED_NEW
     try:
         if not isinstance(message, str) or prior is None:
             return CARRIED_EDIT
@@ -18306,7 +18348,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         # of a new indicator
         plain_edit = _plainly_edits_it(words, prior, its_names, its_words, chart, can_add, earlier)
         if _NEW_CUE.search(followup_edits.without_part_phrases(words, plain_edit)) and not _A_SECOND_PART.search(words):
-            return CARRIED_NEW
+            return CARRIED_NEW if _PLAINLY_NEW.search(words) else unsure()
         names_it = bool(said & its_names)
         refers = (bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
                   or bool(_ALERT_OPEN.match(words)))
@@ -18326,9 +18368,9 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             if goes_on:
                 unplaced["unplaced"] = goes_on     # (2026-12-23) only the fallback read it as new: the script stays
                 return CARRIED_EDIT
-            return CARRIED_NEW
+            return CARRIED_NEW if _AN_INDICATOR.search(words) and not _EDIT_REF.search(words) else unsure()
         if not names_it and _asks_for_its_own(words, prior):
-            return CARRIED_NEW
+            return unsure()
         if not refers and said & its_words:
             # (re-review R3-2) a word the script uses, and nothing else pointing at it: asked to BUILD another indicator by
             # name ("show bollinger bands" beside an "Upper band") the words ask for that one; otherwise they change this one
@@ -18336,7 +18378,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             if _makes_its_own_word(words, its_words):
                 return CARRIED_EDIT                # (2026-12-19, M033) "make rising mean ...": the script's own word, redefined
             if _BUILD_VERB.match(words) and _names_another_indicator(words, chart, can_add):
-                return CARRIED_NEW
+                return unsure()
             refers = True
         if not refers and _PART_WORD.search(words) and not door_answers_by_name(words, chart, can_add):
             # (2026-12-06 exam class B) a drawing part or a style, with no other indicator named: its edit
@@ -18348,7 +18390,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             if _SAYS_NOTHING.search(words):
                 return CARRIED_ASK
             count_only = bool(_HAS_NUMBER.search(words)) and len(words.split()) <= 3          # "show 10", "show last 20"
-            return CARRIED_EDIT if count_only and not _names_another_indicator(words, chart, can_add) else CARRIED_NEW
+            return CARRIED_EDIT if count_only and not _names_another_indicator(words, chart, can_add) else unsure()
         if refers or _CHANGE_VERB.match(words):
             # (a change verb that asks for another indicator by the door's own name is a new one: "add the RSI")
             if not refers and (door_answers_by_name(words, chart, can_add) or own_data_ask(words)):
@@ -18358,7 +18400,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
                                            words, re.I):
             return CARRIED_EDIT
         if _names_another_indicator(words, chart, can_add):
-            return CARRIED_NEW
+            return unsure()
         if _EDIT_OPEN.match(words) or _ANSWER_CUE.search(words) or (_HAS_NUMBER.search(words)
                                                                    and len(words.split()) <= SHORT_EDIT_WORDS):
             # ⭐⭐ (2026-12-11, 1,200-idea eval "follow-up not applied": drawing_set-026 "allow 8-25%", -028 "stop at
@@ -19097,6 +19139,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ (review of #3762, H1 / L7) the carrier counts only on an EMPTY bench (a formula there is the artifact), and only
     # for a follow-up that is about the script: a request for a new indicator takes the ordinary routes below
     intent = CARRIED_EDIT
+    maybe: Optional[Dict[str, Any]] = None
     # ⭐⭐ (2026-12-04, capability matrix Set H HD033 / HD040) ...UNLESS THE SCRIPT IS THE BENCH WRITTEN AGAIN with an edit a
     # formula cannot hold (`BENCH_REWRITTEN_LINE`, carried with `replaces_bench`): from then on it is the indicator the
     # member is changing. "make the average 55" was answered "set it to 55 in that indicator's settings"
@@ -19119,6 +19162,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["unplaced_kept_edit"] = True     # (2026-12-23) kept as an edit of the carried script
         if intent == CARRIED_NEW:
             trace["carried_new"] = True
+            maybe = door_maybe_edit.carried(unplaced, prior)     # (2027-01-01) the JavaScript writer decides, seeing it
             prior, prior_refusal = None, None
         elif intent == CARRIED_EDIT and stand_in is not None and could_mean_new(message):
             trace["could_be_new"] = True
@@ -19186,7 +19230,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["handed_off"] = True
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
-                           turns=turns, prior=prior, kept=keep, picture=picture)
+                           turns=turns, prior=prior, kept=keep, picture=picture,
+                           maybe=maybe if prior is None else None)
 
     bare_formula = formula_turn
 
@@ -20036,6 +20081,10 @@ def with_read_caveats_said(result: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
+#: `bar.intrabars('5', 'high', { extended: true })`
+_READS_EXTENDED_INSIDE = re.compile(r"\bbar\s*\.\s*intrabars\s*\([^)]*\bextended\s*:\s*true")
+
+
 def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
     """⭐⭐ (2026-12-03, frontier F046) A BUILT answer to a request for data UCT serves only on some charts (pre-market and
     after-hours bars: ``data_catalogue.CONDITIONAL_DATA``) always says where it does not draw, whichever lane built it:
@@ -20050,7 +20099,8 @@ def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str,
         if out.get("turn") == "patch" and out.get("disposition") != "change":
             return out
         kinds = data_catalogue.served_where_asked(message)
-        if not kinds:
+        # ⭐⭐ (2026-12-31) a program that reads those hours INSIDE its bars draws on a daily chart: the line would deny what it did
+        if not kinds or _READS_EXTENDED_INSIDE.search(str((out.get("script") or {}).get("source") or "")):
             return out
         said = data_catalogue.with_actions_line(out.get("reply"), kinds)
         if said != (out.get("reply") or "").strip():
@@ -21099,9 +21149,10 @@ def said_why(scripted: Mapping[str, Any]) -> bool:
 STRATEGY_DECLINE = ("The assistant could not write that as a strategy this chart can run. A strategy script you paste "
                     "here is backtested, where the broker rules it needs are pinned.")
 _BACKTEST_WORDS = re.compile(r"\bback-?test\w*", re.I)
-_STRATEGY_WORD = re.compile(r"\bstrateg(?:y|ies)\b", re.I)
+_STRATEGY_WORD = re.compile(r"\bstrateg(?:y|ies)\b(?!\s+(?:filter|label|name)\b)", re.I)
 _TRADE_WORDS = re.compile(r"\b(?:buys?|buying|sells?|selling|go(?:es)? long|go(?:es)? short|longs?|shorts?|entr(?:y|ies)|"
-                          r"enters?|exits?|stop[- ]loss|take[- ]profit|positions?|trades?)\b", re.I)
+                          r"enters?|exits?|stop[- ]loss|take[- ]profit|positions?|trades?|equity(?: curve)?|"
+                          r"(?:\d+(?:\.\d+)?\s?(?:%|percent|atrs?|r)\s+|trailing\s+|with\s+an?\s+)stops?)(?!\w)", re.I)
 #: a sentence that says UCT cannot backtest (false: it backtests a pasted strategy where its rules are pinned)
 _BACKTEST_CLAIM = re.compile(
     r"(?:can'?t|cannot|can not|unable to|doesn'?t|does not|won'?t)\s+(?:\w+\s+){0,3}?(?:back-?test|run a strategy)"
@@ -21113,8 +21164,12 @@ _BACKTEST_CLAIM = re.compile(
 #: strategy", "Strategy: go long when ..." (the words between the verb and `strategy` are never the indicator or the member's own)
 _BUILD_STRATEGY = re.compile(
     r"\b(?:write|build|make|create|code|turn\s+(?:\w+\s+){0,2}?into|convert\s+(?:\w+\s+){0,2}?(?:in)?to|as|into)\s+(?:me\s+|it\s+)?"
-    r"(?:an?\s+|the\s+)?(?:(?!indicators?\b|for\b|my\b|our\b|of\b|with\b|on\b)[a-z0-9-]+\s+){0,2}?strateg(?:y|ies)\b"
+    r"(?:an?\s+|the\s+)?(?:(?!indicators?\b|for\b|my\b|our\b|of\b|with\b|on\b)[a-z0-9-]+\s+){0,2}?strateg(?:y|ies)\b(?!\s+(?:filter|label|name)\b)"
     r"|^\s*strateg(?:y|ies)\s*:", re.I)
+#: ⭐ (2027-01-01, lane_specific-011) the same idea asked for AS a strategy: "a strategy version of it"
+#: was built as an indicator that kept its own account of the trades
+_STRATEGY_VERSION = re.compile(r"(?<!\bmy )(?<!\bour )\b(?:strategy|backtest(?:ed|able)?)\s+(?:version|script|form)\b(?!\s+(?:number|name)\b)|"
+                               r"\b(?:as|(?:in)?to)\s+an?\s+strategy\b(?=\s*(?:$|[.,;:!?)]|(?:and|that|which|with|so|then|using|please|instead)\b))", re.I)
 #: "my swing strategy", "our breakout strategy": the member's own way of trading, described, not a strategy asked for
 _OWN_STRATEGY = re.compile(r"\b(?:my|our|his|her|their)\s+(?:[\w-]+\s+){0,3}?strateg(?:y|ies)\b", re.I)
 #: the member names what is to be built as an indicator (a study, an overlay, a dashboard)
@@ -21132,6 +21187,8 @@ def asks_for_strategy(message: Any) -> bool:
         return False
     if _BACKTEST_WORDS.search(message):
         return True
+    if _STRATEGY_VERSION.search(message):
+        return True                       # "turn this into a strategy": the trades are in what it is made from
     if not (_STRATEGY_WORD.search(message) and _TRADE_WORDS.search(message)):
         return False
     if _BUILD_STRATEGY.search(message):

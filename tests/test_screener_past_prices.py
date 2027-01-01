@@ -1,7 +1,7 @@
 """A past day's rows have the price that was paid that day (asof_traded), and what rests on it follows.
 
   P1 the same share keeps step with the chart on one scale; another company under its ticker does not
-  P2 a company that changed its ticker is found by its moves; a fund is not looked for
+  P2 a company that changed its ticker is found by its moves, or known; a fund is not looked for
   P3 a day's file for the whole market, in the app's spelling, and nothing left in memory
   P4 a price put right moves the size, the P/E and the volumes, not what was filed
   P5 where the two split lists differ by the same factor, the count was put back wrongly and the size was right
@@ -10,6 +10,7 @@
   P10 a chart that is off for some days between two it was right on takes the traded close
   P11 a slip in what another vendor fills in of a company's shares goes; what a small company truly sold stays
   P12 until the next filing after a spin-off the number of shares, and a size that rests on it, are put back by it
+  P15 a close of the vendor's that is wrong, or missing, on a single day: the price by the days around
   P14 a split the filings' list lacks is told by the company's own numbers, and goes for all that was filed before it
 """
 import datetime
@@ -107,6 +108,7 @@ def test_p2_the_days_in_step_are_in_a_row():
 
 
 def test_p2_its_own_ticker_first_then_the_ones_before(monkeypatch):
+    monkeypatch.setattr(T, "former", dict)                             # as for a company whose former ticker nobody has written down
     days = list(range(20120601, 20120601 + DAYS))
     chart = {d: float(p) for d, p in zip(days, WALK)}
     closes = np.vstack([_cents(OTHER), _cents(WALK * 1.5887)])
@@ -118,6 +120,61 @@ def test_p2_its_own_ticker_first_then_the_ones_before(monkeypatch):
     monkeypatch.setattr(T, "FOUND", 10)                                # half of the days under each name
     got = T.paid_on([days[3], days[17]], days, {"RTX": 0, "UTX": 1}, changed, "RTX", chart, False)
     assert got == {days[3]: closes[1, 3], days[17]: closes[1, 17]}
+    begins = np.vstack([closes[0], np.where(np.arange(DAYS) < 9, np.nan, closes[1])])
+    assert on("NONE", some=days[::4]) == on("UTX", some=days[::4]) and len(on("NONE", some=days)) == DAYS
+    got = T.paid_on(days, days, {"RTX": 0, "UTX": 1}, begins, "RTX", chart, False)
+    assert got == {d: closes[1, i] for i, d in enumerate(days) if i > 10}, "not there on the first of them: looked for among the later half"
+
+
+def test_p2_a_former_ticker_that_is_known(monkeypatch):
+    """Fury Gold was Auryn's until October 2020: under two dollars nobody is looked for, and the chart's $1.84 stood for $1.24."""
+    days = list(range(20120601, 20120601 + DAYS))
+    chart = {d: float(p) for d, p in zip(days, WALK)}
+    row, was, first, last = {"FURY": 0, "AUG": 1, "UTX": 2}, _cents(WALK / 40.0), days[2], days[12]
+    tape = np.vstack([_cents(np.where(np.arange(DAYS) > 12, WALK / 2.0, OTHER)), was, _cents(WALK * 1.5887)])
+    on = lambda t="FURY", fund=False, chart=chart, row=row, tape=tape: T.paid_on(days, days, row, tape, t, chart, fund)
+    assert not {days[5], days[11]} & on(fund=True).keys() and on()[days[5]] == tape[2, 5], "another company in step with the chart is taken"
+    monkeypatch.setattr(T, "former", lambda: {"FURY": [["AUG", first, last]]})
+    want = {**{d: tape[2, i] for i, d in enumerate(days) if i < 2}, **{d: was[i] for i, d in enumerate(days) if 2 <= i <= 12}, **{d: tape[0, i] for i, d in enumerate(days) if i > 12}}
+    monkeypatch.setattr(T, "FOUND", 10)
+    monkeypatch.setattr(T, "RUN", 6)
+    assert on() == want
+    assert on(fund=True) == {d: c for d, c in want.items() if d >= first}, "a fund has those that are known and no others"
+    step = tape.copy()
+    step[0] = _cents(WALK / 2.0)
+    assert on(tape=step) == want, "the one it became one with kept step with it for months before, and had that ticker then"
+    off = {d: p * (1.0 + 0.4 * (i % 3)) for i, (d, p) in enumerate(chart.items())}                 # whatever the chart says of those days,
+    got = on(chart={d: p for d, p in off.items() if d != days[4]})
+    assert [got.get(d) for d in days[2:13]] == [None if i == 4 else was[i] for i in range(2, 13)]   # but none where it has no bar
+    assert first not in on(row={"FURY": 0, "UTX": 2}, fund=True), "a ticker the days' files have not"
+    gone = tape.copy()
+    gone[1, 5:8] = np.nan
+    there = on(tape=gone, fund=True)                                                               # days without one have the price by those around
+    assert [there[d] for d in days[5:8]] == pytest.approx((WALK[5:8] / 40.0).tolist(), rel=0.01) and on(tape=gone) == {**want, **{d: there[d] for d in days[5:8]}}
+    assert on(tape=gone, chart={d: p * (1.0 + 0.3 * (i % 2)) for i, (d, p) in enumerate(chart.items())}, fund=True).keys().isdisjoint(days[5:8])
+
+
+def test_p2_the_known_ones_follow_one_another():
+    former = T.former()
+    assert all(a < b <= 20261231 and a >= 20060103 for v in former.values() for _old, a, b in v)
+    assert all(x[2] < y[1] for v in former.values() for x, y in zip(v, v[1:])) and not any(old == t for t, v in former.items() for old, _a, _b in v)
+    assert former["FURY"] == [["AUG", 20170717, 20201009]] and former["GPUS"][1] == ["NILE", 20211213, 20221230]
+    assert former["ILLR"] == [["AGBA", 20190731, 20241015]] and former["OPHI"] == [["CLGN", 20180131, 20261112]]
+    # every ticker a company had, not the last one alone; a ticker given to another company in between; the days after a reverse split
+    assert former["JXG"] == [["AQU", 20130307, 20140918], ["KBSF", 20141105, 20211012], ["LLL", 20211013, 20221007], ["JXJT", 20221010, 20241219]]
+    assert former["PRMB"] == [["COT", 20060103, 20200302], ["PRMW", 20200303, 20241108]] and former["TFC"] == [["BBT", 20060103, 20191206]] and former["B"] == [["ABX", 20060103, 20181231], ["GOLD", 20190102, 20250508]]
+    assert former["DOMH"][:2] == [["SPEX", 20060103, 20110506], ["SPEXD", 20110509, 20110607]] and [x[0] for x in former["ZNB"]] == ["CADC", "CSCW", "ADD"]
+    # two that merged: the one whose shares went on, not the one whose name did; and the ticker that traded on while another company had the new one
+    assert former["BHC"] == [["BVF", 20060103, 20100927], ["VRX", 20100928, 20180713]] and former["PLD"] == [["AMB", 20060103, 20110602]] and former["CB"] == [["ACE", 20060103, 20160114]]
+    assert former["RILY"] == [["AMV", 20070813, 20090731]] and former["ADEA"][0] == ["TSRA", 20060103, 20170222] and former["AEO"] == [["AEOS", 20060103, 20070307]]
+    # those whose chart begins at the change of ticker, or whose old ticker's first year it lacks: all of their days (2026-12-31)
+    assert former["WM"] == [["WMI", 20060103, 20090804]] and former["RIO"] == [["RTP", 20060103, 20101011]] and former["SAN"] == [["STD", 20060103, 20120613]]
+    assert former["BNY"] == [["BK", 20060103, 20260520]] and former["DOC"] == [["HCP", 20060103, 20191104], ["PEAK", 20191105, 20240229]] and former["TTE"] == [["TOT", 20060103, 20210610]]
+    # the company behind the ticker, not the one it was before: Gardner Denver at Ingersoll Rand, Eldorado at Caesars. Fiserv had its own ticker twice; MCC was a share, MCV a note
+    assert former["IR"] == [["GDI", 20170512, 20200228]] and former["CZR"] == [["ERI", 20140922, 20200720]] and former["FISV"] == [["FI", 20230607, 20251110]] and former["PFX"] == [["MCC", 20110120, 20201231]]
+    # ⛔ and not where another company, or another class, had the old ticker till then: MSG Networks, Starz, NRG Yield's class A; nor a unit or a note
+    assert former["MSGS"] == [["MSG", 20151001, 20200417]] and former["FWONA"] == [["LMCA", 20130110, 20170124]] and former["CWEN"] == [["NYLD", 20150515, 20180914]] and not {"WSTN", "EMIS", "GAINZ"} & former.keys()
+    assert list(former) == sorted(former) and T.FORMER_TICKERS.stat().st_size < 100_000
 
 
 def test_p10_days_on_which_the_chart_itself_is_off():
@@ -132,17 +189,118 @@ def test_p10_days_on_which_the_chart_itself_is_off():
     on = lambda t, tape=tape, fund=False: T.paid_on(days, days, {"RTX": 0, "UTX": 1}, tape, t, chart, fund)
     assert on("UTX") == {d: tape[1, i] for i, d in enumerate(days)} and T.paid(tape[1], np.array(list(chart.values())), 10) is None
     with pytest.MonkeyPatch.context() as m:                            # found by its moves alone, under another name
+        m.setattr(T, "former", dict)
         m.setattr(T, "FOUND", 8)
         assert on("RTX") == {d: tape[1, i] for i, d in enumerate(days) if not 9 <= i < 12} == on("NONE")
     some = lambda *at: T.paid_on([days[i] for i in at], days, {"UTX": 1}, tape, "UTX", chart, False).keys()
-    assert some(8, 9, 10) == {days[8], days[9], days[10]} == some(9, 10, 8) and some(10) == set()            # the right one after it is beside the block
+    assert some(8, 9, 10) == {days[8], days[9], days[10]} == some(9, 10, 8) and some(10) == {days[10]}       # those beside the block say it
+    with pytest.MonkeyPatch.context() as m:                            # another's under a ticker it had for a day is none of its own
+        m.setattr(T, "former", lambda: {"UTX": [["RTX", days[8], days[8]]]})
+        got = T.paid_on([days[8], days[10]], days, {"RTX": 0, "UTX": 1}, tape, "UTX", chart, False)
+        assert got == {days[8]: pytest.approx(WALK[8] * 1.5887, rel=1e-3), days[10]: tape[1, 10]} and got[days[8]] != tape[1, 8]
     gone = tape.copy()
     gone[1, 10] = np.nan
     assert on("UTX", gone).keys() == set(days) - {days[10]}
+    assert gone[1, 9] == on("UTX", gone)[days[9]], "no close, and a chart that leaves the days around: nothing says it"
     off[12:] = 1.31                                                    # and for good: which of the two is right nobody can tell
     off[14:18] = 0.9, 1.4, 1.1, 0.7
     chart.update(zip(days, (WALK * off).tolist()))
     assert on("UTX").keys() == set(days[:9])
+
+
+def _around(tape, chart=WALK, sessions=None, fund=False, t="NTES", row=None):
+    days = list(range(20070601, 20070601 + DAYS))
+    asked = days if sessions is None else [days[i] for i in sessions]
+    got = T.paid_on(asked, days, row or {"NTES": 0}, np.atleast_2d(tape), t, {d: float(p) for d, p in zip(days, chart) if p > 0}, fund)
+    return {days.index(d): p for d, p in got.items()}
+
+
+@pytest.mark.parametrize("fund", [False, True])
+def test_p15_a_close_of_the_vendors_that_is_wrong_on_a_single_day(fund):
+    """2007-06-13: $25.55 for NetEase at $17.68, for Axcelis at $5.96 and 45 others."""
+    paid = _cents(WALK * 1.5887)
+    wrong = paid.copy()
+    wrong[10] = 25.55
+    right = pytest.approx(WALK[10] * 1.5887, rel=1e-3)
+    assert _around(wrong, fund=fund) == {**dict(enumerate(paid)), 10: right} and _around(wrong, sessions=[10], fund=fund) == {10: right}
+    near = paid.copy()
+    near[10] = _cents(paid[10] * 0.973)                                # a few hundredths off, as often in 2006 and 2007
+    assert _around(near, fund=fund) == {**dict(enumerate(paid)), 10: right}
+    near[10] = _cents(paid[10] * 0.991)                                # within a hundredth and a cent it is the close
+    assert _around(near, fund=fund)[10] == near[10]
+    two = wrong.copy()
+    two[11] = 25.55
+    assert _around(two, fund=fund) == {**dict(enumerate(paid)), 10: right, 11: pytest.approx(WALK[11] * 1.5887, rel=1e-3)}
+
+
+def test_p15_a_day_a_share_rose_and_the_close_did_not():
+    """Visa on 2011-06-29: 75.06 the day before, 86.57 that day, 84.26 on the next; the vendor's close is $81.92."""
+    chart = WALK * np.where(np.arange(DAYS) >= 10, 1.15, 1.0)
+    paid = _cents(chart * 4.0)
+    late = paid.copy()
+    late[10] = _cents(paid[10] / 1.15 * 1.05)
+    assert _around(late, chart)[10] == pytest.approx(chart[10] * 4.0, rel=1e-3)
+    chart = WALK * np.where(np.arange(DAYS) >= 10, 1.3, 1.0)           # however far it rose: it is there on the next day too
+    late = _cents(chart * 4.0)
+    late[10] = _cents(late[10] / 1.3 * 1.02)
+    assert _around(late, chart)[10] == pytest.approx(chart[10] * 4.0, rel=1e-3)
+    jump = WALK * np.where(np.arange(DAYS) == 10, 1.15, 1.0)           # and where it comes back at once: no more than a share can do
+    calm = _cents(WALK * 4.0)
+    assert T.LEFT[0] > math.log(1.15) and _around(calm, jump)[10] == pytest.approx(jump[10] * 4.0, rel=1e-3)
+    leap = WALK * np.where(np.arange(DAYS) == 10, 1.25, 1.0)           # more is the chart's, unless the close went most of the way as well
+    some = calm.copy()
+    some[10] = _cents(calm[10] * 1.18)
+    assert _around(calm, leap)[10] == calm[10] and _around(some, leap)[10] == pytest.approx(leap[10] * 4.0, rel=1e-3)
+
+
+def test_p15_a_day_without_a_close_has_the_price_by_those_around():
+    """United Technologies on 2006-01-18, under today's RTX at $35.02 for $55.60: the vendor has no close of that day."""
+    paid = _cents(WALK * 1.5887)
+    gone = paid.copy()
+    gone[[10, 11]] = np.nan, 0.0
+    want = {**dict(enumerate(paid)), 10: pytest.approx(WALK[10] * 1.5887, rel=1e-3), 11: pytest.approx(WALK[11] * 1.5887, rel=1e-3)}
+    assert _around(gone) == want == _around(gone, fund=True)
+    off = WALK * np.where(np.arange(DAYS) == 10, 1.4, 1.0)             # where the chart itself is off, nothing says it
+    assert _around(gone, off) == {i: p for i, p in want.items() if i != 10}
+    bare = WALK.copy()
+    bare[10] = np.nan                                                  # nor where it has no such day
+    assert _around(gone, bare) == {i: p for i, p in want.items() if i != 10}
+
+
+def test_p15_between_two_former_tickers_todays_is_another_companys(monkeypatch):
+    """Evotec was RNVS until 2008-05-02 and EVTC from 05-09; EVO was a fund at $12.65 then."""
+    paid = _cents(WALK * 1.5887)
+    was = lambda some: np.where(np.isin(np.arange(DAYS), some), paid, np.nan)
+    tape = np.vstack([np.full(DAYS, 12.65), was(range(8)), _cents(was(range(11, DAYS)) * 2.0)])
+    monkeypatch.setattr(T, "former", lambda: {"EVO": [["RNVS", 20070601, 20070608], ["EVTC", 20070612, 20070631]]})
+    got = _around(tape, t="EVO", row={"EVO": 0, "RNVS": 1, "EVTC": 2}, fund=True)
+    assert got == {i: tape[1 if i < 8 else 2, i] for i in range(DAYS) if i not in (8, 9, 10)}
+    monkeypatch.setattr(T, "former", lambda: {"EVO": [["RNVS", 20070610, 20070612]]})               # before the first of them, and after the last, it is its own
+    assert _around(np.vstack([paid, was([9, 10, 11]) / 2.0]), t="EVO", row={"EVO": 0, "RNVS": 1}, fund=True).keys() == set(range(DAYS))
+
+
+def test_p15_about_a_split_it_is_the_close():
+    """Three for one on day 12: a day off both levels may be either; one without a close is left to the declared splits."""
+    long = 60.0 * np.cumprod(1.0 + 0.03 * np.sin(np.arange(40) * 1.7))
+    days = list(range(20070601, 20070631)) + list(range(20070701, 20070711))
+    tape = _cents(long * np.where(np.arange(40) < 20, 3.0, 1.0))
+    on = lambda tape: T.paid_on(days, days, {"NTES": 0}, tape[None, :], "NTES", dict(zip(days, long.tolist())), False)
+    assert on(tape) == dict(zip(days, tape))
+    off = tape.copy()
+    off[19] = 100.0
+    assert on(off) == dict(zip(days, off))
+    off[19] = np.nan
+    assert on(off) == {d: p for d, p in zip(days, tape) if d != days[19]}
+    off[18:22] = tape[19], 100.0, 31.0, tape[21]                       # four days that keep step with nothing, two of them on a level
+    assert on(off) == dict(zip(days, off))
+
+
+def test_p15_one_beside_the_days_found_is_none():
+    paid = _cents(WALK * 1.5887)
+    first, last = paid.copy(), paid.copy()
+    first[0], last[-1] = 25.55, 25.55
+    assert _around(first).keys() == set(range(1, DAYS)) and _around(last).keys() == set(range(DAYS - 1))
+    assert _around(_cents(OTHER)) == {} == _around(paid, t="NONE", row={"NTES": 0}, fund=True)
 
 
 def test_p3_a_days_file_for_the_whole_market(tmp_path, monkeypatch):
@@ -407,6 +565,27 @@ def test_p7_what_the_lists_have_wrong_of_a_split():
     # AgeX (Serina since) and Creek Road Miners (Prairie) made one share of 35.17 and of 28.57 at $0.45 and $0.37, a fund one of 11, and MINT none at all
     small = {"SER": [("2015-05-06", 16 / 15)], "PROP": [("2020-02-27", 0.05)], "LDDR": [], "MINT": [("2015-04-17", 1 / 1.1), ("2012-04-09", 1 / 1.1)]}
     assert T.announced(small, list(small), 0) == {"SER": [("2015-05-06", 16 / 15), ("2024-03-15", 1 / 35.17)], "PROP": [("2020-02-27", 0.05), ("2023-10-16", 1 / 28.5714)], "LDDR": [("2025-02-03", 1 / 11)], "MINT": []}
+    # splits told by the price paid: one the declared list has not, one it has twice or of a fund that had none, one it has at another ratio
+    told = {"PIII": [], "MYSZ": [("2022-12-09", 0.04)], "RAYA": [("2026-04-20", 0.1)], "SVRE": [("2025-02-21", 1 / 13)], "FRGT": [], "VABK": [], "IMNN": [("2017-05-30", 1 / 14)],
+            "GPUS": [("2024-01-17", 0.04), ("2024-09-04", 0.04)], "BGH": [("2014-04-29", 0.1)], "PED": [("2017-04-10", 0.1), ("2017-07-10", 0.1)], "XTLB": [("2025-12-24", 0.25), ("2026-03-25", 0.25)],
+            "PBHC": [("1998-02-06", 1.5)]}
+    assert T.announced(told, list(told), 0) == {
+        "PIII": [("2025-04-14", 1 / 50)], "MYSZ": [("2022-12-09", 0.04), ("2026-12-11", 1 / 2.65)], "RAYA": [("2025-09-30", 1 / 220), ("2026-04-20", 0.1)], "SVRE": [("2025-02-21", 0.075)],
+        "FRGT": [("2022-02-15", 1 / 2.2)], "VABK": [("2026-11-20", 1.08)], "IMNN": [("2013-10-29", 1 / 4.5), ("2017-05-30", 1 / 14), ("2025-08-07", 1.15)],
+        "GPUS": [("2024-01-17", 0.04), ("2024-11-25", 1 / 35)], "BGH": [], "PED": [("2017-04-10", 0.1)], "XTLB": [("2026-03-25", 0.25)],
+        "PBHC": [("1998-02-06", 1.5), ("2014-10-17", 1.6472)]}                # Pathfinder Bancorp: 1.6472 new shares for each one, 16.75 and then 9.75
+    # one there never was, one no list has (Synaptogenix, TAO Synergies since: $0.18 and then $5.00), one put off by sixteen days
+    late, on_time = {"AZIO": [("2022-03-11", 1 / 15), ("2022-06-27", 0.05)], "TAOX": [], "VRAX": [("2026-06-26", 0.04), ("2026-12-14", 0.25)]}, [("2026-06-26", 0.04), ("2026-12-30", 0.25)]
+    assert T.announced(late, list(late), 0) == {"AZIO": [("2022-06-27", 0.05)], "TAOX": [("2024-04-05", 1 / 25)], "VRAX": on_time}
+    assert T.announced({"VRAX": late["VRAX"]}, ["AZIO", "TAOX", "VRAX"], 1) == {"TAOX": [("2024-04-05", 1 / 25)], "VRAX": on_time}
+    # splits from before a company had its ticker, which stand under the old one's name alone: each at the price's own step (Banzai opened at 43 times its close)
+    before = {"ACH": [("2010-04-01", 1.5)], "BNY": [("1998-08-14", 2.0)], "PARA": [("2026-10-27", 0.1), ("2026-11-23", 0.01)], "FFR": [], "SUNE": [("2024-06-12", 1 / 15), ("2024-10-17", 0.02)], "HLSQ": [("2026-09-09", 0.1)]}
+    assert T.announced(before, list(before), 0) == {
+        "ACH": [("2010-04-01", 1.5), ("2026-12-15", 1 / 30)], "BNY": [("1998-08-14", 2.0), ("2007-07-02", 0.9434)],
+        "PARA": [("2024-09-19", 1 / 50), ("2025-07-08", 1 / 10), ("2026-05-08", 1 / 20), ("2026-10-27", 0.1), ("2026-11-23", 0.01)],
+        "FFR": [("2018-03-23", 1 / 10), ("2020-05-26", 1 / 25), ("2022-11-23", 1 / 10), ("2024-11-05", 1 / 50)],
+        "SUNE": [("2024-06-12", 1 / 15), ("2024-10-17", 0.02), ("2025-04-21", 1 / 200)], "HLSQ": [("2024-08-26", 1 / 10), ("2025-11-25", 1 / 19), ("2026-09-09", 0.1)]}
+    assert [round(1 / r) for t in ("ATTT", "ENGY", "EOCN", "FGC", "PDC", "TSGB", "XGPU") for _day, r in T.KNOWN[0][t].items()] == [16, 100, 12, 15, 12, 8, 25, 5, 5, 70, 50, 20, 24, 15, 17, 40]
     assert T.announced(never, list(never), 0) == dict.fromkeys(never, []) and T.announced({"CB": [("2006-04-19", 2.0)]}, ["CB"], 1) == {"CB": []}
     assert T.announced({"MSI": None}, ["MSI", "VOD"], 0) == {"MSI": None}                     # not read, never asked for: unknown
     assert T.announced({}, ["AAPL"], 1) == {} == T.announced({}, [], 1) and declared["J"][0] == ("2017-02-15", 2.0)

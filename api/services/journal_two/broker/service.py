@@ -17,13 +17,14 @@ Connection lifecycle:
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services import crypto_box
-from api.services.journal_two.broker import connections, snaptrade_client as snap
+from api.services.journal_two.broker import activities_store, connections, snaptrade_client as snap
 
 
 class NoBrokerConnection(Exception):
@@ -99,9 +100,13 @@ async def connect(
     return {"redirectUri": uri}
 
 
-async def refresh_accounts(user_id: str) -> list[dict[str, Any]]:
+async def refresh_accounts(user_id: str, *, connection: str | None = None) -> list[dict[str, Any]]:
     """List the user's connected brokerage accounts and map each to a
-    j2_account. Returns the broker-account rows."""
+    j2_account. Returns the broker-account rows.
+
+    One that the member has deleted here stays away, however often SnapTrade names it: until 2026-12-30 it came back by itself with every
+    trade, when the page with the connections was opened or another broker connected. It comes again with the very `connection` (SnapTrade's
+    id) that they have just made in SnapTrade's window, or when they have disconnected."""
     bu = connections.get_broker_user(user_id)
     if bu is None:
         raise NoBrokerConnection("no SnapTrade identity for user")
@@ -116,9 +121,12 @@ async def refresh_accounts(user_id: str) -> list[dict[str, Any]]:
                                    error="SnapTrade user secret invalid — reconnect required")
         raise
 
-    mapped = []
+    mapped, deleted = [], connections.deleted_here(user_id)
     for raw in raw_accounts:
         if not isinstance(raw, dict) or not raw.get("id"):
+            continue
+        its = raw.get("brokerage_authorization")
+        if raw["id"] in deleted and not (connection and connection == (its.get("id") if isinstance(its, dict) else its)):
             continue
         mapped.append(connections.map_snaptrade_account(user_id, raw))
     return mapped
@@ -141,7 +149,17 @@ async def disconnect(user_id: str, *, purge_trades: bool = False) -> dict[str, A
             await snap.delete_user(snap_uid)
         except snap.SnapError:
             pass  # best-effort; we still purge locally
+    return await asyncio.to_thread(_forget, user_id, purge_trades)      # it waits, never on the loop that answers every member
 
+
+def _forget(user_id: str, purge_trades: bool) -> dict[str, Any]:
+    """Our half of a disconnect. A sync or a look for new fills that is writing ends first; one that still waits for the broker's answer finds no
+    link afterwards and leaves the trades alone (activities_store.while_linked)."""
+    with activities_store.at_rest(ba["id"] for ba in connections.list_broker_accounts(user_id)):
+        return _forget_at_rest(user_id, purge_trades)
+
+
+def _forget_at_rest(user_id: str, purge_trades: bool) -> dict[str, Any]:
     # Drop per-account sync locks (bound _locks growth). Capture the mapped
     # j2_account ids in the same pass — j2_broker_accounts (which holds the
     # mapping) is about to be deleted, so this is the last chance to read it.
@@ -170,7 +188,7 @@ async def disconnect(user_id: str, *, purge_trades: bool = False) -> dict[str, A
     finally:
         conn.close()
 
-    connections.delete_broker_user(user_id)
+    connections.delete_broker_user(user_id, fills_wait=not purge_trades)
     unlinked = _unlink_broker_accounts(user_id, linked_j2_ids)
     return {"disconnected": True, "purged": purged, **unlinked}
 
@@ -362,6 +380,7 @@ def _purge_imported(user_id: str, conn) -> dict[str, int]:
     o = conn.execute(
         "DELETE FROM j2_option_strategies WHERE user_id = ? AND source = 'broker'", (user_id,)
     ).rowcount
+    conn.execute("DELETE FROM j2_broker_trades_aside WHERE user_id = ?", (user_id,))      # what waited for a trade's successor
     return {"trades": t, "positions": p, "optionStrategies": o}
 
 
@@ -585,6 +604,8 @@ def trust_summary(user_id: str) -> dict[str, Any]:
                 "accountNumberMasked": ba["accountNumberMasked"],
                 "status": ba["status"],
                 "lastSyncAt": ba["lastSyncAt"],
+                # When new trades were last asked for, between two syncs (broker/recent_orders.py); null = never.
+                "fillsCheckedAt": ba["fillsCheckedAt"],
                 "lastSyncStatus": ba["lastSyncStatus"],
                 "lastError": ba["lastError"],
                 "syncEnabled": ba["syncEnabled"],
@@ -648,9 +669,13 @@ def status(user_id: str) -> dict[str, Any]:
         for ba in accounts:
             ba["warming"] = ba.get("warming", False)
             ba["accountName"] = names.get(ba.get("j2AccountId"))
+        # Of pairs that are both still there, as `dedup.list_flags` lists them: one side can be deleted, and a full resync gives the
+        # broker's trades new ids. Counted without that, "1 to sort out" stood over an empty list for good.
         dup_pending = conn.execute(
-            "SELECT COUNT(*) AS n FROM j2_broker_dup_flags "
-            "WHERE user_id = ? AND status = 'pending'",
+            "SELECT COUNT(*) AS n FROM j2_broker_dup_flags f "
+            "JOIN j2_trades m ON m.id = f.manual_trade_id AND m.user_id = f.user_id "
+            "JOIN j2_trades b ON b.id = f.broker_trade_id AND b.user_id = f.user_id "
+            "WHERE f.user_id = ? AND f.status = 'pending'",
             (user_id,),
         ).fetchone()["n"]
         # Per-broker operational health (cache-only; refreshes in background).
@@ -666,6 +691,7 @@ def status(user_id: str) -> dict[str, Any]:
             "connected": connected,
             "consentAt": row["consent_at"] if row else None,
             "accounts": accounts,
+            "accountsDeletedHere": len(connections.deleted_here(user_id, conn)) if connected else 0,
             "dupFlagsPending": dup_pending,
             "snaptradeConfigured": snap.is_configured(),
             "brokerHealth": broker_health,

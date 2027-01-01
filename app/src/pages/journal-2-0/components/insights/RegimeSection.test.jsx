@@ -5,8 +5,8 @@ import RegimeSection from './RegimeSection'
 const analytics = {
   regime: {
     byRegime: [
-      { regime: 'green', tradeCount: 24, winRate: 0.65, avgR: 0.9, expectancy: 88.5 },
-      { regime: 'red', tradeCount: 5, winRate: 0.4, avgR: -0.3, expectancy: -40 },
+      { regime: 'green', tradeCount: 24, winRate: 0.6522, winCount: 15, lossCount: 8, avgR: 0.9, expectancy: 88.5 },
+      { regime: 'red', tradeCount: 5, winRate: 0.4, winCount: 2, lossCount: 3, avgR: -0.3, expectancy: -40 },
     ],
     unknownCount: 7,
   },
@@ -26,6 +26,13 @@ describe('RegimeSection', () => {
     expect(cell(row, 'Win rate').textContent).toBe('65%')
     expect(cell(row, 'Average R').textContent).toBe('+0.90R')
     expect(cell(rowOf('Red'), 'Expectancy').textContent).toBe('-$40.00')
+    expect(cell(rowOf('Red'), 'Win rate').textContent).toBe('2 of 5')
+  })
+
+  // On a phone the headings are gone: "+$88.50, Trades 24" read as what 24 trades made together.
+  it('what a trade made keeps its name on a narrow card', () => {
+    open()
+    expect(rowOf('Green').querySelector('td[data-main]')).toHaveAttribute('data-said')
   })
 
   // O8: one word for the backdrop. The bucket key stays `amber`; the member reads Yellow (regimeWords.js).
@@ -61,6 +68,15 @@ describe('RegimeSection', () => {
     open(data)
     expect(screen.getByText(/^No trades with a market backdrop yet\./)).toBeInTheDocument()
     expect(screen.queryByRole('table')).toBeNull()
+  })
+
+  it('option trades have none: they are counted out loud, and a list of them alone is not "none yet"', () => {
+    const { rerender } = render(<RegimeSection analytics={{ regime: { ...analytics.regime, unknownCount: 0 }, strategyCount: 4 }} />)
+    expect(screen.getByText('4 option trades are not in any row: a backdrop is kept with share trades only.')).toBeInTheDocument()
+    rerender(<RegimeSection analytics={{ regime: { byRegime: [], unknownCount: 0 }, strategyCount: 1 }} />)
+    expect(screen.getByText('None of these trades has a market backdrop. Every share trade you log on a day with a market reading is counted here.')).toBeInTheDocument()
+    expect(screen.getByText('1 option trade is not in it: a backdrop is kept with share trades only.')).toBeInTheDocument()
+    expect(screen.queryByText(/backdrop yet/)).toBeNull()
   })
 
   it('what a backdrop is stands behind the "?"', () => {

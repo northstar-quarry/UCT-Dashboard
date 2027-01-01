@@ -92,6 +92,17 @@ export function takesTriggerPolicy(type) {
 }
 
 /**
+ * ⭐ (2026-12-31) WHAT AN OUTPUT IS, FOR AN ALERT, one answer for the alert window and the assistant: a formula's from its tree;
+ * a script's marker, arrow or shaded bar (JavaScript or Pine) from what the server says it draws (`served`, the catalog's
+ * `output_type`), which the browser cannot see. ⚰️ The assistant asked the browser first, so a script's marker was "a number on
+ * every bar" and an alert on it was refused there, while the alert window set the same one.
+ */
+export function alertTypeOf(installed, served) {
+  const fromTree = !!installed && !!installed.def && !!installed.def.compute && installed.def.compute.kind === 'ast'
+  return { fromTree, type: fromTree || (installed && !served) ? installed.type : (served ?? null) }
+}
+
+/**
  * ⭐ THE BROWSER PREFLIGHT BEFORE ARMING: the shared gate must approve `key` of
  * `def` for the ALERT lane (the server's preflight, in its order: lane, plot,
  * scalar, withheld — so an unsupplied `sym`/`ltf` is refused with the alert

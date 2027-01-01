@@ -306,7 +306,8 @@ def rule_k06():
 KINDS = [('plot', r'(?<![.\w])plot\s*\('), ('plotshape', r'(?<![.\w])plotshape\s*\('), ('plotchar', r'(?<![.\w])plotchar\s*\('),
          ('table', r'\btable\.new\s*\('), ('label', r'\blabel\.new\s*\('), ('line', r'\bline\.new\s*\('), ('box', r'\bbox\.new\s*\('),
          ('background', r'(?<![.\w])bgcolor\s*\('), ('bar colour', r'(?<![.\w])barcolor\s*\('), ('fill', r'(?<![.\w])fill\s*\('),
-         ('alert condition', r'(?<![.\w])alertcondition\s*\(')]
+         ('alert condition', r'(?<![.\w])alertcondition\s*\('),
+         ('linefill', r'\blinefill\.new\s*\('), ('polyline', r'\bpolyline\.new\s*\(')]
 def _num_tokens(text):
     """Every number written in a piece of drawn text, with how many decimals it is written to."""
     out = []
@@ -596,6 +597,14 @@ def _gap_boxes(keep):
     return out[-keep:]
 
 
+def rule_map01():
+    """How many of the 250 bars BEFORE this one closed in the same whole dollar (the close rounded down). Before 250 earlier
+    bars exist the words ask for nothing in particular, so those bars are not compared."""
+    whole = [c // 1 for c in C]
+    return [('of the 250 bars before this one, how many closed at the same whole dollar',
+             [None if i < 250 else float(sum(1 for j in range(i - 250, i) if whole[j] == whole[i])) for i in range(N)])]
+
+
 def drawn_rules(sid):
     """{numbers: [(what, [values any of which is right])], words: [(what, must, must_not)], labels: (what, dates, text or None),
     numbers_on_bars: (what, {day: the whole number written on that bar})}"""
@@ -657,6 +666,13 @@ def drawn_rules(sid):
         return {'levels': [('the highest high of the last 252 bars', max(H[LAST - 251:LAST + 1]))]}
     if sid == 'l02':
         return {'boxes_exact': [('the high and low of the last 20 bars', T[LAST - 19], T[LAST], max(H[LAST - 19:LAST + 1]), min(L[LAST - 19:LAST + 1]))]}
+    if sid == 'fill-01':                                         # two level lines over the last 20 bars, and the fill that joins them
+        top, low = max(H[LAST - 19:LAST + 1]), min(L[LAST - 19:LAST + 1])
+        return {'level_lines_exact': ('a line across the highest high and one across the lowest low of the last 20 bars, and no other line',
+                                      [(T[LAST - 19], top), (T[LAST - 19], low)]),
+                'fill_joins': ('the space between those two lines is shaded, once', top, low)}
+    if sid == 'poly-01':                                         # one open polyline through the last 30 highs
+        return {'polyline_exact': ('one open polyline through the high of each of the last 30 bars', [(T[i], H[i]) for i in range(LAST - 29, LAST + 1)])}
     if sid == 'l03':
         k = min(range(LAST - 59, LAST + 1), key=lambda i: (L[i], -i))          # the lowest low of the last 60; the newest of a tie
         return {'segments': [('from the lowest low of the last 60 bars to the newest close', T[k], L[k], T[LAST], C[LAST])]}
@@ -762,6 +778,21 @@ def check_drawn(sid, s):
         hit = [l for l in lines if {(day(l['x1']), round(l['y1'], 6)), (day(l['x2']), round(l['y2'], 6))} == {(x1, round(y1, 6)), (x2, round(y2, 6))}]
         _say(f"  {'RIGHT' if hit else 'CHECK'}  a line {what}: by hand ({x1}, {y1:.4f}) to ({x2}, {y2:.4f})" + ('' if hit else f'; drawn {[(day(l["x1"]), round(l["y1"], 4), day(l["x2"]), round(l["y2"], 4)) for l in lines[-3:]]}'))
         good = good and bool(hit)
+    if 'fill_joins' in rules:
+        what, top, low = rules['fill_joins']
+        fills = drawn.get('fills') or []
+        flat_at = lambda l, y: bool(l) and near(l['y1'], y) and near(l['y2'], y)  # noqa: E731
+        ok = len(fills) == 1 and ((flat_at(fills[0]['a'], top) and flat_at(fills[0]['b'], low)) or (flat_at(fills[0]['a'], low) and flat_at(fills[0]['b'], top)))
+        _say(f"  {'RIGHT' if ok else 'CHECK'}  {what}: by hand between {low:.4f} and {top:.4f}" + ('' if ok else f'; drawn fills {fills[:3]}'))
+        good = good and ok
+    if 'polyline_exact' in rules:
+        what, want = rules['polyline_exact']
+        polys = drawn.get('polylines') or []
+        got = [(day(q['x']), round(q['y'], 6)) for q in polys[0]['points']] if len(polys) == 1 else []
+        exp = [(d, round(v, 6)) for d, v in want]
+        ok = len(polys) == 1 and got == exp and not polys[0]['closed']
+        _say(f"  {'RIGHT' if ok else 'CHECK'}  {what}: by hand {exp[0]} to {exp[-1]}" + ('' if ok else f'; drawn {len(polys)} polyline(s), {len(got)} points {got[:1]} to {got[-1:]}'))
+        good = good and ok
     if 'level_lines_exact' in rules:
         what, want = rules['level_lines_exact']
         flat = [l for l in lines if near(l['y1'], l['y2'])]
@@ -869,7 +900,7 @@ def check_drawn(sid, s):
     return good
 
 
-RULES = {'h03': rule_h03, 'h05': rule_h05, 'i01': rule_i01, 'i02': rule_i02, 'i03': rule_i03, 'i04': rule_i04, 'i05': rule_i05, 'i06': rule_i06,
+RULES = {'map-01': rule_map01, 'h03': rule_h03, 'h05': rule_h05, 'i01': rule_i01, 'i02': rule_i02, 'i03': rule_i03, 'i04': rule_i04, 'i05': rule_i05, 'i06': rule_i06,
          'j01': rule_j01, 'j02': rule_j02, 'j03': rule_j03, 'j06': rule_j06,
          'k02': rule_k02, 'k03': rule_k03, 'k04': rule_k04, 'k05': rule_k05, 'k06': rule_k06,
          'weekly-plot-01': rule_j02,
@@ -887,6 +918,7 @@ ASKED = {'h03': {'plot'}, 'h05': {'plotshape'}, 'i01': {'plot', 'table'}, 'i02':
 ASKED.update({'cap-01': {'plot'}, 'cap-02': {'plot'}, 'cap-03': {'plot'}, 'meth-01': {'plot'}, 'cap-04': {'line'}, 'cap-05': {'line', 'label'},
               'cap-06': {'label'}, 'cap-07': {'plot'}, 'cap-08': {'box'}, 'cap-09': {'plot'}})
 ASKED.update({'fund-01': {'plot'}, 'fund-02': {'plot'}, 'fund-03': {'plot'}, 'fund-04': {'plot'}})
+ASKED.update({'map-01': {'plot'}, 'fill-01': {'line', 'linefill'}, 'poly-01': {'polyline'}})
 NEED_ALL = {'i05'}
 
 
@@ -895,7 +927,7 @@ def has_rule(case_id):
 
 
 def drawn_rules_known(case_id):
-    return case_id in {'table-format-01', 'weekly-plot-01', 'cap-04', 'cap-05', 'cap-06', 'cap-08', 'i01', 'i02', 'i03', 'i04', 'i05', 'i06', 'j06', 'k01', 'k04', 'l01', 'l02', 'l03', 'l04', 'l05', 'l06', 'count-on-bars-01', 'intraday-04'}
+    return case_id in {'fill-01', 'poly-01', 'table-format-01', 'weekly-plot-01', 'cap-04', 'cap-05', 'cap-06', 'cap-08', 'i01', 'i02', 'i03', 'i04', 'i05', 'i06', 'j06', 'k01', 'k04', 'l01', 'l02', 'l03', 'l04', 'l05', 'l06', 'count-on-bars-01', 'intraday-04'}
 
 
 def code_of(source):

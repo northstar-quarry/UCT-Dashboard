@@ -106,6 +106,55 @@ def test_nonexistent_trade_ref_is_unresolved(conn):
     assert r == {"kind": "unresolved"}
 
 
+def _broker(conn, table, row_id, external_id):
+    conn.execute(f"UPDATE {table} SET source = 'broker', external_id = ? WHERE id = ?", (external_id, row_id))
+    conn.commit()
+
+
+@pytest.mark.parametrize("kind,table,seed", [("equity_trade", "j2_trades", _seed_trade), ("option_strategy", "j2_option_strategies", _seed_strategy)])
+def test_the_form_a_self_written_review_uses_finds_its_trade_and_is_found_from_none(conn, kind, table, seed):
+    """A review that writes itself puts "id:<id>" (or "ext:<external id>" for a broker's trade) into its two charts. The chart opens its
+    trade; the trade does not count the review as a note of its own, or as the plan it was made on."""
+    seed(conn, "u1", "own")
+    seed(conn, "u1", "brokers")
+    _broker(conn, table, "brokers", "x-9")
+    for note, ref, want in (("n1", "id:own", "own"), ("n2", "ext:x-9", "brokers")):
+        _seed_note_with_embed(conn, "u1", note, ref, kind)
+        assert links.resolve_trade_ref(conn, "u1", ref, kind) == {"kind": kind, "id": want, "legacyInferred": False, "symbol": "NVDA"}
+        assert links.notes_linked_to_trade(conn, "u1", want, kind) == []
+    assert links.trades_named_in_notes(conn, "u1", kind) == set()
+
+
+def test_every_name_a_note_gives_a_trade_is_in_the_quick_question(conn):
+    """`trades_named_in_notes` may name a trade too many (the lookup decides), never one too few: that note would be gone from the page."""
+    for i in ("typed", "old", "untyped", "graduated", "quiet"):
+        _seed_trade(conn, "u1", i)
+    _seed_trade(conn, "u1", "brokers")
+    _broker(conn, "j2_trades", "brokers", "x-9")
+    _seed_trade(conn, "u2", "theirs")
+    for i in ("s-typed", "s-quiet"):
+        _seed_strategy(conn, "u1", i)
+    assert links.trades_named_in_notes(conn, "u1", "equity_trade") == set()
+    for note, ref, kind in (("n1", "typed", "equity_trade"), ("n2", "id:old", "equity_trade"), ("n3", "untyped", None), ("n4", "pos-graduated", "position"),
+                            ("n5", "ext:x-9", "equity_trade"), ("n6", "s-typed", "option_strategy"), ("n8", "id:s-quiet", "option_strategy")):
+        _seed_note_with_embed(conn, "u1", note, ref, kind)
+    _seed_note_with_embed(conn, "u2", "n7", "theirs", "equity_trade")
+    for kind, table in (("equity_trade", "j2_trades"), ("option_strategy", "j2_option_strategies")):
+        linked = {r["id"] for r in conn.execute(f"SELECT id FROM {table} WHERE user_id = 'u1'").fetchall()
+                  if links.notes_linked_to_trade(conn, "u1", r["id"], kind)}
+        assert links.trades_named_in_notes(conn, "u1", kind) == linked
+    assert linked == {"s-typed"}
+    assert links.trades_named_in_notes(conn, "u1", "equity_trade") == {"typed", "untyped", "graduated"}
+
+
+def test_the_old_form_never_reaches_another_member_or_the_other_kind(conn):
+    _seed_trade(conn, "u2", "theirs")
+    _broker(conn, "j2_trades", "theirs", "x-1")
+    _seed_strategy(conn, "u1", "s1")
+    for ref in ("id:theirs", "ext:x-1", "id:s1", "id:", "ext:", "id:nothing"):
+        assert links.resolve_trade_ref(conn, "u1", ref, "equity_trade") == {"kind": "unresolved"}, ref
+
+
 def test_empty_trade_ref(conn):
     assert links.resolve_trade_ref(conn, "u1", None, None) == {"kind": "empty"}
     assert links.resolve_trade_ref(conn, "u1", "", None) == {"kind": "empty"}
@@ -199,6 +248,25 @@ def test_position_reference_with_multiple_partial_closes_never_guesses(conn):
     _seed_trade(conn, "u1", "t2", position_id="p1")
     r = links.resolve_trade_ref(conn, "u1", "p1", "position")
     assert r == {"kind": "position", "id": "p1", "legacyInferred": False, "symbol": "NVDA"}
+
+
+def test_a_closed_position_is_not_called_open(conn):
+    """Closed in two goes, or into one trade that was deleted since: no single trade stands for it, and nothing of it is held."""
+    _seed_position(conn, "u1", "p1")
+    conn.execute("UPDATE j2_positions SET closed_at = '2026-12-01T20:00:00Z' WHERE id = 'p1'")
+    closed = {"kind": "position", "id": "p1", "legacyInferred": False, "symbol": "NVDA", "closed": True}
+    assert links.resolve_trade_ref(conn, "u1", "p1", "position") == closed
+    for t in ("t1", "t2"):
+        _seed_trade(conn, "u1", t, position_id="p1")
+    assert links.resolve_trade_ref(conn, "u1", "p1", "position") == closed
+
+
+def test_a_note_finds_the_trade_whose_id_was_given_up_for_another_ones(conn):
+    from api.services.journal_two import trade_refs
+    _seed_trade(conn, "u1", "t2")
+    trade_refs.rename("u1", "id:t1", "id:t2", conn)
+    assert links.resolve_trade_ref(conn, "u1", "t1", "equity_trade")["id"] == "t2"
+    assert links.resolve_trade_ref(conn, "u2", "t1", "equity_trade") == {"kind": "unresolved"}
 
 
 def test_position_reference_never_cross_resolves_another_users_position(conn):

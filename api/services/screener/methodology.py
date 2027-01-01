@@ -800,9 +800,9 @@ def _rs_weekly_methods(s: dict, note: str) -> list:
               f"divided by SPY's close for the same week. Only finished weeks count: the "
               f"current week joins once its last session has closed, so the answer changes "
               f"once a week.")
-    blank = (f"Blank until the stock has {w['need']} finished weeks of bars, for a stock under "
-             f"a price of {s['price']} or under {s['dollar_vol']} traded a day, for a fund, "
-             f"and for a stock whose price history contradicts itself.")
+    blank = (f"Blank until the stock or fund has {w['need']} finished weeks of bars, for one under "
+             f"a price of {s['price']} or under {s['dollar_vol']} traded a day, "
+             f"and for one whose price history contradicts itself.")
     return [
         {"column": "rs_nh_weekly",
          "one_line": (f"Yes when the weekly RS line against SPY closed the last finished week "
@@ -1596,6 +1596,8 @@ def _fund_trend_methods() -> list:
     common = _fund_trend_common(p)
     blank = ("Blank, never 0, when it cannot be worked out, and a filter on it leaves the stock out; "
              "US-GAAP filers only (companies filing IFRS 20-F/40-F reports have no figures).")
+    part = (f"Blank for a company whose filings name only a part of its revenue, as many banks' do (their fees): the "
+            f"Screener's own revenue is {ft.PART_OF:g} times theirs or more at the same profit. ")
     y0, y1 = ft.YEAR_GAP_DAYS
     s0, s1 = ft.SHARES_YEAR_DAYS
     thr = f"{ft.EPS_STREAK_THRESHOLD:g}%"
@@ -1615,7 +1617,7 @@ def _fund_trend_methods() -> list:
          "caveat": ("Blank when the newest quarter and the one before it cannot both be read: fewer than "
                     "two quarters, a missing quarter between them, or a growth rate the store leaves blank "
                     "because the year-earlier revenue was zero or negative. A rise from -20% to -10% counts "
-                    "as a rise. " + blank)},
+                    "as a rise. " + part + blank)},
         {"column": "eps_streak_25", "label": f"EPS Growth {thr}+ Streak (quarters)",
          "one_line": f"How many quarters in a row diluted EPS grew at least {thr} year over year.",
          "scale": f"0 to {ft.EPS_STREAK_MAX} quarters",
@@ -1651,7 +1653,7 @@ def _fund_trend_methods() -> list:
                  f"{y1} days apart), to two decimals. {p['ttm']} " + common),
          "caveat": ("Blank without both quarters (a fiscal-year change that moves the quarter ends finds no "
                     "match a year back). Not the Net Margin column, which is the data provider's current "
-                    "figure. " + blank)},
+                    "figure. " + part + blank)},
         {"column": "gross_margin_chg_1y", "label": "Gross Margin Change vs Year Ago",
          "one_line": "Trailing-twelve-month gross margin now against a year earlier, in percentage points.",
          "scale": "percentage points (2.5 = up 2.5 points)",
@@ -1661,7 +1663,7 @@ def _fund_trend_methods() -> list:
          "caveat": (f"{p['gross_limit']} When the store's coverage was measured, about "
                     f"{round(100 * p['gross_cov'])}% of the screener universe had a current gross margin, so "
                     "this column is blank for most companies. Not the Gross Margin column, which is the data "
-                    "provider's current figure. " + blank)},
+                    "provider's current figure. " + part + blank)},
         {"column": "shares_chg_1y", "label": "Share Count Change vs Year Ago",
          "one_line": "Shares outstanding now against a year earlier, in percent: below 0 is a net buyback, "
                      "above 0 is dilution.",

@@ -5,7 +5,7 @@
 // The Screener scan board's hook (screener/focus/board/useScanBoard.js) is the pattern.
 import { lookOf } from './workspaceSettings'
 import { sessionNow } from './sessionNow'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import usePreferences from '../../../hooks/usePreferences'
 import * as model from './boardModel'
 // Imported by name so the server's preference-key rail can read which keys this file writes
@@ -15,16 +15,31 @@ import { PRESETS } from './presets'
 import { TYPES, RETIRED } from './widgetRegistry'
 import { CLEARED } from './filters'
 import { boardFor } from './sections'
+import { askedFilter } from '../lib/filterAddress'
 
 const SAVE_MS = 500
 export const UNDO_DEPTH = 30
 const CTX = { presets: PRESETS, types: TYPES, retired: RETIRED }
 const seed = () => `${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
 
-// The board a page's address asks for (sections.js), or the state as it was when no board stands for that page.
+// The boards on screen now. A trade's, a position's or a day's own page draws the bar anew (App.jsx), and so does the way back from it: the
+// bar that comes takes the boards over as they are. (Until 2026-12-30 it read what was stored, which is behind by SAVE_MS: "Today" pressed on
+// a trade's page opened the board that had been open before, and a board made there was lost.)
+let onScreen = null
+
+// The filter an address carries, as the board's own: one change, and what the address leaves out is cleared (lib/filterAddress.js). Null when
+// it carries none.
+function withFilter(state, at) {
+  const asked = askedFilter(at?.search, state.settings, at?.feelings)
+  return asked && model.setSettings(state, asked)
+}
+// The board a page's address asks for (sections.js), or the state as it was when no board stands for that page: a page keeps its filter in
+// its address. (Until 2026-12-31 a board did not read the filter there: "View 8 VCP trades" on Insights opened every trade.)
 function atAddress(state, at) {
   const found = at?.section ? boardFor(state, at.section, at.search) : null
-  return found ? model.openAt(state, found.board.id, found.widget?.id) : state
+  if (at?.page || (at?.section && !found)) return state
+  const there = found ? model.openAt(state, found.board.id, found.widget?.id) : state
+  return withFilter(there, at) || there
 }
 // Where the Journal opens, applied once, to the boards as they are first read. A page's own address wins. Then the
 // Journal settings: the first board, or the board for the part of the trading day it is now (when one is set for it).
@@ -34,27 +49,37 @@ function opened(read, at) {
   if (at?.section && boardFor(state, at.section, at.search)) return atAddress(state, at)
   const openOn = lookOf(state.settings).openOn
   const want = openOn === 'first' ? state.boards[0] : openOn === 'session' ? model.sessionBoard(state, sessionNow()) : null
-  return want && state.boardId !== want.id ? { ...state, boardId: want.id } : state
+  return atAddress(want && state.boardId !== want.id ? { ...state, boardId: want.id } : state, at)
 }
 
-// `at`: what the page's address asks for, `{ section?, search }`.
+// `at`: what the page's address asks for, `{ section?, page?, search }`, and `feelings`, the account's own list of them (null until it is known).
 export default function useJournalBoards(enabled, tier = null, at = null) {
   const { prefs, setPref, loading, readFailed } = usePreferences()
   const tablet = tier === 'tablet'
   const stored = tablet ? prefs?.[BOARDS_PREF_TABLET] : prefs?.[BOARDS_PREF]
   const [ready] = useState(() => !!enabled && !loading && !readFailed)
-  const [state, setState] = useState(() => opened(model.sanitize(ready ? stored : null, CTX), at))
+  const [first] = useState(() => {
+    const was = ready && onScreen?.read.current && onScreen.tablet === tablet ? onScreen : null
+    return was ? { state: atAddress(was.boards.current, at), steps: was.steps.current } : { state: opened(model.sanitize(ready ? stored : null, CTX), at), steps: [] }
+  })
+  const [state, setState] = useState(first.state)
+  const [read, setRead] = useState(ready)       // these are the member's own boards, not the ones that stand in for them
   // Customize is where the member is right now, not part of a board: it is never stored.
   const [edit, setEdit] = useState(false)
-  const [undoCount, setUndoCount] = useState(0)
+  const [undoCount, setUndoCount] = useState(first.steps.length)
   const stateRef = useRef(state)
-  const undoRef = useRef([])
+  const undoRef = useRef(first.steps)
   const hydrated = useRef(ready)
   const timer = useRef(null)
   const dirty = useRef(false)
   const writeRef = useRef(null)
   const atRef = useRef(at)
   useEffect(() => { atRef.current = at })
+  useLayoutEffect(() => {
+    const mine = { tablet, boards: stateRef, steps: undoRef, read: hydrated }      // stand-in boards are nobody's to take over
+    onScreen = mine
+    return () => { if (onScreen === mine) onScreen = null }
+  }, [tablet])
   useEffect(() => {
     writeRef.current = () => {
       // `hydrated` is never set when the read failed, so this one guard covers both.
@@ -68,6 +93,9 @@ export default function useJournalBoards(enabled, tier = null, at = null) {
   useEffect(() => {
     if (!enabled || hydrated.current || loading || readFailed) return
     hydrated.current = true
+    // Once per mount, when an external store (the preferences) answers.
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setRead(true)
     if (stored == null) {
       // A member with nothing stored: whatever they changed while the answer was on its way is theirs to keep.
       if (dirty.current) { clearTimeout(timer.current); timer.current = setTimeout(() => writeRef.current?.(), SAVE_MS) }
@@ -80,8 +108,6 @@ export default function useJournalBoards(enabled, tier = null, at = null) {
     undoRef.current = []
     const next = opened(model.sanitize(stored, CTX), atRef.current)
     stateRef.current = next
-    // Once per mount, when an external store (the preferences) answers.
-    /* eslint-disable react-hooks/set-state-in-effect */
     setUndoCount(0)
     setState(next)
     /* eslint-enable react-hooks/set-state-in-effect */
@@ -95,13 +121,15 @@ export default function useJournalBoards(enabled, tier = null, at = null) {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => writeRef.current?.(), SAVE_MS)
   }, [])
-  // `remember: false` is for a change Undo should not walk back through (which board is open).
+  // `remember: false` is for a change Undo should not walk back through (which board is open, its dates and filter, the look). So a step keeps
+  // the boards from before it and no settings but `tidy`, when it changed that too (boardModel.takeStarters).
   const apply = useCallback((fn, args, remember = true) => {
     const prev = stateRef.current
     const next = fn(prev, ...args)
     if (next === prev) return false
     if (remember) {
-      undoRef.current = [...undoRef.current.slice(-(UNDO_DEPTH - 1)), prev]
+      const { boards, boardId, settings: { tidy } } = prev
+      undoRef.current = [...undoRef.current.slice(-(UNDO_DEPTH - 1)), { boards, boardId, tidy: next.settings.tidy === tidy ? undefined : tidy }]
       setUndoCount(undoRef.current.length)
     }
     commit(next)
@@ -111,9 +139,10 @@ export default function useJournalBoards(enabled, tier = null, at = null) {
     const prev = undoRef.current.pop()
     if (!prev) return false
     setUndoCount(undoRef.current.length)
-    // The board the member is looking at stays open when it still exists.
-    const open = stateRef.current.boardId
-    commit(prev.boards.some(b => b.id === open) ? { ...prev, boardId: open } : prev)
+    // The board the member is looking at stays open when it still exists, and the settings stay as they are now. (Until 2026-12-31 an Undo also
+    // took back the dates, the filter and the look chosen since that step.)
+    const { boardId: open, settings } = stateRef.current
+    commit({ boards: prev.boards, boardId: prev.boards.some(b => b.id === open) ? open : prev.boardId, settings: prev.tidy === undefined ? settings : { ...settings, tidy: prev.tidy } })
     return true
   }, [commit])
 
@@ -121,6 +150,8 @@ export default function useJournalBoards(enabled, tier = null, at = null) {
     // The boards as they are this instant (an event may have changed them since the last render).
     peek: () => stateRef.current,
     openAddress: want => apply(atAddress, [want], false),
+    // Kept like a filter chosen on the bar, also when the boards began with it.
+    takeFilter: (want) => { const next = withFilter(stateRef.current, want); if (next) commit(next) },
     pickBoard: id => apply(model.pickBoard, [id], false),
     // The new widget's id (so the page can show it), or false when the board is full.
     addWidget: (type, extra) => {
@@ -157,8 +188,8 @@ export default function useJournalBoards(enabled, tier = null, at = null) {
     clearFilters: () => Object.entries(CLEARED).forEach(([k, v]) => apply(model.setSetting, [k, v], false)),
     undo,
     setEdit,
-  }), [apply, undo])
+  }), [apply, commit, undo])
 
-  const boards = useMemo(() => (enabled ? { ...state, board: model.currentBoard(state), edit, canUndo: undoCount > 0 } : null), [enabled, state, edit, undoCount])
+  const boards = useMemo(() => (enabled ? { ...state, board: model.currentBoard(state), edit, read, canUndo: undoCount > 0 } : null), [enabled, state, edit, read, undoCount])
   return [boards, api]
 }

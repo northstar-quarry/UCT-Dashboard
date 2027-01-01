@@ -37,6 +37,7 @@
 // ⛔ NOTHING HERE READS AN INTENT, A LABEL OR A CLIENT-SUPPLIED TYPE. The type is
 // `outputType.js::outputTypeOf`'s, derived from the tree.
 
+import { unpackPath } from './ast/paramMarks.js'
 import { outputTypeOf, OUTPUT_TYPES, isTruthType } from './outputType'
 import { periodReadsRefusalFor, PERIOD_READS_GUARD } from './periodReads'
 import { chartScalarRefusal, CHART_SCALAR_GUARD } from './chartScalars'
@@ -118,9 +119,11 @@ const wholeBack = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1
  *  (`paramInputs.js::writeLiteral`'s two shapes). Twin of `alert_user_series._param_offset_ids`. */
 function paramOffsets(tree, compute) {
   const out = new Set()
-  const manifest = isObj(compute) ? compute.paramManifest : null
-  if (!isObj(manifest)) return out
-  for (const entry of Object.values(manifest)) {
+  const manifest = isObj(compute) && isObj(compute.paramManifest) ? compute.paramManifest : {}
+  // a shift WORKED OUT from a setting (`close[2 * len]`) moves with it too (`paramDerived.js`)
+  const places = isObj(compute) && isObj(compute.paramDerived) ? compute.paramDerived.places : null
+  const worked = { locators: Array.isArray(places) ? places.map((p) => ({ astPath: unpackPath(isObj(p) ? p.at : '') })) : null }
+  for (const entry of [...Object.values(manifest), worked]) {
     const locators = isObj(entry) ? entry.locators : null
     if (!Array.isArray(locators)) continue
     for (const loc of locators) {
@@ -400,7 +403,8 @@ function alertAnswer(def, key, base) {
     return answer(base, { status: STATUS.SUPPORTED, authority: 'server', final: false,
       note: 'A shipped indicator alerts through the builtin alert catalog; the server decides what it offers.' })
   }
-  if (compute.kind === 'script') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)
+  // (2026-12-31) and a pasted script drawn bar by bar: the server runs it too (`alert_user_series._gate_server_lane`)
+  if (compute.kind === 'script' || compute.kind === 'runtime') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)
   if (compute.kind !== 'ast') {
     return answer(base, { status: STATUS.REFUSED, authority: 'server', final: true, gate: 'lane',
       guard: 'alert:lane', codes: [], reason: ALERT_SENTENCE.lane })
@@ -518,7 +522,8 @@ export function evaluability(savedDef, key, lane, ctx) {
         : 'This definition declares no such output.' })
   }
   if (lane === LANES.SCAN) {
-    if (def && def.compute && def.compute.kind === 'script') {
+    // (2026-12-31) `scan_runtime.runtime_scan_spec`: a pasted script drawn bar by bar is screened by its one output as well
+    if (def && def.compute && (def.compute.kind === 'script' || def.compute.kind === 'runtime')) {
       const own = scriptAnswer(def, key, base, SCRIPT_SCAN_NOTE)
       const many = (Array.isArray(def.plots) ? def.plots : []).filter((p) => isObj(p) && p.key && p.style !== 'hlines').length
       return own.status === STATUS.SUPPORTED && many !== 1

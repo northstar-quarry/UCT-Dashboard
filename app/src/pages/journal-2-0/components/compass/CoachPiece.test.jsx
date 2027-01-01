@@ -95,6 +95,15 @@ describe('CoachPiece', () => {
     expect(document.body.textContent).not.toMatch(/403|429|500/)
   })
 
+  it('"Not now" to the question about AI is no failure: the piece stands there as before', async () => {
+    const onRegenerate = vi.fn().mockRejectedValue(Object.assign(new Error('428'), { status: 428, notNow: true }))
+    render(<CoachPiece {...props({ onRegenerate })} />)
+    choose('Write it again')
+    expect(screen.getByRole('status')).toHaveTextContent('Compass is writing the review again…')
+    await waitFor(() => expect(screen.queryByText('Compass is writing the review again…')).toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('Forget asks first; Cancel keeps it; one that did not work is said', async () => {
     const onForget = vi.fn().mockRejectedValueOnce(new Error('500')).mockResolvedValueOnce()
     render(<CoachPiece {...props({ onForget })} />)

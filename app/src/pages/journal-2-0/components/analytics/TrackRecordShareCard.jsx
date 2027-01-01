@@ -59,7 +59,7 @@ export default function TrackRecordShareCard() {
 
   return (
     <div className={s.wrap}>
-      <p className={p.text}>A page anyone with the link can read: your figures, your P&amp;L in dollars, the equity line and your recent trades. Your email and your accounts are never on it.</p>
+      <p className={p.text}>A page anyone with the link can read: the figures of your share trades, their P&amp;L in dollars, the equity line and the latest of them. Your option trades, your email and your accounts are never on it.</p>
       {error && !data && <LoadFailed what="your public link" error={error} onRetry={mutate} />}
       {isLoading && !data && <Waiting kind="line" />}
       {data && !data.enabled && <button type="button" className={p.btn} disabled={busy} onClick={() => call('POST', { failedText: 'The link could not be made. Try again.' })}>{busy ? 'Making it…' : 'Create my public link'}</button>}

@@ -34,6 +34,12 @@ ticker (or a ticker it does not know) takes FMP for EVERY year (owner 12-04: the
 3,535 stocks with no SEC fundamentals at all and gross margin for 970 vs live 3,169 -- small US filers, ADRs and
 foreign filers whose 20-F/40-F carry no quarterly XBRL). Same timing rules; the restatement caveat below applies.
 
+⛔ A QUARTER THE STORE HAS NO NUMBER FOR, AFTER ITS FIRST ONE (`between`, 2026-12-31): FMP's where the two agree around it. "Unknown on
+purpose" was unknown to a member too: of the companies of a billion dollars and more about one in ten had no earnings on any past day,
+Alphabet from 2016 to 2018, Bank of America, Wells Fargo and Tesla in some years, and 320 of 2,461 on 2026-12-03, where the store ends
+early for Citigroup and most utilities. MEASURED over 5,220 companies on the quarters both know, each taken out in turn: where the
+quarters around it agree FMP's number is within 10% of the store's in 98 to 99% (EPS 96%, its growth 91%); of all it is 83 to 98%.
+
 ⚠️ RESTATEMENTS. FMP shows each period as LATEST restated, not as first reported: a pre-2010 value can carry a
 later restatement (look-ahead). The seam check bounds it per series (FMP vs the store's first value for the same
 period, > SEAM_MAX_OFF off -> that series is dropped for that ticker); a restatement only before the seam is not
@@ -61,18 +67,31 @@ PLACEHOLDER_KNOWN_DAYS = 75       # ... known this long after a quarter end (mea
 PLACEHOLDER_KNOWN_DAYS_FY = 90    # ... or a fiscal year-end quarter's (the 10-K is due later)
 DATE_ONLY_HOUR_ET = 20            # a filing with no time of day is known after that day's close
 QUARTER_GAP_DAYS = (75, 125)      # fundamentals_pit.quarters.QUARTER_DAYS: consecutive quarter ends
+HALF_GAP_DAYS = (170, 195)        # ... or half-years: BHP, Unilever, Diageo and most of London file twice a year
+HALVES = 4                        # this many half-years in a row, or a quarterly filer's missing quarters pass for them
 YEAR_BACK_DAYS = (358, 372)       # metrics.prior_quarter_end / avg_level: the quarter one fiscal year back
 SEAM_MAX_OFF = 0.10               # FMP vs the store's first value for the same period: further off -> drop series
+NEAR = 4                          # a quarter is filled where the nearest four both know agree (SEAM_MAX_OFF), all but one
+SAME_END_DAYS = 10                # the same quarter: two sources end it some days apart (a 52-week year)
+LATE_S = 45 * 86400               # the store's number for a quarter comes this long after FMP's at most, else FMP's until then
+A_PART = 2.0                      # FMP's sales of a quarter this much over the store's (three times them): the store has a part of them
+MOSTLY_PARTS = 0.2                # ... in this many of the quarters both know: FMP's alone
+SAME_ASSETS = 0.02                # total assets this near are of one company, whatever number it files under
+GOES_OVER = 2.0                   # ... and within this factor from one registration number's last quarter to the next one's first
+HOLE_DAYS = 200                   # with no more than this between them (a half-year's filer has 184)
 FRACTION_FLOOR = 5.0              # a growth / margin / return (in PERCENT) is compared relative to max(|sec|, this)
 #: The store holds growths, margins and returns in PERCENT (45.0 = 45%; measured 12-04: store/FMP = 100.0 on every
 #: fraction series over 369 tickers). The formulas below give fractions, so series() scales them by this.
 PERCENT = 100.0
+PER_SHARE_SLIP = 10.0             # a quarter's EPS this many times its profit over its shares is a slip (Bloom Energy's $380 for $0.38)
 SEC_ERA_START = datetime.datetime(2012, 1, 1, tzinfo=ET)   # the old FMP-only stop (kept for callers passing a cutoff)
 METHOD = "fmp"
 GAP = "gap"
 #: Not a series of the store: FMP's own numbers of shares over ALL years, beside the store's, for the days a company's filings say
 #: nothing of (asof_backfill._others). ⛔ Never spliced into `shares_outstanding`, where the SEC's stay the only ones once they begin.
 BESIDE = "shares_beside"
+#: ... and its list of dividends by ex-date, [[YYYYMMDD, dollars on today's shares], ...] (`asof_dividends`).
+PAID = "dividends_listed"
 
 #: trimmed fields per statement (period identity + the primitives below)
 COMMON = ("date", "period", "fiscalYear", "filingDate", "acceptedDate", "cik")
@@ -106,6 +125,8 @@ SERIES = {
 #: series whose values are fractions near zero (compared against an absolute floor at the seam)
 FRACTION_SERIES = {"revenue_growth_yoy_q", "eps_growth_yoy_q", "gross_margin_ttm", "operating_margin_ttm",
                    "net_margin_ttm", "roe_ttm", "roa_ttm"}
+#: what the store works out from its sales
+OF_SALES = ("revenue_ttm", "net_margin_ttm", "revenue_growth_yoy_q", "gross_margin_ttm", "operating_margin_ttm")
 #: the anchor primitive whose newest period a series describes (metrics.METRICS' second element)
 ANCHOR = {"revenue_ttm": "revenue", "net_income_ttm": "net_income", "eps_diluted_ttm": "eps_diluted",
           "operating_cash_flow_ttm": "operating_cash_flow", "fcf_ttm": "fcf",
@@ -295,9 +316,9 @@ def primitives(doc: dict) -> dict:
         put("revenue", end, _num(r.get("revenue")), ts)
         put("gross_profit", end, _num(r.get("grossProfit")), ts)
         put("operating_income", end, _num(r.get("operatingIncome")), ts)
-        put("net_income", end, _num(r.get("netIncome")), ts)
-        put("eps_diluted", end, _num(r.get("epsDiluted")), ts)
-        sh = _num(r.get("weightedAverageShsOut"))
+        profit, eps, sh = (_num(r.get(c)) for c in ("netIncome", "epsDiluted", "weightedAverageShsOut"))
+        put("net_income", end, profit, ts)
+        put("eps_diluted", end, None if eps and profit and sh and abs(eps) * sh > PER_SHARE_SLIP * abs(profit) and abs(eps) > 1.0 else eps, ts)
         put("shares", end, sh if sh and sh > 0 else None, ts)
     for r in doc.get("balance") or ():
         end, ts = _day(r.get("date")), known_at(r)
@@ -327,13 +348,16 @@ def primitives(doc: dict) -> dict:
 
 
 def _window(qmap: dict, end: datetime.date, n: int = 4) -> Optional[list]:
+    """The period ends that make up the twelve months to `end`: four quarters, or two half-years of a company that files twice a year."""
     ends = sorted(e for e in qmap if e <= end)
-    if len(ends) < n or ends[-1] != end:
+    if not ends or ends[-1] != end:
         return None
-    w = ends[-n:]
-    if not all(QUARTER_GAP_DAYS[0] <= (b - a).days <= QUARTER_GAP_DAYS[1] for a, b in zip(w, w[1:])):
-        return None
-    return w
+    apart = lambda w, span: all(span[0] <= (b - a).days <= span[1] for a, b in zip(w, w[1:]))
+    if len(ends) >= n and apart(ends[-n:], QUARTER_GAP_DAYS):
+        return ends[-n:]
+    if len(ends) >= HALVES and apart(ends[-HALVES:], HALF_GAP_DAYS):
+        return ends[-n // 2:]
+    return None
 
 
 def _ttm(prims: dict, prim: str, end) -> Optional[tuple]:
@@ -442,6 +466,55 @@ def doc_cik(doc: dict) -> Optional[int]:
     return ciks.pop() if len(ciks) == 1 else None
 
 
+def _number(cik) -> Optional[int]:
+    """A registration number, None where a row names none ("", None or "0000000000")."""
+    try:
+        return int(str(cik)) or None
+    except (TypeError, ValueError):
+        return None
+
+
+def of_the_company(doc: dict, sec_cik, sec_metrics: Optional[dict] = None) -> Optional[dict]:
+    """`doc` as far as it is of the company the store knows the ticker by, or None. A row that names no registration number says nothing.
+
+    One number, the store's or one it does not know: the whole of it. Several: back from the newest, as long as the balance sheet goes
+    over from one number to the next (GOES_OVER, HOLE_DAYS). Not the store's number: only where the total assets of the quarters both
+    have are the same. No number at all: a company the store knows, by the ticker it was asked for (ASML).
+
+    ⚰️ 2026-12-31: Exxon Mobil files under a new number since June 2026. Two numbers in one file were taken for two companies, and it
+    stood on every past day back to 2006 without earnings, sales, margins or growth. So did AngloGold, Bancolombia and Viper."""
+    own, rows = _number(sec_cik), {}
+    for part in ("income", "balance", "cash"):
+        for r in doc.get(part) or ():
+            end = _day(r.get("date"))
+            if end is not None:
+                was = rows.setdefault(end, [None, None])
+                was[0], was[1] = was[0] or _number(r.get("cik")), was[1] or (_num(r.get("totalAssets")) if part == "balance" else None)
+    numbers = {c for c, _a in rows.values() if c}
+    if len(numbers) == 1 and own in (None, *numbers):
+        return doc
+    if own is None or not rows:
+        return None                                                       # several, or none, and nothing says which
+    if own not in numbers:
+        store = {_day(p[2]): float(p[1]) for p in (sec_metrics or {}).get("assets") or () if p[1]}
+        both = [abs(a / store[end] - 1.0) <= SAME_ASSETS for end, (_c, a) in rows.items() if a and store.get(end)]
+        if both and (len(both) < 2 or not all(both)) or numbers and not both:
+            return None
+    since, ends = None, sorted(rows, reverse=True)
+    for new, old in zip(ends, ends[1:]):
+        if not rows[old][0]:
+            rows[old][0] = rows[new][0]
+        if rows[old][0] == rows[new][0] or not rows[new][0]:
+            continue
+        a, b = next((rows[e][1] for e in ends if e <= old and rows[e][1]), None), next((rows[e][1] for e in reversed(ends) if e >= new and rows[e][1]), None)
+        if (new - old).days > HOLE_DAYS or not a or not b or not 1 / GOES_OVER < b / a < GOES_OVER:
+            since = new
+            break
+    if since is None:
+        return doc
+    return {**doc, **{part: [r for r in doc.get(part) or () if (_day(r.get("date")) or since) >= since] for part in ("income", "balance", "cash")}}
+
+
 def _off(fmp_v: float, sec_v: float, fraction: bool) -> float:
     den = max(abs(sec_v), FRACTION_FLOOR) if fraction else abs(sec_v)
     if den == 0:
@@ -461,26 +534,27 @@ def seam_ok(series_id: str, fmp_pts: list, sec_pts: list) -> bool:
     return _off(float(same[-1][1]), float(first[1]), series_id in FRACTION_SERIES) <= SEAM_MAX_OFF
 
 
+def payments(doc: dict) -> list:
+    """The dividends of a cached doc, as PAID has them."""
+    said = ((_day(x.get("date")), _num(x.get("adjDividend"))) for x in doc.get("dividends") or ())
+    return sorted([day.year * 10000 + day.month * 100 + day.day, v] for day, v in said if day is not None and v)
+
+
 def for_ticker(doc: Optional[dict], sec_metrics: dict, sec_cik, want=None, receipt: Optional[dict] = None) -> dict:
-    """The FMP series one ticker may use (before splicing): {} when there is no doc, the doc names no single CIK,
-    or the store knows the ticker under a different CIK; a series whose seam check fails is dropped."""
+    """The FMP series one ticker may use (before splicing): {} when there is no doc or it is not of the company the
+    store knows the ticker by (`of_the_company`); a series whose seam check fails is dropped."""
     def note(k):
         if receipt is not None:
             receipt[k] = receipt.get(k, 0) + 1
     if not doc:
         return {}
     c = doc_cik(doc)
-    if c is None:
-        note("cik_unknown")
-        return {}
-    if sec_cik not in (None, ""):
-        try:
-            if int(str(sec_cik)) != c:
-                note("cik_mismatch")
-                return {}
-        except ValueError:
-            note("cik_mismatch")
+    if c is None or sec_cik not in (None, "") and _number(sec_cik) != c:
+        doc = of_the_company(doc, sec_cik, sec_metrics)
+        if doc is None:
+            note("cik_unknown" if c is None else "cik_mismatch")
             return {}
+        want = set(SERIES if want is None else want) - {"shares_outstanding"}      # its size stands by the covers of its reports
     out = {}
     for s, pts in series(doc, want).items():
         if not seam_ok(s, pts, (sec_metrics or {}).get(s)):
@@ -488,6 +562,29 @@ def for_ticker(doc: Optional[dict], sec_metrics: dict, sec_cik, want=None, recei
             continue
         out[s] = pts
     return out
+
+
+def whole_sales(sec_metrics: dict, doc: dict) -> dict:
+    """The store's series without sales that are only a part of the company's, for FMP's to take their place.
+
+    A part: FMP's for the same quarter are A_PART over them, and half of such quarters or more have the same profit in both (in
+    another currency, or of another company, none has). In MOSTLY_PARTS of the quarters: none of the store's sales stay, nor the
+    margins and the growth it made of them. In fewer: those quarters go, and `between` fills them.
+
+    ⚰️ 2027-01-01: since 2018 a bank's filing names the fees it earns from contracts, and the store took those for its sales:
+    with some landlords and lenders 255 companies. Regions stood at 148 times sales with a net margin of 2,003% in June 2020, Huntington at 21 times in June 2026, Peoples
+    Bancorp at an operating margin of 26,542% in 2019."""
+    theirs = series(doc, {"revenue_ttm", "net_income_ttm"}) if (sec_metrics or {}).get("revenue_ttm") else {}
+    sales, profit = (dict(_pairs(s, sec_metrics.get(s) or (), [p for p in theirs.get(s) or () if p[1] and (p[1] > 0 or s != "revenue_ttm")]))
+                     for s in ("revenue_ttm", "net_income_ttm"))
+    parts = [end for end, off in sales.items() if A_PART < off < float("inf")]                # none at all: a company without sales
+    same = [profit[end] <= SEAM_MAX_OFF for end in parts if end in profit]
+    if not same or 2 * sum(same) < len(same):
+        return sec_metrics
+    if len(parts) >= MOSTLY_PARTS * len(sales):
+        return {s: pts for s, pts in sec_metrics.items() if s not in OF_SALES}
+    stays = lambda p: not any(abs((_day(p[2]) - end).days) <= SAME_END_DAYS for end in parts)
+    return {**sec_metrics, **{s: [p for p in sec_metrics[s] if stays(p)] for s in OF_SALES if s in sec_metrics}}
 
 
 def splice(sec_metrics: dict, fmp_series: dict, cutoff: Optional[float] = None) -> dict:
@@ -504,6 +601,55 @@ def splice(sec_metrics: dict, fmp_series: dict, cutoff: Optional[float] = None) 
     return out
 
 
+def _pairs(series_id: str, sec_pts: list, fmp_pts: list) -> list:
+    """[(period end, how far apart the two are)] of the quarters both have a number for."""
+    store: dict = {}
+    for p in sec_pts:
+        if p[1] is not None:
+            store.setdefault(_day(p[2]), []).append(float(p[1]))
+    out = []
+    for p in fmp_pts:
+        end = _day(p[2])
+        same = min(store, key=lambda e: abs((e - end).days), default=None) if p[1] is not None else None
+        if same is not None and abs((same - end).days) <= SAME_END_DAYS:
+            out.append((end, min(_off(float(p[1]), v, series_id in FRACTION_SERIES) for v in store[same])))
+    return out
+
+
+def _agree(pairs: list, end) -> bool:
+    """Whether the two sources say the same around a quarter: of the NEAR nearest both know all but one, and two at least."""
+    near = sorted((q for q in pairs if q[0] != end), key=lambda q: abs((q[0] - end).days))[:NEAR]
+    return sum(off <= SEAM_MAX_OFF for _e, off in near) >= max(2, len(near) - 1)
+
+
+def between(series_id: str, sec_pts: list, fmp_pts: list) -> list:
+    """The store's points and, for the quarters it has no number for after its first point, FMP's where the two agree around them.
+    The store's own number for a quarter stands, FMP's until then where it is late (LATE_S); never a step back to an older period."""
+    if not sec_pts or not fmp_pts:
+        return sec_pts
+    known, first, pairs = {}, float(sec_pts[0][0]), _pairs(series_id, sec_pts, fmp_pts)
+    for p in sec_pts:
+        if p[1] is not None:
+            known.setdefault(_day(p[2]), float(p[0]))
+    add = []
+    for p in fmp_pts:
+        end = _day(p[2])
+        if p[1] is None or float(p[0]) < first or not _agree(pairs, end):
+            continue
+        own = min((e for e in known if abs((e - end).days) <= SAME_END_DAYS), key=lambda e: abs((e - end).days), default=None)
+        if own is None or known[own] > float(p[0]) + LATE_S:
+            add.append(p)
+    if not add:
+        return sec_pts
+    out: list = []
+    for p in sorted([*sec_pts, *add], key=lambda p: (float(p[0]), p[1] is None)):
+        ahead = (_day(out[-1][2]) - _day(p[2])).days if out else -HOLE_DAYS
+        if ahead > SAME_END_DAYS or p[1] is None and out[-1:] and out[-1][1] is not None and abs(ahead) <= SAME_END_DAYS:
+            continue                                                      # older than what is known, or "unknown" for a quarter that is
+        out.append(p)
+    return out
+
+
 def merged(ticker: str, sec_metrics: dict, sec_cik, base: Optional[str], want=None,
            receipt: Optional[dict] = None) -> dict:
     """The series the backfill reads for one ticker: the store's, with FMP spliced in before it. `base` None (the
@@ -514,15 +660,29 @@ def merged(ticker: str, sec_metrics: dict, sec_cik, base: Optional[str], want=No
     doc = load(base, ticker)
     if doc is None:
         return sec_metrics
+    whole = of_the_company(doc, sec_cik, sec_metrics) if sec_metrics else None
+    if whole and (sales := whole_sales(sec_metrics, whole)) is not sec_metrics:
+        sec_metrics = sales
+        if receipt is not None:
+            receipt["sales"] = receipt.get("sales", 0) + 1
     fmp = for_ticker(doc, sec_metrics, sec_cik, want, receipt)
+    if want and PAID in want and (listed := payments(doc)):
+        sec_metrics = {**(sec_metrics or {}), PAID: listed}
     if want and BESIDE in want:
         for pts in for_ticker(doc, {}, sec_cik, {"shares_outstanding"}).values():
             sec_metrics = {**(sec_metrics or {}), BESIDE: pts}
-    if not fmp:
-        return sec_metrics
-    if receipt is not None:
+    out = splice(sec_metrics, fmp)
+    if receipt is not None and fmp:
         receipt["spliced"] = receipt.get("spliced", 0) + 1
-    return splice(sec_metrics, fmp)
+    for s, pts in series(whole, want).items() if whole else ():
+        have = (sec_metrics or {}).get(s)
+        if have and s != "shares_outstanding":                            # ⛔ its numbers of shares stay beside (BESIDE)
+            filled = between(s, have, pts)
+            if filled is not have:
+                out = {**out, s: [*(out.get(s) or [])[: len(out.get(s) or []) - len(have)], *filled]}
+                if receipt is not None:
+                    receipt["between"] = receipt.get("between", 0) + 1
+    return out
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────

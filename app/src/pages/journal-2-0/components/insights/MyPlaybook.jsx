@@ -3,8 +3,8 @@
  * setups did, measured honestly. One row to a setup, and under them what they wrote before losses and before wins.
  *
  *   - Every number is the server's (`GET /api/j2/my-playbook`, the same per-setup authority as Insights), worded by ruling R3
- *     (`lib/sampleSize.js`): under 10 "too few to judge" with the number behind a reveal, 10-24 "thin sample" with a range,
- *     25 and up shown plainly. EVERY number carries the count it stands on and opens the trades it was computed from (the
+ *     (`lib/sampleSize.js`): under 10 "too few to judge" with the number behind a reveal (a win rate as its count, "6 of 9"),
+ *     10-24 "thin sample" with a range, 25 and up shown plainly. EVERY number carries the count it stands on and opens the trades it was computed from (the
  *     server lists them from the same rows, so the list IS the count).
  *   - "What you wrote" is `playbook_patterns`: counts over a fixed word list, both counts and both n, each finding with its
  *     trades and notes. "Patterns, not proof". No AI.
@@ -26,9 +26,11 @@ import { useRouteOpened } from '../../lib/notebookUsage'
 import { cardStats, findingText, fmtDollar } from '../../lib/playbookFormat'
 import { RouteLanding } from '../../lib/routeFocus'
 import { WORDING } from '../../lib/sampleSize'
+import { closedHref, tradeHref } from '../../lib/tradeLinks'
 import LoadFailed, { SaveFailed } from '../LoadFailed'
-import { inside, plural, rText, sentence } from '../analytics/partWords'
+import { giveSetup, inside, noSetupText, plural, rText, sentence } from '../analytics/partWords'
 import { Help, Nothing, StatTable } from '../analytics/parts'
+import { EVERY_CLOSED_TRADE } from '../analytics/useTradesDoor'
 import p from '../analytics/parts.module.css'
 import styles from './MyPlaybook.module.css'
 
@@ -51,7 +53,6 @@ async function defaultSaveSnapshot(payload) {
 }
 
 const noteHref = (id) => `/journal/notebook?note=${encodeURIComponent(id)}`
-const tradeHref = (id) => `/journal-2-0/trade/${encodeURIComponent(id)}`
 const DOLLARS = ['expectancy', 'totalPnl']
 const FOLD = <UIcon name="chevronRight" size={11} gold={false} />
 
@@ -65,7 +66,9 @@ export function StatCell({ label, stat, fmt, onDrill, total = stat?.n, said = fa
   const hidden = usePrivacyOn()
   const n = stat?.n ?? 0
   const money = DOLLARS.includes(drillKey)
-  const value = fmt(stat?.value)
+  const few = stat?.band === 'too_few'
+  const won = drillKey === 'winRate' && stat?.k != null ? `${stat.k} of ${n}` : null
+  const value = won && few ? won : fmt(stat?.value)      // under ten there is no percent to go by
   const range = stat?.band === 'thin' && Array.isArray(stat.range) && !stat.noRange ? stat.range : null
   const number = (
     <button
@@ -76,12 +79,12 @@ export function StatCell({ label, stat, fmt, onDrill, total = stat?.n, said = fa
       <span data-private={money || undefined}>{value}</span>
     </button>
   )
-  const count = drillKey === 'winRate' && stat?.k != null ? `${stat.k} of ${n}` : n !== total ? `from ${plural(n, 'trade')}` : null
+  const count = won && !few ? won : n !== total ? `from ${plural(n, 'trade')}` : null
   return (
     <div className={styles.stat} data-stat={label} data-n={n}>
       <span className={styles.label}>{label}</span>
       {!n ? <span className={styles.none}>—</span>
-        : stat.band === 'too_few' && total !== n && !said
+        : few && total !== n && !said
           ? <details className={styles.reveal}><summary>{FOLD}{sentence(WORDING.too_few)}</summary>{number}</details>
           : number}
       {n > 0 && count && <span className={styles.note}>{count}</span>}
@@ -91,7 +94,8 @@ export function StatCell({ label, stat, fmt, onDrill, total = stat?.n, said = fa
 }
 
 const TRADE_COLUMNS = [
-  { key: 'symbol', label: 'Trade', cell: (t) => <Link className={styles.link} to={tradeHref(t.id)}>{t.symbol}</Link> },
+  // An option trade has a `strategyId`: it opens in its window, and says what it was.
+  { key: 'symbol', label: 'Trade', cell: (t) => <><Link className={styles.link} to={closedHref(t)}>{t.symbol}</Link>{t.strategyId && `, ${inside(t.strategy || 'Option trade')}`}</> },
   { key: 'pnl', label: 'P&L', main: true, money: true, sign: (t) => t.pnlDollar, cell: (t) => fmtDollar(t.pnlDollar) },   // privacy: a money column (StatTable)
   { key: 'exit', label: 'Closed', cell: (t) => (t.exitDate ? dateWord(t.exitDate) : '—') },
   { key: 'result', label: 'Result', cell: (t) => t.result || '—' },
@@ -124,6 +128,7 @@ function SetupRow({ rec, idx, notes, open, onDrill, onClose, landing }) {
   const total = rec.tradeCount
   const word = rec.sample?.wording
   const few = rec.sample?.band === 'too_few'
+  const [shown, setShown] = useState(false)      // its figures, where it has too few trades to judge
   const drillId = useId()
   const row = useRef(null)
   // Close takes the table away with focus inside it: focus goes back to the number that opened it.
@@ -144,7 +149,7 @@ function SetupRow({ rec, idx, notes, open, onDrill, onClose, landing }) {
         <span className={styles.note} data-n={total}>{plural(total, 'trade')}{word ? `, ${word}` : ''}</span>
       </div>
       {few
-        ? <details className={styles.few}><summary>{FOLD}Show the figures</summary>{cells}</details>
+        ? <details className={styles.few} onToggle={(e) => setShown(e.currentTarget.open)}><summary>{FOLD}{shown ? 'Hide' : 'Show'} the figures</summary>{cells}</details>
         : cells}
       {notes.length > 0 && (
         <Notes>
@@ -273,7 +278,7 @@ export default function MyPlaybook({ onSaveSnapshot = defaultSaveSnapshot }) {
                 {setups.length > 0 && !anyNotes && <Notes>Notes you link to a trade show under its setup.</Notes>}
                 {untagged > 0 && (
                   <p className={`${styles.notes} ${styles.sentence}`} data-testid="playbook-untagged">
-                    {untagged} closed trade{untagged === 1 ? ' has' : 's have'} no setup and {untagged === 1 ? 'is' : 'are'} not here. <Link className={styles.link} to="/journal/trades?seg=closed">Give them a setup</Link>
+                    {noSetupText(untagged)} <Link className={styles.link} to={EVERY_CLOSED_TRADE}>{giveSetup(untagged)}</Link>
                   </p>
                 )}
               </div>

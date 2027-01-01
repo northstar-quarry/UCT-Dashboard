@@ -29,6 +29,7 @@ import CellChartHeader from '../../../components/chart/pane/CellChartHeader'
 import { useCellSession, useCellStats } from '../../../components/chart/pane/useCellChart'
 import useTickerMeta from '../../../hooks/useTickerMeta'
 import usePreferences from '../../../hooks/usePreferences'
+import useKeepOnScreen from '../../../hooks/useKeepOnScreen'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
 const PREF_KEYS = ['chart_settings', 'charts_vol_pane_pct']
@@ -70,7 +71,7 @@ function GridChartCell({
   badge,              // {changePct, tier, rationale, engine} | null — Groups mode scanner badge (Task 15; engine = provenance dot, T8)
   rationale,          // static rationale string, mirrors badge.rationale — used as the badge's title tooltip
   scanning,           // bool — Groups Mode toggle is ON; empty cells show the scan-prompt copy
-  onChange,           // (nextCell) => void — container merges + debounce-persists
+  onChange,           // (nextCell, {show}?) => void — container merges + debounce-persists; `show()` puts a new ticker's hidden chart on screen at once, called right before the write
   crosshairBus,       // {emit(sourceId,payload), subscribe(fn)} | null (null = sync off)
   rangeBus,           // {emit(sourceId,payload), subscribe(fn)} | null (null = sync off) — mirrors crosshairBus for visible time-range
   axisTextMax = null, // px cap on the axes' text (MultiChartGrid's density)
@@ -102,7 +103,7 @@ function GridChartCell({
   // until the new one can paint whole (hooks/useSymbolHandoff), and every identity reader below reads it (ChartWidget's
   // rule: never a new name over old candles). `cell.sym` stays the request and the only symbol anything writes.
   const extRef = useRef(true)   // this cell's extended-hours setting (resolved below), read when a switch starts
-  const { sym, member, search, primeTf, nearTfs } = useSoloSwitch(cell.sym || null, cell.tf, extRef)
+  const { sym, member, search, primeTf, nearTfs, showNow } = useSoloSwitch(cell.sym || null, cell.tf, extRef)
   const pendingCueSym = usePendingCue(cell.sym || null, sym)
   // ⚡ (2026-12-30) ...and named for this chart's hidden layer while it has the grid's (gridTypedLayer), as a /charts chart's search does
   const typingRef = useRef(null)
@@ -180,12 +181,13 @@ function GridChartCell({
   const cellKeyRef = useRef(null)   // the region's own key handler, for a key pressed before the refocus (refocusAfterPaint)
   const handleSymbolChange = useCallback((s) => {
     if (!s) return
-    onChange({ ...cell, sym: String(s).toUpperCase() })
+    const next = String(s).toUpperCase()
+    onChange({ ...cell, sym: next }, { show: () => showNow(next) })
     // Refocus the chart region so pick-ticker → type-next-ticker flows without
     // re-clicking (ChartWidget parity).
     if (gridAxisKeepOn()) refocusAfterPaint(() => focusableRef.current, (e) => cellKeyRef.current?.(e))
     else requestAnimationFrame(() => focusableRef.current?.focus({ preventScroll: true }))
-  }, [cell, onChange])
+  }, [cell, onChange, showNow])
 
   const handleTfChange = useCallback((tf) => {
     if (tf === cell.tf) return
@@ -337,6 +339,8 @@ function GridChartCell({
   // alert · reset view · chart settings (→ the main chart's dialog, when this host has one).
   const { createAlert } = useWatchlistAlerts()
   const [ctxMenu, setCtxMenu] = useState(null)
+  const ctxMenuRef = useRef(null)
+  useKeepOnScreen(ctxMenuRef, !!ctxMenu)   // by its measured size: it grows with the bar-report and alert rows
   const [ctxToast, setCtxToast] = useState(null)
   const closeCtx = useCallback(() => setCtxMenu(null), [])
   // the menu holds one ticker's price: it closes with that ticker (ChartWidget's rule, 2026-12-29), also when the cell is emptied
@@ -348,11 +352,9 @@ function GridChartCell({
   }, [ctxToast])
   const handleBarContextMenu = useCallback((p) => {
     try { p.event?.preventDefault?.() } catch { /* noop */ }
-    const x = Math.min(p.clientX, window.innerWidth - 236)
-    const y = Math.min(p.clientY, window.innerHeight - 186)
     setCtxMenu({
       sym: shownRef.current,
-      x: Math.max(6, x), y: Math.max(6, y),
+      x: Math.max(6, p.clientX), y: Math.max(6, p.clientY),
       price: p.clickPrice, currentPrice: p.currentPrice, resetView: p.resetView,
       reportItem: p.reportItem || null,
     })
@@ -576,7 +578,7 @@ function GridChartCell({
             // touch-menu: the backdrop only CLOSES the chart menu
             onContextMenu={(e) => { e.preventDefault(); closeCtx() }}
           />
-          <div className={wsStyles.chartCtxMenu} style={{ left: ctxMenu.x, top: ctxMenu.y }} role="menu" data-guide="chart.contextMenu">
+          <div ref={ctxMenuRef} className={wsStyles.chartCtxMenu} style={{ left: ctxMenu.x, top: ctxMenu.y }} role="menu" data-guide="chart.contextMenu">
             {Number.isFinite(ctxMenu.price) && (
               <button type="button" className={wsStyles.chartCtxItem} data-menu-id="set-alert" onClick={handleSetAlert}>
                 <UIcon name="bell" size={14} className={wsStyles.chartCtxIcon} />

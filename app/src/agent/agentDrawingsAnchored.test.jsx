@@ -16,6 +16,11 @@ import { setupPanel, TWO } from './testing/panelHarness'
 import * as store from '../components/chart/drawingsStore'
 import { UCT_DRAW_GOLD } from '../components/chart/drawingColors'
 
+// The days named here are in 2026. A day with no year is this year's, and a day of another year is said with its year, so the
+// clock is held: on the real one these turned red when the year did.
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-15T17:00:00Z')) })
+afterEach(() => { vi.useRealTimers() })
+
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
 const CTX = { surface: 'charts' }

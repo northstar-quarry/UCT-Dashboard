@@ -150,7 +150,7 @@
    "id": "PR1",
    "mutant": "the server lane admits a timeframe outside W / M",
    "file": "api/services/data_registry.py",
-   "from": "    if c not in allowed:",
+   "from": "    if c not in allowed and c not in cross_context()[\"scriptIntrabarMinutes\"]:",
    "to": "    if False:",
    "rail": "python -B -m pytest tests/test_script_lane_reads.py -q -p no:cacheprovider",
    "expectRed": "timeframe"

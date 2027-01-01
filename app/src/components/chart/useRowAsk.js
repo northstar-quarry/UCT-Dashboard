@@ -21,6 +21,20 @@ export const ROW_PRESS_INTENT = Object.freeze({ delay: 0 })
 /** (useListPointer) how long a mouse is on a row before its bars are asked for: the hover's own debounce (prefetchBarOnIntent),
  *  held here instead, where leaving the row ends it. */
 export const ROW_HOVER_WARM_MS = 120
+/** (2026-12-31, useRowPress `near`) How long a mouse is on a row before the rows there go on the live stream: on its way across a list it
+ *  asks for none (the timeframe buttons' own wait, pane/ChartTfBar TFS_NEAR_MS)... */
+export const ROW_NEAR_MS = 40
+/** ...and how many on either side of it go with it: a mouse slowing down is that far from where it stops. */
+export const ROWS_NEAR = 2
+/** ...and how long after a key or a press at the earliest: its chart takes over what it asked for on the live stream first. */
+export const ROW_NEAR_AFTER_PRESS_MS = 300
+/** The rows beside `el` in `list`, nearest first, as they stand on the page (`rowSel`: what a row is there): sorted, grouped or folded, no
+ *  stored order says that, and of a long list the page holds the rows in sight. */
+export const rowsBeside = (list, rowSel, el) => {
+  const rows = [...list.querySelectorAll(rowSel)], i = rows.indexOf(el), out = []
+  for (let d = 1; i >= 0 && d <= ROWS_NEAR; d++) out.push(rows[i + d], rows[i - d])
+  return out.filter(Boolean)
+}
 // the page's one press clock (lib/pressClock.js: a key, a pointer press or the wheel), never a listener of this module's
 // own (keyListenerCensus.test.js). A wheel scroll moves rows under a still pointer exactly as an arrow walk does.
 ensurePressClock()
@@ -70,8 +84,10 @@ export function useRowAsk(ask) {
  * A mouse only, its main button only; resting on a row names it, staying on it warms its bars, leaving it ends both waits (a
  * pointer drawn across a list asks the server for nothing). A finger names nothing; its row's bars are asked for as it lands.
  * `path`: useRowPress's or useRowAsk's (null: no handler at all). `symAt(element)`: the ticker of the row that element is in, or null.
+ * `rowSel`: what a row of this list is on the page (a selector), for the rows beside the one the mouse comes to (useRowPress `near`);
+ * none: they are not asked for. ⛔ Only for a `symAt` that reads and does nothing else: it is asked about rows nobody is on.
  */
-export function useListPointer(path, symAt) {
+export function useListPointer(path, symAt, rowSel = null) {
   const at = useRef(symAt)
   useLayoutEffect(() => { at.current = symAt })
   const over = useRef(null)   // the row the pointer is on
@@ -102,12 +118,14 @@ export function useListPointer(path, symAt) {
         clearTimeout(stay.current)
         if (e.pointerType !== 'mouse') { onRowIntent(sym); return }
         stay.current = setTimeout(() => warmRow(sym), ROW_HOVER_WARM_MS)
-        onRowHoverRest(sym, e.clientX, e.clientY)
+        const list = e.currentTarget, el = e.target
+        onRowHoverRest(sym, e.clientX, e.clientY,
+          rowSel ? () => rowsBeside(list, rowSel, el.closest(rowSel)).map((r) => at.current(r)).filter(Boolean) : null)
       },
       onPointerMove: (e) => {
         if (e.pointerType === 'mouse' && over.current != null) onRowHoverMove(over.current, e.clientX, e.clientY)
       },
       onPointerLeave: leave,
     }
-  }, [path])
+  }, [path, rowSel])
 }

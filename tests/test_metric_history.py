@@ -317,11 +317,13 @@ def test_a_split_no_filing_had_counted(sizes):
     got = [v / 100e6 for v in _drawn("market_cap", "SNDK")]
     assert got[:13] == [1150] * 13 and got[13:] == pytest.approx([1138, 1136, 1138], rel=0.011)      # what the dataset gave stands
     assert _drawn("pe_ttm", "SNDK") == pytest.approx([3.0 * n * 8 / 1138 for n in FILES["SNDK"][:-1]] + [3.0], rel=1e-4)
-    assert _drawn("dividend_yield", "SNDK") == pytest.approx([2.0 * 1138 / n / 8 for n in FILES["SNDK"][:-1]] + [2.0], rel=1e-4)
+    assert _drawn("dividend_yield", "SNDK") == pytest.approx([2.0 * 1138 / n for n in FILES["SNDK"]], rel=1e-4)     # what was paid for a share: as it was
 
 
 def test_a_receipt_is_put_right_day_by_day(store, monkeypatch):
-    """NatWest's was held at half its receipts on some days; on a day at three quarters that may be all there were."""
+    """NatWest's was held at half its receipts on some days; on a day at three quarters that may be all there were. (By this rule
+    alone: its counts of 2021 to 2026 are on record by now.)"""
+    monkeypatch.setattr(asof_money, "covers", dict)
     held = {20240628: 0.5, 20240930: 0.75, 20241231: 0.5, 20261204: 1.0}
     rows = {s: {"NWG": {"price": 15.0, "market_cap": 60e9 * n, "shares_outstanding": 4e9 * n}} for s, n in held.items()}
     monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {"NWG": {asof_money.SHARES: 4e9, asof_money.RECEIPT: 1}})

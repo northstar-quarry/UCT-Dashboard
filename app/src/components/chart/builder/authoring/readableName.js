@@ -70,12 +70,33 @@ export function humanName(raw) {
   return n
 }
 
+/** ⭐⭐ (2026-12-31, alerts-004) The longest name kept in the plain-words path, and its most words. */
+export const WORDS_NAME_MAX = 56
+const WORDS_NAME_WORDS = 10
+/** A request ("Show me ...", "Mark when ...") or a clause is not a name, however short. */
+const ASKS = /^(?:show|mark|plot|draw|add|make|build|put|create|display|highlight|alert|tell|give)\b|\b(?:when|where|if|that|which|whenever)\b/i
+
+/** `raw` as a name in plain words, or null: no formula syntax, no request, at most WORDS_NAME_MAX characters, three numbers. */
+export function wordsName(raw) {
+  const n = String(raw || '').replace(/\s+/g, ' ').trim().replace(/[.]+$/, '')
+  if (n.length < 3 || n.length > WORDS_NAME_MAX || !/^[A-Z0-9%$]/.test(n) || !/[A-Za-z]{2}/.test(n)) return null
+  const words = n.split(' ')
+  if (LABEL_FORMULA.test(unqualified(n)) || ARITHMETIC_WORDS.test(n) || BRACKETED_FIELD.test(n) || ASKS.test(n)) return null
+  return words.length <= WORDS_NAME_WORDS && words.filter((w) => /\d/.test(w)).length <= 3 ? n : null
+}
+
 /**
  * The dock's answer to `keepCreateName(name, { derivedName })`: keep the assistant's name for
  * a new indicator only when it is a name and the derived one is not readable.
+ * ⭐⭐ (2026-12-31) …or when it is plain words and SHORTER than that unreadable one. ⚰️ A seven-word name, and one with
+ * "above" in it, were refused here, and the legend read "EMA 10 crosses above EMA 21 and ..." cut short instead. A kept
+ * name still follows a number an edit moves (`derivedName.withNumberMoved`).
  */
 export function keepAssistantName(name, { derivedName = null } = {}) {
-  return !!humanName(name) && !derivedIsReadable(derivedName)
+  if (derivedIsReadable(derivedName)) return false
+  if (humanName(name)) return true
+  const words = wordsName(name)
+  return !!words && words.length < String(derivedName || '').trim().length
 }
 
 // ─── THE SAME QUESTION FOR EACH LINE OF A NEW INDICATOR ──────────────────────

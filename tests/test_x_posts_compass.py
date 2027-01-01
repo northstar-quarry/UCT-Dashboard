@@ -287,7 +287,9 @@ def research(posts, monkeypatch):
     monkeypatch.setattr(perplexity_search, "web_search", lambda *a, **k: {"answer": "Micron is up on demand.", "citations": []})
     monkeypatch.setattr(massive, "get_ticker_snapshot", lambda t: None)
     monkeypatch.setattr(fundamentals, "get_fundamentals", lambda t: None)
-    monkeypatch.setattr(engine, "get_news", lambda t=None: [{"headline": "Micron raises its forecast", "source": "Reuters"}])
+    # no argument, as the real engine.get_news is written (tests/test_voice_deep_research_news.py)
+    monkeypatch.setattr(engine, "get_news",
+                        lambda: [{"headline": "Micron raises its forecast", "source": "Reuters", "tickers": [SYM]}])
     bundles = []
 
     def claude(bundle_text):

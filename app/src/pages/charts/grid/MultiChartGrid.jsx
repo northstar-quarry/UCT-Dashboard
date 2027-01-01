@@ -51,8 +51,8 @@ import GroupChip from './GroupChip'
 import PageBar from './PageBar'
 import usePager from './usePager'
 import { useLayerBoard } from '../../../components/chart/boardVisibility'
-import { AxisShareContext, createAxisShare, createKeptAxisShare } from '../../../components/chart/axisFitContext'
-import { gridAxisKeepOn } from '../../../components/chart/pressSwitch'
+import { AxisShareContext, createAxisShare, createKeptAxisShare, settleQuietly } from '../../../components/chart/axisFitContext'
+import { gridAxisKeepOn, gridAxisStillOn } from '../../../components/chart/pressSwitch'
 import { humanizeGroupId } from './groupLabel'
 import { GRID_BOARD_KEY } from './gridAgentAdapter'
 import { createRangeSyncBus } from './rangeSyncBus'
@@ -111,10 +111,11 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   // ⚡ (2026-12-30) the grid's ONE hidden chart, lent to the cell the keyboard is in (gridTypedLayer; null: its switch is off, or not on this
   // device). Only with the lasting share: a flip that made a new one would render every chart.
   const [typedLayer] = useState(() => (spikeActive || !axisKept ? null : createGridLayer(layerVis)))
-  // (on the page for a measurement: which of the two this grid opened with)
-  const opened = { 'data-axis-kept': axisKept ? '' : undefined, 'data-typed-layer': typedLayer ? '' : undefined }
+  // (on the page for a measurement: which of them this grid opened with)
+  const opened = { 'data-axis-kept': axisKept ? '' : undefined, 'data-axis-still': axisKept && gridAxisStillOn() ? '' : undefined, 'data-typed-layer': typedLayer ? '' : undefined }
   const axisSig = axisKept ? state.layout : `${state.layout}|${cells.map(c => c.sym || '').join(',')}`
-  const axisShare = useMemo(() => (axisKept ? createKeptAxisShare() : createAxisShare()), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
+  const axisShare = useMemo(() => (axisKept ? createKeptAxisShare({ still: gridAxisStillOn() }) : createAxisShare()), [axisSig])   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => settleQuietly(axisShare), [axisShare])
   const pinSet = useMemo(() => new Set(pagingOn ? pager.pins : []), [pagingOn, pager.pins])
   const onTogglePinFns = useMemo(
     () => cells.map((_, i) => () => mc.togglePin(i)),
@@ -227,7 +228,7 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
   const agentWritingRef = useRef(false)
   const admitNowRef = useRef(null)   // the mount queue's (below)
   const onChangeFns = useMemo(
-    () => cells.map((_, i) => (next) => {
+    () => cells.map((_, i) => (next, { show } = {}) => {
       if (spikeActive) return
       const cur = cellsRef.current[i]
       // A settings write can come from the chart itself, so it counts only on the cell the member is working in
@@ -250,7 +251,10 @@ export default function MultiChartGrid({ mc, writeMainChart = null, mainChartSou
         // ⭐ (2026-12-10) admitted in the press where the queue would admit it in the render after it: the cell shows its new
         // ticker in ONE render. A copy on this computer that paints whole holds no slot (useDeviceAdmission); with no
         // slot free the queue decides, as before.
-        if (cur?.id) admitNowRef.current?.(`${cur.id}::${next.sym}`, { free: devicePaintsWhole(next.sym, next.tf), replaces: cur.sym ? `${cur.id}::${cur.sym}` : null })
+        // ⚡ (2026-12-31) the cell's hidden chart may hold it drawn: shown HERE, in the press's own frame, and never in Groups mode,
+        // where the list decides what the cell gets. On screen already, it waits for no slot.
+        const shown = show?.() === true
+        if (cur?.id) admitNowRef.current?.(`${cur.id}::${next.sym}`, { free: shown || devicePaintsWhole(next.sym, next.tf), replaces: cur.sym ? `${cur.id}::${cur.sym}` : null })
         mc.updateCellAt(i, next)                    // non-group manual ticker change
       } else {
         // TF / chart-Style / own-settings change: merge the changed fields onto

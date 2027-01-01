@@ -18,7 +18,7 @@ from typing import Any
 
 SCRIPT_KIND = "script"
 #: (2026-12-12, plan V1) the panes one output may name (`engine/paneParts.js::PANE_PARTS`)
-PLOT_PANES = ("price", "own", "own2", "own3", "own4")
+PLOT_PANES = ("price", "own", "own2", "own3", "own4", "under")
 HASH_PREFIX = "script:sha256:"
 MAX_SOURCE_CHARS = 60000
 MAX_DEFINITION_BYTES = 128 * 1024

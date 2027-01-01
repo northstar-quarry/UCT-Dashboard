@@ -140,6 +140,7 @@ import { SOURCE_STATUS } from './secondaryBars'
 import { dailyReadSupplyFor, scriptIntrabarSupplyFor } from './dailyReadSupply'
 import { otherSymbolsSignature } from './otherSymbols'
 import { lowerTfSignature } from './lowerTf'
+import { scriptMinuteSupply } from './scriptIntrabars'
 import { setChartClockNotes } from './chartClockNotice'
 import { setWantsOlderBars, plotsWantOlderBars, drawingsWantOlderBars, olderBarsAt } from './olderBars'
 import { withheldBarsReport } from './astColumns'
@@ -1537,6 +1538,9 @@ function plainEarlyBars(rows) {
 
 // (`onSeriesSet(series)`: told after every setData the binder makes itself, outside the chart's own `applyData`, so the
 // chart forgets what it last handed that series: StockChart's append path writes only new rows from that record)
+/** An average of volume stands on the volume bars' own scale and prints it as they do (12.4M). */
+const VOLUME_AXIS_FORMAT = Object.freeze({ type: 'volume', precision: 0, minMove: 1 })
+
 export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   // the band-state answer (`fillStatesOf`), handed to the server lane as a chart comes to exist, before it computes
   adoptFillStates(fillStatesOf)
@@ -3020,7 +3024,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // ⭐⭐ (2026-12-13) a JavaScript indicator's days inside each weekly or monthly bar (`bar.intrabars('D')`): waits for them
       const intra = frame ? null : scriptIntrabarSupplyFor(def, frameMap, ctx.sym, ctx.tf, inst.inputs || {})
       if (intra && intra.pending) continue
-      const dailySig = (daily && daily.frame ? `|day:${daily.sig}` : '') + (intra ? `|ib:${intra.sig}` : '')
+      // ⭐⭐ (2026-12-31) and its minutes inside each bar (`bar.intrabars('5', ...)`), the same wait
+      const inner = frame ? null : scriptMinuteSupply(def, lowerTf, ctx.tf)
+      if (inner && inner.pending) continue
+      const dailySig = (daily && daily.frame ? `|day:${daily.sig}` : '') + (intra ? `|ib:${intra.sig}` : '') + (inner ? `|min:${inner.sig}` : '')
       // ⭐ U2b — what the compute reads BEYOND bars and inputs that can change under
       // an unchanged key (a server definition's live benchmark tail, `plots[].
       // liveTail`): the registry says so through one optional hook
@@ -3549,7 +3556,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       if (b.plot && plotHiddenAt(b.plot, b.def, b.inst && b.inst.inputs)) { orphan(b); continue }
       const placementValue = settled[bi]
       if (!placementValue) { orphan(b); continue }
-      const { paneIndex, scaleId, scaleOptions, autoscale, lastValue, autoscaleRange } = placementValue
+      const { paneIndex, scaleId, scaleOptions, autoscale, lastValue, autoscaleRange, magnitude } = placementValue
       // ⭐ A series on the CANDLES' OWN AXIS ('right' in the price pane) takes the chart's
       // axis format (`ctx.mainPriceFormat`, StockChart's `priceFormat` prop). The library
       // formats an axis with the series on it added FIRST, and an MA is usually added
@@ -3586,6 +3593,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
           || rescalePriceFormat(b.def, b.inst, b.plot && b.plot.key, rescaleOf(b.def)
             ? attempt(() => scalarsFor(b.def, resolveInputs(b.def, (b.inst && b.inst.inputs) || {}), { sym: ctx.sym, tf: ctx.tf })).value
             : null)
+          || (magnitude ? VOLUME_AXIS_FORMAT : null)
           || (_onCandleAxis && ctx.mainPriceFormat)
           || (readsInMillions(b.def, b.plot, columns.get(b.key), paneIndex === _priceIdx) ? MILLIONS_FORMAT : null)
           // ⭐ (2026-12-30) with no format given (the axis on Auto) it is still the PRICE's axis: a header value in percent or

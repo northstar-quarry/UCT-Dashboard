@@ -1,6 +1,6 @@
 // ⭐ "Fired N times in the last year", computed on the member's own chart (ruling A, 2026-12-01).
 import { describe, it, expect } from 'vitest'
-import { countFires, windowStart, signalKeys, firedWords } from './fireCount'
+import { countFires, windowStart, signalKeys, firedWords, lastWords } from './fireCount'
 
 const days = (n, from = '2025-01-01') => {
   const out = []
@@ -21,6 +21,15 @@ describe('fire count', () => {
     expect(f.count).toBe(expected)
     expect(f.key).toBe('buy')
     expect(firedWords(f)).toBe(`Happened ${expected} times in the last year`)
+  })
+  it('the newest one is found on the whole chart, and dated with its year when it is over a year back', () => {
+    const bars = days(500)
+    const at = (k) => countFires(() => ({ outputs: [{ key: 'buy', values: bars.map((_, i) => (i === k ? 1 : 0)) }] }), def, bars)
+    expect(at(490)).toMatchObject({ count: 1, lastBar: bars[490].time })
+    expect(lastWords(at(490))).toBe('Last on May 6')
+    expect(at(40)).toMatchObject({ count: 0, lastBar: bars[40].time })
+    expect(lastWords(at(40))).toBe('Last on Feb 10, 2025')
+    expect(at(-1).lastBar).toBeNull()
   })
   it('a NaN (an events column) is not a yes', () => {
     const bars = days(30)

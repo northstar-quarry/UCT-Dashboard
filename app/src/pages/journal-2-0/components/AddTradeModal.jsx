@@ -49,6 +49,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
     if (!(Number(exitPrice) > 0)) return { field: 'exitPrice', words: 'Enter the exit price.' }
     if (!exitDate) return { field: 'exitDate', words: 'Enter the exit date.' }
     if (exitDate < entryDate) return { field: 'exitDate', words: 'The exit can’t be before the entry.' }
+    if (exitDate === entryDate && entryTime && exitTime && exitTime < entryTime) return { field: 'exitTime', words: 'The exit can’t be before the entry.' }
     if (Number(stop) < 0) return { field: 'stop', words: 'A stop can’t be below zero.' }
     if (Number(stop) > 0 && side === 'Long' && Number(stop) >= entry) return { field: 'stop', words: 'On a long trade the stop goes below the entry.' }
     if (Number(stop) > 0 && side === 'Short' && Number(stop) <= entry) return { field: 'stop', words: 'On a short trade the stop goes above the entry.' }
@@ -129,7 +130,7 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
       <FormRow three>
         <NumberField label="Exit price" needed money value={exitPrice} onChange={setExitPrice} wrong={wrong?.field === 'exitPrice'} />
         <TextField label="Exit date" needed type="date" value={exitDate} onChange={setExitDate} max={todayET()} wrong={wrong?.field === 'exitDate'} />
-        <TextField label="Exit time (ET)" type="time" value={exitTime} onChange={setExitTime} />
+        <TextField label="Exit time (ET)" type="time" value={exitTime} onChange={setExitTime} wrong={wrong?.field === 'exitTime'} />
       </FormRow>
       <FormRow>
         <NumberField label="Original stop" money value={stop} onChange={setStop} wrong={wrong?.field === 'stop'} />

@@ -286,7 +286,7 @@ import { paneMap, paneRowMeta, activeIndicatorRows } from './chartDataMap'
 // `engine/__tests__/paneOrder.test.js`.
 import { movePane, movePaneTo } from './engine/paneOrder'
 // ⭐⭐ (2026-12-12, plan V1) one indicator, many panes: each pane shown or not, and moved in the stack
-import { panePartsOf, hiddenPanesOf, partInstanceId, expandPaneKeys, PANE_PART_LABELS } from './engine/paneParts'
+import { panePartsOf, hiddenPanesOf, partInstanceId, expandPaneKeys, onPriceChart, PANE_PART_LABELS } from './engine/paneParts'
 import { moveSeriesWithinPane, moveSeriesTo, canMoveSeries } from './engine/paneSeriesOrder'
 import { safeCssColour } from './engine/objectColour'
 import { tagRestatesName, tagIsOwnName } from './shortTag'
@@ -3381,7 +3381,7 @@ export default function ChartSettingsIndicators({
       const shown = !hidden.includes(part)
       const key = k === 0 ? row.instanceId : partInstanceId(row.instanceId, part)
       const at = keys.indexOf(key)
-      const movable = part !== 'price' && shown && at >= 0
+      const movable = !onPriceChart(part) && shown && at >= 0
       const word = PANE_PART_LABELS[part] || part
       const move = (d) => {
         const next = movePane(settings, keys, key, d, opts)
@@ -4766,6 +4766,8 @@ export default function ChartSettingsIndicators({
   const templatesOn = indicatorTemplatesEnabled()
   const maLabelsOn = !!(settings && settings.showMaLabels)
   const setMaLabels = (v) => onChange?.({ ...settings, showMaLabels: v, preset: 'custom' })
+  const straightOn = settings?.straightAverages === true
+  const setStraight = (v) => onChange?.({ ...settings, straightAverages: v, preset: 'custom' })
 
   // ⭐ THE ONE PRIMARY BUTTON SITS IN THE WINDOW'S OWN HEADER ROW, beside the "Indicators" title
   // (the lab). Hosts without that header (tests, a bare mount) get it in a row of its own.
@@ -4820,6 +4822,17 @@ export default function ChartSettingsIndicators({
                 <span className={styles.optText}>
                   <span>Labels on the price scale</span>
                   <span className={styles.hint}>each moving average’s current value on the right axis</span>
+                </span>
+              </div>
+              <div className={styles.optRow} onClick={(e) => { if (!e.target.closest('button')) setStraight(!straightOn) }}>
+                <Switch
+                  checked={straightOn} aria-label="Straight average lines"
+                  className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+                  onClick={() => setStraight(!straightOn)}
+                />
+                <span className={styles.optText}>
+                  <span>Straight average lines</span>
+                  <span className={styles.hint}>drawn point to point, not as a smooth curve</span>
                 </span>
               </div>
             </div>

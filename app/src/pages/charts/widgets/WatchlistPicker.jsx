@@ -14,6 +14,7 @@ import useSWR from 'swr'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { FLAGGED_LIST_LABEL } from '../../../hooks/flaggedLabel'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
+import { useHasCoarsePointer } from '../../../hooks/useBreakpoint'
 import UIcon from '../../../components/ui/UIcon'
 import { useWatchlistTemplates } from '../../watchlist/watchlistTemplates'
 import WatchlistSettingsPanel from '../../watchlist/WatchlistSettingsPanel'
@@ -81,6 +82,10 @@ export default function WatchlistPicker({ onPick, settingsOverride = null, onSet
   // whether the list is prebuilt, for the always-reset-columns behavior).
   const handlePick = useCallback((sel) => onPick?.({ ...sel, tab }), [onPick, tab])
   const [q, setQ] = useState('')
+  // The search field takes the focus by itself only where a keyboard is already there. Under a finger the focus raised
+  // the screen keyboard over half the chart (iPad app: Charts opened with this panel left on the chooser). A mouse keeps
+  // exactly the focus it had, at any window width: the pointer is asked, not the width.
+  const coarse = useHasCoarsePointer()
 
   // Inline create state
   const [creating, setCreating] = useState(!!initialCreating)   // the library rail's "New list" opens here with the form up
@@ -194,7 +199,7 @@ export default function WatchlistPicker({ onPick, settingsOverride = null, onSet
         query={q}
         onQuery={setQ}
         searchPlaceholder="Search watchlists…"
-        autoFocus
+        autoFocus={!coarse}
         onNew={() => { setTab('mine'); setCreating(true) }}
         newTitle="New watchlist"
         showSettings={!!onSettingsPersist}

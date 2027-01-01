@@ -103,9 +103,13 @@ describe('where there is no figure', () => {
     expect(['Side', 'Shares', 'Entry', 'Price', 'P&L', 'P&L %', '% of account'].map((h) => cell(name, h).textContent)).toEqual(['Long call', '2', '$2.00', '$3.00', '+$200.00', '+50.0%', '0.6%'])
     expect(why(name, 'Risk')).toBe('Not worked out for options.')
   })
-  it("an option without a price waits for the broker's next sync", () => {
-    table([{ ...CALL, optCurrent: null, optMarketValue: null, optPnlDollar: null, optPnlPercent: null }], { prices: {} })
-    expect(why('CRWV Oct 16 $110C', 'P&L')).toBe('Its price comes with your broker’s next sync.')
+  it.each([
+    ["from the broker waits for the broker's next sync", 'broker', 'Its price comes with your broker’s next sync.'],
+    ['logged by hand waits for no sync: until 2026-12-31 it was promised one', null, 'No price for it yet.'],
+    ['moved out of its broker’s account waits for no sync', 'moved', 'No price for it yet.'],
+  ])('an option without a price, %s', (_name, source, says) => {
+    table([{ ...CALL, source, optCurrent: null, optMarketValue: null, optPnlDollar: null, optPnlPercent: null }], { prices: {} })
+    expect(why('CRWV Oct 16 $110C', 'P&L')).toBe(says)
   })
 })
 

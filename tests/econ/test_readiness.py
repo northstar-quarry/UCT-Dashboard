@@ -114,7 +114,7 @@ def test_g19_prod_mxp_configured_events():
     mxp = evmap(b, "bls:mxp")["2026-09"]
     assert (mxp.sched_date, mxp.sched_time, mxp.precision) == ("2026-10-16", "08:30", "exact")
     for k in ("fed:g19", "bls:prod", "bls:mxp"):
-        assert b.coverage[k][1] == "2026-12-31"
+        assert b.coverage[k][1] == "2027-12-31"
 
 
 BEA_FEED = {

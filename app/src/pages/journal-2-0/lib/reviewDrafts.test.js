@@ -91,7 +91,7 @@ describe('the recorded drafts carry what these rails read (non-vacuity)', () => 
   it('a week with a planned winner, a re-entry after a loss, and a prior review', () => {
     const w = WEEKLY()
     expect(w).toMatchObject({ period: 'weekly', tradeCount: 4, range: { start: '2026-09-28', end: '2026-10-02' } })
-    expect(w.aggregates).toMatchObject({ trade_count: 4, wins: 2, losses: 2, win_rate: 0.5, net_pnl_dollar: 100 })
+    expect(w.aggregates).toMatchObject({ trade_count: 4, wins: 2, losses: 2, win_rate: 0.5, net_pnl_dollar: 96 })
     expect(w.links.plans.map((x) => [x.symbol, x.noteTitle])).toEqual([['RDWN', 'RDWN plan']])
     expect(w.links.reviews.map((x) => x.tag)).toEqual(['weekly-review'])
     expect(w.leaks.map((f) => [f.kind, f.sample.n, f.sample.band])).toEqual(
@@ -110,13 +110,17 @@ describe('buildDraftBlocks — structure', () => {
   it('renders the numbers section from the authority’s own aggregate fields, not recomputed', () => {
     const blocks = buildDraftBlocks(fixturePayload())
     const text = allText(blocks)
-    expect(text).toContain('$100.00')            // net_pnl_dollar 100.0, verbatim
+    expect(text).toContain('$96.00')             // net_pnl_dollar 96.0, verbatim: 100.0 made, 4.0 of fees
     expect(text).toContain('50%')                // win_rate 0.5
     expect(text).toContain('+0.63R')             // avg_r 0.625
     expect(text).toContain('1.14')               // profit_factor 1.1428...
     expect(text).toContain('2 / 2 / 0')          // wins / losses / breakeven
+    // it is counted up to 5: without a loss it said "5.00", as if it had been measured
+    const without = (profit_factor) => allText(buildDraftBlocks(fixturePayload({ aggregates: { ...fixturePayload().aggregates, profit_factor } })))
+    expect(without(5)).toContain('5.0+')
+    expect(without(null)).not.toContain('5.0+')
     // a losing month keeps its sign
-    expect(allText(buildDraftBlocks(MONTHLY()))).toContain('-$600.00')
+    expect(allText(buildDraftBlocks(MONTHLY()))).toContain('-$617.00')
   })
 
   it('words the discipline record by its own sample (R3): too_few shows wording, no bare number', () => {
@@ -129,6 +133,17 @@ describe('buildDraftBlocks — structure', () => {
     // A thin sample shows its rate WITH its range (the month: 1 planned of 17).
     expect(MONTHLY().discipline.planRate).toMatchObject({ k: 1, n: 17, band: 'thin' })
     expect(allText(buildDraftBlocks(MONTHLY()))).toContain('Plan rate: 6% (thin sample, 95% range 1%–27%)')
+  })
+
+  it('option trades are checked against no plan: the section says so, or its counts would not add up to the trades above', () => {
+    const text = (optionTrades, trade_count = 4) => allText(buildDraftBlocks(fixturePayload({ optionTrades, aggregates: { ...WEEKLY().aggregates, trade_count } })))
+    expect(text(0)).not.toMatch(/option trade/)
+    expect(text(1)).toContain('1 option trade is not graded.')
+    expect(text(3)).toContain('3 option trades are not graded.')
+    expect(text(3)).toContain('Plan rate')
+    expect(text(4)).toContain('A plan is checked against share trades, and all of these are option trades.')
+    expect(text(4)).not.toContain('Plan rate')
+    expect(text(1, 1)).toContain('A plan is checked against share trades, and this is an option trade.')
   })
 
   it('renders setup changes with the period AND the all-time baseline side by side', () => {
@@ -179,6 +194,8 @@ describe('buildDraftBlocks — structure', () => {
       [bestTrade.exitDate, worstTrade.exitDate].map((iso) => Math.floor(Date.parse(iso) / 1000)))
     // frozen, never the live/rolling window
     expect(charts.every((c) => c.attrs.mode === 'snapshot')).toBe(true)
+    // Each names its trade as a review does, "id:…": found from the review, and never taken for the trade's own plan (the server's note_trade_links.py).
+    expect(charts.map((c) => [c.attrs.tradeRef, c.attrs.tradeRefType])).toEqual([[`id:${bestTrade.id}`, 'equity_trade'], [`id:${worstTrade.id}`, 'equity_trade']])
     // no live-workspace drawings bleed into a frozen review chart
     expect(charts.every((c) => Array.isArray(c.attrs.annotations) && c.attrs.annotations.length === 0)).toBe(true)
   })
@@ -252,12 +269,12 @@ describe('buildDraftBlocks — leaks: the reveal, and the dollars', () => {
     const unplanned = toggles.find((t) => flattenText(t).join('').includes('Unplanned trades'))
     expect(unplanned).toBeTruthy()
     expect(unplanned.attrs.open).toBe(true)
-    expect(flattenText(unplanned).join('')).toContain('thin sample (n=16)')
+    expect(flattenText(unplanned).join('')).toContain('thin sample (16 trades)')
     // ...and the SAME finding in the week, with three trades, stays behind the reveal
     const weekly = buildDraftBlocks(WEEKLY()).filter((b) => b.type === 'toggle')
       .find((t) => flattenText(t).join('').includes('Unplanned trades'))
     expect(weekly.attrs.open).toBe(false)
-    expect(flattenText(weekly).join('')).toContain('too few to judge (n=3)')
+    expect(flattenText(weekly).join('')).toContain('too few to judge (3 trades)')
   })
 
   it('a finding’s rendered trade list sums to its own stated dollar figure', () => {
@@ -294,6 +311,20 @@ describe('buildDraftBlocks — leaks: the reveal, and the dollars', () => {
     const cited = leak(WEEKLY(), 'revenge_reentry').trades
     expect(cited.map((t) => t.id)).toEqual(['rd-reentry'])
     for (const t of cited) expect(json).toContain(`/journal-2-0/trade/${t.id}`)
+  })
+
+  it('an option trade says what it was, and is named and opened as one, never as the share trade with the same number', () => {
+    const option = { id: null, strategyId: '7', strategy: 'Call debit spread', tradeRef: 'id:7', symbol: 'SPY', exitDate: '2026-09-29T19:00:00+00:00', pnlDollar: 640, rMultiple: 1.28 }
+    const [finding] = WEEKLY().leaks
+    const blocks = buildDraftBlocks(fixturePayload({ bestTrade: option, leaks: [{ ...finding, trades: [option, mkTrade({ id: '7' })] }] }))
+    const best = blocks.find((b) => b.type === 'widgetEmbed')
+    expect(best.attrs).toMatchObject({ tradeRef: 'id:7', tradeRefType: 'option_strategy', params: { symbol: 'SPY' } })
+    expect(best.attrs.caption).toContain('SPY call debit spread +1.28R')
+    const links = []
+    const walk = (n) => { for (const m of n.marks || []) if (m.type === 'link') links.push([n.text, m.attrs.href]); (n.content || []).forEach(walk) }
+    walk(blocks.find((b) => b.type === 'toggle'))
+    expect(links).toEqual(expect.arrayContaining([['Open SPY call debit spread', '/journal?j2tab=journal&openTrade=7'], ['Open NVDA', '/journal-2-0/trade/7']]))
+    expect(allText(blocks)).toContain('SPY call debit spread · +1.28R · $640.00')
   })
 })
 
@@ -402,7 +433,7 @@ describe('draftWeeklyReview / draftMonthlyReview — land through the ONE create
     expect(posted.bodyJson.type).toBe('doc')
     // the note that is created carries the server's numbers and the plan it linked
     const text = flattenText(posted.bodyJson).join(' | ')
-    expect(text).toContain('$100.00')
+    expect(text).toContain('$96.00')
     expect(text).toContain('RDWN plan')
   })
 
@@ -411,7 +442,7 @@ describe('draftWeeklyReview / draftMonthlyReview — land through the ONE create
     expect(note.id).toBe('new1')
     expect(posted.tags).toEqual(['monthly-review'])
     expect(posted.title).toMatch(/Monthly Review/)
-    expect(flattenText(posted.bodyJson).join(' | ')).toContain('-$600.00')
+    expect(flattenText(posted.bodyJson).join(' | ')).toContain('-$617.00')
   })
 })
 

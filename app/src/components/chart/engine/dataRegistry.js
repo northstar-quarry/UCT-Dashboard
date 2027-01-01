@@ -131,7 +131,8 @@ export function symbolsRefusalCode(tickers) {
 export function checkTimeframe(code, chartTf = null) {
   const c = String(code || '').trim().toUpperCase()
   const allowed = CROSS.scriptTimeframes
-  if (!allowed.includes(c)) {
+  // (2026-12-31) the minutes read inside each bar (`bar.intrabars`) are declared in the same list
+  if (!allowed.includes(c) && !CROSS.scriptIntrabarMinutes.includes(c)) {
     return verdict('bar.tf', c, 'bars.higher_timeframe', C.TIMEFRAME,
       fmt(registrySource('bars.higher_timeframe').refusal, { tf: c, allowed: allowed.join(' or ') }))
   }

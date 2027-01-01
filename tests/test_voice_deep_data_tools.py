@@ -128,15 +128,13 @@ def test_trade_detail_not_found(monkeypatch):
 def test_trade_detail_by_symbol(monkeypatch):
     uid = _user()
     sample = [{
-        "id": "t1", "user_id": uid, "symbol": "NVDA", "side": "long",
-        "shares": 100, "entry_price": 200.0, "exit_price": 220.0,
-        "entry_date": "2026-05-01", "exit_date": "2026-05-08",
-        "original_stop": 195.0, "setup": "bull_flag", "notes": "",
-        "pnl_dollar": 2000.0, "pnl_percent": 10.0, "r_multiple": 2.5,
-        "hold_days": 7, "result": "win", "context_at_entry": "",
-        "account_id": "acc1", "fees": 1.0,
-        "created_at": "2026-05-01", "mistake_tags": [],
-        "emotion_tags": ["confident"],
+        "id": "t1", "symbol": "NVDA", "side": "Long",
+        "shares": 100, "entryPrice": 200.0, "exitPrice": 220.0,
+        "entryDate": "2026-05-01", "exitDate": "2026-05-08",
+        "originalStop": 195.0, "setup": "bull_flag", "notes": "",
+        "pnlDollarNet": 2000.0, "pnlPercent": 0.1, "rMultiple": 2.5,
+        "holdDays": 7, "result": "Win", "mistakeTags": [],
+        "emotionTags": ["confident"],
     }]
     monkeypatch.setattr(
         "api.services.journal_two.trades.list_trades_for_user",
@@ -150,21 +148,47 @@ def test_trade_detail_by_symbol(monkeypatch):
     assert "NVDA" in out["narration"]
 
 
+def test_trade_detail_reads_the_newest_close_of_shares_and_options_from_the_database():
+    """In the names the trade list really has: until 2026-12-30 it answered with no price, no dollars and no R."""
+    from api.services.auth_db import get_connection
+    from tests.test_widget_options_source import add_opt
+    from tests.test_widget_sources import add_trade
+    uid = _user()
+    c = get_connection()
+    try:
+        share = add_trade(c, uid, day="2026-10-06", pnl=200.0, fees=4.0, r=2.0, pct=0.05, symbol="SPY", setup="Flag", mistakes=["Chased"])
+        spread = add_opt(c, uid, closed_at="2026-10-07T18:00:00Z", pnl=-60.0, r=-0.6, strategy_type="vertical_debit_call", setup="Flag")
+        c.execute("UPDATE j2_option_strategies SET pnl_percent = -0.6 WHERE id = ?", (spread,))
+        c.commit()
+    finally:
+        c.close()
+    newest = dd.get_trade_detail(symbol="SPY", user={"id": uid})
+    assert (newest["trade_id"], newest["option"], newest["shares"], newest["pnl_dollar"], newest["r_multiple"]) == (spread, "Call debit spread", None, -60.0, -0.6)
+    assert newest["narration"].startswith("SPY option trade, call debit spread")
+    other = dd.get_trade_detail(trade_id=share, user={"id": uid})
+    assert (other["option"], other["entry_price"], other["pnl_dollar"], other["pnl_percent"], other["r_multiple"]) == (None, 100.0, 196.0, 5.0, 2.0)
+    assert "Chased" in other["narration"]
+
+
+@pytest.mark.parametrize("letters", [100, 290, 372, 2000])
+def test_trade_detail_has_the_words_the_trade_was_closed_with(letters):
+    """They stand after what was written at its opening, and the first 300 letters were all the voice was given."""
+    from api.services.journal_two import positions, trades
+    uid = _user()
+    p = positions.create_position(uid, {"symbol": "NVDA", "side": "Long", "entryDate": "2026-12-01", "shares": 10, "entryPrice": 100.0, "stopPrice": 95.0,
+                                        "notes": ("A second base over the 50-day. " * 80)[:letters]}, context_at_entry={}, account_id=None)
+    trades.close_position(uid, p["id"], {"shares": 10, "exitPrice": 110.0, "exitDate": "2026-12-04", "notes": "Sold into the gap"},
+                          {"breakevenRange": {"enabled": False, "unit": "$", "value": 0}})
+    notes = dd.get_trade_detail(symbol="NVDA", user={"id": uid})["notes"]
+    assert notes.startswith("A second base over the 50-day.") and notes.endswith("Sold into the gap")
+    assert len(notes) <= 610
+
+
 def test_trade_detail_by_id(monkeypatch):
     uid = _user()
     sample = [
-        {"id": "a", "symbol": "TSLA", "side": "long", "shares": 50,
-         "entry_price": 100.0, "exit_price": None, "pnl_dollar": None,
-         "pnl_percent": None, "r_multiple": None, "hold_days": None,
-         "setup": None, "result": None, "mistake_tags": [],
-         "emotion_tags": [], "entry_date": None, "exit_date": None,
-         "original_stop": None, "notes": "", "account_id": "acc1"},
-        {"id": "b", "symbol": "NVDA", "side": "long", "shares": 100,
-         "entry_price": 200.0, "exit_price": 220.0, "pnl_dollar": 2000.0,
-         "pnl_percent": 10.0, "r_multiple": 2.5, "hold_days": 7,
-         "setup": "bull_flag", "result": "win", "mistake_tags": [],
-         "emotion_tags": [], "entry_date": None, "exit_date": None,
-         "original_stop": None, "notes": "", "account_id": "acc1"},
+        {"id": "a", "symbol": "TSLA", "side": "Long", "shares": 50, "entryPrice": 100.0, "exitPrice": None, "exitDate": None},
+        {"id": "b", "symbol": "NVDA", "side": "Long", "shares": 100, "entryPrice": 200.0, "exitPrice": 220.0, "exitDate": None},
     ]
     monkeypatch.setattr(
         "api.services.journal_two.trades.list_trades_for_user",

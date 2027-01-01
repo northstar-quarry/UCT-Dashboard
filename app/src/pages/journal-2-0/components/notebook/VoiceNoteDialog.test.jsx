@@ -209,6 +209,19 @@ describe('the recorder states, as the member sees them', () => {
     await release()
     expect((await screen.findByRole('alert')).textContent).toBe('That did not work.')
   })
+
+  it('"Not now" to the question about AI: nothing was sent, and the recording is kept to go on with', async () => {
+    transcribeAnswers = [resp(428, { detail: { code: 'ai_consent_required', providers: ['Anthropic'] } })]
+    render(<VoiceNoteDialog initialSource="record" onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Start recording' }))
+    await screen.findByText('Recording')
+    tick(4000)
+    fireEvent.click(screen.getByRole('button', { name: 'Stop and transcribe' }))
+    await release()
+    expect((await screen.findByRole('alert')).textContent).toBe('Nothing was sent.')
+    expect(screen.getByText('Your recording is kept. Try again goes on from where it stopped.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
+  })
 })
 
 describe('the other two sources', () => {

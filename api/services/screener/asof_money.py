@@ -59,7 +59,9 @@ CURRENCY, SHARES, RECEIPT, LARGE, FUND, PRICE, SHELL = FACTS = ("_currency", "_s
 PER_SHARE = frozenset({"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps"})
 SIZED = ("market_cap", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield")
 OF_THE_COUNT = frozenset({"ps", "pb", "p_fcf", "p_ocf", "fcf_yield", "shares_outstanding"}) | PER_SHARE - {"eps_ttm"}
-FILED = PER_SHARE | (OF_THE_COUNT - {"shares_outstanding"}) | {"pe_ttm", "earnings_yield", "dividend_yield"}
+#: What rests on a filing for each share, or on their number. ⛔ Not the dividend yield: that is dollars paid on the share that is
+#: listed over its price (`asof_dividends`), whatever the company reports in and however many shares it counts.
+FILED = PER_SHARE | (OF_THE_COUNT - {"shares_outstanding"}) | {"pe_ttm", "earnings_yield"}
 PRINTED = PER_SHARE | {"enterprise_value", "working_capital"}
 MONEY = FILED | OF_THE_COUNT | PRINTED | {"market_cap"}
 
@@ -156,9 +158,11 @@ REPORTED = {
              (20191018, 15.69e6), (20221028, 16.12e6), (20230324, 20.81e6), (20231020, 26.49e6), (20241018, 27.17e6), (20250325, 87.58e6), (20250527, 87.9e6)],
     "BCE": [(20060630, 920e6), (20061231, 807.6e6), (20081231, 803.1e6), (20091231, 767.2e6), (20140930, 777.7e6), (20141231, 840.3e6),
             (20161231, 870.7e6), (20171231, 901e6), (20231231, 912.27e6), (20251231, 932.53e6), (20261231, 932.53e6)],
-    "BCS": [(20061231, 6535e6 / 4), (20071231, 6534.7e6 / 4), (20091231, 11411.6e6 / 4), (20181231, 17132.8e6 / 4), (20201231, 17359.3e6 / 4),
-            (20231231, 15154.6e6 / 4), (20251231, 13866.7e6 / 4)],
-    "BHP": [(20210630, 5057e6 / 2), (20220930, 5062.3e6 / 2)],                              # with the London half
+    "BCS": [(20061231, 6535e6 / 4), (20080717, 6560e6 / 4), (20080722, 8145e6 / 4), (20081231, 8372e6 / 4), (20090630, 11000e6 / 4), (20091231, 11411.6e6 / 4),
+            (20101231, 12181.5e6 / 4), (20121231, 12242.6e6 / 4), (20131003, 12870e6 / 4), (20131004, 16080e6 / 4), (20141231, 16498.2e6 / 4), (20151231, 16804.6e6 / 4),
+            (20171231, 17059.6e6 / 4), (20191231, 17322.1e6 / 4), (20201231, 17359.3e6 / 4), (20231231, 15154.6e6 / 4), (20251231, 13866.7e6 / 4)],
+    "BHP": [(20060103, 6035e6 / 2), (20061231, 5866e6 / 2), (20071231, 5590e6 / 2), (20101130, 5565e6 / 2), (20110630, 5325e6 / 2), (20181216, 5322e6 / 2),
+            (20181217, 5057e6 / 2), (20210630, 5057e6 / 2), (20220930, 5062.3e6 / 2)],          # with the London half
     "BIP": [(20081231, 23.16e6), (20091030, 22.49e6), (20091231, 63.16e6), (20101231, 112.96e6), (20111231, 132.35e6), (20121231, 143.57e6),
             (20151231, 162.16e6), (20171231, 276.57e6), (20181231, 277.35e6), (20191231, 293.53e6), (20201231, 295.43e6)],      # its listed units
     "BMNR": [(20250531, 2.05e6), (20250609, 4.3e6), (20250708, 6.16e6), (20250709, 42.47e6), (20250824, 221.5e6), (20250831, 232.41e6), (20251120, 384.07e6)],
@@ -176,7 +180,7 @@ REPORTED = {
     "CHYM": [(20260226, 384.1e6), (20260803, 378.59e6), (20261231, 378.59e6)],
     **dict.fromkeys(("CIG", "CIG.C"), [                                                      # common and preferred, and the shares it gave for nothing
         (20090513, 853.02e6 / 1.25 / 1.1 / 1.25), (20090514, 853.02e6 / 1.25 / 1.1), (20100429, 853.02e6 / 1.25 / 1.1), (20100430, 853.02e6 / 1.25),
-        (20120513, 853.02e6 / 1.25), (20120514, 853.02e6), (20130513, 853.02e6), (20130514, 962.67e6), (20131226, 962.67e6), (20131227, 1258.84e6),
+        (20120513, 853.02e6 / 1.25), (20120514, 853.02e6), (20130513, 853.02e6), (20130514, 962.67e6), (20140110, 962.67e6), (20140113, 1258.84e6),
         (20180422, 1258.84e6), (20180423, 1458.75e6), (20200730, 1458.75e6), (20200731, 1518.75e6), (20210430, 1518.75e6), (20210503, 1693.36e6),
         (20220518, 1693.36e6), (20220519, 2201.37e6), (20240523, 2201.37e6), (20240524, 2861.78e6), (20261231, 2861.78e6)]),
     "CNF": [(20250904, 1371.64e6 / 20), (20250905, 1371.64e6 / 200), (20251231, 1371.64e6 / 200)],
@@ -202,7 +206,7 @@ REPORTED = {
     "GPOR": [(20211029, 20.59e6)],                                                          # its old shares ended with its bankruptcy
     "GTM": [(20200630, 389.25e6), (20201030, 389.31e6), (20220211, 403.3e6), (20220224, 403.3e6)],      # ZoomInfo's three classes
     "HDB": [(20060331, 313.14e6 / 3), (20070331, 319.39e6 / 3), (20090331, 425.38e6 / 3), (20100331, 457.74e6 / 3), (20120331, 2346.69e6 / 3),
-            (20150331, 2506.5e6 / 3), (20180331, 2595.09e6 / 3), (20200331, 5483.29e6 / 3), (20230331, 5579.74e6 / 3), (20240331, 7596.91e6 / 3),
+            (20150331, 2506.5e6 / 3), (20180331, 2595.09e6 / 3), (20200331, 5483.29e6 / 3), (20230713, 5595e6 / 3), (20230714, 7536e6 / 3), (20240331, 7596.91e6 / 3),
             (20250331, 7652.22e6 / 3)],
     **dict.fromkeys(("HEI", "HEI-A"), [(20141031, 66.55e6), (20151215, 66.88e6), (20171219, 84.51e6)]),
     "HG": [(20240331, 111e6), (20261231, 98.47e6)],
@@ -263,7 +267,7 @@ REPORTED = {
     "SKYD": [(20070702, 713.8e6), (20080701, 669.8e6), (20110210, 672.4e6), (20120210, 649.08e6), (20130211, 629.16e6), (20150210, 497.27e6),
              (20160210, 459.54e6), (20170210, 409.54e6), (20191203, 375e6), (20191204, 615e6), (20201231, 617e6), (20210701, 641e6),
              (20250806, 675e6), (20250807, 1103.17e6), (20261005, 1119.17e6)],              # CBS, then with Viacom, then Paramount
-    "SKM": [(20201231, 71.33e6 * 9), (20211126, 71.16e6 * 9), (20211129, 217.58e6 * 1.8), (20221231, 218.03e6 * 1.8), (20231231, 212.7e6 * 1.8)],      # its spin-off
+    "SKM": [(20201231, 71.33e6 * 9), (20211129, 71.16e6 * 9), (20211130, 217.58e6 * 1.8), (20221231, 218.03e6 * 1.8), (20231231, 212.7e6 * 1.8)],      # its spin-off
     "SMA": [(20250813, 55.44e6)],
     "SMFG": [(20060331, 7.41787e6 * 1000), (20090331, 789.08e6 * 10), (20100331, 1414.06e6 * 10), (20110331, 1414.06e6 * 5), (20180331, 1414.44e6 * 5),
              (20240331, 1337.53e6 * 5), (20250331, 3884.45e6 / 0.6), (20260331, 3827.5e6 / 0.6)],
@@ -658,7 +662,7 @@ def believable(size: float, traded, price, close, known: dict) -> bool:
 def own_security(row: dict, count) -> None:
     """A rebuilt row of a company's note or preferred share, in place. The filings count and pay the company's common share, so
     nothing that rests on one is this security's; its value is that day's price times its own `count`, where one is known."""
-    for c in OF_THE_COUNT | FILED | {"market_cap"}:
+    for c in OF_THE_COUNT | FILED | {"market_cap", "dividend_yield"}:
         row.pop(c, None)
     if count and row.get("price"):
         row["market_cap"] = row["price"] * count
@@ -727,7 +731,8 @@ def impossible(row: dict) -> None:
     (Southwest Gas' $2.38 filed as 2,380; or a payment the price has since fallen by, which nobody buying then would get), what
     rests on sales, equity or a cash flow in another unit or of nothing (OF_ITS_SALES), and a gross or operating margin over 100%,
     as on the live Screener (`fundamentals_bulk`). Where the profit is over the sales as well, or the gross one ten times them, the
-    sales are below zero or a slip, and all that rests on them goes: General Mills at 16.7 times its sales in July 2021 for two."""
+    sales are a slip, and all that rests on them goes: General Mills at 16.7 times its sales in July 2021 for two. Sales below zero
+    (a fund's losses) stand, and no margin or multiple is made of them."""
     if (row.get("dividend_yield") or 0.0) > 100.0:
         for c in ("dividend_yield", "payout_ratio"):
             row.pop(c, None)
@@ -738,8 +743,9 @@ def impossible(row: dict) -> None:
     if row.get("price") and (row.get("cash_ps") or 0.0) * OF_ITS_SALES > row["price"]:
         row.pop("cash_ps")
     gross = row.get("gross_margin") or 0.0
-    if gross > 1000.0 or gross > 100.0 and (row.get("net_margin") or 0.0) > 100.0:
-        for c in ("gross_margin", "op_margin", "net_margin", "ps", "revenue_ps"):
+    below = any((row.get(c) or 0.0) < 0.0 for c in ("revenue_ps", "asset_turnover"))
+    if below or gross > 1000.0 or gross > 100.0 and (row.get("net_margin") or 0.0) > 100.0:
+        for c in ("gross_margin", "op_margin", "net_margin", "ps", *(("gross_margin_chg_1y", "net_margin_chg_1y") if below else ("revenue_ps",))):
             row.pop(c, None)
     for c in ("gross_margin", "op_margin"):
         if (row.get(c) or 0.0) > 100.0:
@@ -761,7 +767,7 @@ def just_listed(row: dict, close, count) -> None:
 def _times(row: dict, by: dict) -> None:
     """... in place, but for what is filed for each share: it was so for the shares of that report."""
     for c, x in by.items():
-        if c not in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield") and row.get(c) is not None:
+        if c not in ("eps_ttm", "pe_ttm", "earnings_yield") and row.get(c) is not None:
             row[c] *= x
 
 
@@ -822,7 +828,7 @@ def settle(need, session: int, sess, statics: dict, rows: dict, closes=None) -> 
         for t in none:
             known, price, close = statics.get(t) or {}, sess.value("price", t), charted.get((t, session))
             if t in record and (price or close):                            # at the price paid: the chart's is off by the spin-offs since
-                size = recorded(t, session, splits.get(t)) * on_todays(price, close, splits.get(t), session)[-1]
+                size = recorded(t, session, splits.get(t)) * of_that_day(price, close, splits.get(t), session)
             else:
                 size = close * known[SHARES] if close and close < FALLEN * known[PRICE] else 0.0
             if size and (t in record or believable(size, sess.value("dollar_vol_30d", t), price, close, known)):
@@ -893,6 +899,15 @@ def on_todays(price: float, close: float, splits, session: int) -> tuple:
     return (close,) if splits is None or _near(paid, close, 1.02) else (close, paid)
 
 
+def of_that_day(price: float, close: float, splits, session: int) -> float:
+    """The price that goes with the number of shares a company is on record for that day (`recorded`), both on the same shares: today's,
+    or that day's where nobody has asked for its splits (`splits` None: a ticker of late), so that the number stands as reported.
+
+    ⚰️ 2026-12-31: that number then went with the chart's close, which has every split. OptiPhi (CollPlant until November, 1 for 10
+    in September) was worth $1.55 billion in August 2021 instead of $155 million, ten times too much on every past day."""
+    return price if splits is None and price else on_todays(price, close, splits, session)[-1]
+
+
 def paid_over(session: int, sess, statics: dict, closes) -> dict:
     """{TICKER: so many times the chart's} was the price paid that day, on today's shares, of the receipts where it was another."""
     price = {t: p for t in sess.tickers if RECEIPT in (statics.get(t) or {}) for p in (sess.value("price", t),) if p}
@@ -918,7 +933,7 @@ def _by(size: float = 1.0, shares: float = 1.0) -> dict:
     """What a day's figures are multiplied by: the company is `size` times what was held, its shares `shares` times as many."""
     return {**dict.fromkeys(("market_cap", "ps", "pb", "p_fcf", "p_ocf"), size), "fcf_yield": 1.0 / size,
             **dict.fromkeys(("shares_outstanding", "pe_ttm"), shares),
-            **dict.fromkeys(PER_SHARE | {"earnings_yield", "dividend_yield"}, 1.0 / shares)}
+            **dict.fromkeys(PER_SHARE | {"earnings_yield"}, 1.0 / shares)}
 
 
 def correction(ticker: str, session: int, value, price, count, ps, close, known: dict, splits) -> "dict | None":
@@ -930,11 +945,12 @@ def correction(ticker: str, session: int, value, price, count, ps, close, known:
     if not (value and price and (close or said)):
         return None
     filed, closes = price * count if count else value, on_todays(price, close, splits, session)
+    paid = of_that_day(price, close, splits, session) if said else closes[-1]   # what it is on record for, or today's shares (a shell)
     own = _near(filed, value, 1.01)
     if own and close and SHELL in known and FOUNDERS[0] < known.get(SHARES, 0.0) * close / value < FOUNDERS[1]:
         said = said or known[SHARES]
     if said:
-        times, many = said * closes[-1] / value, said * closes[-1] / filed  # at the price paid, where that is known
+        times, many = said * paid / value, said * paid / filed              # at the price paid, where that is known
         right, counted = (_near(x, 1.0, within(ticker, session)) for x in (times, many))
         if right and (counted or RECEIPT in known):
             return None
@@ -943,13 +959,15 @@ def correction(ticker: str, session: int, value, price, count, ps, close, known:
         # the size and the number of shares each by itself: of Altisource the one was right beside four tenths of its shares
         return {**_by(size=1.0 if right else times), **({} if counted else {**dict.fromkeys(PER_SHARE - {"eps_ttm"}, 1.0 / many), "shares_outstanding": many})}
     if just_merged(ticker, session):                                        # its ratios stand: sales and shares are the old company's
-        size = recorded(ticker, session, splits) * closes[-1]
+        size = recorded(ticker, session, splits) * of_that_day(price, close, splits, session)
         by = {"market_cap": size / value, "shares_outstanding": size / filed}
         return {c: times for c, times in by.items() if not _near(times, 1.0, BY_REPORT)} or None
     if own and _near(UNCOUNTED.get(ticker, 0.0) * value, close * known[SHARES], 1.3):
         return _by(size=UNCOUNTED[ticker], shares=UNCOUNTED[ticker])
     if own or RECEIPT in known:
-        right = recounted(ticker, value, closes, known, own, ps)
+        # few shares are few, not thousands, where a merger of shares came later (Seanergy's 2.8 million of August 2019)
+        merged = any(ratio < 1.0 and day > session for day, ratio in splits or ())
+        right = recounted(ticker, value, closes, known, own, None if merged else ps)
         return right and {**dict.fromkeys(OF_THE_COUNT | FILED if RECEIPT in known else OF_THE_COUNT), "market_cap": right / value}
     small, later = filed / value, [*_products(splits or (), session), UNCOUNTED.get(ticker, 1.0)]
     for ratio in later:

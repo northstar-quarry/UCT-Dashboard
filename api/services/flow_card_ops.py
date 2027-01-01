@@ -295,6 +295,29 @@ def _commit() -> str:
     return "?"
 
 
+def week_is_its_days(days: list | None, week: list | None, now: float | None = None) -> bool:
+    """The week's candle against its days (`days` = the newest daily rows, `week` = the newest weekly ones). Exactly: the
+    same close, and a high that covers the last day's.
+
+    ⛔ While the market trades the two are read one after the other, each from its own cache, so the price moves in between:
+    on 2026-12-30/31 this check was red 12 times of 17 in market hours, always by a few cents, and never of 28 outside
+    them. A week that stands still is told apart by what it is missing: today's trades. So for a day that still runs the
+    week must be this week's (`t` is its Friday: without that, a new week that never came would pass, on the volume of the
+    old one) and hold the volume of its days before today and at least half of today's, with a close and a high within 1 %."""
+    if not days or not week:
+        return False
+    d, w = days[-1], week[-1]
+    if w["c"] == d["c"] and w["h"] >= d["h"]:
+        return True
+    today = _et(now).date()
+    if not market_hours(now) or str(d["t"])[:10] != today.isoformat():
+        return False
+    monday = (today - dt.timedelta(days=today.weekday())).isoformat()
+    before = sum(x["v"] for x in days[:-1] if str(x["t"])[:10] >= monday)
+    return (str(w["t"])[:10] >= today.isoformat() and w["v"] >= before + d["v"] / 2
+            and abs(w["c"] - d["c"]) <= 0.01 * d["c"] and w["h"] >= 0.99 * d["h"])
+
+
 def run_smoke(*, produce=None, bars=None, flow=None, clock=time.monotonic, now: float | None = None) -> dict:
     """Exercise the member paths in-process; nothing reaches a member. Returns
     {"ok": bool, "text": str, "checks": [...]}. The seams exist for the rails; production passes none.
@@ -303,8 +326,8 @@ def run_smoke(*, produce=None, bars=None, flow=None, clock=time.monotonic, now: 
       1. /chart for SMOKE_CHART_SYMBOL on every SMOKE_CHART_TFS comes back from the HOUSE renderer
          (outcome `ok`), not the stand-in — the blank-render and bare-header class; and the newest
          SMOKE_FRESH_TF bar reaches last_closed_session() — the frozen-intraday class;
-      2. the weekly bar equals the daily bars for SMOKE_WEEKLY_BASKET (close, and the week's high
-         covers the last daily high) — the frozen-weekly-candle class;
+      2. the weekly bar equals the daily bars for SMOKE_WEEKLY_BASKET (`week_is_its_days`) — the
+         frozen-weekly-candle class;
       3. /flow for SMOKE_FLOW_SYMBOL: the page card when it is switched on (derivation `page`)."""
     checks = []
     try:
@@ -346,9 +369,7 @@ def run_smoke(*, produce=None, bars=None, flow=None, clock=time.monotonic, now: 
         bad = []
         for sym in SMOKE_WEEKLY_BASKET:
             try:
-                d = fetch_bars(sym, "D", 6) or []
-                w = fetch_bars(sym, "W", 2) or []
-                if not d or not w or w[-1]["c"] != d[-1]["c"] or w[-1]["h"] < d[-1]["h"]:
+                if not week_is_its_days(fetch_bars(sym, "D", 6), fetch_bars(sym, "W", 2), now):
                     bad.append(sym)
             except Exception:  # noqa: BLE001
                 bad.append(sym)

@@ -110,7 +110,7 @@ export default function CalendarHeader({
         <Figure label="Trades" value={known ? totals.tradeCount ?? 0 : '—'} />
         <Figure label="Win rate" value={known && totals.winRate != null ? `${(totals.winRate * 100).toFixed(0)}%` : '—'}
           note={decided > 0 ? `(${totals.winners} of ${decided})` : null} />
-        <Figure label="R" value={known ? fmtSignedR(totals.rSum ?? 0) : '—'} sign={known ? totals.rSum : 0} />
+        <Figure label="R" value={(known && fmtSignedR(totals.rSum)) || '—'} sign={known ? totals.rSum : 0} />
       </FigureStrip>
     </div>
   )

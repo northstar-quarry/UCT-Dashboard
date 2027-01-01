@@ -365,7 +365,7 @@ def test_arc_days_since_last_winner(db_conn):
 def test_an_arc_counts_the_trades_there_are():
     """"3 of the last 10 trades" was said to a member who has five."""
     from api.services.journal_two import coach_data_assembler as assembler
-    trades = [{"result": "Win", "regime": r} for r in ("GREEN", "ORANGE", "GREEN", "RED", "ORANGE")]
+    trades = [{"result": "Win", "regime": r} for r in ("green", "orange", "green", "red", "orange")]      # as they are stored
     assert assembler._detect_recent_arcs(trades, today_date=None) == [
         "3 of the last 5 trades were taken while the market regime was orange or red"]
 
@@ -382,7 +382,7 @@ def test_arc_cap_at_3(db_conn):
             exit_iso=f"{day}T20:00:00+00:00", setup="Bull Flag",
             mistake_tags=json.dumps(["FOMO"]),
             result="Loss", r_multiple=-1.0, pnl_dollar=-100,
-            regime="ORANGE",
+            regime="orange",
         )
     data = assembler.assemble_day(
         user_id="u_coach", account_id=acc["id"], day_iso="2026-05-11", conn=db_conn,
@@ -612,22 +612,26 @@ def test_a_daily_loss_lockout_is_counted_on_the_trading_day(db_conn):
 
 # ── one definition (2026-12-09): New York weeks, and the one R ────────────────
 
-def test_a_week_is_monday_to_friday_by_new_york_days(db_conn):
+def test_a_week_is_monday_to_sunday_by_new_york_days_and_called_by_its_friday(db_conn):
+    """The weekend after it belongs to it: a broker dates an option's expiry on the Saturday, and until 2026-12-30 such a trade was in
+    no review at all."""
     from api.services.journal_two import coach_data_assembler as assembler
     acc = _seed_account(db_conn)
     put = lambda sym, iso: _insert_trade(db_conn, user_id="u_coach", account_id=acc["id"], exit_iso=iso, symbol=sym)
     put("FRI_LATE", "2026-05-09T00:30:00+00:00")     # Friday 8:30 PM New York: this week
-    put("SAT", "2026-05-09T05:00:00+00:00")          # Saturday 1 AM New York: not this week
+    put("SAT", "2026-05-09T05:00:00+00:00")          # Saturday 1 AM New York
+    put("NEXT_MON", "2026-05-11T04:30:00+00:00")     # Monday 12:30 AM New York: the next week
     put("SUN_EVE", "2026-05-04T01:00:00+00:00")      # Sunday 9 PM New York: not this week
     put("MON", "2026-05-04T14:00:00+00:00")
     put("PRIOR_FRI_LATE", "2026-05-02T00:30:00+00:00")   # the Friday before, 8:30 PM New York
     data = assembler.assemble_week(user_id="u_coach", account_id=acc["id"], week_start="2026-05-04", conn=db_conn)
-    assert sorted(t["symbol"] for t in data["week"]["trades"]) == ["FRI_LATE", "MON"]
+    assert sorted(t["symbol"] for t in data["week"]["trades"]) == ["FRI_LATE", "MON", "SAT"]
     assert data["week"]["range"] == "2026-05-04 to 2026-05-08"
-    # last week's comparison is its own New York week: one trade there
-    start, end = assembler._et_bounds("2026-04-27", 5)
+    # last week's comparison is its own New York week: its Friday evening and its Sunday
+    start, end = assembler._et_bounds("2026-04-27", 7)
     prior = assembler._trades_in_range(db_conn, "u_coach", acc["id"], start, end)
-    assert [t["symbol"] for t in prior] == ["PRIOR_FRI_LATE"]
+    assert sorted(t["symbol"] for t in prior) == ["PRIOR_FRI_LATE", "SUN_EVE"]
+    assert data["week"]["vs_last_week"]["prior_trade_count"] == 2
 
 
 def test_the_bounds_stay_at_new_york_midnight_across_a_clock_change():

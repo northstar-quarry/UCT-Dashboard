@@ -51,7 +51,7 @@ from api.services.journal_two import plan_extract, sample_marker, sample_size
 # R3 lives in ONE place (lane 13B took it over from this file, 13A's decision 6). The names stay
 # importable from here for this file's own callers and tests.
 from api.services.journal_two.sample_size import band as sample_band, rate_stat, wilson  # noqa: F401
-from api.services.journal_two.trade_refs import trade_ref_for_row
+from api.services.journal_two.trade_refs import FROM_A_BROKER, filed_under, trade_ref_for_row
 
 # ── THE CONSTANTS (rulings R3, R4, P4). ONE block; tests pin every value. ────────────────────
 CONSTANTS = MappingProxyType({
@@ -658,6 +658,7 @@ def relink(conn: sqlite3.Connection, user_id: str, trade: sqlite3.Row, *,
     if not conn.in_transaction:
         conn.execute("BEGIN IMMEDIATE")
     try:
+        ref = filed_under(user_id, ref, conn)
         previous = conn.execute("SELECT * FROM j2_trade_plan_links WHERE user_id = ? AND trade_ref = ?",
                                 (user_id, ref)).fetchone()
         history = []
@@ -675,7 +676,7 @@ def relink(conn: sqlite3.Connection, user_id: str, trade: sqlite3.Row, *,
         conn.execute(
             f"INSERT INTO j2_trade_plan_links ({_INSERT_COLS}, relinked_at, relink_count, previous_json)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (*row, _now_iso(), count, json.dumps(history[-20:]) if history else None),
+            (user_id, ref, *row[2:], _now_iso(), count, json.dumps(history[-20:]) if history else None),
         )
         conn.commit()
     except BaseException:
@@ -879,7 +880,7 @@ def _grade_in_scope(conn: sqlite3.Connection, user_id: str, t: sqlite3.Row, scop
             labels.append("size_from_closes")
         try:
             from api.services.placeholder_stop import is_placeholder_stop
-            if trade["source"] == "broker" and is_placeholder_stop(trade["originalStop"], trade["entryPrice"]):
+            if trade["source"] in FROM_A_BROKER and is_placeholder_stop(trade["originalStop"], trade["entryPrice"]):
                 labels.append("stop_from_plan")
         except Exception:  # noqa: BLE001
             pass
@@ -895,7 +896,7 @@ def _grade_in_scope(conn: sqlite3.Connection, user_id: str, t: sqlite3.Row, scop
                      "relinkedAt": link["relinkedAt"], "relinkCount": link["relinkCount"]},
             "checks": checks, "labels": labels, "enteredShares": entered, "closes": closes,
         })
-        if trade["source"] == "broker" and not (trade["setup"] or "").strip() and plan.get("setup"):
+        if trade["source"] in FROM_A_BROKER and not (trade["setup"] or "").strip() and plan.get("setup"):
             out["setupChip"] = {"setup": plan["setup"]}
     elif link is not None:
         out["plan"] = {"sourceKind": "none", "matchedAt": link["matchedAt"], "relinkedAt": link["relinkedAt"]}

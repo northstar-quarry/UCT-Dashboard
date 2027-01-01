@@ -1,18 +1,19 @@
 // The Journal as one section of boards: with the boards on, the old header, page tabs and phone strip are gone and the
 // workspace has everything they held; with them off, nothing changes.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
 const flag = vi.hoisted(() => ({ on: true }))
 const phone = vi.hoisted(() => ({ on: false }))
+const asked = vi.hoisted(() => ({ filter: undefined }))
 vi.mock('../../hooks/useBreakpoint', async (orig) => ({ ...(await orig()), useIsPhone: () => phone.on }))
 vi.mock('./board/workspaceFlag', () => ({ useJournalWorkspace: () => flag.on, BOARDS_PATH: '/journal/boards' }))
 vi.mock('./board/JournalWorkspace', () => ({ default: function Boards({ page, menu, moreRef, settings }) {
   return (
     <div data-testid="boards" data-settings={String(Boolean(settings))}>
       <button ref={moreRef} onClick={(e) => { e.currentTarget.dataset.opened = 'yes' }}>More</button>
-      {menu.items.map(i => <button key={i.label} onClick={i.run}>{i.label}</button>)}
+      {menu.items.map(i => <button key={i.label} onClick={e => i.run(e.currentTarget, asked.filter)}>{i.label}</button>)}
       {page}
     </div>
   )
@@ -31,8 +32,10 @@ vi.mock('./hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: 'a
 import JournalLayout from './JournalLayout'
 import { openJournalTools } from './lib/journalToolsDoor'
 
+const Where = () => { const { pathname, search } = useLocation(); return <p data-testid="where">{pathname + search}</p> }
 const at = url => render(
   <MemoryRouter initialEntries={[url]}>
+    <Where />
     <Routes>
       <Route path="/journal" element={<JournalLayout />}>
         <Route index element={<p>today page</p>} />
@@ -43,7 +46,7 @@ const at = url => render(
     </Routes>
   </MemoryRouter>,
 )
-beforeEach(() => { flag.on = true; phone.on = false; globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })) })
+beforeEach(() => { flag.on = true; phone.on = false; asked.filter = undefined; globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })) })
 
 describe('the Journal, all of it on boards', () => {
   it('has no page tabs and no header of its own, and hands the page to the boards', async () => {
@@ -55,6 +58,17 @@ describe('the Journal, all of it on boards', () => {
     expect(screen.queryByTestId('account-selector')).toBeNull()       // the bar has the one
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Trade Journal')
   })
+  it('a button that is switched off while it works gets the keyboard back, on every page (lib/keyboardKept.js)', async () => {
+    at('/journal')
+    await screen.findByTestId('boards')
+    const noticed = () => act(async () => { await Promise.resolve() })
+    await vi.dynamicImportSettled()      // loaded once the page stands
+    const button = screen.getByRole('button', { name: 'More' })
+    button.focus(); button.blur()        // a browser takes it away from a button that is switched off
+    button.disabled = true; await noticed()
+    button.disabled = false; await noticed()
+    expect(button).toHaveFocus()
+  })
   it('keeps everything the old header held in the one menu', async () => {
     at('/journal')
     await screen.findByTestId('boards')
@@ -64,6 +78,15 @@ describe('the Journal, all of it on boards', () => {
       expect(await screen.findByText(shows)).toBeTruthy()
     }
     expect(screen.getByRole('button', { name: 'Help' })).toBeTruthy()
+  })
+  it('All insights is opened with the filter of the board it was opened from; the other pages take none', async () => {
+    asked.filter = '?sc_side=Long&sc_v=1'
+    at('/journal')
+    await screen.findByTestId('boards')
+    for (const [name, opens] of [['All insights', '/journal/insights?sc_side=Long&sc_v=1'], ['Accounts', '/journal/accounts'], ['Community', '/journal/community']]) {
+      fireEvent.click(screen.getByRole('button', { name }))
+      expect(screen.getByTestId('where').textContent).toBe(opens)
+    }
   })
   it('on a phone, which has no keyboard, the menu has no keyboard shortcuts; everything else is there', async () => {
     phone.on = true

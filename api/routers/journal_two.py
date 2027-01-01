@@ -1317,7 +1317,7 @@ def delete_trade(
     user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Hard-delete a single trade. 404 if missing or owned by another user."""
-    ok = trades_service.delete_trade(user["id"], trade_id)
+    ok = trades_service.delete_trade(user["id"], trade_id, remove_files=trade_attachments_service.remove_files)
     if not ok:
         raise HTTPException(status_code=404, detail="Trade not found")
     return {"deleted": True}
@@ -1336,7 +1336,7 @@ def delete_all_trades(
             status_code=400,
             detail="Delete all requires body {\"confirm\": \"DELETE\"}",
         )
-    count = trades_service.delete_all_trades(user["id"])
+    count = trades_service.delete_all_trades(user["id"], remove_files=trade_attachments_service.remove_files)
     return {"deleted": count}
 
 
@@ -4807,8 +4807,7 @@ def delete_option_strategy(
     strategy_id: str,
     user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Delete an OPEN strategy. Closed strategies are historical record
-    and cannot be deleted."""
+    """Delete a strategy, open or ended. An ended one that a broker imported is refused (400): the next sync would bring it back."""
     try:
         ok = options_service.delete_strategy(user["id"], strategy_id)
     except options_service.OptionValidationError as e:

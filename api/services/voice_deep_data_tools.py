@@ -223,13 +223,23 @@ def _coerce_trade_id(value: Any) -> str | None:
     return s or None
 
 
+def _both_ends(note: str, most: int = 300) -> str:
+    """A long note by its beginning and its end: what a trade was opened with stands first, the words it was closed with last."""
+    return note if len(note) <= 2 * most else f"{note[:most]} ... {note[-most:]}"
+
+
 def get_trade_detail(*, trade_id: str | int | None = None,
                      symbol: str | None = None,
                      user: dict | None = None) -> dict:
     """Single closed trade with full attribution — pnl, R, hold, mistakes.
 
-    Accepts either a trade_id OR a symbol (returns the most recent trade
-    for that symbol). user kwarg supplied by dispatcher.
+    Accepts either a trade_id OR a symbol (returns the most recently closed
+    trade for that symbol, a share trade or an option trade). user kwarg
+    supplied by dispatcher.
+
+    Until 2026-12-30 it read the trade list under names it does not have
+    ("pnl_dollar" for `pnlDollarNet`) and told no price, no result in dollars
+    and no R of any trade.
     """
     user = user or {}
     uid = user.get("id")
@@ -239,13 +249,16 @@ def get_trade_detail(*, trade_id: str | int | None = None,
 
     try:
         from api.services.journal_two.trades import list_trades_for_user
+        from api.services.journal_two.timeutil import instant
+        from api.services.voice_trades import closed_options
     except Exception as e:
         _log.warning("[deep_data] journal_two import failed: %s", e)
         return {"ok": False, "narration": "Journal unavailable.",
                 "error": "journal_unavailable"}
 
     try:
-        trades = list_trades_for_user(uid) or []
+        trades = sorted([*(list_trades_for_user(uid) or []), *closed_options(uid)],
+                        key=lambda t: instant(t.get("exitDate")), reverse=True)
     except Exception as e:
         _log.warning("[deep_data] list_trades_for_user failed: %s", e)
         return {"ok": False, "narration": "Couldn't load your trades.",
@@ -276,19 +289,21 @@ def get_trade_detail(*, trade_id: str | int | None = None,
 
     sym = target.get("symbol", "?")
     side = target.get("side", "?")
+    option = target.get("option")
     shares = target.get("shares")
-    entry = target.get("entry_price")
-    exitp = target.get("exit_price")
-    pnl_dollar = target.get("pnl_dollar")
-    pnl_pct = target.get("pnl_percent")
-    r_mult = target.get("r_multiple")
-    hold_days = target.get("hold_days")
+    entry = target.get("entryPrice")
+    exitp = target.get("exitPrice")
+    pnl_dollar = target.get("pnlDollarNet")          # after fees
+    pnl_pct = target.get("pnlPercent")
+    pnl_pct = round(pnl_pct * 100, 2) if pnl_pct is not None else None      # stored as a share: 0.052 is 5.2%
+    r_mult = target.get("rMultiple")
+    hold_days = target.get("holdDays")
     setup = target.get("setup")
     result = target.get("result")
-    mistakes = target.get("mistake_tags") or []
-    emotions = target.get("emotion_tags") or []
+    mistakes = target.get("mistakeTags") or []
+    emotions = target.get("emotionTags") or []
 
-    bits = [f"{sym} {side or ''} {shares or '?'} shares"]
+    bits = [f"{sym} option trade, {option.lower()}" if option else f"{sym} {side or ''} {shares or '?'} shares"]
     if entry is not None:
         bits.append(f"entry {entry:.2f}")
     if exitp is not None:
@@ -314,12 +329,13 @@ def get_trade_detail(*, trade_id: str | int | None = None,
         "trade_id": target.get("id"),
         "symbol": sym,
         "side": side,
+        "option": option,
         "shares": shares,
         "entry_price": entry,
         "exit_price": exitp,
-        "entry_date": target.get("entry_date"),
-        "exit_date": target.get("exit_date"),
-        "original_stop": target.get("original_stop"),
+        "entry_date": target.get("entryDate"),
+        "exit_date": target.get("exitDate"),
+        "original_stop": target.get("originalStop"),
         "pnl_dollar": pnl_dollar,
         "pnl_percent": pnl_pct,
         "r_multiple": r_mult,
@@ -328,8 +344,8 @@ def get_trade_detail(*, trade_id: str | int | None = None,
         "result": result,
         "mistake_tags": mistakes,
         "emotion_tags": emotions,
-        "notes": (target.get("notes") or "")[:300],
-        "account_id": target.get("account_id"),
+        "notes": _both_ends(target.get("notes") or ""),
+        "account_id": target.get("accountId"),
     }
 
 

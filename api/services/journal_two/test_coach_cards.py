@@ -71,6 +71,7 @@ def test_a_date_a_number_and_a_list_in_words(the_29th):
     from api.services.journal_two import coach_words as w
     assert [w.day("2026-12-29"), w.day("2027-01-05T10:00:00+00:00"), w.day("soon"), w.day(None)] == ["December 29", "January 5, 2027", "soon", ""]
     assert [w.number(2.0), w.number(0.25), w.number("1.50"), w.number("a lot")] == ["2", "0.25", "1.5", "a lot"]
+    assert [w.profit_factor(v) for v in (None, 0.0, 1.5333, 5.0)] == ["—", "0.00", "1.53", "5 or more"]
     assert [w.listed([]), w.listed(["VCP"]), w.listed(["VCP", "Flag"]), w.listed(["VCP", "Flag", "Pullback"])] == ["", "VCP", "VCP and Flag", "VCP, Flag and Pullback"]
     assert [w.setting_value("coolingOffMinutesAfterLoss", n) for n in (1, 30)] == ["1 minute", "30 minutes"]
 
@@ -108,7 +109,7 @@ def test_every_card_reads_as_a_sentence(conn, acc, the_29th):
         "resolve_profile_suggestion": {"suggestion_id": sid},
     }.items()}
     assert {n: (c["narration"], c["confirm_label"]) for n, c in asked.items()} == {
-        "tag_trade": ("Add to your META trade of December 25: the mistakes “No stop” and “FOMO” and the emotion “Fear”.", "Add to the trade"),
+        "tag_trade": ("Add to your META trade of December 25: the mistakes “No stop” and “FOMO” and the feeling “Fear”.", "Add to the trade"),
         "record_trade_lesson": ("Add this lesson to the notes of your META trade of December 25: “Wait for the close.”", "Add it"),
         "set_weekly_focus": ("Make this your focus for the week: “Fewer trades.”", "Set the focus"),
         "mute_setup": ("Mute VCP until January 15, 2027. Until then Compass's check before a trade says no to it.", "Mute it"),

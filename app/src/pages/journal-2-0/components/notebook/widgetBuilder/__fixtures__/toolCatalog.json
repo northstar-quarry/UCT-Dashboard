@@ -855,7 +855,7 @@
   "sources": [
     {
       "allAccountsOnly": false,
-      "description": "Every share trade you have closed.",
+      "description": "Every trade you have closed, shares and options.",
       "fields": [
         {
           "filter": true,
@@ -1285,7 +1285,7 @@
         {
           "filter": true,
           "key": "emotion",
-          "label": "Emotion",
+          "label": "Feeling",
           "ops": [
             "has_any"
           ],

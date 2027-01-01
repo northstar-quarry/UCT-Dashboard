@@ -349,6 +349,13 @@ def bucket_row(sym: str, bucket: int) -> Optional[list]:
             min(m[2] for m in ordered), ordered[-1][3], sum(m[4] for m in ordered)]
 
 
+def _reader_behind() -> bool:
+    """(2026-12-31) Frames wait in memory for longer than the proof can bear (bar_stream WATERMARK_BEHIND_S): the first bars of
+    a minute are here and others of it are not, and the tier would take those for "no trade" 30 s after the minute."""
+    from api.services import bar_stream
+    return bar_stream.behind_s() > bar_stream.WATERMARK_BEHIND_S
+
+
 def take_payload(max_rows: Optional[int] = None) -> dict:
     """The next push: every dirty bucket, at most `max_rows` (PUSH_MAX_ROWS) of them, the newest first. A push that
     left any behind is not `complete` and carries no watermark."""
@@ -388,8 +395,9 @@ def take_payload(max_rows: Optional[int] = None) -> dict:
         "seq": _send_seq,
         "acked": _epoch_flushes,
         "first_full_bucket_ms": None if _first_full_bucket_s is None else _first_full_bucket_s * 1000,
-        # ⛔ The proof's watermark only with a push that carried every dirty row (a capped one left buckets behind).
-        "watermark_ms": (_watermark_ms or None) if complete else None,
+        # ⛔ The proof's watermark only with a push that carried every dirty row (a capped one left buckets behind), and
+        # only when no bar of the minute it names can still wait to be worked off (`_reader_behind`).
+        "watermark_ms": (_watermark_ms or None) if complete and not _reader_behind() else None,
         "rows": rows,
         "minutes": minutes,
         # This forwarder re-sends an unacknowledged push AS IS (`_pending`), so the tier may answer a repeat of an

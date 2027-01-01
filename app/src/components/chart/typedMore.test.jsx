@@ -7,7 +7,7 @@
 import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import SymbolSearch from './SymbolSearch'
-import { typedMore, TYPED_MORE_K } from './typedLocal'
+import { typedMore, TYPED_LIVE_K, TYPED_MORE_K } from './typedLocal'
 import { __setPressNameAheadForTests, PRESS_NAME_AHEAD_KEY } from './pressSwitch'
 import { __resetTickerUniverseForTests } from '../../lib/tickerUniverse'
 
@@ -36,7 +36,7 @@ const open = async () => {
 describe('TM the names the next letter may pick', () => {
   it('TM1 two letters: the first eight completions, the top left out; three letters: the guess left out too', async () => {
     const s = await open()
-    expect(await s.type('cr')).toEqual([['CRM', 'CRWD', 'CRMX'], { more: SYMS.slice(1, TYPED_MORE_K) }])
+    expect(await s.type('cr')).toEqual([['CRM', 'CRWD', 'CRMX'], { more: SYMS.slice(1, TYPED_MORE_K), live: SYMS.slice(0, TYPED_LIVE_K) }])
     // CRM is a ticker of its own, CRMX the guess: both are read by the text itself
     expect(await s.type('crm')).toEqual([['CRM', 'CRMX'], expect.not.objectContaining({ more: expect.anything() })])
   })

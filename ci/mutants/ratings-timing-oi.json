@@ -123,8 +123,8 @@
    "id": "E108-14",
    "mutant": "H3 calls a served read missing again (news sentiment back in the gap table)",
    "file": "api/services/definition_conversation.py",
-   "from": "     \"asked\": (\"headlines\", \"tweets\", \"twitter\", \"social media\", \"reddit\", \"stocktwits\")},",
-   "to": "     \"asked\": (\"headlines\", \"news sentiment\", \"tweets\", \"twitter\", \"social media\", \"reddit\", \"stocktwits\")},",
+   "from": "     \"asked\": (\"tweets\", \"twitter\", \"social media\", \"reddit\", \"stocktwits\")},",
+   "to": "     \"asked\": (\"news sentiment\", \"tweets\", \"twitter\", \"social media\", \"reddit\", \"stocktwits\")},",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_ask_for_missing_data.py -k no_gap_family",
    "expectRed": "assert"
   },

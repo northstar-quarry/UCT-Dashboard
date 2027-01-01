@@ -96,6 +96,10 @@ def test_option_trade_open():
     assert ev["expiration"] == "2026-06-19"
 
 
+def test_a_fee_is_a_cost_however_the_broker_signs_it():
+    assert [ad.to_option_event({**_option("BUY_TO_OPEN"), "fee": fee}, 1)["fee"] for fee in (0.65, -0.65, None)] == [0.65, 0.65, 0.0]
+
+
 def test_option_trade_sell_to_close():
     ev = ad.to_option_event(_option("SELL_TO_CLOSE", cp="PUT"), 1)
     assert ev["side"] == "sell" and ev["openClose"] == "close"

@@ -103,3 +103,20 @@ describe('order blocks (supply and demand zones)', () => {
     expect(Math.max(...col(r, 'open'))).toBe(2)
   })
 })
+
+// ⭐⭐ (2027-01-01, drawing_set-016 "strong-move origin candles") a zone had no strength to set: every break of a swing made one
+describe('bar.ta.orderBlocks: minMove', () => {
+  // flat bars of range 2 around 100, a swing high of 103 on bar 20, the base on bar 24 (98 to 100), then a close at 104 on bar 25
+  const closes = [...Array(20).fill(100), 102, 100, 100, 100, 99, 104, 104]
+  const bars = closes.map((c, i) => ({ t: 1700000000 + i * 86400, o: c, h: i === 25 ? 104.5 : c + 1, l: c - 1, c, v: 1000 }))
+  const made = (args) => runScript(Q, `indicator({ outputs: { n: { type: 'value' } }, compute(bar) { return { n: bar.ta.orderBlocks(${args}).created ? 1 : 0 } } })`, { bars }).columns.n.reduce((a, b) => a + b, 0)
+  it('the close is 4 past the base of bar 24, whose average range is 2.14: a block at 1.8 average ranges, none at 1.9', () => {
+    // true ranges of bars 11 to 24: ten of 2, bar 20 is 3 (103 from 100), bar 21 is 3 (102 to 99), and 2, 2 -> 30 / 14
+    expect(made('2, 2, 10')).toBe(1)
+    expect(made('2, 2, 10, 1.8')).toBe(1)
+    expect(made('2, 2, 10, 1.9')).toBe(0)
+  })
+  it('CONTROL: a minMove that is no number is refused by name', () => {
+    expect(() => made("2, 2, 10, 'big'")).toThrow(/minMove/)
+  })
+})

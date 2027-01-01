@@ -37,7 +37,7 @@ describe('RiskBlock', () => {
   it('leads with the drawdown, a loss with its sign first, masked in privacy mode', () => {
     render(<RiskBlock risk={READY} />)
     expect(figures()).toEqual({
-      'Max drawdown': '-$150.00', 'Drawdown now': '-$120.00', Expectancy: '+0.40R', 'Win rate': '52% (10 of 20)',
+      'Max drawdown': '-$150.00', 'Drawdown now': '-$120.00', 'Average R': '+0.40R', 'Win rate': '52% (10 of 20)',
       'Longest winning streak': '6 wins', 'Longest losing streak': '4 losses', Now: '2 wins',
     })
     const max = screen.getByText('-$150.00')
@@ -82,20 +82,26 @@ describe('RiskBlock', () => {
     expect(inks[0]).not.toBe(inks[4])
   })
 
-  it('counts the trades without a stop out loud', () => {
+  it('counts the trades without an R out loud', () => {
     const { rerender } = render(<RiskBlock risk={READY} />)
-    expect(screen.getByText('2 trades without a stop are not in it')).toBeInTheDocument()
+    expect(screen.getByText('2 trades without an R are not in it')).toBeInTheDocument()
     rerender(<RiskBlock risk={{ ...READY, noRCount: 1 }} />)
-    expect(screen.getByText('1 trade without a stop is not in it')).toBeInTheDocument()
+    expect(screen.getByText('1 trade without an R is not in it')).toBeInTheDocument()
     rerender(<RiskBlock risk={{ ...READY, noRCount: 0 }} />)
-    expect(screen.queryByText(/without a stop/)).toBeNull()
+    expect(screen.queryByText(/without an R/)).toBeNull()
   })
 
-  it('what R means, and how trades from a broker get theirs, stands behind the "?"', () => {
-    render(<RiskBlock risk={READY} trueR={3} />)
+  it('what R means, and how trades from a broker and option trades get theirs, stands behind the "?"', () => {
+    const { unmount } = render(<RiskBlock risk={READY} from={{ trueR: 3, maxRisk: 0 }} />)
     expect(screen.queryByText(/came without a stop/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'About results in R' }))
     expect(screen.getByRole('note').textContent).toContain('3 trades from your broker came without a stop.')
+    expect(screen.getByRole('note').textContent).not.toMatch(/option/)
+    unmount()
+    render(<RiskBlock risk={READY} from={{ trueR: 0, maxRisk: 2 }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'About results in R' }))
+    expect(screen.getByRole('note').textContent).toContain('The R of an option trade is its result against the most it could lose.')
+    expect(screen.getByRole('note').textContent).not.toMatch(/broker/)
   })
 
   it.each([['a thin book', GATED, 4], ['no risk part at all', undefined, 0]])('%s: one line with the count, no figure and no chart', (_, risk, n) => {

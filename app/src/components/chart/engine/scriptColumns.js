@@ -23,6 +23,8 @@ import { withColumnErrors, columnErrors, otherSymbolReport, withOtherSymbolRepor
 import { notifyColumnsLanded } from './serverCompute.js'
 import { scriptHasReads, scriptReadsOf, scriptReadRefusal, readDefinition, parseReadKey, scriptDocumentAt, SCRIPT_DAILY_READ } from './jsLane/scriptReads.js'
 import { isBelowADay, DAILY_READ_NO_DAILY_BARS, isoDay, tfBucket } from './ast/interpret'
+import { minuteIntrabarColumn, minutesHeldNote, scriptMinuteSupply } from './scriptIntrabars.js'
+import { lowerTfSourceOf } from './lowerTf.js'
 import { MONTHS_FROM_WEEKS, MONTHS_FROM_DAY, monthsFromWeeksSentence, monthsFromDaySentence } from './monthsOnWeeks.js'
 export { MONTHS_FROM_WEEKS, MONTHS_FROM_DAY }
 import { barTimeMs, scriptTicker } from './jsLane/packBars.js'
@@ -30,6 +32,7 @@ import { resolveFormulaSymbols, otherSymbolPending, otherSymbolsSignature, scrip
 import { formulaDataReadOf } from './ast/parse.js'
 import { financialChartsOf, financialReadOf, financialTimeframeCode, FINANCIAL_KEY } from './pineFinancial.js'
 import { OPTIONS_READ, OPTIONS_NOW_KEY, OPTIONS_FIELD, optionsNowColumn } from './jsLane/optionsNow.js'
+import { PICTURE_READS, nowKey, pictureStamp } from './jsLane/pictures.js'
 import { SOURCE_STATUS } from './secondaryBars.js'
 import { emptyWhyOf } from './emptyWhy.js'
 import { scriptColumnKeysOf, scriptObjectsPayload } from './jsLane/scriptDrawings.js'
@@ -92,6 +95,7 @@ function barsKey(bars) {
 function columnKey(cols) {
   let s = ''
   for (const [k, col] of Object.entries(cols)) {
+    if (!Array.isArray(col)) { s += `${k}:p${pictureStamp(col)};`; continue }   // (2026-12-31) a list as it stands now
     let h = 0
     for (let i = 0; i < col.length; i++) { const v = col[i]; h = (Math.imul(h, 31) + (Number.isFinite(v) ? Math.round(v * 1e6) : -1)) | 0 }
     s += `${k}:${h};`
@@ -147,15 +151,52 @@ function hasNoData(ticker, code, ctx) {
 
 /** A read's short name (`10Y Treasury Constant Maturity Yield`) and its ticker, else the ticker. */
 function readName(ticker) {
-  const read = formulaDataReadOf(ticker)
-  const words = read && typeof read.words === 'string' ? read.words.split(/\s\(|,\s/)[0].trim() : ''
+  const words = readWords(ticker)
   return words ? `${words} (\`${ticker}\`)` : `\`${ticker}\``
 }
+function readWords(ticker) {
+  const read = formulaDataReadOf(ticker)
+  return read && typeof read.words === 'string' ? read.words.split(/\s\(|,\s/)[0].trim() : ''
+}
 
-/** The server's own reason `ticker` holds no rows on this chart ('' when it gave none): `emptyWhy.js`. */
+/** ⭐ (2026-12-31) What a member calls this read: UCT's own data by its words alone (`EV-FDK-D0` is a code no member typed), any
+ *  other symbol by the ticker they know, with its words when it has some. */
+export function readLabel(ticker) {
+  const words = readWords(ticker)
+  if (!words) return ticker
+  return /^EV-/.test(ticker) ? words : `${words} (${ticker})`
+}
+
+/** ⭐ (2026-12-31) The declared reads that arrived and hold no value on any of these bars. ⚰️ The McClellan index's pane was blank
+ *  with nothing said: its series was served, and none of its values fell on the chart's dates. */
+export function readsWithoutValues(tickers, data) {
+  return (Array.isArray(tickers) ? tickers : []).filter((t) => {
+    const col = data && Object.hasOwn(data, t) ? data[t] : null
+    return !!col && typeof col !== 'string' && col.length > 0 && Array.prototype.every.call(col, (v) => v == null || Number.isNaN(v))
+  })
+}
+
+/** The member's words for a series with no value on this chart's dates (`readsWithoutValues`). */
+export const emptyReadSentence = (ticker) => `${readName(ticker)} has no value on any bar of this chart, so it is left blank; the rest of `
+  + 'this indicator still draws'
+
+/**
+ * ⭐ (2026-12-31) Did asking for this read FAIL, rather than answer that there is none? `secondaryBars` asks again on its own, and
+ * a symbol nobody has opened yet answers exactly so while the server collects it. ⚰️ "UCT holds no data for SOXX" was said over a
+ * drawn SOXX line: its first answer was that failure, and the bars came seconds later.
+ */
+export function readNotArrived(ticker, ctx) {
+  const secondary = ctx && ctx.secondary
+  const entry = secondary && typeof secondary.get === 'function' ? secondary.get(storeTickerOf(ticker)) : null
+  return !!entry && entry.status === SOURCE_STATUS.ERROR
+}
+
+/** Why `ticker` reads empty on this chart: the server's own reason (`emptyWhy.js`), that it has not arrived, else ''. */
 export function noDataWhyOf(ticker, ctx) {
   const secondary = ctx && ctx.secondary
-  return emptyWhyOf(secondary && typeof secondary.get === 'function' ? secondary.get(storeTickerOf(ticker)) : null)
+  const why = emptyWhyOf(secondary && typeof secondary.get === 'function' ? secondary.get(storeTickerOf(ticker)) : null)
+  if (why || !readNotArrived(ticker, ctx)) return why
+  return `${readName(ticker)} has not arrived yet and is being asked for again`
 }
 
 /** The member's words for a read with no data: the server's own reason when it gave one (`why`), else that it has none. */
@@ -179,17 +220,37 @@ export function timeframeReadSentence(ticker, tf) {
     + 'is left blank; the rest of this indicator still draws'
 }
 
-/** The options picture held for this chart's symbol: `{now, busiest}`, or null while it is on its way. `now` null: UCT has none. */
-function optionsHeld(ctx) {
+/** Is this a reading of now (the options picture, or a list of `jsLane/pictures.js`)? Never placed on past bars, on any timeframe. */
+const readsNow = (id) => id === OPTIONS_READ || Object.hasOwn(PICTURE_READS, id)
+
+/** The every-report read, and the key its reports' own sessions are handed under on a chart below a day (`prelude.js`: EARN). */
+const EVERY_REPORT_READ = 'EV-FRD-D0'
+export const REPORTS_KEY = `${EVERY_REPORT_READ}|reports`
+const DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** ⭐⭐ (2026-12-31) The session each held earnings report became known in, and the report's own date: `{known, on}`, oldest first.
+ *  Below a day the read itself is the last finished day's, so `bar.earnings()` places the report by these instead. Server twin:
+ *  `door_chart_reads.report_sessions`. */
+export function reportSessions(ctx) {
+  const entry = ctx && ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary.get(FINANCIAL_KEY) : null
+  const field = entry && entry.financial && entry.financial.fields ? entry.financial.fields['UCT_EARNINGS_DAYS_SINCE:D'] : null
+  const points = (field && field.state === 'ok' && Array.isArray(field.points) ? field.points : [])
+    .filter((p) => p && DATE.test(p.knownFrom) && DATE.test(p.periodEnd))
+    .sort((a, b) => (a.knownFrom < b.knownFrom ? -1 : a.knownFrom > b.knownFrom ? 1 : 0))
+  return { known: points.map((p) => p.knownFrom), on: points.map((p) => p.periodEnd) }
+}
+
+/** The reading of now held for this chart's symbol: `{now, value}`, or null while it is on its way. `now` null: UCT has none. */
+function nowHeld(ctx, fieldKey) {
   const secondary = ctx && ctx.secondary && typeof ctx.secondary.get === 'function' ? ctx.secondary : null
   const entry = secondary ? secondary.get(FINANCIAL_KEY) : null
   if (secondary && (!entry || entry.status === 'loading' || entry.status === 'pending')) return null
   const doc = entry && entry.status === 'available' ? entry.financial : null
   const ours = doc && ctx.symbol && typeof ctx.symbol.ticker === 'string' ? storeTickerOf(doc.symbol) === storeTickerOf(ctx.symbol.ticker) : !!doc
   if (doc && !ours) return null                              // another symbol's answer: this chart just switched
-  const field = doc && doc.fields ? doc.fields[OPTIONS_FIELD] : null
+  const field = doc && doc.fields ? doc.fields[fieldKey] : null
   const now = field && field.state === 'ok' && field.now ? field.now : null
-  return { now, busiest: now && field.points && field.points[0] && Number.isFinite(field.points[0].v) ? field.points[0].v : null }
+  return { now, value: now && field.points && field.points[0] && Number.isFinite(field.points[0].v) ? field.points[0].v : null }
 }
 
 /**
@@ -207,7 +268,7 @@ function dataColumns(def, bars, ctx, computeFor) {
   const daily = isBelowADay(ctx && ctx.tf)
   // no daily bars handed below a day: refused by name, as a script's own 'D' read is (`readsDecision`); the formula lane
   // is never computed without them (the binder waits), and computed so it would answer a column of blanks
-  if (daily && !(ctx && ctx.dailyFrame) && ids.some((id) => id !== OPTIONS_READ)) {
+  if (daily && !(ctx && ctx.dailyFrame) && ids.some((id) => !readsNow(id))) {
     return { refused: { guard: DAILY_READ_NO_DAILY_BARS, message: `This indicator reads \`${ids[0]}\`, a daily series read as the last finished day on each bar of a chart below a day, and this view holds no daily bars beside the chart's, so it is not computed` } }
   }
   const out = {}
@@ -217,11 +278,12 @@ function dataColumns(def, bars, ctx, computeFor) {
   const reads = ids.flatMap((id) => (breadth.includes(id) ? DEEPVUE_READ_FIELDS : ['close']).map((field) => [id, field]))
   for (const [id, field] of reads) {
     if (missing.includes(id)) continue                       // settled as absent: blank, once
-    if (id === OPTIONS_READ) {                               // (2026-12-30) a reading of now, on any timeframe: never placed on past bars
-      const got = optionsHeld(ctx)
+    if (readsNow(id)) {
+      const got = nowHeld(ctx, id === OPTIONS_READ ? OPTIONS_FIELD : PICTURE_READS[id])
       if (got === null) return { pending: true }
-      out[id] = bars.map((_, i) => (got.busiest !== null && i === bars.length - 1 ? got.busiest : null))
-      out[OPTIONS_NOW_KEY] = optionsNowColumn(got.now, bars.length)
+      out[id] = bars.map((_, i) => (got.value !== null && i === bars.length - 1 ? got.value : null))
+      if (id === OPTIONS_READ) out[OPTIONS_NOW_KEY] = optionsNowColumn(got.now, bars.length)
+      else out[nowKey(id)] = got.now
       if (!got.now) missing.push(id)
       continue
     }
@@ -247,6 +309,7 @@ function dataColumns(def, bars, ctx, computeFor) {
     if (rows.length || !c) return { pending: true }
     if (c.length !== bars.length) return { refused: { guard: 'script:runtime', message: `the data read ${id} could not be computed on this chart` } }
     out[dataFieldKey(id, field)] = Array.from(c, (v) => (Number.isFinite(v) ? v : null))
+    if (daily && id === EVERY_REPORT_READ) out[REPORTS_KEY] = reportSessions(ctx)
   }
   return { columns: out, missing, unserved }
 }
@@ -352,11 +415,13 @@ export function readSupply(def, bars, ctx, computeFor) {
       + 'not computed' } }
   }
   const ib = ctx && Array.isArray(ctx.intrabarDays) ? ctx.intrabarDays : null
+  const inner = scriptMinuteSupply(def, ctx && ctx.lowerTf, ctx && ctx.tf)   // (2026-12-31) the minutes inside each bar
   const sig = `${otherSymbolsSignature(def, secondary, ctx && ctx.tf)}|tf:${(ctx && ctx.tf) || ''}|ext:${ctx && ctx.extended === true ? 1 : 0}`
     + (ib ? `|ib:${ib.length}:${ib.length ? ib[ib.length - 1].t : ''}:${ib.length ? ib[ib.length - 1].c : ''}` : '')
     + Object.entries((ctx && ctx.intrabarSymbols) || {}).map(([s, r]) => `|ib:${s}:${r.length}:${r.length ? `${r[r.length - 1].t}:${r[r.length - 1].c}` : ''}`).join('')
     + (daily || (ctx && ctx.dailyFrame && isBelowADay(ctx.tf) && timeframes.some((t) => t === 'W' || t === 'M'))
       ? `|day:${frameSerial(ctx.dailyFrame)}` : '')
+    + (inner ? `|min:${inner.sig || ''}` : '')
   // ⭐ (2026-12-13) THE CHART'S OWN DAILY READ k DAYS BACK, AS ONE PLACEMENT: the formula lane's `tf(field[k], 'D')` is the
   // field of daily bar j - k placed where daily bar j is (`interpret.js`, `supply.place`), so the daily bars' own index is
   // placed ONCE a run and every k of every field is read off it (a 14-day ATR reads 42 values: one placement, not 42
@@ -485,6 +550,14 @@ export function readSupply(def, bars, ctx, computeFor) {
     // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
     const k = parseReadKey(key)
     if (!k) return { guard: 'script:runtime', message: `the read ${key} is not a read` }
+    if (k.intrabars && k.tf !== 'D') {
+      const held = ctx && ctx.lowerTf && typeof ctx.lowerTf.get === 'function' ? ctx.lowerTf.get(lowerTfSourceOf(k.tf)) : null
+      const v = minuteIntrabarColumn(bars, held && held.bars, ctx && ctx.tf, k.tf, k.field, k.extended === true)
+      if (!v) return { guard: SCRIPT_INTRABARS_CHART, message: `bar.intrabars('${k.tf}') reads the ${k.tf}-minute bars inside each bar, and this chart's bars are shorter than that: open it on a longer timeframe` }
+      const said = held && minutesHeldNote(bars, v, k.tf, (ctx && ctx.sym) || 'this symbol')
+      if (said) note(said.code, said.reason)
+      return { v }
+    }
     if (k.intrabars) {
       const v = intrabarColumn(bars, ctx && ctx.intrabarDays, ctx && ctx.tf, k.field)
       return v ? { v } : { guard: SCRIPT_INTRABARS_CHART, message: INTRABARS_CHART_SENTENCE }
@@ -626,7 +699,9 @@ export function intrabarColumn(chartBars, days, chartTf, field) {
 
 function errorColumns(def, code, message) {
   const errs = {}
-  for (const k of scriptColumnKeysOf(def)) errs[k] = { guard: code, message }
+  const keys = scriptColumnKeysOf(def)
+  // (2026-12-31) a program of levels and drawings holds no column to say its stop on: its levels carry it
+  for (const k of keys.length ? keys : ((def && def.plots) || []).filter((p) => p && p.key).map((p) => p.key)) errs[k] = { guard: code, message }
   return withColumnErrors({}, errs)
 }
 
@@ -817,16 +892,20 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     const blank = gapBlank ? [...noData, EARNINGS_GAP_READ] : noData
     const off = gapBlank ? { ...unserved, [EARNINGS_GAP_READ]: OTHER_SYMBOL_REFUSAL.FINANCIAL_TIMEFRAME } : unserved
     const notes = reads.notes || []
-    if (blank.length || breadth.length || notes.length) {
-      withOtherSymbolReport(entry.columns, { served: breadth, notes, refused: blank.map((t) => (off[t]
+    // (2026-12-31) a series (never an event read: a stock with no report on these bars is no fault) that holds nothing here
+    const bare = readsWithoutValues(def.compute && def.compute.data, data).filter((t) => !/^EV-/.test(t) && !blank.includes(t))
+    if (blank.length || bare.length || breadth.length || notes.length) {
+      withOtherSymbolReport(entry.columns, { served: breadth, notes, refused: [...blank.map((t) => (off[t]
         ? { ticker: t, code: off[t], reason: timeframeReadSentence(t, ctx && ctx.tf) }
-        : { ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t, noDataWhyOf(t, ctx)) })) })
+        : { ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: missingReadSentence(t, noDataWhyOf(t, ctx)) })),
+      ...bare.map((t) => ({ ticker: t, code: OTHER_SYMBOL_REFUSAL.NO_BARS, reason: emptyReadSentence(t) }))] })
     }
     // (2026-12-24) a window longer than these bars, said by the run itself: the chart asks for older ones (`olderBars.js`)
     if (r.meta && r.meta.reach) withScriptReach(entry.columns, r.meta.reach)
     // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them
     const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming, dropped: r.dropped, kept: DRAWING_BOUNDS.maxDrawings })
     if (drawn) withRuntimeObjects(entry.columns, drawn)
+    Object.defineProperty(entry.columns, FINISHED, { value: true, enumerable: false, configurable: true })
   }
   if (_sandbox) {
     finish(_sandbox)                     // loaded: the run is synchronous and bounded by its deadline
@@ -847,10 +926,15 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   return {}
 }
 
+// ⭐⭐ (2026-12-31, relative_strength-027) A FINISHED RUN WITH NO COLUMN IS FINISHED. A program of labels and lines whose only
+// output is a fixed level (`hline`: the chart holds no column for one) answers an empty record, the very shape of a run
+// not done yet. ⚰️ "Still calculating. It appears when that finishes." stood over it for good.
+// A mark on the record itself: a pane's copy of it (`nativeRegistry.partColumns`) keeps it.
+const FINISHED = Symbol('uct.scriptRunFinished')
 /** Is this script document still computing for these columns? `{what, sentence}`, or null. */
 export function scriptRunPendingOf(def, cols) {
   if (!def || !def.compute || def.compute.kind !== 'script' || !cols) return null
-  if (Object.keys(cols).length !== 0) return null
+  if (Object.keys(cols).length !== 0 || cols[FINISHED] === true) return null
   // ⛔ (2026-12-12) a refused run has no column either: it is over, and says why (`jsLane/scriptStops.js`)
   if (Object.keys(columnErrors(cols)).length) return null
   return { what: 'values', sentence: SCRIPT_COMPUTING_SENTENCE }

@@ -234,9 +234,9 @@ def test_THE_CASE_a_read_declared_and_never_read_is_not_spoken_of(monkeypatch):
 def test_CONTROL_a_read_the_program_reads_keeps_its_sentence():
     said = _noted(READS_BOTH)
     assert said == "Built. " + _note("EV-FRD-D0", plain=True) + " " + _note("EV-FLS-D0", plain=True)
-    assert _note("EV-FRD-D0", plain=True).startswith("Calendar days since the report for the latest earnings report exists")
+    assert _note("EV-FRD-D0", plain=True).startswith("Calendar days since the report for the latest earnings report is a once-a-day")
     # an id read through a name cannot be told off the text: every declared read keeps its sentence
-    assert _noted(READS_BY_NAME).count(" exists only as a daily value") == 2
+    assert _noted(READS_BY_NAME).count(" is a once-a-day figure") == 2
     assert _noted(READS_ONE, DAILY) == "Built."                                            # a daily chart: no note at all
 
 
@@ -426,6 +426,7 @@ def test_THE_TURN_the_unread_read_has_no_sentence_and_an_index_is_told_it_has_no
         conv, clean_env, model, lane, kinds, monkeypatch):  # noqa: F811
     from api.services import door_self_verify as dsv
     monkeypatch.setattr(dsv, "enabled", lambda: True)
+    monkeypatch.setenv("DOOR_UNFED_RUN", "off")    # the sentence of a check that could not supply the read
     r = _turn(conv, model, "show the session of the latest earnings report in the legend", READS_ONE, SESSION_REPLY, INDEX)
     assert r["ok"] and r["turn"] == "js", r.get("gate")
     assert _note("EV-FLS-D0", plain=True) in r["reply"] and "calendar days" not in r["reply"]
@@ -435,6 +436,7 @@ def test_THE_TURN_the_unread_read_has_no_sentence_and_an_index_is_told_it_has_no
 def test_THE_TURN_CONTROL_a_companys_chart_keeps_the_not_ready_line(conv, clean_env, model, lane, kinds, monkeypatch):  # noqa: F811
     from api.services import door_self_verify as dsv
     monkeypatch.setattr(dsv, "enabled", lambda: True)
+    monkeypatch.setenv("DOOR_UNFED_RUN", "off")    # the sentence of a check that could not supply the read
     r = _turn(conv, model, "show the session of the latest earnings report in the legend", READS_ONE, SESSION_REPLY,
               {"sym": "AAPL", "tf": "5"})
     assert r["ok"] and r["turn"] == "js", r.get("gate")

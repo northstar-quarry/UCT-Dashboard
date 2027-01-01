@@ -18,10 +18,15 @@
 //
 // ⛔ A LEAF: no engine imports (the registry, the layout and the settings panel all read it).
 
-/** The panes an output may name. `own` is the indicator's own pane; `own2`..`own4` are further own panes. */
-export const PANE_PARTS = Object.freeze(['price', 'own', 'own2', 'own3', 'own4'])
+/** The panes an output may name. `own` is the indicator's own pane; `own2`..`own4` are further own panes. ⭐⭐ (2026-12-31,
+ *  edit_followup-029) `under` is the foot of the price chart, on an
+ *  invisible scale of its own (`placement.js::UNDER_SCALE_MARGINS`), as volume bars stand there: ⚰️ on the candles' own
+ *  scale a score of 0 to 5 under a $500 stock is off the chart, so it was built as a row of dots. */
+export const PANE_PARTS = Object.freeze(['price', 'own', 'own2', 'own3', 'own4', 'under'])
+/** The parts drawn on the price chart's own pane: they have no pane to move or to size. */
+export const onPriceChart = (part) => part === 'price' || part === 'under'
 /** What each pane is called in the settings panel. */
-export const PANE_PART_LABELS = Object.freeze({ price: 'Price chart', own: 'Own pane', own2: 'Pane 2', own3: 'Pane 3', own4: 'Pane 4' })
+export const PANE_PART_LABELS = Object.freeze({ price: 'Price chart', own: 'Own pane', own2: 'Pane 2', own3: 'Pane 3', own4: 'Pane 4', under: 'Under the candles' })
 const MARK = '~'
 const WHOLE = Symbol.for('uct.panePart.whole')
 
@@ -87,6 +92,7 @@ export function partDefinition(def, part) {
   const height = def.placement && def.placement.pane && def.placement.pane.height
   const placement = home ? def.placement
     : part === 'price' ? { target: 'price' }
+      : part === 'under' ? { target: 'price', ownScale: true }
       : { target: 'pane', pane: { height: typeof height === 'number' ? height : 0.2 } }
   const out = { ...def, id: partDefId(def.id, part), placement, plots: (def.plots || []).filter(mine),
     ...(Array.isArray(def.paints) ? { paints: def.paints.filter(mine) } : {}),
@@ -177,7 +183,7 @@ export function expandPaneKeys(keys, instances, getDefinition) {
     const def = inst && typeof getDefinition === 'function' ? getDefinition(inst.defId) : null
     const parts = def ? panePartsOf(def) : []
     const hidden = hiddenPanesOf(inst)
-    for (const part of parts.slice(1)) if (part !== 'price' && !hidden.includes(part)) out.push(partInstanceId(k, part))
+    for (const part of parts.slice(1)) if (!onPriceChart(part) && !hidden.includes(part)) out.push(partInstanceId(k, part))
   }
   return out
 }

@@ -43,7 +43,7 @@ describe('ChartSpokenSummary', () => {
     expect(screen.getByTestId('chart-summary').textContent).toBe('')
     act(() => { vi.advanceTimersByTime(SETTLE_MS) })
     const text = screen.getByTestId('chart-summary').textContent
-    expect(text).toMatch(/^NVDA daily chart, Nov 1 to Nov 20\. Last 119\.00, up /)
+    expect(text).toMatch(/^NVDA daily chart, Nov 1(, 2026)? to Nov 20(, 2026)?\. Last 119\.00, up /)   // (the year: once it is not this one)
     expect(screen.getByTestId('chart-summary-live').textContent).toBe(text)
     // the live line is emptied, so browsing does not read it twice
     act(() => { vi.advanceTimersByTime(LIVE_CLEAR_MS) })
@@ -69,7 +69,7 @@ describe('ChartSpokenSummary', () => {
     }
     expect(screen.getByTestId('chart-summary-live').textContent).toBe('')
     act(() => { vi.advanceTimersByTime(SETTLE_MS) })
-    expect(screen.getByTestId('chart-summary-live').textContent).toMatch(/to Nov 15\. Closed at /)
+    expect(screen.getByTestId('chart-summary-live').textContent).toMatch(/to Nov 15(, 2026)?\. Closed at /)
   })
 
   it('on a desktop board it stays quiet unless its chart holds focus, but the summary is still written', () => {

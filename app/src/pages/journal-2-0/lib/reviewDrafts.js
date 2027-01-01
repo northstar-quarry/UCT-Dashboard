@@ -27,9 +27,11 @@ import { getTemplate } from './notebookTemplates'
 import { createNoteViaApi } from './noteCreation'
 import { openDailyNote } from './dailyNote'
 import { todayET } from './calendar'
+import { factorText } from '../components/analytics/partWords'
 import { buildAskInsertNode } from './askInsert'
 import { widgetSlotNode } from './widgetEmbedCore'
 import { settleNoteWrite } from './offline/settleNoteWrite'
+import { closedHref } from './tradeLinks'
 import { noteHasUnsentWork, STILL_SYNCING_MESSAGE } from './offline/noteHasUnsentWork'
 import { openNotebookDb } from './offline/notebookDb'
 import { notebookSchemaHeaders } from './notebookSchema'
@@ -137,7 +139,8 @@ function wordedMean(stat) {
   return base
 }
 
-const tradeLink = (t) => `/journal-2-0/trade/${encodeURIComponent(t.id)}`
+/** "SPY", or "SPY call debit spread": an option trade (`strategyId`) says what it was. */
+const tradeName = (t) => (t.strategyId ? `${t.symbol} ${(t.strategy || 'Option trade').toLowerCase()}` : t.symbol)
 
 // ── sections (each pure: payload in, TipTap blocks out) ─────────────────────────────
 
@@ -151,7 +154,7 @@ function numbersSection(aggregates) {
       ['Win rate', a.win_rate != null ? fmtPct(a.win_rate) : '—'],
       ['Average R', a.avg_r != null ? fmtR(a.avg_r) : '—'],
       ['Net P&L', fmtDollar(a.net_pnl_dollar)],
-      ['Profit factor', a.profit_factor != null ? a.profit_factor.toFixed(2) : '—'],
+      ['Profit factor', factorText(a.profit_factor)],
     ]),
   ]
 }
@@ -159,8 +162,13 @@ function numbersSection(aggregates) {
 /** What a draft says in place of the discipline section while plan grading is off. */
 export const DISCIPLINE_OFF_IN_DRAFT = 'Not in this draft. The discipline record comes from plan grading, which is not switched on for your account.'
 
-function disciplineSection(discipline) {
+/** Option trades are checked against no plan. The section says so, in the words of Insights (DisciplineRecord.jsx): its counts would
+ *  not add up to the trades above otherwise. */
+function disciplineSection(discipline, trades = 0, options = 0) {
   const d = discipline || {}
+  if (options > 0 && options === trades) {
+    return [h(2, 'Discipline record'), p(`A plan is checked against share trades, and ${options === 1 ? 'this is an option trade' : 'all of these are option trades'}.`)]
+  }
   return [
     h(2, 'Discipline record'),
     bullets([
@@ -171,6 +179,7 @@ function disciplineSection(discipline) {
       `Size kept: ${wordedRate(d.size)}`,
       `Target hit rate: ${wordedRate(d.targetHitRate)}`,
     ]),
+    ...(options > 0 ? [p(`${options} option trade${options === 1 ? ' is' : 's are'} not graded.`)] : []),
   ]
 }
 
@@ -239,8 +248,10 @@ function frozenTradeChart(trade, label) {
     'chart',
     { symbol: trade.symbol, tf: 'D', to: Number.isFinite(toSec) ? toSec : undefined },
     {
-      tradeRef: trade.tradeRef, tradeRefType: 'equity_trade', annotations: [],
-      caption: `${label} — ${trade.symbol} ${fmtR(trade.rMultiple)} (${fmtDollar(trade.pnlDollar)})`,
+      // The server's own name for the trade ("id:…", "ext:…"), which finds it from here and is found by no question the other way: with
+      // the bare id this review would count as the plan of its best and its worst trade (note_trade_links.py, `_row_id`).
+      tradeRef: trade.tradeRef, tradeRefType: trade.strategyId ? 'option_strategy' : 'equity_trade', annotations: [],
+      caption: `${label} — ${tradeName(trade)} ${fmtR(trade.rMultiple)} (${fmtDollar(trade.pnlDollar)})`,
     },
   )
 }
@@ -259,11 +270,11 @@ function chartsSection(bestTrade, worstTrade) {
 }
 
 /** One leak finding as a toggle: collapsed ("behind the reveal") below n=10,
- *  open otherwise. The summary always carries the label and the R3 wording/n. */
+ *  open otherwise. The summary always carries the label, the R3 wording and how many trades. */
 function leakToggle(finding) {
   const s = finding.sample || {}
   const tooFew = s.band === 'too_few'
-  const nPart = s.wording ? ` — ${s.wording} (n=${s.n})` : ` (n=${s.n})`
+  const nPart = `${s.wording ? ` — ${s.wording}` : ''} (${s.n} trade${s.n === 1 ? '' : 's'})`
   const summary = `${finding.label}${nPart}`
   const di = finding.dollarImpact || {}
   const body = [
@@ -277,7 +288,7 @@ function leakToggle(finding) {
     h(3, 'The trades'),
     bullets(
       (finding.trades || []).map(
-        (t) => `${t.symbol} · ${fmtR(t.rMultiple)} · ${fmtDollar(t.pnlDollar)}`,
+        (t) => `${tradeName(t)} · ${fmtR(t.rMultiple)} · ${fmtDollar(t.pnlDollar)}`,
       ),
     ),
   ]
@@ -287,7 +298,7 @@ function leakToggle(finding) {
     type: 'bulletList',
     content: (finding.trades || []).map((t) => ({
       type: 'listItem',
-      content: [linkP(`Open ${t.symbol}`, tradeLink(t))],
+      content: [linkP(`Open ${tradeName(t)}`, closedHref(t))],
     })),
   }
   return toggle(summary, [...body, linkList], { open: !tooFew })
@@ -348,7 +359,7 @@ export function buildDraftBlocks(payload) {
   // `discipline` is null while plan grading's own switch is off (the server then grades
   // nothing and writes nothing). The section is left out, never drawn as a row of zeros.
   if (payload.discipline) {
-    blocks.push(...disciplineSection(payload.discipline))
+    blocks.push(...disciplineSection(payload.discipline, payload.aggregates?.trade_count, payload.optionTrades))
     // Grading is capped per draft; trades left ungraded are said, never silently missing.
     const cap = payload.gradingCap
     if (cap && cap.ungraded > 0) {

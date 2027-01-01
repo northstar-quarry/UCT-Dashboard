@@ -116,10 +116,11 @@ function Lists({ page, first }) {
   )
 }
 
-/** `page`: 'notebook' where the notes' keys are the ones that work, and stand first (lib/shortcutPage.js). `first`: the tab it opens on. */
+/** It stands where a form does (formParts.jsx), above a ticker's pop-up: the chart in there has a "?" of its own.
+ *  `page`: 'notebook' where the notes' keys are the ones that work, and stand first (lib/shortcutPage.js). `first`: the tab it opens on. */
 export default function ShortcutCheatSheet({ open, onClose, page = null, first = null }) {
   return (
-    <Sheet open={open} onClose={onClose} title="Keyboard shortcuts" labelledByTitle maxWidth={460} bodyClassName={styles.window}>
+    <Sheet open={open} onClose={onClose} title="Keyboard shortcuts" labelledByTitle maxWidth={460} zIndex={8800} bodyClassName={styles.window}>
       <Lists page={page} first={first} />
     </Sheet>
   )

@@ -14,7 +14,9 @@ vi.mock('../../../components/chart/SymbolSearch', () => ({
   default: ({ sym, onSymbolChange, displayLabel }) => <button data-sym={sym == null ? '' : String(sym)} onClick={() => onSymbolChange('amd')}>{displayLabel || sym || 'search'}</button>,
 }))
 vi.mock('../../../hooks/useMobileSWR', () => ({ default: () => ({ data: swr.moves }) }))
+vi.mock('../../../components/voice/CompassAssistButton', () => ({ default: ({ pageHint }) => <button data-hint={pageHint}>Talk about it</button> }))
 vi.mock('../../../context/AuthContext', () => ({ useIsPaid: () => paid.on }))
+vi.mock('../hooks/useJ2Settings', () => ({ default: () => ({ settings: { setups: ['VCP', 'Flag'] } }) }))
 
 const leg = (legIndex, side, strike, entryPrice, exitPrice, qty = 2, contractType = 'call') => ({ id: `l${legIndex}`, legIndex, side, contractType, strike, expiration: '2026-06-18', qty, entryPrice, exitPrice })
 const CALL = {
@@ -36,7 +38,7 @@ beforeEach(() => {
 describe('a closed option trade in its window', () => {
   it('says what it made, what happened and at what prices, in words', () => {
     open()
-    expect(win()).toHaveAccessibleName(/^NVDA Jun 18 \$550C/)
+    expect(win()).toHaveAccessibleName(/^NVDA Jun\s18 \$550C/)
     expect(win()).toHaveTextContent('Long call · Win')
     expect(screen.getByText('+$597.00')).toHaveAttribute('data-private')
     expect(screen.getByText('+59.70%')).toBeInTheDocument()
@@ -44,6 +46,11 @@ describe('a closed option trade in its window', () => {
     expect(within(screen.getAllByRole('row')[1]).getAllByRole('cell').map((c) => c.textContent)).toEqual([expect.stringMatching(/^Long 550 call ×2 Jun 18/), '$5.00', '$8.00'])
     expect(win()).toHaveTextContent('VCP'); expect(win()).toHaveTextContent('Held for the gap.')
     expect(win()).not.toHaveTextContent(/shares/i)
+  })
+  it('says nothing of an opening day that nobody knows', () => {
+    open({ ...CALL, entryEstimated: true, source: 'broker' })
+    expect(screen.getByTestId('option-story')).toHaveTextContent(/^Paid \$1,000\.00, sold for \$1,600\.00 on May 11(, 2026)?\. Fees \$3\.00\.$/)
+    expect(screen.getByRole('button', { name: 'Talk about it' }).dataset.hint).toContain(' · entered at $5.00 · exited May 11')
   })
 
   it('a spread has its own name and net prices, not its first leg\'s, and shows every leg', () => {
@@ -62,9 +69,50 @@ describe('a closed option trade in its window', () => {
     expect(screen.getByTestId('option-story')).toHaveTextContent(/^Paid \$1,000\.00 on May 1(, 2026)?, expired on May 11(, 2026)?\.$/)
   })
 
+  it('its setup is picked here, the only place on a phone; one that was not saved goes back, and says so', async () => {
+    open({ ...CALL, setup: null })
+    const pick = async (name) => {
+      fireEvent.click(screen.getByRole('button', { name: /^Setup/ }))
+      fireEvent.click(screen.getByRole('option', { name }))
+      await waitFor(() => expect(screen.queryByRole('option')).toBeNull())
+    }
+    expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('No setup')
+    await pick('Flag')
+    expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('Flag')
+    const put = globalThis.fetch.mock.calls.filter(([, o]) => o?.method === 'PUT')
+    expect(put.map(([u, o]) => [u, JSON.parse(o.body)])).toEqual([['/api/j2/options/strat_7', { setup: 'Flag' }]])
+    // Compass is told the setup that stands here, not the one from when the window was opened
+    const told = () => screen.getByRole('button', { name: 'Talk about it' }).dataset.hint
+    expect(told()).toMatch(/ · setup: Flag$/)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    globalThis.fetch = vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ detail: 'boom' }) }))
+    await pick('VCP')
+    expect(await screen.findByRole('alert')).toHaveTextContent('That was not saved. Nothing is lost: try again.')
+    expect(screen.getByRole('button', { name: /^Setup/ })).toHaveTextContent('Flag')
+    expect(told()).toMatch(/ · setup: Flag$/)
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }))
+    await pick('No setup')
+    expect(told()).not.toMatch(/setup/)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('one that was typed in can be deleted here, and the window closes with it; a broker\'s cannot', async () => {
+    const onClose = vi.fn()
+    const { unmount } = open({ ...CALL, source: 'manual' }, { onClose })
+    fireEvent.click(screen.getByRole('button', { name: 'More for this trade' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete trade' }))
+    expect(await screen.findByRole('dialog', { name: /^Delete this NVDA Jun 18 \$550C.* trade\?$/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete trade' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(globalThis.fetch.mock.calls.filter(([, o]) => o?.method === 'DELETE').map(([u]) => u)).toEqual(['/api/j2/options/strat_7'])
+    unmount()
+    open({ ...CALL, source: 'broker' })
+    expect(screen.queryByRole('button', { name: 'More for this trade' })).toBeNull()
+  })
+
   it('a figure that is not known is a dash that says why; the option\'s own figures only when its prices are known', () => {
     const { rerender } = open({ ...CALL, rMultiple: null })
-    expect(screen.getByText(/no risk to measure by/)).toHaveClass('sr-only')
+    expect(screen.getByText('An option trade has an R when you closed it in the Journal and its loss was limited.')).toHaveClass('sr-only')
     expect(screen.queryByText('Exit efficiency')).toBeNull()
     swr.moves = { dataQuality: 'underlying', exitEfficiency: 0.5, trueR: 2 }
     rerender(<TradeDrawer trade={optionClosedToRow({ ...CALL, id: 'b' })} accountId="a1" onClose={() => {}} />)
@@ -73,6 +121,9 @@ describe('a closed option trade in its window', () => {
     rerender(<TradeDrawer trade={optionClosedToRow({ ...CALL, id: 'c' })} accountId="a1" onClose={() => {}} />)
     expect(screen.getByText('50%')).toBeInTheDocument()
     expect(screen.getByText(/never traded below your entry/)).toHaveClass('sr-only')
+    // of the whole time it was held, and nobody knows when that began
+    rerender(<TradeDrawer trade={optionClosedToRow({ ...CALL, id: 'd', entryEstimated: true, source: 'broker' })} accountId="a1" onClose={() => {}} />)
+    expect(screen.queryByText('Exit efficiency')).toBeNull()
   })
 
   it('nothing is drawn when no trade is picked, and Escape closes it', () => {
@@ -99,6 +150,18 @@ describe('Save to Notebook', () => {
     expect(capture.to).toBeGreaterThan(Date.parse('2026-05-11') / 1000)
     // The row's own id and its kind: never `tradeRef`, which is the broker import's name for it.
     expect(opts).toMatchObject({ target: 'inbox', tradeRef: 'strat_7', tradeRefType: 'option_strategy' })
+  })
+  // Until 2026-12-31 the answer was drawn on the page behind the window, where nobody saw it, and was gone after two seconds.
+  it('the answer is said over the window', async () => {
+    const { container } = open()
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    fireEvent.click(await screen.findByText('Notebook inbox'))
+    const said = await screen.findByText('NVDA sent to “Tuesday”')
+    expect(container).not.toContainElement(said)
+    expect(said.closest('[role="status"]').parentElement).toBe(document.body)      // fixed and over every window: Toast.module.css
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText('NVDA sent to “Tuesday”')).toBeNull()
+    expect(win()).toBeInTheDocument()
   })
 })
 

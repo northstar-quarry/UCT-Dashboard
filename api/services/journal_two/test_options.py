@@ -14,9 +14,17 @@ def _today_iso():
 
 
 def _exp_iso(days_from_now):
-    """Helper for test leg expirations — always in the future so the
-    past-expiration guard doesn't reject the fixture."""
+    """Helper for test leg expirations: a day counted from today, so that
+    a fixture entered today is not refused for its expiration."""
     return (Date.today() + timedelta(days=days_from_now)).isoformat()
+
+
+def _ran_out(conn, *strategy_ids, days_ago=2):
+    """The last day of all their legs is over: one entered today cannot have such a day."""
+    for sid in strategy_ids:
+        conn.execute("UPDATE j2_option_legs SET expiration = ? WHERE strategy_id = ?", (_exp_iso(-days_ago), sid))
+    conn.commit()
+    return _exp_iso(-days_ago)
 
 
 @pytest.fixture
@@ -151,6 +159,10 @@ def test_compute_days_to_expiration_nearest():
     # Returns the nearest (smallest)
     result = compute_days_to_expiration(legs, as_of=date(2026, 4, 19))
     assert result == 27
+    # the near one is over: the far one's; then how long ago that was
+    assert compute_days_to_expiration(legs, as_of=date(2026, 5, 18)) == 33
+    assert compute_days_to_expiration(legs, as_of=date(2026, 6, 23)) == -3
+    assert compute_days_to_expiration([]) is compute_days_to_expiration([{"expiration": "soon"}]) is None
 
 
 def test_classify_debit_credit():
@@ -211,17 +223,43 @@ def test_create_rejects_bad_leg_strike(db_conn):
         }, conn=db_conn)
 
 
-def test_create_rejects_past_expiration(db_conn):
-    from api.services.journal_two.options import create_strategy, OptionValidationError
+@pytest.mark.parametrize("entered, expires, fits", [
+    ("2026-12-15", "2026-12-18", True),                      # both are over: a weekly option, written down the Saturday after
+    ("2026-12-18", "2026-12-18", True),
+    ("2026-12-18", "2026-12-17", False),
+    ("2026-12-19T01:30:00+00:00", "2026-12-18", True),       # at 8:30 in the evening of the 18th in New York
+    ("2026-12-19T01:30:00+00:00", "2026-12-17", False),
+])
+def test_only_an_expiration_before_the_entry_is_refused(db_conn, entered, expires, fits):
+    """An option that had run out could not be written down at all (until 2026-12-31)."""
+    from api.services.journal_two.options import create_strategy, mark_expired, OptionValidationError
     _add_user(db_conn, "u1", "u1@x.com")
-    past = _exp_iso(-1)  # yesterday
-    with pytest.raises(OptionValidationError, match="in the past"):
-        create_strategy("u1", {
-            "underlying": "NVDA", "strategy_type": "long_call",
-            "direction": "bullish", "entry_date": _today_iso(),
-            "legs": [{"side": "buy", "contract_type": "call", "strike": 200,
-                      "expiration": past, "qty": 1, "entry_price": 5}],
-        }, conn=db_conn)
+    payload = {
+        "underlying": "NVDA", "strategy_type": "long_call",
+        "direction": "bullish", "entry_date": entered,
+        "legs": [{"side": "buy", "contract_type": "call", "strike": 200,
+                  "expiration": expires, "qty": 1, "entry_price": 5}],
+    }
+    if not fits:
+        with pytest.raises(OptionValidationError, match="before the entry date"):
+            create_strategy("u1", payload, conn=db_conn)
+        return
+    made = create_strategy("u1", payload, conn=db_conn)
+    assert made["status"] == "open"
+    ended = mark_expired("u1", made["id"], conn=db_conn)       # what the open book offers for it
+    assert (ended["status"], ended["pnlDollar"]) == ("expired", -500.0)
+
+
+def test_the_days_an_option_has_left_are_counted_from_the_day_in_new_york(monkeypatch):
+    from api.services.journal_two import options
+
+    class Evening(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 19, 1, 30, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(options, "datetime", Evening)
+    assert options.compute_days_to_expiration([{"expiration": "2026-12-18"}]) == 0
 
 
 # ─── CRUD ────────────────────────────────────────────────────────────────────
@@ -352,6 +390,7 @@ def test_mark_expired_zero_legs(db_conn):
         ],
     }, conn=db_conn)
     # net_entry = -180 (credit)
+    _ran_out(db_conn, s["id"])
     expired = mark_expired("u1", s["id"], conn=db_conn)
     assert expired["status"] == "expired"
     # All legs expire worthless → net_exit = 0; pnl = 0 - (-180) - 0 - 0 = 180
@@ -374,11 +413,12 @@ def test_mark_expired_batch(db_conn):
         "entry_date": _today_iso(),
         "legs": [{"side": "buy", "contract_type": "call", "strike": 200, "expiration": _exp_iso(0), "qty": 1, "entry_price": 3}],
     }, conn=db_conn)
+    _ran_out(db_conn, a["id"], b["id"])
     result = mark_expired_batch("u1", [a["id"], b["id"]], conn=db_conn)
     assert result["marked"] == 2
 
 
-def test_delete_only_open(db_conn):
+def test_an_ended_one_can_be_deleted_unless_the_broker_would_bring_it_back(db_conn):
     from api.services.journal_two.options import (
         create_strategy, delete_strategy, close_strategy, OptionValidationError,
     )
@@ -394,9 +434,33 @@ def test_delete_only_open(db_conn):
         "exitPrices": {"0": 7},
         "exitDate": "2026-04-25",
     }, conn=db_conn)
-    # Now delete should fail
-    with pytest.raises(OptionValidationError):
+    legs = lambda: db_conn.execute("SELECT COUNT(*) FROM j2_option_legs WHERE strategy_id = ?", (s["id"],)).fetchone()[0]  # noqa: E731
+    db_conn.execute("UPDATE j2_option_strategies SET source = 'broker', account_id = 'acc'")
+    db_conn.execute("INSERT INTO j2_broker_accounts (id, user_id, snaptrade_account_id, j2_account_id, created_at, updated_at)"
+                    " VALUES ('ba', 'u1', 'S1', 'acc', 'x', 'x')")
+    with pytest.raises(OptionValidationError, match="came from your broker"):
         delete_strategy("u1", s["id"], conn=db_conn)
+    assert legs() == 1
+    db_conn.execute("UPDATE j2_broker_accounts SET status = 'disabled'")         # the link is gone: no sync brings it back
+    assert delete_strategy("u2", s["id"], conn=db_conn) is False                 # another member's
+    db_conn.commit()
+    db_conn.execute("PRAGMA foreign_keys = ON")                                   # as every connection of the site has it
+    assert delete_strategy("u1", s["id"], conn=db_conn) is True
+    assert legs() == 0
+
+
+def test_the_opening_day_of_what_the_broker_held_before_is_not_known(db_conn):
+    from api.services.journal_two.options import create_strategy, get_strategy
+    _add_user(db_conn, "u1", "u1@x.com")
+    s = create_strategy("u1", {
+        "underlying": "NVDA", "strategy_type": "long_call", "direction": "bullish", "entry_date": "2026-04-19",
+        "legs": [{"side": "buy", "contract_type": "call", "strike": 200, "expiration": _exp_iso(30), "qty": 1, "entry_price": 5}],
+    }, conn=db_conn)
+    assert s["entryEstimated"] is False
+    db_conn.execute("UPDATE j2_option_strategies SET external_id = 'bkopt:1'")
+    assert get_strategy("u1", s["id"], conn=db_conn)["entryEstimated"] is False
+    db_conn.execute("UPDATE j2_option_strategies SET external_id = 'bkoptpos:ba1:NVDA'")
+    assert get_strategy("u1", s["id"], conn=db_conn)["entryEstimated"] is True
 
 
 def test_update_metadata_only(db_conn):
@@ -503,6 +567,27 @@ def test_close_rejects_already_closed(db_conn):
         }, conn=db_conn)
 
 
+def test_an_option_is_not_closed_on_a_day_before_it_was_bought(db_conn):
+    """A slip of the year was taken, and the result stood in a month before the purchase. One that ran out is ended whatever the days say: a
+    broker that dates by settlement books a purchase of the last day after it. Nor is one refused whose first day nobody knows."""
+    from api.services.journal_two.options import create_strategy, close_strategy, get_strategy, OptionValidationError
+    _add_user(db_conn, "u1", "u1@x.com")
+    made = [create_strategy("u1", {
+        "underlying": "NVDA", "strategy_type": "long_call", "direction": "bullish", "entry_date": "2026-04-19",
+        "legs": [{"side": "buy", "contract_type": "call", "strike": 200, "expiration": _exp_iso(30), "qty": 1, "entry_price": 5}],
+    }, conn=db_conn)["id"] for _ in range(4)]
+    end = lambda sid, day, **more: close_strategy("u1", sid, {"exitPrices": {"0": 7}, "exitDate": day, **more}, conn=db_conn)
+    for day in ("2025-04-25", "2026-04-18", "2026-04-18T15:00:00-04:00"):
+        with pytest.raises(OptionValidationError, match="before entryDate"):
+            end(made[0], day)
+    assert get_strategy("u1", made[0], conn=db_conn)["status"] == "open"
+    assert end(made[0], "2026-04-19")["status"] == "closed"                             # on the day itself
+    assert end(made[1], "2026-04-18", status="expired")["status"] == "expired"
+    db_conn.execute("UPDATE j2_option_strategies SET external_id = 'bkoptpos:x' WHERE id = ?", (made[2],))
+    db_conn.commit()
+    assert end(made[2], "2026-04-01")["status"] == "closed"
+
+
 def test_close_rejects_negative_exit_price(db_conn):
     from api.services.journal_two.options import (
         create_strategy, close_strategy, OptionValidationError,
@@ -531,14 +616,16 @@ def test_mark_expired_sets_closed_at_to_leg_expiration(db_conn):
         "legs": [{"side": "buy", "contract_type": "call", "strike": 420,
                   "expiration": exp, "qty": 1, "entry_price": 3}],
     }, conn=db_conn)
+    exp = _ran_out(db_conn, s["id"], days_ago=5)
     expired = mark_expired("u1", s["id"], conn=db_conn)
     # closed_at should bucket to the leg's expiration date (YYYY-MM-DD prefix)
     assert expired["closedAt"][:10] == exp
 
 
 def test_mark_expired_calendar_uses_later_leg(db_conn):
-    """Calendar/diagonal: closed_at = MAX leg expiration (the back-month)."""
-    from api.services.journal_two.options import create_strategy, mark_expired
+    """Calendar/diagonal: closed_at = MAX leg expiration (the back-month). Before that day it is not over: closed at zero with its near leg,
+    the far one was counted as lost, on a day that had not come (until 2026-12-30)."""
+    from api.services.journal_two.options import create_strategy, get_strategy, mark_expired, mark_expired_batch
     _add_user(db_conn, "u1", "u1@x.com")
     near = _exp_iso(0)      # today — front month
     far = _exp_iso(30)      # +30 days — back month
@@ -552,9 +639,16 @@ def test_mark_expired_calendar_uses_later_leg(db_conn):
              "expiration": far, "qty": 1, "entry_price": 5},
         ],
     }, conn=db_conn)
+    db_conn.execute("UPDATE j2_option_legs SET expiration = ? WHERE expiration = ?", (_exp_iso(-9), near))
+    db_conn.commit()
+    told = mark_expired_batch("u1", [s["id"]], conn=db_conn)
+    assert (told["marked"], [x["id"] for x in told["skipped"]]) == (0, [s["id"]]) and far in told["skipped"][0]["reason"]
+    assert get_strategy("u1", s["id"], conn=db_conn)["status"] == "open"
+    db_conn.execute("UPDATE j2_option_legs SET expiration = ? WHERE expiration = ?", (_exp_iso(-2), far))
+    db_conn.commit()
     expired = mark_expired("u1", s["id"], conn=db_conn)
-    # Back-month leg expires `far` — that's when the structure is fully dead
-    assert expired["closedAt"][:10] == far
+    # Back-month leg expires last — that's when the structure is fully dead
+    assert expired["closedAt"][:10] == _exp_iso(-2)
 
 
 def test_linked_playbook_id_empty_string_normalized_to_null(db_conn):

@@ -1,11 +1,11 @@
 // Test-only: the daily, weekly and monthly charts of one small market as the server answers them at any moment of a Friday (LAST_DAY),
 // the weekend and the Monday after it (the rails of pressSwitch `dayReturn`). Both days are a trade a minute, 09:30 to 16:00, so their
 // candle is another one at every read. The answers have production's shapes, read 2026-12-30: a stock's days are dates (a week its Friday, a month
-// its first day) and its open candle comes in `developing` too; an index's (SPX) are unix seconds (a week its Monday), with `developing`
+// its first day) and its open candle comes in `developing` too; an index's (INDEXES) are unix seconds (a week its Monday), with `developing`
 // on the daily alone. Never imported by product code.
 import { et, steady } from './quietMarket'
 
-export const LAST_DAY = '2026-11-20'
+export const LAST_DAY = '2026-11-20', INDEXES = new Set(['SPX', 'VIX', 'RUT'])
 const NEXT_DAY = '2026-11-23'
 const newest = (at) => (at >= et(NEXT_DAY, 9, 31) ? NEXT_DAY : LAST_DAY)
 const shift = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
@@ -18,11 +18,15 @@ const old = (base) => DAYS.map((t, k) => { const o = base + Math.sin(k / 11), c 
 const OLD = { AAA: old(10), QQ: old(110) }   // (AAA about 10, whose day never moves; every other name about 110)
 const olds = (sym) => (sym === 'AAA' ? OLD.AAA : OLD.QQ)
 
+/** An index's day is corrected twice after the close (production, 2026-12-30, SPX): half an hour after it, when the server takes its source's own row (7331.52, then
+ *  7334.10), and in one of the server's later reads (7331.44 from 19:03 on). */
+const corrected = (day, at) => (at >= et(day, 19, 4) ? -0.75 : at >= et(day, 16, 31) ? 1.25 : 0)
 /** The candle of `day` (the newest one) as of `at` (unix s), or null before its first trade ended. */
 export function dayAt(sym, at, day = newest(at)) {
   if (sym === 'AAA') return newest(at) < day ? null : { t: day, o: 10, h: 10.5, l: 9.5, c: 10.2, v: 1e6 }
   const p = TRADES[day].filter(([t]) => t + 60 <= at).map(([, x]) => x)
-  return p.length ? { t: day, o: p[0], h: Math.max(...p), l: Math.min(...p), c: p[p.length - 1], v: 1000 * p.length } : null
+  const c = p[p.length - 1] + (sym === 'SPX' ? corrected(day, at) : 0)
+  return p.length ? { t: day, o: p[0], h: Math.max(...p, c), l: Math.min(...p, c), c, v: 1000 * p.length } : null
 }
 const PERIOD = { D: (d) => d, W: (d) => shift(d, 5 - weekday(d)), M: (d) => `${d.slice(0, 7)}-01` }
 /** The rows of `sym`'s D / W / M chart as of `at`, oldest first (a stock's dates). */
@@ -41,7 +45,7 @@ export const candleAt = (sym, tf, at) => { const { o, h, l, c } = dailyRows(sym,
 
 /** /api/bars/<sym>?tf=D|W|M at `at` (unix s). */
 export function dailyAnswer(sym, tf, at) {
-  const rows = dailyRows(sym, tf, at), index = sym === 'SPX'
+  const rows = dailyRows(sym, tf, at), index = INDEXES.has(sym)
   const bars = index ? rows.map((b) => ({ ...b, t: Date.parse(`${tf === 'W' ? shift(b.t, -4) : b.t}T00:00:00Z`) / 1000 })) : rows
   const day = newest(at), open = at >= et(day, 9, 31) && (tf === 'D' ? at < et(day, 16) : tf === 'W' ? day === NEXT_DAY || at < et(day, 24) : true)
   const last = bars[bars.length - 1]

@@ -73,7 +73,7 @@ describe('TaxCenterSection', () => {
 
   it('says what is in it and what is not, and shows the server’s disclaimer word for word', () => {
     render(<TaxCenterSection />)
-    expect(screen.getByText('2 of 3 closed stock trades are in it. 1 trade has no entry or exit price. 4 closed option strategies are not in it.')).toBeInTheDocument()
+    expect(screen.getByText('2 of 3 closed share trades are in it. 1 trade has no entry or exit price. 4 closed option trades are not in it.')).toBeInTheDocument()
     expect(screen.getByText('Estimate for review — not tax advice.')).toBeInTheDocument()
   })
 
@@ -84,6 +84,8 @@ describe('TaxCenterSection', () => {
     const row = within(table).getByRole('rowheader', { name: /^NVDA/ }).closest('tr')
     // a purchase is not torn over two lines
     expect(row.textContent).toContain('Bought again: 100\u00a0shares\u00a0on\u00a0Mar\u00a025')
+    // how many is hidden in privacy mode, as in every table of trades
+    expect([...row.querySelectorAll('th [data-private]')].map((el) => el.textContent)).toEqual(['100\u00a0shares'])
     expect([...row.querySelectorAll('td')].map((td) => td.textContent)).toEqual(['-$1,000.00', 'Mar 10', '$1,000.00'])
   })
 
@@ -127,7 +129,8 @@ describe('TaxCenterSection', () => {
     answer.data = { ...NOTHING, coverage: { ...NOTHING.coverage, optionsExcluded: 9 } }
     render(<TaxCenterSection />)
     expect(screen.queryByText(/^No closed trades/)).toBeNull()
-    expect(screen.getByText(/9 closed option strategies are not in it\./)).toBeInTheDocument()
+    expect(screen.getByText(/^No closed share trades in \d{4}\. 9 closed option trades are not in it\.$/)).toBeInTheDocument()
+    expect(document.querySelector('dl')).toBeNull()      // no "$0.00 of gains" over nine trades that made something
   })
 
   it('while it loads and when it did not load there is no figure and no "none"', () => {

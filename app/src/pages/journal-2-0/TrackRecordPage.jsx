@@ -37,9 +37,9 @@ const COLUMNS = [
   { key: 'r', label: 'R', cell: (t) => (t.rMultiple == null ? '—' : rMultiple(t.rMultiple)) },
 ]
 
-/** "236 closed trades on 198 days. 180 of them came from a connected broker." */
+/** "236 closed share trades on 198 days. 180 of them came from a connected broker." The server leaves option trades out of this page. */
 function madeOf({ tradeCount: n = 0, tradingDays: days, brokerTradeCount: fromBroker = 0 }) {
-  const trades = `${plural(n, 'closed trade')}${days ? ` on ${plural(days, 'day')}` : ''}.`
+  const trades = `${plural(n, 'closed share trade')}${days ? ` on ${plural(days, 'day')}` : ''}.`
   if (!n || !fromBroker) return trades
   if (fromBroker >= n) return `${trades} ${n === 1 ? 'It' : 'All of them'} came from a connected broker.`
   return `${trades} ${fromBroker} of them came from a connected broker.`
@@ -70,8 +70,8 @@ function TrackRecord({ name, data }) {
             <Figure label="Win rate" value={share(s.winRate)} />
             <Figure label="Average win" value={s.avgWin == null ? '—' : moneySigned(s.avgWin)} sign={s.avgWin} money />
             <Figure label="Average loss" value={s.avgLoss == null ? '—' : moneySigned(-Math.abs(s.avgLoss))} sign={s.avgLoss == null ? null : -1} money />
-            <Figure label="Payoff" value={ratio(s.payoff)} />
-            <Figure label="Days with a gain" value={share(s.profitableDayPct)} />
+            <Figure label="Payoff ratio" value={ratio(s.payoff)} />
+            <Figure label="Profitable days" value={share(s.profitableDayPct)} />
             <Figure label="Max drawdown" value={share(s.maxDrawdownPct)} sign={s.maxDrawdownPct} />
             <Figure label="Return in a year" value={share(s.annualizedReturn, { signed: true })} sign={s.annualizedReturn} />
             <Figure label="Sharpe" value={ratio(s.sharpe)} />

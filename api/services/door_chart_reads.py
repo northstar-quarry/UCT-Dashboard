@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import bisect
 import math
+import re
 from datetime import date, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
@@ -43,6 +44,29 @@ class HeldNone(list):
     Before, this was `NotSupplied`, the check was skipped (`supply-missing`) and nothing was said, so an empty build shipped
     as drawing. A run over it is a real run: its silence is the build's (`door_self_verify.watched` does not count it as
     a read this check failed to hold)."""
+
+
+class MadeUp(list):
+    """⭐⭐ (2026-12-31, twelve plain asks on the local door: every build that read a list closed with "I couldn't test this one")
+    The one number of a list as it stands now (headlines, prints, trades ...), read off a MADE list (`made_up`): the run is
+    real, on the member's own bars, and the entries are not. `door_self_verify.watched` counts the read as not held, and
+    `door_selfcheck_samples` throws away every number of the run, so none is said as the member's."""
+
+
+def made_up(did: str, bars: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """What ``bar.headlines()`` and the rest read, for the check of a build: made entries around the newest of these bars'
+    day and price. ⛔ Never the real list: a source's words (a headline, a call) do not reach a model."""
+    from api.services import ast_data_supply as ads
+    from api.services import chart_lists, chart_pictures
+    from api.services import script_server_lane as ssl
+    group, _field = chart_pictures.READS[did]
+    days, close = ads.bar_days(bars[-1:]), bars[-1].get("c")
+    if not days:
+        raise NotSupplied("a bar's date cannot be read")
+    picture = chart_pictures.probe(group, date.fromisoformat(days[0]))
+    if _number(close) and close > 0:
+        picture = chart_lists.at_price(group, picture, float(close))
+    return {did: MadeUp([None] * (len(bars) - 1) + [1.0]), ssl.now_key(did): picture}
 
 
 def symbols_own_none(field: Any) -> bool:
@@ -164,10 +188,33 @@ def column(read: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], doc: Any,
     return out
 
 
+#: the every-report read, and the key its reports' own sessions are handed under below a day (``scriptColumns.js::REPORTS_KEY``)
+EVERY_REPORT_READ = "EV-FRD-D0"
+REPORTS_KEY = EVERY_REPORT_READ + "|reports"
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def report_sessions(doc: Any) -> Dict[str, List[str]]:
+    """⭐⭐ (2026-12-31) ``{known, on}``: the session each held report became known in and the report's own date, oldest first
+    (``scriptColumns.js::reportSessions``, the twin). ``bar.earnings()`` places a report by these on a chart below a day."""
+    field = ((doc.get("fields") if isinstance(doc, Mapping) else None) or {}).get("UCT_EARNINGS_DAYS_SINCE:D") or {}
+    points = field.get("points") if field.get("state") == "ok" else None
+    held = sorted((p for p in points or [] if isinstance(p, Mapping) and _DATE.fullmatch(str(p.get("knownFrom")))
+                   and _DATE.fullmatch(str(p.get("periodEnd")))), key=lambda p: p["knownFrom"])
+    return {"known": [p["knownFrom"] for p in held], "on": [p["periodEnd"] for p in held]}
+
+
 def supply(reads: Mapping[str, Mapping[str, Any]], bars: Sequence[Mapping[str, Any]], symbol: str) -> Dict[str, list]:
     """``{id: one value or None per bar}`` for ``reads`` (``{id: read_of(id)}``), or ``NotSupplied``."""
     if not bars:
         return {did: [] for did in reads}
     from api.services import ast_data_supply as ads
-    doc = ads.financial_document(symbol)
-    return {did: column(read, bars, doc, symbol) for did, read in reads.items()}
+    from api.services import chart_pictures
+    out: Dict[str, Any] = {}
+    for did in [d for d in reads if d in chart_pictures.READS]:
+        out.update(made_up(did, bars))
+    held = {did: read for did, read in reads.items() if did not in chart_pictures.READS}
+    if held:
+        doc = ads.financial_document(symbol)
+        out.update({did: column(read, bars, doc, symbol) for did, read in held.items()})
+    return out

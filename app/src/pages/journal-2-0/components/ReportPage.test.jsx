@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
 
+import { INKS } from '../board/widgetColours'
+
 vi.mock('../hooks/useJ2Accounts', () => ({ default: () => ({ accounts: [{ id: 'a1', name: 'Main' }] }) }))
 vi.mock('./WrappedDoor', () => ({ default: ({ accountId }) => <div>Year door for {String(accountId)}</div> }))
 import ReportPage from './ReportPage'
@@ -20,6 +22,7 @@ const TRADES = [
 ]
 const RESULTS = {
   tradeCount: 3,
+  strategyCount: 0,
   equity: { kpis: { peakPnl: 100, maxDrawdown: -50, maxDrawdownPct: -0.005 }, curve: [{ date: '2026-12-02', equity: 10100, drawdown: 0 }, { date: '2026-12-03', equity: 10050, drawdown: -50 }] },
   distribution: { longVsShort: { long: { totalPnl: 50 }, short: null } },
   risk: { decisiveCount: 2 },
@@ -30,22 +33,24 @@ const RESULTS = {
     hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tradeCount: hour === 10 ? 2 : hour === 20 ? 1 : 0, pnl: hour === 10 ? 100 : hour === 20 ? -50 : 0 })),
   },
   attribution: {
-    bySetup: [{ setup: 'VCP', tradeCount: 2, winRate: 0.5, avgR: 1, totalPnl: 50 }, { setup: 'Flag', tradeCount: 1, winRate: null, avgR: 0, totalPnl: 0 }],
-    bySymbol: [{ symbol: 'NVDA', tradeCount: 2, winRate: 0.5, avgPnl: 25, totalPnl: 50 }, { symbol: 'AMD', tradeCount: 1, winRate: null, avgPnl: 0, totalPnl: 0 }],
+    bySetup: [{ setup: 'VCP', tradeCount: 2, winRate: 0.5, winCount: 1, lossCount: 1, avgR: 1, totalPnl: 50 }, { setup: 'Flag', tradeCount: 1, winRate: null, winCount: 0, lossCount: 0, avgR: 0, totalPnl: 0 }],
+    bySymbol: [{ symbol: 'NVDA', tradeCount: 2, winRate: 0.5, winCount: 1, lossCount: 1, avgPnl: 25, totalPnl: 50 }, { symbol: 'AMD', tradeCount: 1, winRate: null, winCount: 0, lossCount: 0, avgPnl: 0, totalPnl: 0 }],
   },
 }
 
 let results
 let list
+let optionList
 const asked = []
 beforeEach(() => {
   results = RESULTS
   list = { trades: TRADES }
+  optionList = { strategies: [] }
   asked.length = 0
   document.title = 'UCT'
   globalThis.fetch = vi.fn(async (url) => {
     asked.push(String(url))
-    const body = String(url).startsWith('/api/j2/trades') ? list : results
+    const body = String(url).startsWith('/api/j2/trades') ? list : String(url).startsWith('/api/j2/options') ? optionList : results
     return body ? { ok: true, json: async () => body } : { ok: false, status: 503, json: async () => ({ detail: 'boom' }) }
   })
 })
@@ -59,7 +64,8 @@ const open = (query = 'from=2026-12-01&to=2026-12-28&period=month') => render(
 )
 const read = async (query) => { const v = open(query); await screen.findByRole('heading', { level: 1, name: 'Trading report' }); await waitFor(() => expect(screen.queryByText('Loading')).toBeNull()); return v }
 const part = (name) => screen.getByRole('heading', { level: 2, name: new RegExp(`^${name}`) }).closest('section')
-const lines = (name) => within(part(name)).getAllByRole('row').slice(1).map((r) => [...r.children].map((c) => c.textContent))
+/** A date and a side stay on one line: their spaces are the kind that never breaks. */
+const lines = (name) => within(part(name)).getAllByRole('row').slice(1).map((r) => [...r.children].map((c) => c.textContent.replace(/\u00a0/g, ' ')))
 
 describe('ReportPage: before there is a report', () => {
   it('while the results are read it says so, and there is no paper with zeros on it', () => {
@@ -87,22 +93,6 @@ describe('ReportPage: before there is a report', () => {
     expect(screen.queryByRole('table')).toBeNull()
   })
 
-  it('a member who trades options reads how many are not in it, and what they made', async () => {
-    const said = () => screen.queryByText(/not in this report/)
-    results = { ...RESULTS, options: { headline: { count: 0, totalPnl: 0 } } }
-    const { unmount } = await read()
-    expect(said()).toBeNull()
-    unmount()
-    results = { ...RESULTS, options: { headline: { count: 6, totalPnl: 1419.2 } } }
-    const second = await read()
-    expect(said().textContent).toBe('6 option trades in this period are not in this report: +$1,419.20 in all.')
-    expect(within(said()).getByText('+$1,419.20')).toHaveAttribute('data-private')
-    second.unmount()
-    results = { ...RESULTS, tradeCount: 0, options: { headline: { count: 1, totalPnl: -20 } } }
-    await read()
-    expect(said().textContent).toBe('1 option trade in this period is not in this report: -$20.00 in all.')
-    expect(screen.getByText('No share trades in this period.')).toBeInTheDocument()
-  })
 })
 
 describe('ReportPage: the paper', () => {
@@ -153,9 +143,37 @@ describe('ReportPage: the paper', () => {
   })
 
   it('a setup with enough trades is not called too few, and the others are, each in its row', async () => {
-    results = { ...RESULTS, attribution: { ...RESULTS.attribution, bySetup: [{ setup: 'VCP', tradeCount: 30, winRate: 0.6, avgR: 1, totalPnl: 50 }, RESULTS.attribution.bySetup[1]] } }
+    results = { ...RESULTS, attribution: { ...RESULTS.attribution, bySetup: [{ setup: 'VCP', tradeCount: 30, winRate: 0.6071, winCount: 17, lossCount: 11, avgR: 1, totalPnl: 50 }, RESULTS.attribution.bySetup[1]] } }
     await read()
-    expect(lines('By setup')).toEqual([['VCP', '30', '60%', '+1.00R', '+$50.00'], ['FlagToo few to judge', '1', '—', '0.00R', '$0']])
+    expect(lines('By setup')).toEqual([['VCP', '30', '61% (17 of 28)', '+1.00R', '+$50.00'], ['FlagToo few to judge', '1', '—', '0.00R', '$0']])
+  })
+
+  // The count came from the list of trades under it, so a report whose list did not load had "50%" of two trades.
+  it('the win rate of a setup has the count of the results themselves, whether the list of trades came or not', async () => {
+    list = null
+    await read()
+    expect(lines('By setup')[0][2]).toBe('1 of 2')
+    expect(lines('By symbol')[0]).toEqual(['NVDA', '2', '1 of 2', '+$25.00', '+$50.00'])
+  })
+
+  it('says under the setups how many trades have none, and nothing where every trade has one', async () => {
+    const { unmount } = await read()
+    expect(part('By setup').textContent).not.toMatch(/no setup/)
+    unmount()
+    results = { ...RESULTS, tradeCount: 12 }
+    await read()
+    expect(within(part('By setup')).getByText('9 closed trades have no setup and are not here.')).toBeInTheDocument()
+    expect(within(part('By setup')).queryByRole('link')).toBeNull()      // it is paper
+  })
+
+  it('a total after fees and what an average trade made have the names they have everywhere; one trade has its result', async () => {
+    await read()
+    const names = (name) => within(part(name)).getAllByRole('columnheader').map((h) => h.textContent)
+    expect(['By weekday', 'By hour', 'By setup'].map((n) => names(n).at(-1))).toEqual(['Net P&L', 'Net P&L', 'Net P&L'])
+    expect(names('By symbol')).toEqual(['Symbol', 'Trades', 'Win rate', 'Expectancy', 'Net P&L'])
+    expect(within(part('By symbol')).getByRole('columnheader', { name: 'Expectancy' })).toHaveAttribute('title', 'What an average trade makes, after fees')
+    expect(names('Day by day')).toEqual(['Day', 'Net P&L', 'Balance', 'Drawdown'])
+    expect(names('Every trade')).toContain('P&L')
   })
 
   it('lists each trade under the New York day it was closed on, oldest first, after fees, and only those of the period', async () => {
@@ -164,6 +182,53 @@ describe('ReportPage: the paper', () => {
       ['Dec 2, 2026', 'NVDA', '+$100.00', 'Win'], ['Dec 2, 2026', 'AMD', '$0', 'Breakeven'], ['Dec 2, 2026', 'GME', '+$100.00', 'Win'], ['Dec 3, 2026', 'NVDA', '-$50.00', 'Loss'],
     ])
     expect(part('Every trade').textContent).toContain('1 trade in this list is not counted in the results above.')
+  })
+
+  it('trades of one day stand in the order they were closed in, however the broker writes the time', async () => {
+    list = { trades: [trade('b', { symbol: 'LATE', exitDate: '2026-12-02T10:30:00-05:00' }), trade('a', { symbol: 'EARLY' })] }      // 15:30 and 15:00 in Greenwich
+    await read()
+    expect(lines('Every trade').map((r) => r[1])).toEqual(['EARLY', 'LATE'])
+  })
+
+  // The sums hold both kinds (2026-12-30), so the lists under them do too.
+  it('option trades stand in the list and in the groups under their stock, by the New York day they ended on', async () => {
+    const option = (id, closedAt, over = {}) => ({
+      id, tradeRef: `id:${id}`, underlying: 'NVDA', status: 'closed', strategyType: 'long_call', result: 'Win', entryDate: '2026-11-30', closedAt, netEntry: 500, netExit: 700,
+      pnlDollar: 200, fees: 0, pnlPercent: 0.4, rMultiple: 0.4, setup: 'VCP', legs: [{ legIndex: 0, side: 'buy', contractType: 'call', expiration: '2026-12-18', strike: 200, qty: 2, entryPrice: 2.5, exitPrice: 3.5 }], ...over,
+    })
+    optionList = { strategies: [
+      option('t1', '2026-12-03T00:30:00Z'),                                                  // the evening of December 2, and the number of a share trade
+      option('o2', '2026-12-04', { status: 'expired', pnlDollar: -500, result: 'Loss' }),     // only its day is known
+      option('open', null, { status: 'open', result: null }), option('old', '2026-11-20T15:00:00Z'),
+    ] }
+    await read()
+    const rows = lines('Every trade')
+    expect(rows.map((r) => [r[0], r[1].replace(/^(NVDA).*/, '$1'), r[8]])).toEqual([
+      ['Dec 2, 2026', 'NVDA', '+$100.00'], ['Dec 2, 2026', 'AMD', '$0'], ['Dec 2, 2026', 'GME', '+$100.00'], ['Dec 2, 2026', 'NVDA', '+$200.00'],
+      ['Dec 3, 2026', 'NVDA', '-$50.00'], ['Dec 4, 2026', 'NVDA', '-$500.00'],
+    ])
+    expect(rows[3][1]).toMatch(/\$200C/)
+    expect(within(part('Every trade')).getByRole('columnheader', { name: 'Quantity' })).toBeInTheDocument()
+    expect(asked).toContain('/api/j2/options?')
+  })
+
+  it('says how many trades have no hour, when some have none', async () => {
+    const { unmount } = await read()
+    expect(part('By hour').textContent).not.toMatch(/no time of exit/)
+    unmount()
+    results = { ...RESULTS, tradeCount: 5 }
+    await read()
+    expect(part('By hour').textContent).toContain('2 trades have no time of exit and are not in the hours.')
+  })
+
+  it('option trades that did not load: the share trades stand, and it is said, with Try again', async () => {
+    optionList = null
+    await read()
+    expect(lines('Every trade')).toHaveLength(4)
+    expect(within(part('Every trade')).getByText("Couldn't load the list of trades.")).toBeInTheDocument()
+    optionList = { strategies: [] }
+    fireEvent.click(within(part('Every trade')).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(within(part('Every trade')).queryByText("Couldn't load the list of trades.")).toBeNull())
   })
 
   it('a list of trades that did not load is said on the paper, with Try again', async () => {
@@ -178,6 +243,11 @@ describe('ReportPage: the paper', () => {
   it('holds only the parts that were asked for', async () => {
     await read('period=all&sections=summary,dow')
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Summary', 'By weekday'])
+    expect(screen.getByRole('banner').textContent).toBe('Trading reportAll accountsAll time')
+  })
+
+  it('says what time it is about, also when its address does not', async () => {
+    await read('sections=summary')
     expect(screen.getByRole('banner').textContent).toBe('Trading reportAll accountsAll time')
   })
 
@@ -200,6 +270,21 @@ describe('ReportPage: the paper', () => {
     await read()
     const open = [...document.querySelectorAll('td, dd')].filter((el) => /[-+]\$/.test(el.textContent) && !el.closest('[data-private]') && !el.querySelector('[data-private]')).map((el) => el.textContent)
     expect(open).toEqual([])
+    // Between its two prices the number of shares gives the amount away.
+    const shares = [...within(part('Every trade')).getByRole('table').querySelectorAll('td[data-label="Shares"]')]
+    expect(shares.map((td) => td.querySelector('[data-private]')?.textContent)).toEqual(['100', '100', '100', '100'])
+  })
+})
+
+describe('ReportPage: the member\'s own up and down colours', () => {
+  const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/ReportPage.module.css'), 'utf8').replace(/\/\*[^]*?\*\//g, '')
+  const screenOnly = css.slice(css.indexOf('@media screen {'), css.indexOf("[data-testid='wrapped-years']"))
+
+  // Until 2026-12-31 the paper was green and red for everybody: for who reads by red for up, a gain in the colour of a loss.
+  it.each(['blue-orange', 'red-green'])('%s: the paper has that pair, in the inks for a light ground, on the screen alone', (pair) => {
+    const [up, down] = INKS.light.pairs[pair]
+    expect(screenOnly).toContain(`:global(:root[data-updown='${pair}']) .wrap { --set-up: ${up}; --set-down: ${down}; }`)
+    expect(css.split(`data-updown='${pair}'`)).toHaveLength(2)      // nowhere else, so the print rule still makes both black
   })
 })
 

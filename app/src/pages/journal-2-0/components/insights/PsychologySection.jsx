@@ -3,7 +3,8 @@
  * /api/j2/analytics): how it felt, what went wrong and what that cost, and the same symbol bought back right after a loss.
  * Under them the member's rules and what each changed, and the days' check-ins.
  *
- *   - Feelings and mistakes need tags. Without any, one line says so, with the button that starts tagging.
+ *   - Feelings and mistakes need tags. Without any, one line says so, with the button that starts tagging. Only a share trade
+ *     can carry one: a member with option trades alone reads that, and has nothing to press.
  *   - A quick re-entry needs the time of the trades. Where most carry only a date, it says that and never "none".
  *   - A re-entry marked as not revenge is remembered on this computer (`uct.j2.revengeDismissed`) and can be brought back.
  */
@@ -14,7 +15,7 @@ import { journalStylesEnabled } from '../../lib/journalStylesFlag'
 import { lazyLeaf } from '../../lib/lazyChunk'
 import tagWords from '../../lib/tagWords'
 import { tier3Enabled } from '../../lib/tier3Flag'
-import { plural, rateText } from '../analytics/partWords'
+import { EXPECTANCY, plural, rateOf } from '../analytics/partWords'
 import { Figure, Figures, Nothing, Part, StatTable } from '../analytics/parts'
 import p from '../analytics/parts.module.css'
 import RapidTagFlow from '../psychology/RapidTagFlow'
@@ -51,6 +52,7 @@ export default function PsychologySection({ analytics, accountId }) {
   const psy = analytics?.psychology || {}
   const tagged = (psy.taggedTradeCount || 0) > 0
   const mistakes = psy.costOfMistakes?.byMistake || []
+  const onlyOptions = analytics?.shareTradeCount === 0 && analytics?.strategyCount > 0
   const tagButton = <button type="button" className={p.btn} data-main={!tagged || undefined} onClick={() => setTagging(true)}>{tagged ? 'Tag trades' : 'Tag my last 20 trades'}</button>
   const done = () => {
     mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/analytics'))
@@ -67,7 +69,9 @@ export default function PsychologySection({ analytics, accountId }) {
         )
         : (
           <Part title="Feelings and mistakes">
-            <Nothing action={tagButton}>Say how a trade felt and what went wrong with it, and this shows what each of them costs you. It takes about two minutes.</Nothing>
+            {onlyOptions
+              ? <Nothing>Feelings and mistakes are kept with share trades, and {analytics.strategyCount === 1 ? 'this is an option trade' : 'all of these are option trades'}.</Nothing>
+              : <Nothing action={tagButton}>Say how a trade felt and what went wrong with it, and this shows what each of them costs you. It takes about two minutes.</Nothing>}
           </Part>
         )}
       <Reentries revenge={psy.revenge} />
@@ -83,16 +87,16 @@ const byResult = (a, b) => (b.avgPnl ?? -Infinity) - (a.avgPnl ?? -Infinity)
 
 function Feelings({ rows, right }) {
   return (
-    <Part title="How trades felt" help="Your average result, after fees, for each feeling you tagged. A trade with two feelings counts for both." right={right}>
+    <Part title="How trades felt" help="Expectancy is what an average trade made, after fees, here for each feeling you tagged. A trade with two feelings counts for both." right={right}>
       {rows.length
         ? (
           <StatTable
             label="Results by feeling" rows={[...rows].sort(byResult)} keyOf={(r) => r.emotion} countOf={(r) => r.tradeCount || 0}
             columns={[
               { key: 'name', label: 'Feeling', cell: (r) => tagWords(r.emotion) },
-              { key: 'avg', label: 'Average result', main: true, money: true, bar: (r) => r.avgPnl, sign: (r) => r.avgPnl, cell: (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)) }, // privacy: a money column (StatTable)
+              { key: 'avg', label: 'Expectancy', title: EXPECTANCY, main: true, said: true, money: true, bar: (r) => r.avgPnl, sign: (r) => r.avgPnl, cell: (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)) }, // privacy: a money column (StatTable)
               { key: 'n', label: 'Trades', cell: (r) => r.tradeCount || 0 },
-              { key: 'rate', label: 'Win rate', cell: (r) => rateText(r.winRate, r.tradeCount) },
+              { key: 'rate', label: 'Win rate', cell: rateOf },
             ]}
           />
         )
@@ -113,7 +117,7 @@ function Mistakes({ total, rows, accountId }) {
                 label="Results by mistake" rows={rows} keyOf={(r) => r.mistake}
                 columns={[
                   { key: 'name', label: 'Mistake', cell: (r) => tagWords(r.mistake) },
-                  { key: 'sum', label: 'Result', main: true, money: true, bar: (r) => r.total, sign: (r) => r.total, cell: (r) => fmtSignedDollar(r.total || 0) }, // privacy: a money column (StatTable)
+                  { key: 'sum', label: 'Net P&L', main: true, money: true, bar: (r) => r.total, sign: (r) => r.total, cell: (r) => fmtSignedDollar(r.total || 0) }, // privacy: a money column (StatTable)
                   { key: 'n', label: 'Trades', cell: (r) => r.count },
                   { key: 'rule', label: 'Rule', blank: true, cell: (r) => <MakeRuleButton mistake={r.mistake} count={r.count} total={r.total || 0} accountId={accountId} /> },
                 ]}

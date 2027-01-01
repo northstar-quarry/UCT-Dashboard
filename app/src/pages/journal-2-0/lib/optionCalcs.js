@@ -13,6 +13,7 @@
  */
 
 import { holdDays } from '../../../lib/journal-2-0/calculations'
+import { symbolKey } from '../../../lib/journal-2-0/scope'
 import { todayET } from './tradingDay'
 
 export function sideSign(side) {
@@ -94,22 +95,24 @@ export function computeMaxRisk(strategyType, legs, netEntry) {
 }
 
 /**
- * Days until the first leg expires, counted in New York days: 0 on its last day, when it still
- * trades. null if any leg's expiration is malformed. (It was counted in hours from midnight UTC, so
- * from 7 AM New York an option was "expired" on the day it could still be sold.)
+ * Days until the next leg expires, counted in New York days: 0 on its last day, when it still
+ * trades, and negative once the last leg is over too. null if any leg's expiration is malformed.
+ * (It was counted in hours from midnight UTC, so from 7 AM New York an option was "expired" on the
+ * day it could still be sold. And a calendar was "expired" with its near leg: the Journal offered to
+ * close it at zero while the far one was worth something. Until 2026-12-30.)
  */
 export function computeDaysToExpiration(legs, asOf = new Date()) {
   if (!Array.isArray(legs) || legs.length === 0) return null
   const today = Date.parse(todayET(asOf))
-  let min = Infinity
+  const all = []
   for (const leg of legs) {
     if (!leg.expiration || typeof leg.expiration !== 'string') return null
     const exp = new Date(`${leg.expiration}T00:00:00Z`)
     if (Number.isNaN(exp.getTime())) return null
-    const days = Math.round((exp.getTime() - today) / 86_400_000)
-    if (days < min) min = days
+    all.push(Math.round((exp.getTime() - today) / 86_400_000))
   }
-  return min === Infinity ? null : min
+  const ahead = all.filter((days) => days >= 0)
+  return ahead.length ? Math.min(...ahead) : Math.max(...all)
 }
 
 /**
@@ -175,6 +178,10 @@ function formatExpShort(exp) {
   })
 }
 
+/** An option's name with its day in one piece, for a row or a column where it may need a second line: "Feb" stood at the end of one, and
+ *  "26" alone on the next (2026-12-30). To be drawn, not to be compared or searched. */
+export const dayInOnePiece = (name) => name?.replace(/ (?=\d{1,2}($| \$))/, '\u00a0')
+
 /**
  * Pretty strategy-type name for display: "vertical_credit_call" →
  * "Call credit spread"; "iron_condor" → "Iron condor"; etc.
@@ -237,8 +244,7 @@ export function strategyFace(s) {
  * `symbol` is what a page's filter starts with; a board's is `exact`.
  */
 export function optionFits(strategy, { symbol, exact = false, sides, setups, tags } = {}) {
-  const want = String(symbol || '').trim().toUpperCase()
-  const own = String(strategy.underlying || '').toUpperCase()
+  const want = symbolKey(symbol), own = symbolKey(strategy.underlying)
   if (want && !(exact ? own === want : own.startsWith(want))) return false
   if (sides?.length && !sides.includes(strategyFace(strategy).long ? 'Long' : 'Short')) return false
   if (setups?.length && !setups.includes(strategy.setup)) return false
@@ -260,7 +266,9 @@ export function optionClosedToRow(s) {
   const face = strategyFace(s)
   // As a share trade is counted. ⚰️ Rounded here, a trade logged with only its days (opened at midnight, closed at noon) was held one
   // day too many, and one opened and closed on the same day "1d".
-  const held = s.entryDate && s.closedAt ? holdDays(s.entryDate, s.closedAt) : null
+  const opened = s.entryEstimated ? null : s.entryDate      // only seen in the broker's list of holdings: nobody knows since when it was held
+  const held = opened && s.closedAt ? holdDays(opened, s.closedAt) : null
+  const fees = (s.fees || 0) + (s.exitFees || 0)
   return {
     id: s.id,
     accountId: s.accountId,
@@ -273,12 +281,15 @@ export function optionClosedToRow(s) {
     result: s.result,
     shares: face.contracts,
     entryPrice: face.entryPrice,              // premium per contract
-    entryDate: s.entryDate,
+    entryDate: opened,
+    entryEstimated: s.entryEstimated === true, // (hooks/useCanDelete.js)
+    firstSeen: s.entryDate,                   // its place among trades closed at the same moment (lib/tradeLog.js), known or not
     exitPrice: face.exitPrice,                // exit premium per contract
     exitDate: s.closedAt,
     pnlDollar: s.pnlDollar,
     pnlDollarNet: s.pnlDollar,                // options P&L is already net of fees
-    fees: (s.fees || 0) + (s.exitFees || 0),
+    pnlDollarGross: Number.isFinite(s.pnlDollar) ? s.pnlDollar + fees : null,   // the log's "Before fees", as in its file (trade_log.py)
+    fees,
     pnlPercent: s.pnlPercent,                 // fraction (same as share trades)
     rMultiple: s.rMultiple,
     holdDays: Number.isFinite(held) ? held : null,

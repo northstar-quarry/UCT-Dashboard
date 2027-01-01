@@ -22,6 +22,7 @@
 // this number exists so the client can decide to send the smaller form BEFORE
 // being refused. If the two ever drift, the failure is a refused save with the
 // server's own sentence — not a stored document that is wrong.
+import { packPath, unpackPath } from './paramMarks.js'
 import { buildGraph, expandGraph, GRAPH_VERSION } from './graph'
 import { bindObjectProgram, graphNodesReferenced } from './objectProgram'
 import { astHash } from './parse'
@@ -119,6 +120,18 @@ function tagFromManifest(trees, manifest, scanPlot) {
   return placed
 }
 
+const WORKED = 'uctworked'
+/** The worked-out places of a document as a roster `tagFromManifest` places: one entry per expression (and whole-ness). */
+function workedRoster(derived) {
+  const out = {}
+  for (const p of isPlainObject(derived) && Array.isArray(derived.places) ? derived.places : []) {
+    const id = `${WORKED}${p.e}${p.whole === true ? 'w' : ''}`
+    if (!out[id]) out[id] = { e: p.e, whole: p.whole === true, locators: [] }
+    out[id].locators.push({ treeIndex: p.treeIndex, astPath: unpackPath(p.at) })
+  }
+  return out
+}
+
 /**
  * A multi-tree definition, stored as a shared graph.
  *
@@ -169,6 +182,13 @@ export function toGraphDocument(definition) {
 
   const manifest = isPlainObject(compute.paramManifest) ? compute.paramManifest : {}
   const placed = tagFromManifest(copy, manifest, scan)
+  // ⭐⭐ ENGINE 163 — A LENGTH WORKED OUT FROM A SETTING IS A PLACE TOO (`paramDerived.js`), and it is placed as a parameter's is:
+  // one reference to the shared step instead of a path for each of its hundreds of copies.
+  const worked = workedRoster(compute.paramDerived)
+  const workedPlaced = tagFromManifest(copy, worked, scan)
+  if (Object.keys(worked).some((id) => !workedPlaced.has(id))) {
+    return { ok: false, reason: 'a length worked out from a setting names no place in its tree' }
+  }
 
   // ⭐⭐ C3B — THE OBJECT PROGRAM'S EXPRESSIONS BECOME EXTRA ROOTS OF THE SAME
   // GRAPH. This is the whole reason the object program stores `{v:'tree', i}`
@@ -199,6 +219,7 @@ export function toGraphDocument(definition) {
     step: e.step,
     options: e.options,
   }))
+  for (const id of Object.keys(worked)) params.push({ id })
 
   let graph
   try {
@@ -242,6 +263,13 @@ export function toGraphDocument(definition) {
     }
   }
 
+  const workedNodes = []
+  for (const id of Object.keys(worked)) {
+    const { e, whole } = worked[id]
+    for (const l of graph.parameters[id].locators) workedNodes.push({ node: l.node, e, ...(whole ? { whole: true } : {}) })
+    delete graph.parameters[id]
+  }
+
   // ⭐ BIND, THEN STRIP. The object roots have done their job the moment
   // `buildGraph` has told us which node each landed on.
   let boundObjects = null
@@ -268,6 +296,7 @@ export function toGraphDocument(definition) {
 
   const next = { ...definition, compute: { ...compute, graph } }
   if (boundObjects) next.objects = boundObjects
+  if (workedNodes.length) next.compute.paramDerived = { ...compute.paramDerived, places: workedNodes }
   delete next.compute.trees
   delete next.compute.ast
   delete next.compute.source
@@ -364,8 +393,18 @@ function asV1(definition) {
 export function hydrateGraphDocument(definition) {
   const compute = definition && definition.compute
   if (!isPlainObject(compute) || !isPlainObject(compute.graph)) return definition
+  const held = isPlainObject(compute.paramDerived) && Array.isArray(compute.paramDerived.places) ? compute.paramDerived.places : []
+  const worked = {}
+  for (const p of held) {
+    if (!isPlainObject(p) || !Number.isInteger(p.node)) continue
+    const id = `${WORKED}${p.e}${p.whole === true ? 'w' : ''}`
+    if (!worked[id]) worked[id] = { e: p.e, whole: p.whole === true, locators: [] }
+    worked[id].locators.push({ node: p.node, path: ['value'] })
+  }
   let trees
-  try { trees = expandGraph(compute.graph) } catch { return definition }
+  try {
+    trees = expandGraph({ ...compute.graph, parameters: { ...(isPlainObject(compute.graph.parameters) ? compute.graph.parameters : {}), ...worked } })
+  } catch { return definition }
   const scan = compute.scanPlot
   if (typeof scan !== 'string' || !(scan in trees)) return definition
 
@@ -404,6 +443,15 @@ export function hydrateGraphDocument(definition) {
     },
   }
   if (Object.keys(paramManifest).length) next.compute.paramManifest = paramManifest
+  if (Object.keys(worked).length) {
+    const places = []
+    for (const [id, { e, whole }] of Object.entries(worked)) {
+      for (const [key, tree] of Object.entries(trees)) {
+        collectTagPaths(tree, id, [], (path) => places.push({ treeIndex: key === scan ? null : key, at: packPath(path), e, ...(whole ? { whole: true } : {}) }))
+      }
+    }
+    next.compute.paramDerived = { ...compute.paramDerived, places }
+  }
   return next
 }
 

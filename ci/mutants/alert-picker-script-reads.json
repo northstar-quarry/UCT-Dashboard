@@ -24,8 +24,8 @@
       "id": "APG-3",
       "mutant": "the gate refuses where the build skips the reads",
       "file": "api/services/alert_user_series.py",
-      "from": "    if not _sd.is_script(definition) or ssl.read_refusal(definition) is not None:\n        return\n    symbols, timeframes = ssl.script_reads(definition)\n    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):",
-      "to": "    if not _sd.is_script(definition):\n        return\n    symbols, timeframes = ssl.script_reads(definition)\n    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):",
+      "from": "    if not _sd.is_script(definition) or ssl.read_refusal(definition) is not None:\n        return\n    _refuse_minutes_inside(def_id, definition)\n    symbols, timeframes = ssl.script_reads(definition)\n    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):",
+      "to": "    if not _sd.is_script(definition):\n        return\n    _refuse_minutes_inside(def_id, definition)\n    symbols, timeframes = ssl.script_reads(definition)\n    for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):",
       "rail": "tests/test_alert_picker_script_reads.py",
       "expectRed": "the_gate_is_silent_where_the_build_is"
     },
@@ -37,6 +37,24 @@
       "to": "        out[key] = _script_read_fn(def_id, key, sym, tf, field)",
       "rail": "tests/test_alert_picker_script_reads.py",
       "expectRed": "one_read_check_serves_both"
+    },
+    {
+      "id": "APG-5",
+      "mutant": "a pasted script is said to carry no alert though the server runs it",
+      "file": "app/src/components/chart/engine/evaluability.js",
+      "from": "if (compute.kind === 'script' || compute.kind === 'runtime') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)",
+      "to": "if (compute.kind === 'script') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/evaluability.levelLines.test.js",
+      "expectRed": "is the server's to run too"
+    },
+    {
+      "id": "APG-6",
+      "mutant": "the assistant asks the browser, not the server, what a script's marker is",
+      "file": "app/src/components/chart/engine/triggerPolicy.js",
+      "from": "type: fromTree || (installed && !served) ? installed.type : (served ?? null)",
+      "to": "type: installed ? installed.type : (served ?? null)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/agent/agentIndicatorAlertTruth.test.jsx",
+      "expectRed": "is a yes/no because the server says so"
     }
   ]
 }

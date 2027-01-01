@@ -49,7 +49,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 
 <!-- BEGIN GENERATED: python tools/account_deletion_manifest.py --write (derived from api/services/journal_two/account_purge.py) -- never hand-edit -->
 
-**174 tables in auth.db** (159 direct by `user_id`, 3 direct by another member key, 3 direct by a key derived from the member's id, 9 indirect).
+**181 tables in auth.db** (166 direct by `user_id`, 3 direct by another member key, 3 direct by a key derived from the member's id, 9 indirect).
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
@@ -131,6 +131,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `j2_trade_adherence` | `user_id` | Direct | `DELETE FROM j2_trade_adherence WHERE user_id = ?` |
 | `j2_trade_plan_links` | `user_id` | Direct | `DELETE FROM j2_trade_plan_links WHERE user_id = ?` |
 | `j2_trade_plan_misses` | `user_id` | Direct | `DELETE FROM j2_trade_plan_misses WHERE user_id = ?` |
+| `j2_trade_former_refs` | `user_id` | Direct | `DELETE FROM j2_trade_former_refs WHERE user_id = ?` |
 | `j2_broker_users` | `user_id` | Direct | `DELETE FROM j2_broker_users WHERE user_id = ?` |
 | `j2_broker_accounts` | `user_id` | Direct | `DELETE FROM j2_broker_accounts WHERE user_id = ?` |
 | `j2_broker_equity_snapshots` | `user_id` | Direct | `DELETE FROM j2_broker_equity_snapshots WHERE user_id = ?` |
@@ -142,6 +143,9 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `j2_broker_mirror_checks` | `user_id` | Direct | `DELETE FROM j2_broker_mirror_checks WHERE user_id = ?` |
 | `j2_broker_drift_series` | `user_id` | Direct | `DELETE FROM j2_broker_drift_series WHERE user_id = ?` |
 | `j2_broker_precise_times` | `user_id` | Direct | `DELETE FROM j2_broker_precise_times WHERE user_id = ?` |
+| `j2_broker_fill_records` | `user_id` | Direct | `DELETE FROM j2_broker_fill_records WHERE user_id = ?` |
+| `j2_broker_trades_aside` | `user_id` | Direct | `DELETE FROM j2_broker_trades_aside WHERE user_id = ?` |
+| `j2_broker_links_gone` | `user_id` | Direct | `DELETE FROM j2_broker_links_gone WHERE user_id = ?` |
 | `j2_broker_live_checks` | `user_id` | Direct | `DELETE FROM j2_broker_live_checks WHERE user_id = ?` |
 | `j2_note_templates` | `user_id` | Direct | `DELETE FROM j2_note_templates WHERE user_id = ?` |
 | `j2_note_kinds` | `user_id` | Direct | `DELETE FROM j2_note_kinds WHERE user_id = ?` |
@@ -194,6 +198,9 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `app_push_prefs` | `user_id` | Direct | `DELETE FROM app_push_prefs WHERE user_id = ?` |
 | `app_push_settings` | `user_id` | Direct | `DELETE FROM app_push_settings WHERE user_id = ?` |
 | `push_community_sends` | `user_id` | Direct | `DELETE FROM push_community_sends WHERE user_id = ?` |
+| `discord_share_links` | `user_id` | Direct | `DELETE FROM discord_share_links WHERE user_id = ?` |
+| `discord_share_states` | `user_id` | Direct | `DELETE FROM discord_share_states WHERE user_id = ?` |
+| `discord_share_log` | `user_id` | Direct | `DELETE FROM discord_share_log WHERE user_id = ?` |
 | `app_device_credentials` | `user_id` | Direct | `DELETE FROM app_device_credentials WHERE user_id = ?` |
 | `app_session_handoffs` | `user_id` | Direct | `DELETE FROM app_session_handoffs WHERE user_id = ?` |
 | `screener_saved_screens` | `user_id` | Direct | `DELETE FROM screener_saved_screens WHERE user_id = ?` |

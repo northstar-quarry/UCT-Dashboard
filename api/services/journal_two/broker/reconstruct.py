@@ -22,7 +22,9 @@ import sqlite3
 from typing import Any
 
 from api.services.auth_db import get_connection
+from api.services.journal_two import timeutil
 from api.services.journal_two import trades as trades_service
+from api.services.journal_two.broker import activities_store, fill_match, hand_over, untold
 from api.services.journal_two.broker import snaptrade_adapter as adapter
 from api.services.journal_two import fifo
 
@@ -106,6 +108,53 @@ def _history_truncated(
     return str(ftd)[:10] < earliest
 
 
+def _clocks(activities: list[dict], own: dict[str, list[str]], waited: dict[str, dict[str, str]], memo: dict[str, str]) -> dict[int, str]:
+    """When each record that has the day alone was filled, as far as we know, by its place in `activities`. A clock is one record's and no
+    other's. First come those with a fill of their own, then those that waited when the broker was linked again (by words and price: each
+    record's own, else the earliest left), and last the older ones, which name a record by its words alone: equal orders of a day go on having
+    one between them, for without it an order dated by its settlement stands a day after the sale of what it bought. The version before gave
+    them to records up to two days off. So a day counts only if it is one this broker gives: the day of the trade, or a later one if it dates
+    by settlement (what most of its records say), never an earlier one."""
+    alone = [i for i, act in enumerate(activities) if isinstance(act, dict) and "T00:00:00" in str(adapter.normalize_date(act) or "")]
+    ident = {i: str(activities[i].get("id") or "") for i in alone}
+    clocks = {i: min(own[ident[i]], key=timeutil.instant) for i in alone if ident[i] in own}
+
+    def same_moment(one: str, other: str) -> bool:
+        return abs(timeutil.instant(one) - timeutil.instant(other)) <= fill_match.SAME_MOMENT_SECONDS
+
+    def later(i: int, clock: str) -> int:
+        """By how many days the record is dated after that clock. The night session from 8 PM on is the next day's."""
+        apart = (fill_match.ordinal(adapter.normalize_date(activities[i])) or 0) - (fill_match.ordinal(timeutil.compute_trading_day_et(clock)) or 0)
+        return 0 if apart == 1 and (timeutil.compute_hour_et(clock) or 0) >= 20 else apart
+
+    if waited:
+        left = {i: waited.get(fill_match.clock_key(activities[i], priced=True), {}) for i in alone}
+        for i in [i for i in alone if left[i]]:
+            if ident[i] in left[i]:
+                clocks.setdefault(i, left[i].pop(ident[i]))
+            elif i in clocks:      # its fill was seen again after the broker was linked again
+                for name in [name for name, clock in left[i].items() if same_moment(clock, clocks[i])][:1]:
+                    del left[i][name]
+        for i in [i for i in alone if i not in clocks and left[i]]:
+            if left[i]:
+                clocks[i] = left[i].pop(min(left[i], key=lambda name: timeutil.instant(left[i][name])))
+    if memo:
+        known, asking = {}, {}
+        for i in alone:
+            words = fill_match.clock_key(activities[i])
+            if i in clocks:
+                known.setdefault(words, []).extend(own.get(ident[i]) or [clocks[i]])
+            elif words in memo:
+                asking.setdefault(words, []).append(i)
+        older = {i: memo[words] for words, of in asking.items() if not any(same_moment(memo[words], clock) for clock in known.get(words, ())) for i in of}
+        apart = {i: later(i, clock) for i, clock in older.items()}
+        dated = [later(i, clock) for i, clock in clocks.items()] + [*apart.values()]
+        by_trade, by_settlement = sum(d == 0 for d in dated), sum(d > 0 for d in dated)
+        clocks.update({i: clock for i, clock in older.items()
+                       if (apart[i] == 0 and by_trade >= by_settlement) or (apart[i] > 0 and by_trade <= by_settlement)})
+    return clocks
+
+
 def _enrich_precise_times(
     user_id: str,
     broker_account_id: str,
@@ -116,63 +165,70 @@ def _enrich_precise_times(
 
     Date-only brokers (the Schwab family) stamp every transaction at
     midnight UTC — but the Recent Orders rail SAW the true execution time in
-    its provisional row, and prune_provisional preserved it in
-    j2_broker_precise_times keyed by the real activity's match key. This
+    its provisional row, and prune_provisional wrote down which record took
+    that row's place, and when it was filled (j2_broker_fill_records). This
     swaps the timestamp back in (a COPY — the raw ledger is never mutated),
     so trades reconstruct with real entry/exit times, hour-of-day analytics
     stop being silently empty for these members, and the trading-day spine
-    gets a real clock instead of a fallback. No memo → unchanged."""
+    gets a real clock instead of a fallback. A record with no fill of its own
+    is looked up in j2_broker_precise_times (`_clocks`). No memo → unchanged."""
     owned = conn is None
     conn = conn or get_connection()
     try:
-        rows = conn.execute(
-            "SELECT match_key, precise_ts FROM j2_broker_precise_times "
-            "WHERE user_id = ? AND broker_account_id = ?",
-            (user_id, broker_account_id),
-        ).fetchall()
+        own: dict[str, list[str]] = {}
+        for r in conn.execute("SELECT record_id, filled_at FROM j2_broker_fill_records WHERE user_id = ? AND broker_account_id = ? "
+                              "AND filled_at NOT LIKE '%T00:00:00%'", (user_id, broker_account_id)):
+            own.setdefault(r["record_id"], []).append(r["filled_at"])
+        memo: dict[str, str] = {}
+        waited: dict[str, dict[str, str]] = {}      # {words and price: {the record as the link before this one called it: its clock}}
+        for r in conn.execute("SELECT match_key, precise_ts FROM j2_broker_precise_times WHERE user_id = ? AND broker_account_id = ?",
+                              (user_id, broker_account_id)):
+            words, priced, its = r["match_key"].partition("|@")
+            if priced:
+                price, _, record_id = its.partition("|")
+                waited.setdefault(f"{words}|@{price}", {})[record_id] = r["precise_ts"]
+            else:
+                memo[words] = r["precise_ts"]
     finally:
         if owned:
             conn.close()
-    if not rows:
+    if not own and not memo and not waited:
         return activities
-    memo = {r["match_key"]: r["precise_ts"] for r in rows}
-
-    def _contract_key(act: dict) -> str:
-        osym = act.get("option_symbol")
-        if not isinstance(osym, dict):
-            return ""
-        return "|".join([
-            str(osym.get("strike_price") or osym.get("strike") or ""),
-            str(osym.get("expiration_date") or osym.get("expiration") or "")[:10],
-            str(osym.get("option_type") or osym.get("type") or "")[:1].upper(),
-        ])
-
-    out = []
-    for act in activities:
-        if not isinstance(act, dict):
-            out.append(act)
-            continue
-        stamped = str(adapter.normalize_date(act) or "")
-        if "T00:00:00" not in stamped:
-            out.append(act)          # already has a real clock
-            continue
-        try:
-            units = round(abs(float(act.get("units") or 0)), 4)
-        except (TypeError, ValueError):
-            units = 0.0
-        key = "|".join([
-            (adapter.extract_symbol(act) or "").upper(),
-            str(act.get("type") or "").upper(),
-            str(units),
-            stamped[:10],
-            _contract_key(act),
-        ])
-        precise = memo.get(key)
-        if precise:
-            out.append({**act, "trade_date": precise})
-        else:
-            out.append(act)
+    out = list(activities)
+    for i, clock in _clocks(activities, own, waited, memo).items():
+        out[i] = {**activities[i], "trade_date": clock}
     return out
+
+
+def _fees_follow(user_id: str, j2_account_id: str, trades: list[dict], conn: sqlite3.Connection | None) -> set[str]:
+    """The external ids of the account's trades that are there already. Such a row stays as it is (a trade the member counts again, against
+    the import, goes on counting); only its fees follow the broker's record. The fills caught on the day name none, and at a broker that
+    sends the day alone the record gives the same trade, which kept "no fees" for good (until 2026-12-30). One that was moved to another
+    account is there as well, and stays as it is altogether."""
+    owned = conn is None
+    conn = conn or get_connection()
+    try:
+        there = {r["external_id"]: round(float(r["fees"] or 0), 2) for r in conn.execute(
+            "SELECT external_id, fees FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' AND external_id IS NOT NULL",
+            (user_id, j2_account_id))}
+        moved = {r["external_id"] for r in conn.execute("SELECT external_id FROM j2_trades WHERE user_id = ? AND source = 'moved'", (user_id,))}
+        booked = {t["externalId"]: round(float(t.get("fees") or 0), 2) for t in trades}
+        late = [(fees, user_id, ext) for ext, fees in booked.items() if fees and fees != there.get(ext, fees)]
+        for part in activities_store.in_portions(late):
+            conn.executemany("UPDATE j2_trades SET fees = ? WHERE user_id = ? AND external_id = ?", part)
+            conn.commit()
+        return set(there) | moved
+    finally:
+        if owned:
+            conn.close()
+
+
+def _held_now(fifo_out: dict, explained: set[str]) -> dict[str, float]:
+    """{stock: how many are held after all that the records tell, below 0 for sold short}, for those of which we know what was there before."""
+    held = dict(fifo_out["spare"])
+    for p in fifo_out["open_positions"]:
+        held[p["symbol"]] = held.get(p["symbol"], 0.0) + (p["shares"] if p["side"] == "Long" else -p["shares"])
+    return {s: round(held.get(s, 0.0), 4) for s in explained}
 
 
 def reconstruct_account(
@@ -183,18 +239,28 @@ def reconstruct_account(
     settings: dict[str, Any],
     conn: sqlite3.Connection | None = None,
     transfer_price_fn=None,
+    listed: tuple[dict[str, dict], str | None] | None = None,
 ) -> dict[str, Any]:
     """Reconstruct + persist equity/short round-trip trades from this
     account's activities. Returns a summary including the leftover open
-    positions and the option events (for later phases)."""
+    positions and the option events (for later phases).
+
+    `listed`: what the broker says is held, {stock: {units, below 0 for sold
+    short, average}}, and when it made that list: shares nobody told of show
+    there (broker/untold.py). The look for new fills asks for none and goes by
+    the lists before."""
     activities = _enrich_precise_times(user_id, broker_account_id, activities, conn)
     part = adapter.partition(activities)
+    purchases, dividends = adapter.share_income(activities, part["equity_fills"])
+    fills = part["equity_fills"] + purchases
     adjustments = part["share_adjustments"]
     if adjustments:
         _resolve_transfer_basis(adjustments, transfer_price_fn or _daily_close_near)
-    fifo_out = fifo.reconstruct_trades(
-        part["equity_fills"], allow_shorts=True, adjustments=adjustments
-    )
+    adjustments = adjustments + dividends
+    movements = adapter.share_movements(fills, adjustments)
+    cost = [(f.price, f.price + (f.fee or 0.0) / f.shares) if f.shares else () for f in fills] + [()] * len(adjustments)
+    came, explained = untold.read(user_id, broker_account_id, [(*m, *c) for m, c in zip(movements, cost)], listed, conn)
+    fifo_out = fifo.reconstruct_trades(fills, allow_shorts=True, adjustments=adjustments + came)
     trades = fifo_out["trades"]
     assign_external_ids(broker_account_id, trades)
 
@@ -204,37 +270,47 @@ def reconstruct_account(
     # imported and still shown in the trade list/export — only stat aggregates
     # skip it, and the user can un-flag it. external_id is unaffected (it hashes
     # only symbol/side/dates/shares/prices), so idempotency is preserved.
+    # Where the broker's list of holdings is explained there is nothing to
+    # suspect: what was held before the records is known, and was sold first
+    # (unless nobody can say yet whether it was there before them).
     truncated = _history_truncated(
         user_id, broker_account_id, part["equity_fills"], conn=conn
     )
     phantom_suspects = 0
+    clear = (explained or set()) - {a["symbol"] for a in came if a["certain"] is None}
     for t in trades:
-        flagged = bool(t.get("phantomShortSuspect")) and truncated
+        flagged = bool(t.get("phantomShortSuspect")) and truncated and t["symbol"] not in clear
         t["analyticsExcluded"] = flagged
         if flagged:
             phantom_suspects += 1
-
-    ins = trades_service.bulk_insert_trades(
-        user_id, trades, settings, conn=conn,
-        account_id=j2_account_id, source="broker",
-    )
-
-    # Single-leg option strategies (incl. expiration/assignment/exercise).
-    from api.services.journal_two.broker import option_reconstruct
-    opt_res = option_reconstruct.reconstruct_options(
-        user_id, broker_account_id, j2_account_id, part["option_events"], conn=conn
-    )
 
     # Corrections heal: because reconstruction runs over the FULL (already
     # ledger-healed) activity history every sync, the trade/strategy sets above
     # are the COMPLETE desired state. Prune any broker-sourced rows for this
     # account that are no longer desired — i.e. their source activity was
     # voided/amended at the broker. Manual rows (source != 'broker') are never
-    # touched. Unchanged rows keep their id (and any linked Compass reviews).
-    desired_trade_exts = {t["externalId"] for t in trades}
-    pruned_trades = _prune_broker_trades(user_id, j2_account_id, desired_trade_exts, conn=conn)
-    pruned_options = _prune_broker_option_strategies(
-        user_id, j2_account_id, opt_res.get("desiredExternalIds", set()), conn=conn
+    # touched. Unchanged rows keep their id (and any linked Compass reviews), and
+    # one that replaces another takes its place, with the member's work (hand_over):
+    # the new ones are stored there, so that both happen or neither does.
+    desired = {t["externalId"] for t in trades}
+    had = _fees_follow(user_id, j2_account_id, trades, conn)
+    new = {t["externalId"]: t for t in trades if t["externalId"] not in had}
+    since = hand_over.linked_at(broker_account_id, conn)
+    how = {"account_id": j2_account_id, "source": "broker"}
+    if new:      # read before the lock is taken
+        how["regime_for_day"] = trades_service._import_regime_lookup("broker")
+    ins = {"imported": 0, "skipped": len(trades) - len(new)}
+
+    def store(c, ids) -> None:
+        for k, n in trades_service.bulk_insert_trades(user_id, [new[ext] for ext in ids], settings, conn=c, **how).items():
+            ins[k] += n
+
+    pruned_trades = hand_over.shares(user_id, j2_account_id, desired, new, since, conn=conn, store=store)
+
+    # Single-leg option strategies (incl. expiration/assignment/exercise), the same way.
+    from api.services.journal_two.broker import option_reconstruct
+    opt_res = option_reconstruct.reconstruct_options(
+        user_id, broker_account_id, j2_account_id, part["option_events"], conn=conn, since=since
     )
 
     return {
@@ -242,8 +318,10 @@ def reconstruct_account(
         "skipped": ins["skipped"],
         "tradesReconstructed": len(trades),
         "prunedTrades": pruned_trades,
-        "prunedOptions": pruned_options,
+        "prunedOptions": opt_res["pruned"],
         "openPositions": fifo_out["open_positions"],
+        "heldNow": _held_now(fifo_out, explained or set()),
+        "movements": movements,
         "phantomShortSuspects": phantom_suspects,
         "historyTruncated": truncated,
         "optionEvents": part["option_events"],
@@ -255,115 +333,3 @@ def reconstruct_account(
         "fifoErrors": fifo_out["errors"],
         "skippedActivities": part["skipped"],
     }
-
-
-def _prune_broker_trades(user_id, j2_account_id, desired_exts, conn=None) -> int:
-    """Delete broker-sourced trades for the account whose external_id is no
-    longer in the desired set (voided/amended source activities)."""
-    owned = conn is None
-    conn = conn or get_connection()
-    try:
-        rows = conn.execute(
-            "SELECT id, external_id FROM j2_trades "
-            "WHERE user_id = ? AND account_id = ? AND source = 'broker' "
-            "AND external_id IS NOT NULL",
-            (user_id, j2_account_id),
-        ).fetchall()
-        stale = [r["id"] for r in rows if r["external_id"] not in desired_exts]
-        if stale:
-            _hand_over_then_delete(conn, user_id, j2_account_id, stale, desired_exts)
-        return len(stale)
-    finally:
-        if owned:
-            conn.close()
-
-
-#: what the MEMBER added to a trade (everything else on the row is the broker's fact)
-_MEMBER_TEXT = ("setup", "notes", "mistake_tags", "emotion_tags")
-
-
-def _hand_over_then_delete(conn, user_id, j2_account_id, stale_ids, desired_exts) -> int:
-    """Delete the trades that are no longer desired, but first hand each one's identity to the
-    trade that REPLACED it. Returns how many were handed over.
-
-    A fill first arrives from the recent-orders poll (provisional), the trade built from it gets
-    an id hashed from its dates and prices, and the member may tag it, write on it or have it
-    reviewed the same afternoon. When the broker's official record lands with a slightly
-    different time or price, the hash changes: until 2026-12-09 the tagged row was deleted and
-    an empty one took its place. Now the replacement (same account, symbol, side, shares and
-    New York day, itself untouched by the member, each used once) TAKES THE OLD ROW'S ID, so
-    everything keyed by the trade id (reviews, links, notes that cite it) still points at it,
-    and takes the member's setup, notes, tags, real stop and hand exclusion. The broker's own
-    facts (prices, times, result) are the new row's. No replacement: deleted as before (the
-    fill was voided at the broker)."""
-    marks = ",".join("?" for _ in stale_ids)
-    old_rows = conn.execute(f"SELECT * FROM j2_trades WHERE id IN ({marks})", list(stale_ids)).fetchall()
-    fresh = conn.execute(
-        "SELECT * FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' "
-        "AND external_id IS NOT NULL ORDER BY created_at DESC, id",
-        (user_id, j2_account_id)).fetchall()
-    stale_set = set(stale_ids)
-    free = [r for r in fresh if r["id"] not in stale_set and r["external_id"] in desired_exts
-            and not any((r[c] or "") not in ("", "[]") for c in _MEMBER_TEXT)]
-    handed = 0
-    conn.execute("BEGIN")
-    try:
-        for o in old_rows:
-            conn.execute("DELETE FROM j2_trades WHERE id = ?", (o["id"],))
-            heir = next((n for n in free
-                         if n["symbol"] == o["symbol"] and n["side"] == o["side"]
-                         and abs(float(n["shares"]) - float(o["shares"])) < 1e-9
-                         and n["trading_day_et"] == o["trading_day_et"]), None)
-            if heir is None:
-                continue
-            free.remove(heir)
-            # a broker import stores the entry price as a placeholder stop: only a stop the
-            # member really set travels, with the R it gives
-            real_stop = o["original_stop"] is not None and o["original_stop"] != o["entry_price"]
-            by_hand = bool(o["analytics_excluded"]) and (o["analytics_excluded_reason"] in (None, "manual"))
-            conn.execute(
-                "UPDATE j2_trades SET id = ?, created_at = ?, setup = ?, notes = ?, mistake_tags = ?, "
-                "emotion_tags = ?, original_stop = ?, r_multiple = ?, analytics_excluded = ?, "
-                "analytics_excluded_reason = ? WHERE id = ?",
-                (o["id"], o["created_at"], o["setup"], o["notes"], o["mistake_tags"], o["emotion_tags"],
-                 o["original_stop"] if real_stop else heir["original_stop"],
-                 o["r_multiple"] if real_stop else heir["r_multiple"],
-                 1 if by_hand else heir["analytics_excluded"],
-                 "manual" if by_hand else heir["analytics_excluded_reason"],
-                 heir["id"]))
-            handed += 1
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    return handed
-
-
-def _prune_broker_option_strategies(user_id, j2_account_id, desired_exts, conn=None) -> int:
-    """Delete broker-sourced option strategies (legs cascade) no longer desired."""
-    owned = conn is None
-    conn = conn or get_connection()
-    try:
-        rows = conn.execute(
-            "SELECT id, external_id FROM j2_option_strategies "
-            "WHERE user_id = ? AND account_id = ? AND source = 'broker' "
-            "AND external_id IS NOT NULL",
-            (user_id, j2_account_id),
-        ).fetchall()
-        # `desired_exts` covers only ACTIVITY-derived ids ('bkopt:…'). Carried-in
-        # holdings-sourced strategies ('bkoptpos:…') are owned by
-        # `reconcile_option_holdings` — pruning them here deleted + recreated
-        # every carried lot each sync (new id, entry re-stamped, user
-        # enrichments lost).
-        stale = [
-            r["id"] for r in rows
-            if r["external_id"] not in desired_exts
-            and not str(r["external_id"]).startswith("bkoptpos:")
-        ]
-        if stale:
-            conn.executemany("DELETE FROM j2_option_strategies WHERE id = ?", [(i,) for i in stale])
-            conn.commit()
-        return len(stale)
-    finally:
-        if owned:
-            conn.close()

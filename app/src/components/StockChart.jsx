@@ -149,13 +149,14 @@ import { attachSmoothNav, createRangeEase } from './chart/smoothNav'
 import EarningsMarkerPopover from './chart/EarningsMarkerPopover'
 import IpoFirstTradeTag from './chart/IpoFirstTradeTag'
 import { createEarningsBadgePrimitive } from './chart/earningsBadgePrimitive'
-import { badgeScale } from './chart/badgeScale'
+import { badgeScale, SPLIT_BADGE_COLOR, DIVIDEND_BADGE_COLOR } from './chart/badgeScale'
 import { ThinVolumeSeries } from './chart/thinVolumeSeries'
 import PatternOverlay from './chart/PatternOverlay'
 import ChartIqOverlay from './chart/chartIq/ChartIqOverlay'
 import ChartIqPanel from './chart/chartIq/ChartIqPanel'
 import { buildPlan as buildChartIqPlan, defaultLayers as chartIqDefaultLayers, CHART_IQ_TFS, levelsOnly as chartIqLevelsOnly } from './chart/chartIq/chartIqPlan'
 import { useChartIqAllowed } from './chart/chartIq/chartIqGate'
+import { askChartIqFrame, carriedView, leaveView } from './chart/chartIq/chartIqFrame'
 import { useChartIq } from '../hooks/useChartIq'
 import PatternSidePanel from './chart/PatternSidePanel'
 import ChartToolbar, { CHART_TOOLBAR_FOOTPRINT_PX, TOOLS as DESKTOP_TOOLS } from './chart/ChartToolbar'
@@ -2178,9 +2179,9 @@ import { resampleForSpec } from '../utils/resampleBars'
 import { momentOfBars } from './chart/chartMoment'
 import { VISIBLE_SETTLE_MS } from './chart/engine/visibleBars'
 import { useBarSnapshotBars, viewWindowOfDate } from './chart/useBarSnapshotBars'
-import { deepPending as storeDeepPending, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, askDays as storeAskDays, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
+import { deepPending as storeDeepPending, deepJoinedFor as storeDeepJoinedFor, historyComplete as storeHistoryComplete, holdsWholeSeries as storeHoldsWholeSeries, settledRows as storeSettledRows, askDays as storeAskDays, peekBars as storePeekBars, lakePending as storeLakePending, lakeUnavailable as storeLakeUnavailable, lakeForView as storeLakeForView, viewKeyFor as storeViewKeyFor } from '../data/barStore/prefetch'
 import { getBarStore } from '../data/barStore'
-import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS, rangeWindowHold, rangeWindowReady, RANGE_WINDOW_HOLD_MS } from './chart/rangeNav'
+import { rangePressPlan, stallStillOurs, wholeAsDrawn, wholeProof, landsUnproven, intradayDeepLoaded, rangeFrame, lockWidthOk, ORIGIN_OLDER_READS, rangeWindowHold, rangeWindowReady, RANGE_WINDOW_HOLD_MS } from './chart/rangeNav'
 // ⭐⭐ NEIGHBOR FRAMES (2026-11-20, `localStorage['uct.neighborframes']`): the per-bar arrays below are pure
 // functions (`chart/chartDerived.js`), and with the switch on they are filed under the array they came from,
 // so the rows a member is about to reach are derived in idle time and found on the switch.
@@ -9388,9 +9389,10 @@ function StockChartBody({
   const [showChartIq, setShowChartIq] = useWidgetChoice('chartIq', persistedShowChartIq)
   useStoredMoved(persistedShowChartIq, setShowChartIq)
   const handleToggleChartIq = useCallback((next) => {
+    askChartIqFrame(chartRef.current, candleSeriesRef.current, next && CHART_IQ_TFS.includes(resolvedTf) ? sym : null)   // its frame answers this press, never a stock opened
     setShowChartIq(next)
     handleUpdateChartSettings({ ...cs, showChartIq: next, preset: 'custom' })
-  }, [cs, handleUpdateChartSettings, setShowChartIq])
+  }, [cs, handleUpdateChartSettings, setShowChartIq, sym, resolvedTf])
   const chartIqOn = showChartIq && chartIqAllowed && !disablePatterns
   const chartIqActive = chartIqOn && CHART_IQ_TFS.includes(resolvedTf)   // daily, or weekly (the daily read's price levels)
   const { data: chartIqData, error: chartIqError, isLoading: chartIqLoading } = useChartIq(sym, resolvedTf, chartIqActive)
@@ -13356,24 +13358,24 @@ function StockChartBody({
 
     // ── Splits "S" + Dividends "D" badges (same bottom-row primitive as earnings) ──
     if (candleSeriesRef.current) {
-      if (!splitBadgeRef.current) splitBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'S', color: '#f59e0b' })
+      if (!splitBadgeRef.current) splitBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'S', color: SPLIT_BADGE_COLOR })
       if (!splitBadgeAttachedRef.current) {
         try {
           candleSeriesRef.current.attachPrimitive(splitBadgeRef.current.primitive)
           splitBadgeAttachedRef.current = true
         } catch { /* older series API — primitive optional */ }
       }
-      splitBadgeRef.current.setOptions({ enabled: splitEvents.length > 0, glyphColor: canvasSample.top })
+      splitBadgeRef.current.setOptions({ enabled: splitEvents.length > 0, glyphColor: canvasSample.top, color: cs.markers?.splitColor || SPLIT_BADGE_COLOR })
       splitBadgeRef.current.setPoints(splitEvents.map(s => ({ time: s.date, price: s.low })))
 
-      if (!divBadgeRef.current) divBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'D', color: '#3b82f6' })
+      if (!divBadgeRef.current) divBadgeRef.current = createEarningsBadgePrimitive({ glyph: 'D', color: DIVIDEND_BADGE_COLOR })
       if (!divBadgeAttachedRef.current) {
         try {
           candleSeriesRef.current.attachPrimitive(divBadgeRef.current.primitive)
           divBadgeAttachedRef.current = true
         } catch { /* older series API — primitive optional */ }
       }
-      divBadgeRef.current.setOptions({ enabled: dividendEvents.length > 0, glyphColor: canvasSample.top })
+      divBadgeRef.current.setOptions({ enabled: dividendEvents.length > 0, glyphColor: canvasSample.top, color: cs.markers?.dividendColor || DIVIDEND_BADGE_COLOR })
       divBadgeRef.current.setPoints(dividendEvents.map(d => ({ time: d.date, price: d.low })))
     }
 
@@ -13446,7 +13448,7 @@ function StockChartBody({
     // is still the view the member last saw; a chart recreate resets lastBarCountRef → no read.
     if (prevPaintBarsRef.current && lastBarCountRef.current > 0) {
       try {
-        const _r = chartRef.current?.timeScale().getVisibleLogicalRange()
+        const _r = carriedView(chartRef.current, chartRef.current?.timeScale().getVisibleLogicalRange())   // (a view Chart IQ set is not carried)
         if (_r && _r.to > _r.from) {
           // `_r` is a LOGICAL range → measure against the newest candle's LOGICAL index.
           const _ni = newestLogicalIndex(chartRef.current, candleSeriesRef.current, lastBarCountRef.current)
@@ -14893,6 +14895,7 @@ function StockChartBody({
             // average draws as it always did — and an added one draws the same.
             fitPriceToCandles: !!fitPriceToCandles,
             showMaLabels: !!cs.showMaLabels,
+            straightAverages: cs.straightAverages === true,
             lastBarOff: !!lastBarOffRef.current,
             ema9Color: ema9MatchCandle ? mbUpOpaque : null,
             targetOf: (inst) => resolveDisplayTarget(inst, _drawView),
@@ -15243,7 +15246,7 @@ function StockChartBody({
       // when the target scale OR the bar style changes. The ref stores a composite
       // key (was just the scale id) — only ever compared for equality.
       // (`blank`, 2026-12-27: a scale keeps its last numbers when its bars go, so a coin's empty pane read "4 0 -4")
-      const volSeriesKey = `${volScaleId}|${volBarStyle}|${_tvVolOverlay ? 'tv' : ''}|${blankVolume ? 'blank' : ''}`
+      const volSeriesKey = `${volScaleId}|${volBarStyle}|${_tvVolOverlay ? (cs.volume?.fullColor === true ? 'tvfull' : 'tv') : ''}|${blankVolume ? 'blank' : ''}`
       if (volumeSeriesRef.current && volumeSeparatePaneRef.current !== volSeriesKey) {
         try { chart.removeSeries(volumeSeriesRef.current) } catch {}
         volumeSeriesRef.current = null
@@ -15293,7 +15296,8 @@ function StockChartBody({
           : chart.addSeries(HistogramSeries, volOpts, _volCreateIndex)
         // Overlay bars are drawn at reduced opacity. ONE place for every writer — the full
         // setData here and every live writer's `update()` go through this series object.
-        if (_tvVolOverlay) dimVolumeSeries(vs)
+        // a template made from a picture carries the colors as drawn there, already faded or not
+        if (_tvVolOverlay && cs.volume?.fullColor !== true) dimVolumeSeries(vs)
         volumeSeriesRef.current = vs
         volumeSeparatePaneRef.current = volSeriesKey
         lastAppliedVolPctRef.current = null  // fresh pane → force the height (re)apply below
@@ -15310,7 +15314,7 @@ function StockChartBody({
         // "1.02M") re-measuring on every ~1s live volume update could exceed the
         // main pane's pinned width and re-flow the shared column each tick — the
         // whole plot shakes left-right once a second. Pin it to the same floor.
-        volumeSeriesRef.current.priceScale().applyOptions({ borderVisible: false, autoScale: true, minimumWidth: _axisMinWidth, scaleMargins: { top: 0.12, bottom: 0 } })
+        volumeSeriesRef.current.priceScale().applyOptions({ borderVisible: false, mode: 0, autoScale: true, minimumWidth: _axisMinWidth, scaleMargins: { top: 0.12, bottom: 0 } })
         try {
           // Stretch factors are relative. Address panes by their series' own
           // pane object (getPane) rather than raw index, so an index-comparison
@@ -15521,7 +15525,7 @@ function StockChartBody({
       const _ovCfg = resolvedOverlays?.[i] || {}
       const _ovStyleMap = { solid: 0, dotted: 1, dashed: 2 }
       const _ovLineStyle = _ovStyleMap[_ovCfg.lineStyle] ?? 0
-      const _ovLineType = (boldCandles || modelBookLook) ? LineType.Curved : LineType.Simple
+      const _ovLineType = (boldCandles || modelBookLook) && cs.straightAverages !== true ? LineType.Curved : LineType.Simple
       // 0.5 floors to a true 1px hairline on retina (lineWidth*dpr), thinner than
       // the standard 1; non-retina stays ~1px. Model Book (boldCandles) + the
       // intraday popup (modelBookLook) use it.
@@ -16486,6 +16490,7 @@ function StockChartBody({
       && replayStepSeenRef.current !== _shownNow && !entryDate && !exactDateRange)
     replayStepSeenRef.current = _shownNow
     if (zoomKeyRef.current !== zoomKey) {
+      oldRange = leaveView(chart, oldRange)   // a view Chart IQ set was the last stock's alone (chartIqFrame.js)
       const isFirstLoad = zoomKeyRef.current === null
       const tfChanged = lastTfRef.current !== null && lastTfRef.current !== resolvedTf
 
@@ -17265,6 +17270,18 @@ function StockChartBody({
   // pre-market pan/crosshair stutter. Here a price move is a single applyOptions on
   // an existing price line: no teardown, no axis rebuild, no bar-array work.
   // (a function: `_onLiveTick` applies a new ext price through it between renders, the effect on a render)
+  /** The close the intraday Extended-hours tag stands at: the newest candle drawn of THIS ticker when it is an extended-hours one of the session the
+   *  tag names, live or (between two slots, at night, on a closed day) closed. Null where there is none (a name whose newest candle is a regular-hours
+   *  one, or last evening's while the tag says "Pre"): then the tag stands at the quote's extended price. */
+  const _tagClose = () => {
+    const rows = __heavy.committed.filteredBars, last = rows?.length ? rows[rows.length - 1] : null
+    const px = _ovTailCloseRef.current   // 24-hour view at night: the overnight candle's close
+      ?? (devOnScreen.sym() === sym ? devOnScreen.dev()?.close : null)
+      ?? (last && typeof last.t === 'number' && !isRthBar(last.t) && etDateOf(last.t) >= _extSess.anchorDate ? last.c : null)
+    return Number.isFinite(px) && px > 0 ? px : null
+  }
+  const _tagCloseRef = useRef(null)
+  useLayoutEffect(() => { _tagCloseRef.current = _tagClose })   // (the committed render's, as `_applySessionTagsRef` below)
   const _applySessionTags = (activeSessionTags) => {
     const series = candleSeriesRef.current
     if (!chartReady || !series) return
@@ -17281,7 +17298,7 @@ function StockChartBody({
     sessionTagsInRef.current = activeSessionTags
     const tags = (cs.showPriceLabels === false || lastBarOffRef.current) ? [] : (activeSessionTags || [])
     const opts = (t) => ({
-      price: t.price,
+      price: (sessionTagsIntraday && showExtended && t._sessionTag === 'ext' ? _tagClose() : null) ?? t.price,
       color: t.color || cs.textColor,
       lineWidth: t.lineWidth || 1,
       lineStyle: t.lineStyle ?? 2,
@@ -17309,13 +17326,10 @@ function StockChartBody({
     if (sessionTagRefs.current.length === tags.length) {
       tags.forEach((t, i) => {
         const o = opts(t)
-        // The INTRADAY Pre/Post chip's live price is owned by the rAF sync effect
-        // below ONLY in Extended-hours mode, where it's glued to the developing ext
-        // candle; skip price here so the two feeds don't fight + flicker. In REGULAR
-        // -hours mode there is no ext candle — the developing bar is the frozen RTH
-        // close — so the rAF is inert and the chip MUST track the seeded ext price
-        // here (else it would sit at yesterday's RTH close, not the pre/post price).
-        if (sessionTagsIntraday && t._sessionTag === 'ext' && showExtended) delete o.price
+        // ⛔ (2027-01-01) AN INTRADAY EXTENDED-HOURS TAG STANDS AT ITS CANDLE HERE TOO (`_tagClose`, the follower's own answer below, so
+        // the two never fight). Left out here, the line kept the PREVIOUS ticker's price for the first frame of a press, and for good
+        // where no live candle came; placed at the quote instead, it left the candle whenever the slot of the live one ended. In
+        // REGULAR-hours mode there is no extended candle and the follower is off: the tag tracks the quote's extended price.
         try { sessionTagRefs.current[i].applyOptions(o) } catch { /* series gone */ }
       })
       return
@@ -17325,8 +17339,9 @@ function StockChartBody({
     }
     sessionTagRefs.current = tags.map((t) => series.createPriceLine(opts(t)))
   }
+  // (`filteredBars`: a chart behind the shown one gets its ticker first and the candles later, and its follower sleeps)
   useEffect(() => { _applySessionTags(activeSessionTags) },
-    [chartReady, activeSessionTags, cs.textColor, sessionTagsIntraday, showExtended, cs.showPriceLabels, lastBarOff, extTagInline])  // eslint-disable-line react-hooks/exhaustive-deps
+    [chartReady, sym, filteredBars, activeSessionTags, cs.textColor, sessionTagsIntraday, showExtended, cs.showPriceLabels, lastBarOff, extTagInline])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ⭐ A PUBLISH BETWEEN RENDERS (2026-11-20, `useQuietRealtimePrices`): what it changes that this chart shows without a render.
   // The newest render's function, so it reads that render's settings; the quote is read fresh.
@@ -17364,16 +17379,13 @@ function StockChartBody({
   // price, so this loop must stay off.
   useEffect(() => {
     if (!sessionTagsIntraday || !showExtended) return
-    let lastPx = null
     // Adaptive, not every frame forever (see createAdaptiveFrameLoop): the candle's own
     // data-change event wakes it, so the chip still moves on the frame the candle does.
     const tick = () => {
       const line = sessionTagRefs.current?.[0]
-      const px = _ovTailCloseRef.current ?? devOnScreen.dev()?.close   // 24-hour view at night: the overnight candle's close
-      if (line && Number.isFinite(px) && px > 0 && px !== lastPx) {
-        lastPx = px
-        try { line.applyOptions({ price: px }) } catch { /* series gone */ }
-      }
+      const px = _tagCloseRef.current()
+      // (against the line's own price: the applier above may have placed it since)
+      try { if (line && px != null && px !== line.options().price) line.applyOptions({ price: px }) } catch { /* series gone */ }
       return String(px)
     }
     const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current) })
@@ -19018,10 +19030,8 @@ function StockChartBody({
     const id = {}
     let raf = 0
     let iv = 0
-    const measure = () => {
-      raf = 0
-      try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ }
-    }
+    const say = () => { try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ } }
+    const measure = () => { raf = 0; say() }
     const soon = () => { if (!raf) raf = requestAnimationFrame(measure) }
     // (a frame asked for BEFORE the column was set reads the old width: asked again, behind the library's own)
     const watch = () => {
@@ -19035,7 +19045,9 @@ function StockChartBody({
       axisShareWRef.current = w
       try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
       try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
-      if (again) watch()
+      // ('now': nobody sees the grid and no frame comes, so the library is made to draw, and measure, here)
+      if (again === 'now') { try { chart.takeScreenshot() } catch { /* nothing drawn yet */ } say() }
+      else if (again) watch()
     }
     applyW(axisShare.get())
     const off = axisShare.subscribe(applyW)
@@ -19238,11 +19250,12 @@ function StockChartBody({
 
   // ── Go to date (Alt+G): a tiny date box that scrolls the chart to a session ──
   const [dateJumpOpen, setDateJumpOpen] = useState(false)
-  const jumpToDate = useCallback((dateStr) => {
+  /** `at`: a session's 'YYYY-MM-DD', or an intraday bar's own time in seconds (the Create Indicator window's "Show it"). */
+  const jumpToDate = useCallback((at) => {
     const chart = chartRef.current
     const arr = canvasBarsRef.current || []
-    if (!chart || !arr.length || !dateStr) return
-    const target = new Date(dateStr + 'T12:00:00').getTime() / 1000
+    if (!chart || !arr.length || !at) return
+    const target = typeof at === 'number' ? at : new Date(at + 'T12:00:00').getTime() / 1000
     let bestIdx = 0, bestDiff = Infinity
     for (let i = 0; i < arr.length; i++) {
       const t = arr[i].t
@@ -22381,8 +22394,10 @@ function StockChartBody({
     try {
       let dev = false
       try { dev = getBarStore().persist?.deviceWhole?.(storeViewKeyFor(sym, resolvedTf, { showExtended })) === true } catch { dev = false }
+      // (2026-12-31) D/W/M: ...or its deep history settled with nothing older to join (network historySettled: a young listing)
+      const settled = !isIntraday && rangeOn('young') && getBarStore().network?.historySettled?.(storeViewKeyFor(sym, resolvedTf, { showExtended })) === true
       return wholeProof({ complete: storeHistoryComplete(sym, resolvedTf, { showExtended }),
-        wholeSeries: storeHoldsWholeSeries(sym, resolvedTf, { showExtended }), deviceWhole: dev })
+        wholeSeries: storeHoldsWholeSeries(sym, resolvedTf, { showExtended }), deviceWhole: dev, settled })
     } catch { return false }
   }
   /**
@@ -22398,6 +22413,10 @@ function StockChartBody({
   // of `st.first` and the averages' lookback behind them are held, or the store proves the history whole. `st.alive()`: still
   // wanted. `st.first` is the first row held once the lake's depth is in (the bar the press will centre).
   const _originRows = () => { try { return storePeekBars(sym, resolvedTf, { showExtended }) || [] } catch { return [] } }
+  // (2026-12-31, D/W/M) is the history proved whole, and its first bar the first of `rows`, the ones drawn? Then nothing older can come
+  const _wholeAndDrawn = (rows) => _storeWholeNow() && _dateToMs(_originRows()[0]?.t) === _dateToMs(rows?.[0]?.t)
+  // (review of #7029, D/W/M) are older rows still to come though no read may be out: a history that failed or answered partial, asked again?
+  const _olderComing = () => { try { return getBarStore().network?.historyComing?.(storeViewKeyFor(sym, resolvedTf, { showExtended })) === true } catch { return false } }
   // (chartDerived.viewRowsOf) the store's rows of this chart as its view draws them: { n, first }. ⛔ (2026-12-27, reviews of
   // #6607 / #6613) never the raw rows against the rows drawn: a regular-hours view of a key holding pre-market rows never draws them
   const _originRowsAsDrawn = () => { try { return viewRowsOf(_originRows(), _nfSessionP) } catch { return { n: 0, first: null } } }
@@ -22527,6 +22546,15 @@ function StockChartBody({
       }
       Promise.resolve().then(() => storeLakeForView(storeViewKeyFor(sym, resolvedTf, { showExtended }), { showExtended })).then(settled, settled)
     }
+    // ⭐ (2026-12-31, 6M on TSEE monthly, 4 bars: 6 s) ...AND D/W/M'S OLDER ROWS ARE THE DEEP HISTORY'S. An answer that adds none moves no
+    // bar and renders nothing, so the effect below never looked again: the press looks for itself when that history has settled.
+    // ⛔ (review of #7029) It frames a whole, drawn history or does nothing. It never runs the effect: after a failed or partial history
+    // that extra run noted a read in flight, and the next render framed the 600 bars at hand with the older ones on their way.
+    if (BARSTORE && !isIntraday && rangeOn('young')) {
+      storeDeepJoinedFor(sym, resolvedTf, { showExtended, ms: 6000 }).then(() => {
+        if (stallStillOurs(pendingNavRef.current, nav) && _wholeAndDrawn(__heavy.committed.filteredBars) && applyPendingNav()) dropPendingNav()
+      })
+    }
     setTimeout(() => {
       // stalled fetch — apply on whatever loaded so it can't trap the pill. ⛔ Only THIS press (rangeNav.stallStillOurs):
       // a newer press replaced or framed past it, and an older press landing after it moved the view the member asked for
@@ -22566,13 +22594,19 @@ function StockChartBody({
       if (applyPendingNav()) dropPendingNav()
       return
     }
+    // (2026-12-31) D/W/M: the history is proved whole and its first bar is drawn: nothing older can come, whatever read is out
+    if (BARSTORE && !isIntraday && rangeOn('young') && _wholeAndDrawn(__heavy.filteredBars)) {
+      if (applyPendingNav()) dropPendingNav()
+      return
+    }
     // (a fetch in flight: wait. Not on an intraday bar store chart, whose fetch is its tail's poll: its history is the lake's)
     if (isValidating) { originSawFetchRef.current = true; if (!(BARSTORE && isIntraday)) return }
     if (barCount !== _fullTarget) return
     const grew = BARSTORE && isIntraday
       ? (__heavy.filteredBars?.[0]?.t ?? Infinity) < (originBaseFirstRef.current ?? -Infinity)
       : (__heavy.filteredBars?.length || 0) > originBaseLenRef.current
-    if (!(grew || (originSawFetchRef.current && !(BARSTORE && isIntraday)))) return  // deep bars haven't landed yet
+    if (!landsUnproven({ grew, sawRead: originSawFetchRef.current && !(BARSTORE && isIntraday), origin: nav.kind === 'origin',
+      coming: BARSTORE && !isIntraday && rangeOn('young') && _olderComing() })) return  // deep bars haven't landed yet
     if (applyPendingNav()) {
       pendingNavRef.current = null
       originSawFetchRef.current = false
@@ -23183,7 +23217,8 @@ function StockChartBody({
         // What a range button replaces, for restoreView: the window counted from the newest bar (a range that loads deep
         // history prepends bars, so plain logical indexes would point elsewhere) and the view lock it overwrites.
         const lastIdx = bars.length - 1
-        frame = { fromRight: lastIdx - cur.from, toRight: lastIdx - cur.to, activeRange,
+        // (as the next stock takes it over: a view Chart IQ set is not carried)
+        frame = { fromRight: lastIdx - carriedView(chartRef.current, cur).from, toRight: lastIdx - cur.to, activeRange,
           locked: !!userViewLockedRef.current, lock: userLockedViewRef.current ? { ...userLockedViewRef.current } : null }
       }
     } catch { /* noop */ }
@@ -26095,6 +26130,7 @@ function StockChartBody({
             /* ⭐ THE WINDOW THE USER SEES (Phase D Task 13) — the concierge's
                compute stage runs on these. Same array the chart is drawing. */
             bars={bars}
+            onShowBar={jumpToDate}
             engineChart={engineChart}
             activeTool={activeTool}
             setActiveTool={setActiveTool}
@@ -26267,6 +26303,7 @@ function StockChartBody({
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
               bars={bars}
+              onShowBar={jumpToDate}
               engineChart={engineChart}
               activeTool={activeTool}
               setActiveTool={setActiveTool}
@@ -26370,6 +26407,7 @@ function StockChartBody({
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
               bars={bars}
+              onShowBar={jumpToDate}
               engineChart={engineChart}
               activeTool={indexActiveTool}
               setActiveTool={setIndexActiveTool}

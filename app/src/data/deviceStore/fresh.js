@@ -56,8 +56,9 @@ export function inRegularSession(nowMs) {
  *     close may still change). ⛔ NEVER deviceCopyFresh's "the whole day" (midnight UTC): nothing saved between the close and
  *     19:00 ET passed, and Friday's 17:00 copy was refused all weekend.
  * A copy with no saved time, or no clock: too old (the server's answer is waited for).
+ * `settleMs`: how long after a close the day may still change, where that is not the daily's own (answeredDayBehind, an index).
  */
-export function savedWmBehind(savedAtMs, nowMs) {
+export function savedWmBehind(savedAtMs, nowMs, settleMs = DAILY_CLOSE_SETTLE_MS) {
   if (typeof savedAtMs !== 'number' || !Number.isFinite(savedAtMs)) return true
   if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return true
   if (inRegularSession(nowMs)) return nowMs - savedAtMs > DAILY_TODAY_MAX_AGE_MS
@@ -65,7 +66,7 @@ export function savedWmBehind(savedAtMs, nowMs) {
   const today = etDateLabel(nowSec)
   const last = sessionISO(today) && etMinuteOfDay(nowSec) >= closeMinuteOf(today) ? today : prevSessionISO(today)
   if (!last) return true
-  return savedAtMs < fromChartTime(dayUnix(last) + closeMinuteOf(last) * 60) * 1000 + DAILY_CLOSE_SETTLE_MS
+  return savedAtMs < fromChartTime(dayUnix(last) + closeMinuteOf(last) * 60) * 1000 + settleMs
 }
 
 /**
@@ -78,14 +79,25 @@ export function savedWmBehind(savedAtMs, nowMs) {
  *   * in the first DAILY_CLOSE_SETTLE_MS after the close, where the close may still move, an answer is good for
  *     DAILY_TODAY_MAX_AGE_MS: a member who arrows back and forth asks once in that time, not at every press. `ahead` (a warm): not
  *     then, the switch itself asks; its one ask is the settled close.
+ * `settleMs`: an index's day is corrected once more half an hour after the close, so its five minutes are 45 (barStore/indexFeed
+ * daySettleMs). In a time that long a warm asks as the switch does, or every press in it on a name the page expected would wait.
+ * `againMs`: the later times after the close from which an index's day is asked for once more (barStore/indexFeed dayAgainMs): an answer from before
+ * the last of them that has passed is behind, for a press and for a warm. Between two of them an answer is good.
+ * `openMs`: how long after today's open the server may still have no candle of today for an index (barStore/indexFeed dayOpensMs). The page has no price of an index
+ * to draw that candle with, so in the session its answer from before the open is behind too. In those first minutes an answer is good for DAILY_TODAY_MAX_AGE_MS,
+ * at their end one from within them is asked for once more, and from then on one is good for `goodMs`, until the close (barStore/indexFeed dayGoodMs).
  */
-export function answeredDayBehind(answeredAtMs, nowMs, { ahead = false } = {}) {
+export function answeredDayBehind(answeredAtMs, nowMs, { ahead = false, settleMs = DAILY_CLOSE_SETTLE_MS, againMs = [], openMs = 0, goodMs = Infinity } = {}) {
   if (!Number.isFinite(answeredAtMs) || !Number.isFinite(nowMs)) return false
   // (as of the minute before today's open: savedWmBehind names the session before it there)
-  if (inRegularSession(nowMs)) return savedWmBehind(answeredAtMs, nowMs - (etMinuteOfDay(Math.floor(nowMs / 1000)) - RTH_OPEN_MIN + 1) * 60_000)
-  if (!savedWmBehind(answeredAtMs, nowMs)) return false
-  if (!savedWmBehind(nowMs, nowMs)) return true
-  return !ahead && nowMs - answeredAtMs > DAILY_TODAY_MAX_AGE_MS
+  const at = inRegularSession(nowMs) ? nowMs - (etMinuteOfDay(Math.floor(nowMs / 1000)) - RTH_OPEN_MIN + 1) * 60_000 : nowMs
+  if (againMs.some((ms) => !savedWmBehind(at, at, ms) && savedWmBehind(answeredAtMs, at, ms))) return true
+  const open = (Math.floor(at / 60_000) + 1) * 60_000   // (today's, in the session)
+  if (at < nowMs && openMs > 0) return answeredAtMs < (nowMs < open + openMs ? Math.max(open, nowMs - DAILY_TODAY_MAX_AGE_MS) : Math.max(open + openMs, nowMs - goodMs))
+  if (at < nowMs) return savedWmBehind(answeredAtMs, at, settleMs)
+  if (!savedWmBehind(answeredAtMs, nowMs, settleMs)) return false
+  if (!savedWmBehind(nowMs, nowMs, settleMs)) return true
+  return (!ahead || settleMs > DAILY_CLOSE_SETTLE_MS) && nowMs - answeredAtMs > DAILY_TODAY_MAX_AGE_MS
 }
 
 /**
@@ -122,6 +134,19 @@ export function deviceCopyFresh(through, tf, nowMs, { extended = false } = {}) {
   if (!DATE_TFS.has(String(tf))) return through >= closeUnix
   if (through >= dayUnix(last) + 86400) return true               // the whole day (the seed's own stamp)
   return dailyEveningFresh(through, closeUnix, nowMs)
+}
+
+/**
+ * ⭐ (2026-12-30) IS A D / W / M COPY LAST NIGHT'S: complete through the last session BEFORE today (ET)? That is the newest nightly
+ * pack there can be, all day long, the session included, where `deviceCopyFresh` refuses the same copy for lacking today's bar.
+ * ⛔ NOT A RULE FOR PAINTING. It says only that what the copy SAYS of its series (where it starts: persist.wholeStart) is last
+ * night's word and not an older night's. No number, no clock: no.
+ */
+export function deviceCopyOfLastNight(through, nowMs) {
+  if (typeof through !== 'number' || !Number.isFinite(through)) return false
+  if (typeof nowMs !== 'number' || !Number.isFinite(nowMs)) return false
+  const last = prevSessionISO(etDateLabel(Math.floor(nowMs / 1000)))
+  return !!last && through >= fromChartTime(dayUnix(last) + closeMinuteOf(last) * 60)
 }
 
 /**

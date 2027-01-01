@@ -1007,6 +1007,45 @@ def test_no_day_is_carried_from_a_difference_with_a_pack_that_carries_bars_apis_
     assert ("AAA" in lines) is (served_build == "B1"), "B2 served: AAA is in no line at all; B2 the worker's: its session"
 
 
+@pytest.mark.parametrize("how, where, sym", [("the names of left_out", "tfs", "AAA"), ("the names of left_out", "ext", "EXT"),
+                                             ("the list of ffseed_server_candles", "ext", "EXT")])
+def test_no_day_is_carried_for_a_name_whose_record_in_the_build_before_was_bars_apis(sq, r2, tmp_path, monkeypatch, how, where, sym):
+    """B1's record of one name held bars-api's rows (a left-out name, a short copy, a listed copy with the server's candles),
+    B2's is the worker's own again: what differs on Monday is the two stores', and carried it would write this worker's
+    older rows over bars-api's right ones. The other names' Monday is carried as ever."""
+    from api.services import ffseed_server_candles as cd
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    box = {"taken": 1, "whole": 0, "lake": 0, "names": [sym]}
+    if how.startswith("the list"):
+        path = tmp_path / "list.json"
+        path.write_text(json.dumps({"v": 1, "made": ASOF, "until": ASOF, "count": {"5": [1, 0]}, "tfs": {"5": {sym: ""}}}))
+        monkeypatch.setattr(cd, "PATH", str(path))
+        box.update(names=[], server_candles={"list": ASOF, "copies": 1, "candles": 1})
+    m1 = _packs(r2, build="B1")
+    m1[where]["5"]["left_out"] = box
+    r2[ow.MAIN_MANIFEST] = json.dumps(m1).encode()
+    idx = _publish(sq, r2)
+    assert idx["build"] == "B1" and set(_object(r2, idx, "5")) == {"AAA", "BBB", "EXT"} - {sym}
+    assert idx["tfs"]["5"]["stood_down"] == 1
+    rec = json.loads((Path(os.environ["DATA_DIR"]) / ow._PUBLISHED_FILE).read_text())
+    assert rec[where]["5"]["server"] == [sym] and "server" not in rec["tfs"]["15"], "the record remembers it"
+    w2 = WORLD
+    for s in ("AAA", "BBB", "EXT"):
+        w2 = _bumped(w2, s, "5", MON_T, 777)
+        sq.put_bars(s, "5", [b for b in w2[s]["5"] if b["t"] == MON_T])
+    _packs(r2, build="B2", world=w2)
+    idx = _publish(sq, r2)
+    lines = _lines_of(r2, idx, "5")
+    assert idx["build"] == "B2" and {s for s, x in lines.items() if len(x) == 3} == {"AAA", "BBB", "EXT"} - {sym}
+    assert sym in lines, "its newest session is the worker's again, as before"
+    # ...and the build after that compares two packs of the worker's rows
+    w3 = _bumped(w2, sym, "5", MON_T, 1)
+    sq.put_bars(sym, "5", [b for b in w3[sym]["5"] if b["t"] == MON_T])
+    _packs(r2, build="B3", world=w3)
+    assert {s for s, x in _lines_of(r2, _publish(sq, r2), "5").items() if len(x) == 3} == {sym}
+
+
 def test_a_carried_day_owed_for_a_stood_down_symbol_stays_owed(sq, r2, monkeypatch):
     monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
     _load(sq, WORLD)
@@ -1016,3 +1055,135 @@ def test_a_carried_day_owed_for_a_stood_down_symbol_stays_owed(sq, r2, monkeypat
     idx = _publish(sq, r2)
     assert _lines_of(r2, idx, "15")["AAA"][2][0] == [_ts(MON, 9, 30), _ts(MON, 16, 0)], "the 15m pack is the worker's"
     assert json.loads(carry.read_text()) == {"AAA": {"5": [20261207]}}, "the 5m day was carried by no object"
+
+
+# ── (2026-12-31) a listed copy holds bars-api's candles up to the list's last day, and this worker's rows after it ─────
+# `ffseed_server_candles`: up to that day nothing of the ticker goes over; from then on it is like any other ticker.
+SUNDAY, MONDAY = "2026-12-06", "2026-12-07"                      # (a list that ends before both sessions, or with the first)
+MON_W, TUE_W = ([_ts(d, 9, 30), _ts(d, 16, 0)] for d in (MON, TUE))
+
+
+def _listed(r2, tmp_path, monkeypatch, m, until, names=()):
+    """The wider 5m pack of `m` as a build with a list makes it that names EXT and ends with the day `until` (None: a build
+    without the step). `names`: what the steps before it took whole."""
+    from api.services import ffseed_server_candles as cd
+    if until:
+        path = tmp_path / f"until-{until}.json"
+        path.write_text(json.dumps({"v": 1, "made": ASOF, "until": until, "count": {"5": [1, 0]}, "tfs": {"5": {"EXT": ""}}}))
+        monkeypatch.setattr(cd, "PATH", str(path))
+        m["ext"]["5"]["left_out"] = {"taken": 0, "whole": 0, "lake": 0, "names": list(names),
+                                     "server_candles": {"list": ASOF, "copies": 1, "candles": 1}}
+    elif names:
+        m["ext"]["5"]["left_out"] = {"taken": 1, "whole": 1, "lake": 0, "names": list(names)}
+    r2[ow.MAIN_MANIFEST] = json.dumps(m).encode()
+
+
+def _record():
+    return Path(os.environ["DATA_DIR"]) / ow._PUBLISHED_FILE
+
+
+@pytest.mark.parametrize("sessions, until, days, own", [
+    ("1", SUNDAY, {8}, None), ("2", SUNDAY, {7, 8}, None), ("1", MONDAY, {8}, None), ("2", MONDAY, {8}, [TUE_W]),
+    ("1", ASOF, None, None), ("2", ASOF, None, None)])
+def test_a_listed_tickers_line_has_the_sessions_after_the_lists_last_day(sq, r2, tmp_path, monkeypatch, sessions, until,
+                                                                         days, own):
+    """...and no other: where the object's sessions reach back into the list's days, its line has windows of its own."""
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    monkeypatch.setenv("ONE_WRITER_SESSIONS", sessions)
+    _load(sq, WORLD)
+    _listed(r2, tmp_path, monkeypatch, _packs(r2), until)
+    idx = _publish(sq, r2)
+    lines, e = _lines_of(r2, idx, "5"), idx["tfs"]["5"]
+    assert set(lines) == {"AAA", "BBB"} | ({"EXT"} if days else set()) and all(len(lines[s]) == 2 for s in MAIN)
+    assert (e["packed"], e.get("stood_down"), e.get("listed"), e["carried"]) == ((3, None, 1, 0) if days else (2, 1, None, 0))
+    if days:
+        assert {datetime.fromtimestamp(r[0], ET).day for r in lines["EXT"][1]} == days
+        assert lines["EXT"][2:] == ([own] if own else [])
+        assert [r for r in lines["EXT"][1] if r[0] == BIG] == [_worker_row("EXT", "5", BIG)]
+    rec = json.loads(_record().read_text())["ext"]["5"]
+    assert rec["server"] == ["EXT"] and rec["listed"]["whole"] == [] and "listed" not in idx["tfs"]["15"]
+
+
+@pytest.mark.parametrize("why", ["a step before took it whole", "its e pack has bars-api's rows", "its pack stands down"])
+def test_a_listed_ticker_that_stands_out_for_another_reason_has_no_line_at_all(sq, r2, tmp_path, monkeypatch, why):
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    carry = Path(os.environ["DATA_DIR"]) / ow._CARRY_FILE
+    carry.write_text(json.dumps({"EXT": {"5": [20261207]}}))
+    m = _packs(r2)
+    if why.startswith("its pack"):
+        m["ext"]["5"]["served"] = {"records": 1, "replaced": 1, "of": 1}
+    _listed(r2, tmp_path, monkeypatch, m, SUNDAY, names=["EXT"] if why.startswith("a step") else ())
+    if why.startswith("its e"):
+        monkeypatch.setattr(ow, "eth_served_out", lambda asof, tf, m_: {"EXT"})
+    idx = _publish(sq, r2)
+    assert set(_lines_of(r2, idx, "5")) == {"AAA", "BBB"}
+    assert idx["tfs"]["5"]["stood_down"] == 1 and "listed" not in idx["tfs"]["5"]
+    assert json.loads(carry.read_text()) == {"EXT": {"5": [20261207]}}, "what is owed for it stays owed"
+
+
+#: how the build before made EXT's record: (the day its list ends, what a step before took whole)
+BEFORE = {"no list": (None, ()), "a list to Sunday": (SUNDAY, ()), "a list to Monday": (MONDAY, ()), "whole": (None, ["EXT"]),
+          "whole and listed": (SUNDAY, ["EXT"]), "a record from before": (SUNDAY, ())}
+
+
+@pytest.mark.parametrize("first", list(BEFORE))
+@pytest.mark.parametrize("second", [None, SUNDAY, MONDAY])
+def test_an_older_day_the_build_changed_goes_over_when_it_is_after_the_lists_last_day(sq, r2, tmp_path, monkeypatch, first,
+                                                                                      second):
+    """The worker mends a candle of Monday after the build B1; B2's pack has it. For a listed ticker it goes over as for any
+    other, unless Monday is one of the list's days in B1 or in B2, or B1's record was bars-api's altogether: there the two
+    stores differ, and carried the worker's candle would undo bars-api's."""
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    _listed(r2, tmp_path, monkeypatch, _packs(r2), *BEFORE[first])
+    assert _publish(sq, r2)["build"] == "B1"
+    if first == "a record from before":                              # (`server` without `listed`: every day of it stays back)
+        rec = json.loads(_record().read_text())
+        assert rec["ext"]["5"].pop("listed") == {"since": _ts(MON, 0, 0), "whole": []}
+        _record().write_text(json.dumps(rec))
+    w2 = WORLD
+    for s in ("AAA", "EXT"):
+        w2 = _bumped(w2, s, "5", MON_T, 777)
+        sq.put_bars(s, "5", [b for b in w2[s]["5"] if b["t"] == MON_T])
+    _listed(r2, tmp_path, monkeypatch, _packs(r2, build="B2", world=w2), second)
+    lines = _lines_of(r2, _publish(sq, r2), "5")
+    assert lines["AAA"][2] == [MON_W, TUE_W] and len(lines["BBB"]) == 2
+    goes = first in ("no list", "a list to Sunday") and second in (None, SUNDAY)
+    assert lines["EXT"][2:] == ([[MON_W, TUE_W]] if goes else [])
+    assert [r[5] for r in lines["EXT"][1] if r[0] == MON_T] == ([_worker_row("EXT", "5", MON_T)[5] + 777] if goes else [])
+
+
+@pytest.mark.parametrize("until, left", [(SUNDAY, [20261204]), (MONDAY, [20261204, 20261207])])
+def test_of_the_days_owed_for_a_listed_ticker_the_lists_own_stay_owed(sq, r2, tmp_path, monkeypatch, until, left):
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    _load(sq, WORLD)
+    carry = Path(os.environ["DATA_DIR"]) / ow._CARRY_FILE
+    carry.write_text(json.dumps({s: {"5": [20261204, 20261207]} for s in ("AAA", "EXT")}))
+    _listed(r2, tmp_path, monkeypatch, _packs(r2), until)
+    lines = _lines_of(r2, _publish(sq, r2), "5")
+    friday = [_ts((2026, 12, 4), 9, 30), _ts((2026, 12, 4), 16, 0)]
+    assert lines["AAA"][2] == [friday, MON_W, TUE_W]
+    assert lines["EXT"][2:] == ([[MON_W, TUE_W]] if until == SUNDAY else [])
+    assert json.loads(carry.read_text()) == {"EXT": {"5": left}}
+
+
+def test_one_session_too_many_leaves_bars_apis_candles_in_the_lists_days_alone(sq, r2, tmp_path, monkeypatch):
+    """bars-api differs from the worker on Monday (one of the list's days: bars-api is right) and on Tuesday, for the listed
+    ticker and for another: of the listed one only Tuesday becomes the worker's, and only Tuesday is marked as its."""
+    monkeypatch.setenv("ONE_WRITER_PUBLISH", "1")
+    monkeypatch.setenv("ONE_WRITER_SESSIONS", "2")
+    _load(sq, WORLD)
+    _listed(r2, tmp_path, monkeypatch, _packs(r2), MONDAY)
+    assert _publish(sq, r2)["windows"] == [MON_W, TUE_W]
+    _use(sq, tmp_path / "bars-api.db")
+    _load(sq, WORLD, skip={("EXT", "5", MON_T + 300)})
+    for s in ("AAA", "EXT"):
+        sq.put_bars(s, "5", [dict(b, v=b["v"] + 9) for b in WORLD[s]["5"] if b["t"] in (MON_T, BIG)])
+    mine = _row(sq, "EXT", "5", MON_T)
+    got = _install(sq, r2, monkeypatch)["stats"]
+    assert _row(sq, "EXT", "5", MON_T) == mine != _worker_row("EXT", "5", MON_T) and _row(sq, "EXT", "5", MON_T + 300) is None
+    assert all(_row(sq, s, "5", t) == _worker_row(s, "5", t) for s, t in (("EXT", BIG), ("AAA", BIG), ("AAA", MON_T)))
+    assert got["installed_total"]["written"] == 3 and got["after"]["differs"] + got["after"]["missing"] == 0
+    assert [(s, d) for s, tf, d, _b in _markers(sq) if tf == "5" and s != "BBB"] == [("AAA", 20261207), ("AAA", 20261208),
+                                                                                   ("EXT", 20261208)]

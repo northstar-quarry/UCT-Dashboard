@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hiddenBook, narrowBook } from './openBook'
+import { hiddenBook, narrowBook, optionToRow } from './openBook'
 
 const P = [{ symbol: 'NVDA', side: 'Long', setup: 'VCP' }, { symbol: 'NVD', side: 'Short', setup: null }, { symbol: 'PLTR', side: 'Long', setup: 'Flag' }]
 const S = [{ underlying: 'NVDA', strategyType: 'long_put', setup: 'VCP' }, { underlying: 'TEM', strategyType: 'vertical_credit_put', netEntry: -120 }]
@@ -18,10 +18,21 @@ describe('the board\'s filter bar on what is open', () => {
     expect(syms(narrowBook(P, S, { setups: ['VCP', 'Flag'], sides: ['Long'] }))).toEqual(['NVDA', 'PLTR'])
     expect(syms(narrowBook(P, S, { symbol: 'NVD' }))).toEqual(['NVD'])
   })
+  it('BRK.B in the filter finds the shares, which stand here as BRK-B, and an option typed either way', () => {
+    const left = narrowBook([...P, { symbol: 'BRK-B', side: 'Long' }], [...S, { underlying: 'BRK.B', strategyType: 'long_call' }, { underlying: 'BRK-B', strategyType: 'long_call' }], { symbol: 'BRK.B' })
+    expect([syms(left), left.strategies.map((o) => o.underlying)]).toEqual([['BRK-B'], ['BRK.B', 'BRK-B']])
+  })
   it('narrows the options by the same three: a put that was bought is long, a spread that brought money in is short', () => {
     const left = (scope) => narrowBook(P, S, scope).strategies.map((o) => o.underlying)
     expect([left({ sides: ['Short'] }), left({ sides: ['Long'] }), left({ setups: ['VCP'] }), left({ symbol: 'TEM' }), left({ symbol: 'TE' })])
       .toEqual([['TEM'], ['NVDA'], ['NVDA'], ['TEM'], []])
+  })
+})
+
+describe('an open option trade as a row', () => {
+  it('has no opening day when the broker never said it: the stored one is the day of the first sync', () => {
+    const s = { id: 'o1', underlying: 'NVDA', strategyType: 'long_call', netEntry: 100, entryDate: '2026-12-01', legs: [{ side: 'buy', contractType: 'call', strike: 100, expiration: '2027-01-15', qty: 1, entryPrice: 1 }] }
+    expect([optionToRow(s).entryDate, optionToRow({ ...s, entryEstimated: true }).entryDate]).toEqual(['2026-12-01', null])
   })
 })
 

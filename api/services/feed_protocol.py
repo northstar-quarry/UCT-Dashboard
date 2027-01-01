@@ -75,6 +75,10 @@ SUPPORTED_VERSIONS = frozenset({PROTOCOL_VERSION})
 #: bar_stream channels, in bar_stream's wire order (PR #1186 `_CHANNEL_ORDER`).
 CHANNELS: tuple[str, ...] = ("AM", "A", "T")
 _CHANNEL_SET = frozenset(CHANNELS)
+#: every non-empty channel list as `encode` writes it -> the ONE set it means (`_owners`): made once, and two lists that hold
+#: the same are then compared by looking whether they are the same object
+_CHANNELS_OF = {tuple(c for i, c in enumerate(CHANNELS) if n >> i & 1): frozenset(c for i, c in enumerate(CHANNELS) if n >> i & 1)
+                for n in range(1, 2 ** len(CHANNELS))}
 
 #: BarBroadcaster keys -> (tf, session). Must equal bar_broadcaster._KEY_SPEC; a
 #: test pins the two together. Duplicated (not imported) so this module stays pure
@@ -96,6 +100,10 @@ MAX_MESSAGE_BYTES = 16 * 1024 * 1024
 #: patterns together. Massive/bar_stream form: upper case, class shares with a dot.
 SYM_PATTERN = r"^[A-Z][A-Z0-9.\-]{0,9}$"
 _SYM_RE = re.compile(SYM_PATTERN)
+#: (2026-12-31) Tickers that passed the rule: a chart server sends its WHOLE wish list with every change, the same few hundred
+#: names each time. Bounded (emptied when full); a name in here is checked no differently, only not again.
+_SYMS_OK: set = set()
+_SYMS_OK_MAX = 50_000
 MAX_ID_LEN = 128
 #: Every integer on the wire is a signed 64-bit value. orjson cannot encode
 #: beyond 64 bits, so decode rejects what encode could never have produced.
@@ -282,8 +290,13 @@ def _str_id(x, what: str, maxlen: int = MAX_ID_LEN) -> str:
 
 
 def _sym(x, what: str = "sym") -> str:
+    if type(x) is str and x in _SYMS_OK:
+        return x
     if not isinstance(x, str) or not _SYM_RE.fullmatch(x):   # fullmatch: "AAPL\n" is not a ticker
         _bad(f"{what} must match the ticker rule {SYM_PATTERN}")
+    if len(_SYMS_OK) >= _SYMS_OK_MAX:
+        _SYMS_OK.clear()
+    _SYMS_OK.add(x)
     return x
 
 
@@ -334,7 +347,11 @@ def _owners(x, what: str, allow_empty_channels: bool) -> dict:
         _str_id(owner, f"{what} owner")
         inner = {}
         for sym, chans in _dict(syms, f"{what}[{owner}]").items():
-            inner[_sym(sym)] = _channels(chans, f"{what}[{owner}][{sym}]", allow_empty_channels)
+            try:
+                known = _CHANNELS_OF.get(tuple(chans)) if type(chans) is list else None
+            except TypeError:                # something in it no channel can be: `_channels` words the refusal
+                known = None
+            inner[_sym(sym)] = known or _channels(chans, f"{what}[{owner}][{sym}]", allow_empty_channels)
         out[owner] = inner
     return out
 
@@ -342,6 +359,11 @@ def _owners(x, what: str, allow_empty_channels: bool) -> dict:
 def _key_pairs(x, what: str) -> frozenset:
     out = set()
     for pair in _list(x, what):
+        if type(pair) is list and len(pair) == 2:
+            s, k = pair
+            if type(s) is str and type(k) is str and s in _SYMS_OK and k in BAR_KEYS:
+                out.add((s, k))
+                continue
         p = _list(pair, f"{what} entry")
         if len(p) != 2:
             _bad(f"{what} entries must be [sym, key]")
@@ -967,13 +989,24 @@ class DesiredUnion:
     holds. A disconnected client's set is HELD until `now >= lease_until` and then
     released by `expire(now)`; a `hello` from the same client_id before then
     reclaims it (a web deploy keeps the feed warm). Time is always the explicit
-    `now` argument (seconds, any monotonic origin)."""
+    `now` argument (seconds, any monotonic origin).
 
-    def __init__(self, lease_s: float = DEFAULT_LEASE_S):
+    ⭐ (2026-12-31) `by_change`: WHAT ONE CHANGE MEANS IS WORKED OUT FROM WHAT CHANGED. A chart server sends its whole list
+    each time a member opens or closes a chart, and the union of every client's lists was worked out twice around it, a third
+    time by the runtime, its routes and the NH/NL seeds once or twice more: 16.7 ms of the price server's loop for one ticker
+    opened and closed (four chart servers with 600 tickers each and a web pod with 800 NH/NL seeds; a desktop PC), while
+    no live price is read. Now the client's old and new lists are compared, and only the tickers that differ are looked up
+    over the other clients. The deltas are the same (tests/test_stream_wishes_by_change.py compares the two ways over random
+    histories), and the runtime compares the kept union with a full one every minute (`off_by`). False: as before."""
+
+    def __init__(self, lease_s: float = DEFAULT_LEASE_S, by_change: bool = True):
         if not (isinstance(lease_s, (int, float)) and lease_s >= 0):
             raise ValueError("lease_s must be >= 0")
         self.lease_s = float(lease_s)
         self._clients: dict[str, _ClientState] = {}
+        self.by_change = bool(by_change)
+        self._held: dict = {}            # by_change: `channels()` as it stands after every event
+        self._moves: dict = {}           # owner -> how often some client's tickers under it changed; None: the NH/NL seeds
 
     # -- views --
 
@@ -991,6 +1024,8 @@ class DesiredUnion:
         c = self._clients.get(client_id)
         if c is None:
             return frozenset()
+        if self.by_change:                   # (no owner holds a ticker without a channel: set_desired, apply_patch)
+            return frozenset().union(*c.owners.values())
         return frozenset(s for syms in c.owners.values() for s, ch in syms.items() if ch)
 
     def client_owner_syms(self, client_id: str, owner: str) -> frozenset:
@@ -1032,6 +1067,28 @@ class DesiredUnion:
                         acc.setdefault(sym, set()).update(chans)
         return {s: frozenset(ch) for s, ch in acc.items()}
 
+    def held(self) -> Mapping:
+        """`channels()`, to look tickers up in right after an event (read it, never keep or change it)."""
+        return self._held if self.by_change else self.channels()
+
+    def moves(self, owner: Optional[str]) -> Optional[int]:
+        """A number that is another one whenever some client's tickers under `owner` changed (None: its NH/NL seeds). None
+        when that is not counted (`by_change` off): it may have."""
+        return self._moves.get(owner, 0) if self.by_change else None
+
+    def off_by(self) -> dict:
+        """`by_change`'s own proof: {ticker: (what is kept, what every client's lists say)} where they differ. Always {}."""
+        full = self.channels()
+        if not self.by_change or full == self._held:
+            return {}
+        return {s: (self._held.get(s), full.get(s)) for s in self._held.keys() | full.keys() if self._held.get(s) != full.get(s)}
+
+    def by_whole_lists(self) -> ChannelDelta:
+        """Give up `by_change` for good. Returns what puts right whatever was kept wrong."""
+        kept, self.by_change, self._held = self._held, False, {}
+        sub, unsub = diff_channels(kept, self.channels())
+        return ChannelDelta(subscribe=sub, unsubscribe=unsub)
+
     def keys(self) -> frozenset:
         return frozenset().union(*(c.keys for c in self._clients.values())) if self._clients else frozenset()
 
@@ -1054,11 +1111,47 @@ class DesiredUnion:
     def _delta(self, before, released=()) -> ChannelDelta:
         ch0, k0, t0 = before
         ch1, k1, t1 = self._snapshot()
+        if self.by_change:
+            self._held = dict(ch1)
+            for owner in {None}.union(self._moves, *(c.owners for c in self._clients.values())):
+                self._moves[owner] = self._moves.get(owner, 0) + 1
         sub, unsub = diff_channels(ch0, ch1)
         return ChannelDelta(subscribe=sub, unsubscribe=unsub,
                             keys_added=k1 - k0, keys_removed=k0 - k1,
                             tas_added=t1 - t0, tas_removed=t0 - t1,
                             released_clients=tuple(released))
+
+    def _changed(self, c: _ClientState, owners0: dict, keys0: set, tas0: set, seeds0: dict) -> ChannelDelta:
+        """by_change: what `c`'s new lists change in the union. Only the tickers whose channels changed at `c` can have."""
+        touched: set = set()
+        for owner in owners0.keys() | c.owners.keys():
+            a, b = owners0.get(owner) or {}, c.owners.get(owner) or {}
+            if a != b:
+                self._moves[owner] = self._moves.get(owner, 0) + 1
+                touched.update(s for s in a.keys() | b.keys() if a.get(s) != b.get(s))
+        if seeds0 != c.seeds:
+            self._moves[None] = self._moves.get(None, 0) + 1
+        sub, unsub, none = {}, {}, frozenset()
+        for sym in touched:
+            had = self._held.get(sym, none)
+            has = none.union(*(syms[sym] for x in self._clients.values() for syms in x.owners.values() if sym in syms))
+            if has == had:
+                continue
+            if has:
+                self._held[sym] = has
+            else:
+                self._held.pop(sym, None)
+            if has - had:
+                sub[sym] = has - had
+            if had - has:
+                unsub[sym] = had - has
+        others = [x for x in self._clients.values() if x is not c]
+
+        def alone(items, of) -> frozenset:       # those no other client has: only they come to, or leave, the union
+            return frozenset(i for i in items if not any(i in of(x) for x in others))
+        return ChannelDelta(subscribe=sub, unsubscribe=unsub,
+                            keys_added=alone(c.keys - keys0, lambda x: x.keys), keys_removed=alone(keys0 - c.keys, lambda x: x.keys),
+                            tas_added=alone(c.tas - tas0, lambda x: x.tas), tas_removed=alone(tas0 - c.tas, lambda x: x.tas))
 
     # -- control events --
 
@@ -1090,7 +1183,8 @@ class DesiredUnion:
         c = self._require(client_id)
         if desired.gen < c.gen:
             raise StaleGeneration(f"desired gen {desired.gen} < current {c.gen}")
-        before = self._snapshot()
+        was = (c.owners, c.keys, c.tas, c.seeds)
+        before = None if self.by_change else self._snapshot()
         c.gen = desired.gen
         c.owners = {o: {s: frozenset(ch) for s, ch in syms.items() if ch}
                     for o, syms in desired.owners.items()}
@@ -1100,7 +1194,7 @@ class DesiredUnion:
         c.seeds = dict(desired.nhnl_seeds)
         c.patch_seq = 0
         c.has_desired = True
-        return self._delta(before)
+        return self._changed(c, *was) if before is None else self._delta(before)
 
     def apply_patch(self, client_id: str, patch: Patch, now: float) -> ChannelDelta:
         """Apply a delta. Its gen must equal the current gen and its seq must be

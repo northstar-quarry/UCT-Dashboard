@@ -14,6 +14,10 @@ export const FALLBACK_PROVIDERS = [
   { name: 'Perplexity', what: 'Web research questions.' },
 ]
 
+// It can be asked from inside any window (a form of the Journal stands at 8800, a chart read from a picture at 9500), and it is mounted at
+// the root, where a Sheet cannot see what it was asked from: until 2026-12-31 it opened behind them, and they no longer answered.
+const OVER_EVERY_WINDOW = 9990
+
 export default function AiConsentSheet() {
   const req = useSyncExternalStore(subscribe, currentRequest, () => null)
   const [busy, setBusy] = useState(false)
@@ -40,6 +44,7 @@ export default function AiConsentSheet() {
 
   return (
     <Sheet open onClose={decline} variant="auto" title="Allow AI features to use your content?" labelledByTitle maxWidth={520}
+      zIndex={OVER_EVERY_WINDOW}
       footer={(
         <div className={styles.actions}>
           <button type="button" className={styles.secondary} onClick={decline} disabled={busy} data-testid="ai-consent-decline">Not now</button>

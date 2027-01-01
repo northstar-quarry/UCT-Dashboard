@@ -78,7 +78,7 @@ export default function RevengeCleanEmbed({ attrs, height = 340, editable = fals
   return (
     <DedicatedShell kind={KIND} attrs={attrs} height={height} editable={editable} onUpdateParams={onUpdateParams}
       uid={uid} testId="revenge-clean-embed">
-      <Lines lines={p.lines} testId="revenge-lines" />
+      <Lines lines={p.lines} testId="revenge-lines" money />
       {days && (asTable ? <RevengeTable p={p} days={days} /> : (
         <div className={d.section}>
           <ul className={d.cells} aria-label={`The last ${days.length} trading days, oldest first`}

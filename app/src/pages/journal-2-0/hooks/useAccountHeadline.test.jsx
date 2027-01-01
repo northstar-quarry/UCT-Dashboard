@@ -26,6 +26,17 @@ describe('the account\'s value', () => {
     h.account = h.accounts[1]
     expect(headline({ held: [], prices: {} }).headline.value).toBeCloseTo(50_000, 2)
   })
+  // The value leaves out what was typed in there or moved there from another broker. After the close "today" and "after hours" counted it.
+  it('after the close the day counts only what this broker sent, as the value does', () => {
+    h.account = h.accounts[0]
+    const prices = { NVDA: { price: 103, prev_close: 100, day_close: 101, ext_price: 103, ext_session: 'post_market' } }
+    const moved = [{ ...held[0], id: 'p2', shares: 500, source: 'moved' }, { ...held[0], id: 'p3', shares: 500, source: null }]
+    const heldOptions = [{ id: 'o1', source: 'moved', netEntry: 600, brokerCurrentValue: null, entryDate: '2026-12-01' }]
+    const optionMarks = { o1: { currentValue: 90_000, prevCloseValue: 600 } }
+    const alone = headline({ prices }).headline
+    expect(headline({ prices, held: [...held, ...moved], heldOptions, optionMarks }).headline).toEqual(alone)
+    expect([alone.today, alone.after.dollar]).toEqual([10, 20])
+  })
   it('an account kept by hand, and all accounts together, have none, and ask for nothing', () => {
     for (const account of [{ id: 'm', name: 'By hand', balanceSource: 'manual' }, null]) {
       h.account = account

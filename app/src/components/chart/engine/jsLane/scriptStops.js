@@ -54,7 +54,8 @@ export function scriptRunStopOf(def, cols) {
   const errors = columnErrors(cols)
   const keys = scriptColumnKeysOf(def)
   if (keys.some((k) => cols[k] && typeof cols[k].length === 'number')) return null
-  const first = keys.map((k) => errors[k]).find((e) => e && e.guard)
+  // (a program of levels and drawings holds no column: its stop is said on its levels, `scriptColumns.js::errorColumns`)
+  const first = (keys.length ? keys.map((k) => errors[k]) : Object.values(errors)).find((e) => e && e.guard)
   if (!first) return null
   const say = SAID[first.guard]
   return { guard: first.guard, sentence: `not drawn: ${say ? say(clean(first.message)) : clean(first.message)}` }

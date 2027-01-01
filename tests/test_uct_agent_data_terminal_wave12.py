@@ -648,6 +648,10 @@ def test_the_licensing_register_rows_the_isolation_cites_say_what_the_adapters_s
     assert row("T-44").startswith("| T-44 | AI processing — FMP numbers (fundamentals, analyst, earnings)") and "No AI clause" in row("T-44")
     assert row("T-83").startswith("| T-83 | All seven uses — SEC EDGAR filings") and "| **A** |" in row("T-83")
     rows = [ln for ln in register.splitlines() if re.match(r"\| [TN]-\d+ \|", ln)]
+    # (2026-12-31) T-113 to T-115 clear three data sets for an indicator on the member's own chart, and for no model
+    charts = [ln for ln in rows if "read by an indicator on the member's own chart" in ln]
+    assert [ln[:7] for ln in charts] == ["| T-113", "| T-114", "| T-115"] and all(ln.split("|")[2].startswith(" Member display") for ln in charts)
+    rows = [ln for ln in rows if ln not in charts]
     for words in ("segment", "mergers", "fails to deliver", "cnsfails", "historical-sp500"):
         assert not [ln for ln in rows if words in ln.lower()], words                   # no row names these data sets
     # the one mention of the fails-to-deliver store: T-104 reads it as a CUSIP-to-symbol input to the N-PORT index, and
