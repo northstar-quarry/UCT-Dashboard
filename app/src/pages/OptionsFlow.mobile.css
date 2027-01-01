@@ -211,6 +211,25 @@
     align-items: center;
     justify-content: center;
   }
+
+  /* The Market Read index strip (SPY · QQQ · DIA · IWM) holds that button. On a
+     phone the button is 44 px wide and sits 14 px inside the strip's right
+     edge, so it covers the strip's last 58 px, and the centred index lines ran
+     under it: at 390 px "-1.14%" and "-0.96%" ended up to 13 px inside its
+     frame (measured on the live page, 2027-01-01). The strip has no className, so it
+     is named by the button it holds. Its end padding becomes 14 + 44 + 8 =
+     66 px: every line now ends at least 8 px before the button, at every phone
+     width and whatever the prices are. Each index gives up 8 px of side
+     padding (14 -> 6) so that two of them still share a line at 390 px
+     (134 + 139 = 273 px in the 288 px left of the button); on a narrower
+     screen they wrap, and still stay clear. (iOS app punch list.) */
+  .of-mroot div:has(> .of-refresh) {
+    padding-right: 66px !important;
+  }
+  .of-mroot div:has(> .of-refresh) > div {
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+  }
 }
 
 /* Wave 15 — text inputs (the ticker search audited 220x36). Scoped under the
