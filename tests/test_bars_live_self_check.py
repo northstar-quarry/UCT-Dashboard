@@ -213,6 +213,14 @@ def test_C6_the_vendor_has_one_half_and_the_stream_the_other(w, monkeypatch, ven
     assert bls.self_check_step()["healed"] == 1 and _stored("AAA") == _whole(w, "AAA")
 
 
+def test_C6_a_few_shares_more_do_not_keep_a_poor_candle(w):
+    """It lacks the candle's high, and holds sixty shares neither the stream nor the vendor knows of: the settle's tolerance."""
+    _the_whole_candle(w)
+    o, h, l, c, v = _whole(w, "AAA")
+    _make_poor("AAA", (o, h - 0.5, l, c, v + 60))
+    assert bls.self_check_step()["healed"] == 1 and _stored("AAA") == (o, h, l, c, v)
+
+
 def test_C7_a_push_that_is_just_writing_is_no_alarm(w, monkeypatch, caplog):
     _the_whole_candle(w)
     _make_poor("AAA")

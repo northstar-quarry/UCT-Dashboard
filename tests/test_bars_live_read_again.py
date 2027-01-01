@@ -1,18 +1,19 @@
 """A repair after a lost socket or a restart leaves no candle short of a minute (2027-01-01).
 
 A repair asks the vendor from the first seconds of a new socket on. The last minute that ended before it is one this process was
-never sent, and the vendor's REST may not have it yet: nothing told that from a minute without a trade, and the candle (5m and 1m)
-lacked it until the night's settle. 760 made-up hours with up to six random restarts and lost sockets each and a vendor that is 2
-to 110 s late showed it: 1,621 candles and 421 single minutes were short at their end, now none is. R14 keeps some of those hours.
+never sent, and the vendor's REST may not have it yet, or only in part: nothing told that from a minute without a trade, and the
+candle (5m and 1m) lacked it until the night's settle. 760 made-up hours with up to six random restarts and lost sockets each and a
+vendor that is 2 to 110 s late showed it: 1,621 candles and 421 single minutes were short at their end, now none is. R14 keeps some
+of those hours.
 
 The same world as in tests/test_bars_live_half_candle.py: the real forwarder's pushes, applied by the real tier into a real bars.db
 (a temp dir), a clock the test moves and a made-up vendor whose REST has a minute LAG_S after its end. Made-up names and prices.
 
-  R1  the minute that ended while no socket was there is asked for again 45 s after its end, once: 5m and 1m have it
+  R1  the minute that ended while no socket was there is asked for again 45 s after its end: 5m and 1m have it
   R2  the same when it was the last one of the candle before: that candle is mended, its 15m / 30m / 60m too
-  R3  nothing is asked again when the answer had it, when the stream has sent it since, or when it belongs to a candle the stream
-      has whole; a minute without a trade costs one call and is never asked for again. A vendor that has not published the
-      minute for the market yet is waited for, five minutes at most
+  R3  that is the vendor's last word, so it is asked for also where the repair's answer had the minute, and not where the stream
+      has sent it since or where it belongs to a candle the stream has whole; a minute without a trade costs that one call. A
+      vendor that has not published the minute for the market yet is waited for, five minutes at most
   R4  a new tier process does not know what the old one was sent: the minute before its FIRST PUSH counts, not before the socket;
       and what the old one still had to ask for stands in the saved state
   R5  a minute the old socket sent stays: the candle both sockets share has it at once
@@ -28,10 +29,24 @@ The same world as in tests/test_bars_live_half_candle.py: the real forwarder's p
   R13 switched off (BARS_LIVE_READ_AGAIN_S=0), and for a minute of no session (a night, a weekend, a holiday): nothing is noted
   R14 random hours, lively and quiet ones: whatever is restarted or lost, and when: every 5m candle and every 1m bar is what its
       minutes make
+  R15 a minute the answer has in part: the rest of it comes with the second asking, to the share; the part never takes the place of
+      the whole minute, in the store or among the old socket's
+  R16 a minute stays noted until its candle is written with it: the store is locked, the vendor has it no more, a state is saved
+      meanwhile. A vendor that is minutes late, or one of its machines: no answer with a part of a candle takes the stored one's place
+  R17 a price the vendor has taken back since the old socket sent it does not come back; what this socket sends counts before the
+      vendor's answer
+  R18 no early answer shortens a candle, and that is seen by its close where not by its volume. Two minutes of one candle still to
+      come, also at the same time; one sent, one to come; one from before the gap. The running candle is the stream's
+  R19 the repair pass keeps its own pace, however often a minute is asked for
+  R20 a minute the new socket sends late, after its ticker's repair
+  R21 switched off, all of it is as it was; what is held here reaches back as far as it is asked for
+  R22 the vendor's last word counts also where it has less than was sent
+  R23 a chart's answer has replaced a candle from before the gap: the repair puts it together again
 """
 from __future__ import annotations
 
 import random
+import sqlite3
 import time
 from datetime import datetime
 
@@ -82,6 +97,7 @@ def _feed_until(w, last):
             assert bls._repair1_one("AAA", bls._state["epoch_ms"])
     assert bls._covered5 == set(w.bars) and bls._covered1 == {"AAA"}
     bls._again_at.clear()                                         # (the minute before that first socket, long ago)
+    bls._again_mins.clear()
     bls._again.update(noted=0)
 
 
@@ -163,20 +179,30 @@ def test_R2_the_last_minute_of_the_candle_before(w, last):
     assert _stored("AAA", B0 - 60, "1") == last
 
 
-def test_R3_what_is_known_is_not_asked_for_again(w, monkeypatch):
-    with monkeypatch.context() as m:                              # the vendor is quick: its answer has the minute
-        m.setattr(half, "LAG_S", 2)
-        _minute_1_is_lost(w)
-    assert _stored("AAA") == _whole(w, "AAA", (0, 1)) and bls._again_at == {}
+def _revs():
+    return {(s, tf): (sq.series_meta(s, tf) or {}).get("rev") for s in NAMES for tf in ("1", "5", "15", "30", "60")}
 
 
-def test_R3_the_answers_own_candle_before_has_its_last_minute(w, monkeypatch):
+@pytest.mark.parametrize("candle", ["the boundary one", "the one before"])
+def test_R3_what_the_answer_has_is_asked_for_once_more(w, monkeypatch, candle):
+    """The vendor is quick, its answer has the minute: the candle is whole at once. It may have had it in part, so it is asked for
+    again all the same; it is the same, and nothing is written: no chart reads again for nothing."""
     monkeypatch.setattr(half, "LAG_S", 2)
-    _feed_until(w, -2)
-    w.connect(B0 + 5)
-    w.pushes()
-    _repair_all(w)
-    assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0)) and bls._again_at == {}
+    if candle == "the boundary one":
+        _minute_1_is_lost(w)
+        ts, minutes, m = B0, (0, 1), M1
+    else:
+        _feed_until(w, -2)
+        w.connect(B0 + 5)
+        w.pushes()
+        _repair_all(w)
+        ts, minutes, m = B0 - 300, range(-5, 0), B0 - 60
+    assert {s: _stored(s, ts) for s in NAMES} == {s: _whole(w, s, minutes) for s in NAMES}
+    assert set(bls._again_at) == {(s, m) for s in NAMES} and _stored("AAA", m, "1") == w.bars["AAA"][m]
+    revs = _revs()
+    assert _ask_again(w, m + 60 + 45) == {"read": 2, "found": 0, "failed": 0} and w.calls == [("AAA", 1), ("BBB", 1)]
+    assert _revs() == revs and bls._again_at == {} == bls._again_mins
+    assert _ask_again(w, m + 60 + 300)["read"] == 0
 
 
 @pytest.mark.parametrize("last", [MINUTES[-1], QUIET])
@@ -195,7 +221,7 @@ def test_R3_published_between_the_two_answers_of_one_repair(w, monkeypatch, last
     monkeypatch.setattr(bls, "_fetch", slow)
     w.repair("BBB")
     assert [b["v"] for b in answers[5]] == [28], "NON-VACUITY: the 5m answer lacked it"
-    assert _stored("BBB", B0 - 300) == _whole(w, "BBB", range(-5, 0)) and bls._again_at == {}
+    assert _stored("BBB", B0 - 300) == _whole(w, "BBB", range(-5, 0)) and list(bls._again_at) == [("BBB", B0 - 60)]
 
 
 def test_R3_the_old_socket_was_there_for_it(w, monkeypatch):
@@ -295,11 +321,14 @@ def test_R4_a_new_tier_process_counts_from_its_first_push(w, monkeypatch):
     w.restart()                                                   # ... and ends. The new one's first push is at 12:25:10
     w.now = FFB + 10
     w.pushes()
+    own, _answered = _writes(monkeypatch)
     bls._backfill_pass()
-    assert bls._state["resyncs_requested"] == 0 and _stored("AAA") == _whole(w, "AAA", range(4)), (
-        "NON-VACUITY: too late for the forwarder's minutes, and the vendor's answer took the whole candle's place")
-    assert _ask_again(w, FFB + 45) == {"read": 2, "found": 2, "failed": 0}
-    assert {s: _stored(s) for s in NAMES} == {s: _whole(w, s) for s in NAMES}
+    assert bls._state["resyncs_requested"] == 0 and max(bls._b0_provider["AAA"]) == FFB - 120 and not bls._b0_stream, (
+        "NON-VACUITY: too late for the forwarder's minutes, and the vendor's answer lacks the last one")
+    assert {s: _stored(s) for s in NAMES} == {s: _whole(w, s) for s in NAMES} and own == [], "it stays whole, all the time"
+    assert set(bls._again_at) == {(s, FFB - 60) for s in NAMES}
+    assert _ask_again(w, FFB + 45) == {"read": 2, "found": 0, "failed": 0}
+    assert {s: _stored(s) for s in NAMES} == {s: _whole(w, s) for s in NAMES} and own == []
 
 
 @pytest.mark.parametrize("case", ["inside the boundary candle", "after it", "another socket first"])
@@ -404,7 +433,7 @@ def test_R6_a_repair_never_makes_a_candle_poorer(w, monkeypatch, too_late):
     monkeypatch.setattr(reseal_backfill, "_log_changes", None)    # a repair keeps no undo log: a full one would stop it
     if too_late:
         _a_vendor_too_late_to_tell(monkeypatch)
-    w.connect(B0 + (50 if too_late else 6), new_process=False)    # 12:19 came at 12:20:01; the vendor has it from 12:20:20 (:72) on
+    w.connect(B0 + (47 if too_late else 6), new_process=False)    # 12:19 came at 12:20:01; the vendor has it from 12:20:20 (:72) on
     w.pushes()
     assert bls._unread(w.now) == ([] if too_late else [B0 - 60])
     own, answered = _writes(monkeypatch)
@@ -460,7 +489,7 @@ def test_R6_a_process_that_knows_none_of_it(w, monkeypatch, last, late_prints):
         w.repair(s)
     assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: whole for s in NAMES} and own == answered == []
     assert set(bls._again_at) == {(s, B0 - 60) for s in NAMES}
-    assert _ask_again(w, B0 + 45) == {"read": 2, "found": 2, "failed": 0}
+    assert _ask_again(w, B0 + 45) == {"read": 2, "found": 2 if late_prints else 0, "failed": 0}
     assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: _whole(w, s, range(-5, 0)) for s in NAMES}
     assert answered == [] and len(own) == (2 if late_prints else 0)
 
@@ -477,7 +506,7 @@ def test_R6_a_ticker_repaired_from_scratch(w, monkeypatch):
     own, answered = _writes(monkeypatch)
     w.repair("AAA")
     assert answered == [("AAA", [B0 - 1200, B0 - 900])] and own == [("AAA", (B0 - 300, *_whole(w, "AAA", range(-5, 0))))]
-    assert bls._again_at == {} and "AAA" in bls._covered5
+    assert list(bls._again_at) == [("AAA", B0 - 60)] and "AAA" in bls._covered5
 
 
 def test_R6_the_boundary_candle_has_its_own_rule_and_its_own_minutes(w, monkeypatch):
@@ -491,21 +520,25 @@ def test_R6_the_boundary_candle_has_its_own_rule_and_its_own_minutes(w, monkeypa
     assert bls._unread(w.now) == [B0, B0 - 60] and not any(bls._recent1.values()), "NON-VACUITY"
     own, _answered = _writes(monkeypatch)
     w.repair("AAA")
-    assert own == [("AAA", (B0 - 300, *_whole(w, "AAA", range(-5, 0)))), ("AAA", (B0, *MINUTES[0]))] and bls._again_at == {}
+    assert own == [("AAA", (B0 - 300, *_whole(w, "AAA", range(-5, 0)))), ("AAA", (B0, *MINUTES[0]))]
+    assert set(bls._again_at) == {("AAA", B0), ("AAA", B0 - 60)}
 
 
-def test_R6_the_minutes_of_a_candle_its_answer_is_short_of(w, monkeypatch):
-    """The vendor is later than it lets on, this process was sent the candle's last minute alone, and the stored candle lacks it."""
+@pytest.mark.parametrize("stored", ["short", "whole"])
+def test_R6_the_minutes_of_a_candle_its_answer_is_short_of(w, monkeypatch, stored):
+    """The vendor is later than it lets on, this process was sent the candle's last minute alone, and the stored candle lacks it
+    as well, or has it."""
     _feed_until(w, -1)
     for m in range(B0 - 300, B0 - 60, 60):
         del bls._recent1[m]
-    sq.put_bars("AAA", "5", [{"t": B0 - 300, **dict(zip("ohlcv", _whole(w, "AAA", range(-5, -1))))}])
+    whole = _whole(w, "AAA", range(-5, 0))
+    sq.put_bars("AAA", "5", [{"t": B0 - 300, **dict(zip("ohlcv", whole if stored == "whole" else _whole(w, "AAA", range(-5, -1))))}])
     _a_vendor_too_late_to_tell(monkeypatch)
-    w.connect(B0 + 50, new_process=False)
+    w.connect(B0 + 47, new_process=False)
     w.pushes()
     own, answered = _writes(monkeypatch)
     w.repair("AAA")
-    assert answered == [] and own == [("AAA", (B0 - 300, *_whole(w, "AAA", range(-5, 0))))]
+    assert answered == [] and own == ([] if stored == "whole" else [("AAA", (B0 - 300, *whole))]) and _stored("AAA", B0 - 300) == whole
 
 
 def test_R6_a_price_the_vendor_has_taken_back_stays_away(w, monkeypatch):
@@ -542,13 +575,27 @@ def test_R6_the_other_candles_of_the_answer_are_written(w, monkeypatch):
     assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0))
 
 
+def test_R6_a_candle_the_answer_has_whole_costs_no_call_of_its_own(w, monkeypatch):
+    """The gap begins inside a candle whose first two minutes the old socket sent, and is longer than that candle."""
+    monkeypatch.setattr(half, "LAG_S", 2)
+    _feed_until(w, 1)
+    w.connect(B0 + 365, new_process=False)
+    w.pushes()
+    w.now += 1
+    own, answered = _writes(monkeypatch)
+    w.calls.clear()
+    w.repair("AAA")
+    assert w.calls == [("AAA", 5), ("AAA", 1)] and answered == [("AAA", [B0])] and [t for _, (t, *_r) in own] == [FFB]
+    assert _stored("AAA") == _whole(w, "AAA")
+
+
 @pytest.mark.parametrize("call", [2, 3])
 def test_R7_the_vendor_fails_in_the_middle(w, monkeypatch, call):
     """Its 5m came, its 1m did not; or both came, and then not the minutes of the candle its 5m answer is short of."""
     _feed_until(w, -1)
     if call == 3:
         _a_vendor_too_late_to_tell(monkeypatch)
-    w.connect(B0 + (50 if call == 3 else 6), new_process=False)
+    w.connect(B0 + (47 if call == 3 else 6), new_process=False)
     w.pushes()
     n = []
 
@@ -700,11 +747,12 @@ def test_R9_another_socket_meanwhile(w, monkeypatch):
 
 
 def test_R9_found_before_the_new_sockets_repair_of_the_same_candle(w):
+    w.bars["ONCE"] = {B0: MINUTES[0]}                             # (no trade in 12:21)
     _minute_1_is_lost(w)
     w.connect(B0 + 170, new_process=False)                        # inside the same candle
     w.pushes()
     assert not bls._covered5 and not bls._b0_provider, "NON-VACUITY: its repair is still to come"
-    assert _ask_again(w, B0 + 171)["found"] == 2
+    assert _ask_again(w, B0 + 171) == {"read": 3, "found": 2, "failed": 0}
     assert _stored("AAA") == _whole(w, "AAA", (0,)), "a candle is never written from a part of its minutes"
     bls._backfill_pass()
     assert {s: _stored(s) for s in NAMES} == {s: _whole(w, s, (0, 1)) for s in NAMES}
@@ -796,12 +844,13 @@ def test_R12_the_loop(w, monkeypatch):
         def is_set(self):
             return False
     monkeypatch.setattr(bls, "_backfill_wakeup", Wake())
+    monkeypatch.setattr(bls, "_now_mono", lambda: w.now)
     monkeypatch.setattr(bls, "_backfill_pass", lambda: done.append("pass"))
     real = bls._read_again
     monkeypatch.setattr(bls, "_read_again", lambda: done.append(real()["found"]))
     with pytest.raises(SystemExit):
         bls._backfill_loop()
-    assert waits == [35.0, 60.0, 60.0] and done == ["clear", "pass", 2, "clear", "pass", 0]
+    assert waits == [35.0, 25.0, 60.0] and done == ["clear", 2, "clear", "pass", 0], "its own pass once a minute, as ever"
 
 
 def test_R13_switched_off(w, monkeypatch):
@@ -816,24 +865,46 @@ def test_R13_switched_off_for_a_minute_that_is_not_over_too(w, monkeypatch):
     assert bls._again_at == {} and _ask_again(w, FFB + 1)["read"] == 0
 
 
-@pytest.mark.parametrize("last,inside", [
-    ("2026-11-11 12:21", True), ("2026-11-11 04:00", True), ("2026-11-11 19:59", True), ("2026-11-27 16:59", True),
-    ("2026-11-11 03:59", False), ("2026-11-11 20:00", False), ("2026-11-27 17:00", False),              # (11-27: an early close)
-    ("2026-11-14 12:21", False), ("2026-11-26 12:21", False), ("2027-01-01 12:21", False)])              # a Saturday, two holidays
-def test_R13_only_a_minute_of_a_session(w, monkeypatch, last, inside):
+@pytest.mark.parametrize("last,over", [                           # (over: so many minutes after the session's last one)
+    ("2026-11-11 12:21", 0), ("2026-11-11 04:00", 0), ("2026-11-11 19:59", 0), ("2026-11-27 16:59", 0),  # (11-27: an early close)
+    ("2026-11-11 20:00", 1), ("2026-11-27 17:00", 1), ("2026-11-11 20:03", 4), ("2026-11-11 20:04", 5), ("2026-11-11 23:00", 5),
+    ("2026-11-11 03:59", 5), ("2026-11-14 12:21", 5), ("2026-11-26 12:21", 5), ("2027-01-01 12:21", 5)])  # a Saturday, two holidays
+def test_R13_only_a_minute_of_a_session(w, monkeypatch, last, over):
     m = int(datetime.strptime(last, "%Y-%m-%d %H:%M").replace(tzinfo=bls._ET).timestamp())
+    back = lambda n: [m - 60 * k for k in range(over, n)]         # noqa: E731
     bls._state.update(epoch_ms=(m + 62) * 1000, began_at=m + 65.0)
     assert bls._last_before() == m
     monkeypatch.setattr(bf, "market_published_through", lambda now: m + 60)
-    assert bls._unread(m + 66.0) == ([m] if inside else [])
+    assert bls._unread(m + 66.0) == back(1)
     monkeypatch.setattr(bf, "market_published_through", lambda now: m - 120)
-    assert bls._unread(m + 66.0) == ([m, m - 60, m - 120] if inside else []), "and what the vendor has not published before it"
-    monkeypatch.setattr(bf, "market_published_through", lambda now: m - 3600)
-    assert bls._unread(m + 66.0) == ([m - 60 * k for k in range(5)] if inside else []), "five minutes of it at most"
+    assert bls._unread(m + 66.0) == back(3), "and what the vendor has not published before it"
+    asked = []
+    monkeypatch.setattr(bf, "market_published_through", lambda now: asked.append(now) or m - 3600)
+    assert bls._unread(m + 66.0) == back(5), "five minutes of it at most"
+    assert len(asked) == (over < 5), "in a night, on a weekend or a holiday nobody is asked how far the vendor is"
     monkeypatch.setattr(bf, "market_published_through", lambda now: None)
-    assert bls._unread(m + 66.0) == ([m] if inside else []) and bls._unread(m + 106.0) == [], "not known: the time alone"
+    assert bls._unread(m + 66.0) == back(1) and bls._unread(m + 106.0) == [], "not known: the time alone"
     monkeypatch.setattr(bf, "newest_closed_bucket", lambda *a: None)
     assert bls._unread(m + 66.0) == [m], "the session not known: asked for"
+
+
+def test_R13_the_last_candle_of_a_session(w, monkeypatch):
+    """The session ends at 12:22 here. The socket is gone in its last minute and back a minute after it: that minute is still one
+    nobody was sent, and a slow vendor does not have it yet."""
+    monkeypatch.setattr(half, "LAG_S", 110)
+    monkeypatch.setattr(bf, "newest_closed_bucket", lambda tf, session, t: min(int(t) // 60 * 60 - 60, M1))
+    for s in NAMES:
+        w.bars[s] = {m: r for m, r in w.bars[s].items() if m <= M1}
+    _feed_until(w, 0)
+    w.connect(B0 + 185, new_process=False)
+    w.pushes()
+    w.now += 1
+    assert bls._last_before() == M1 + 60, "NON-VACUITY: the newest one is none of the session's"
+    _repair_all(w)
+    assert set(bls._again_at) == {(s, M1) for s in NAMES}
+    _ask_again(w, B0 + 186)
+    assert _ask_again(w, B0 + 236)["found"] == 2
+    assert {s: _stored(s) for s in NAMES} == {s: _whole(w, s, (0, 1)) for s in NAMES} and _stored("AAA", M1, "1") == MINUTES[1]
 
 
 def test_R13_the_minutes_before_the_sessions_first_are_not_noted(w):
@@ -841,6 +912,562 @@ def test_R13_the_minutes_before_the_sessions_first_are_not_noted(w):
         m = int(datetime.strptime("2026-11-11 " + day_minute, "%Y-%m-%d %H:%M").replace(tzinfo=bls._ET).timestamp())
         bls._note_unread("AAA", m)
         assert len(bls._again_at) == noted
+
+
+# ── R15 to R22: what an independent reader of this change found ──────────────
+def _only_a_part_of_it(w, monkeypatch, final_s=30, but_for_a_share=False):
+    """The vendor's REST has a minute two seconds after its end, with half of it until `final_s` after it (`bar_contract`: an
+    answer seconds after a boundary "routinely holds the just-closed bucket partial")."""
+    monkeypatch.setattr(half, "LAG_S", 2)
+
+    def part(r):
+        o, h, l, c, v = r
+        if but_for_a_share:
+            return o, h, l, c, v - 1
+        return o, round((o + h) / 2, 2), round((o + l) / 2, 2), round((o + c) / 2, 2), v // 2
+
+    def fetch(sym, mult, frm, to):
+        true = w.bars[sym]
+        w.bars[sym] = {m: part(r) if w.now < m + 60 + final_s else r for m, r in true.items()}
+        try:
+            return w.fetch(sym, mult, frm, to)
+        finally:
+            w.bars[sym] = true
+    monkeypatch.setattr(bls, "_fetch", fetch)
+
+
+def _sum_of(bars, *whole, half_of, last):
+    """A candle with one of its minutes in part (`_only_a_part_of_it`)."""
+    o, h, l, c, v = bars[B0 + 60 * half_of]
+    rows = [bars[B0 + 60 * k] for k in whole] + [(o, round((o + h) / 2, 2), round((o + l) / 2, 2), c, v // 2), bars[B0 + 60 * last]]
+    return rows[0][0], max(r[1] for r in rows), min(r[2] for r in rows), rows[-1][3], sum(r[4] for r in rows)
+
+
+def _a_minute_is_lost(w, candle, row=None, **kw):
+    """(candle_s, its minutes up to there, the lost minute): of the boundary candle, or the last one of the candle before."""
+    m = M1 if candle == "the boundary one" else B0 - 60
+    for s in NAMES:
+        w.bars[s][m] = row or w.bars[s][m]
+    _feed_until(w, (m - B0) // 60 - 1)
+    w.connect(m + 65, **kw)
+    w.pushes()
+    w.now += 1
+    _repair_all(w)
+    assert set(bls._again_at) == {(s, m) for s in NAMES}
+    return (B0, (0, 1), m) if m == M1 else (B0 - 300, range(-5, 0), m)
+
+
+CANDLES = ["the boundary one", "the one before"]
+
+
+@pytest.mark.parametrize("candle", CANDLES)
+def test_R15_a_minute_the_answer_has_in_part(w, monkeypatch, candle):
+    _only_a_part_of_it(w, monkeypatch)
+    ts, minutes, m = _a_minute_is_lost(w, candle, (100.0, 104.0, 97.0, 101.0, 50))
+    poor = _stored("AAA", ts)
+    assert poor[4] == _whole(w, "AAA", minutes)[4] - 25 and _stored("AAA", m, "1") == (100.0, 102.0, 98.5, 100.5, 25), "NON-VACUITY"
+    assert _ask_again(w, m + 105) == {"read": 2, "found": 2, "failed": 0} and len(w.calls) == 2
+    assert {s: _stored(s, ts) for s in NAMES} == {s: _whole(w, s, minutes) for s in NAMES}
+    assert _stored("AAA", m, "1") == w.bars["AAA"][m] and bls._again_at == {} == bls._again_mins
+
+
+@pytest.mark.parametrize("candle", CANDLES)
+def test_R15_to_the_share(w, monkeypatch, candle):
+    _only_a_part_of_it(w, monkeypatch, but_for_a_share=True)
+    ts, minutes, m = _a_minute_is_lost(w, candle, (100.0, 104.0, 97.0, 101.0, 5000))
+    assert _stored("AAA", ts)[4] == _whole(w, "AAA", minutes)[4] - 1 and _stored("AAA", m, "1")[4] == 4999, "NON-VACUITY"
+    assert _ask_again(w, m + 105)["found"] == 2
+    assert _stored("AAA", ts) == _whole(w, "AAA", minutes) and _stored("AAA", m, "1") == w.bars["AAA"][m]
+
+
+def test_R15_it_does_not_take_a_stored_minutes_place(w, monkeypatch):
+    """Both servers are replaced: the process before had 12:19 whole, 5m and 1m, and this one's answers have half of it."""
+    _feed_until(w, -1)
+    whole = _whole(w, "AAA", range(-5, 0))
+    w.save()
+    w.connect(B0 + 3)
+    w.restart()
+    w.now = B0 + 6
+    w.pushes()
+    _only_a_part_of_it(w, monkeypatch)
+    seen = []
+    real = bls._write_rows, bls._put_budgeted
+    look = lambda: seen.append((_stored("AAA", B0 - 300), _stored("AAA", B0 - 60, "1")))                       # noqa: E731
+    monkeypatch.setattr(bls, "_write_rows", lambda *a, **k: (real[0](*a, **k), look())[0])
+    monkeypatch.setattr(bls, "_put_budgeted", lambda *a: (real[1](*a), look())[0])
+    _repair_all(w)
+    look()
+    assert {x for x in seen} == {(whole, MINUTES[-1])}, "not for a moment"
+    assert _ask_again(w, B0 + 45) == {"read": 2, "found": 0, "failed": 0} and _stored("AAA", B0 - 300) == whole
+
+
+def test_R15_nor_that_of_one_the_old_socket_sent(w, monkeypatch):
+    """This process was sent 12:19 whole by the socket before; the vendor's half of it is no news, and nothing waits for more."""
+    _feed_until(w, -1)
+    _only_a_part_of_it(w, monkeypatch)
+    w.connect(B0 + 3, new_process=False)
+    w.pushes()
+    w.now = B0 + 6
+    own, answered = _writes(monkeypatch)
+    _repair_all(w)
+    assert own == answered == [] and bls._again_at == {} and bls._recent1[B0 - 60]["AAA"] == MINUTES[-1]
+    assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0)) and _stored("AAA", B0 - 60, "1") == MINUTES[-1]
+
+
+@pytest.mark.parametrize("locked", ["5", "1"])
+@pytest.mark.parametrize("candle", CANDLES)
+def test_R16_the_store_is_locked_when_it_is_to_be_written(w, monkeypatch, candle, locked):
+    """The vendor has given the minute, and then its candle (or its 1m bar) cannot be written, once for each ticker: it stays
+    noted, and the next turn writes it."""
+    ts, minutes, m = _a_minute_is_lost(w, candle)
+    real, left = bls._write_rows, {"AAA", "BBB"}
+
+    def write(tf, rows, *a):
+        if tf == locked and rows[0][0] in left:
+            left.discard(rows[0][0])
+            raise sqlite3.OperationalError("database is locked")
+        return real(tf, rows, *a)
+    monkeypatch.setattr(bls, "_write_rows", write)
+    first = _ask_again(w, m + 105)
+    assert (first["read"], first["failed"]) == (2, 2 if locked == "5" else 1) and "AAA" not in left, "NON-VACUITY"
+    assert (_stored("AAA", ts) if locked == "5" else _stored("AAA", m, "1")) != (
+        _whole(w, "AAA", minutes) if locked == "5" else MINUTES[(m - B0) // 60]), "NON-VACUITY"
+    assert _ask_again(w, m + 134) == {"read": 0, "found": 0, "failed": 0}
+    second = _ask_again(w, m + 135)
+    assert second == {"read": 0, "found": first["failed"], "failed": 0} and w.calls == [], "the minute is known by now"
+    assert [bls._again[k] for k in ("read", "found", "failed")] == [first[k] + second[k] for k in ("read", "found", "failed")]
+    assert {s: _stored(s, ts) for s in NAMES} == {s: _whole(w, s, minutes) for s in NAMES}
+    assert _stored("AAA", m, "1") == MINUTES[(m - B0) // 60] and bls._again_at == {} == bls._again_mins
+
+
+def test_R16_a_state_saved_while_it_is_asked_for_names_it(w, monkeypatch):
+    _, _, m = _a_minute_is_lost(w, "the one before")
+    bodies = []
+
+    def fetch(sym, mult, frm, to):
+        bodies.append(bls._checkpoint_body_locked()["gaps"])
+        return w.fetch(sym, mult, frm, to)
+    monkeypatch.setattr(bls, "READ_AGAIN_WORKERS", 1)
+    monkeypatch.setattr(bls, "_fetch", fetch)
+    assert _ask_again(w, m + 105)["found"] == 2
+    assert [sorted(b.get(str(B0 - 300), [])) for b in bodies] == [["AAA", "BBB"], ["BBB"]], "until it is written"
+
+
+def test_R16_the_vendor_had_it_and_has_it_no_more(w, monkeypatch):
+    """One of its machines is behind: no minute without a trade, but one to be asked for again."""
+    monkeypatch.setattr(half, "LAG_S", 2)
+    for candle in CANDLES[::-1]:
+        bls._reset_for_tests()
+        ing._reset_for_tests()
+        ts, minutes, m = _a_minute_is_lost(w, candle)
+        whole = {s: _whole(w, s, minutes) for s in NAMES}
+        with monkeypatch.context() as mp:
+            mp.setattr(half, "LAG_S", 200)
+            mp.setattr(bf, "market_published_through", lambda now: now)
+            assert _ask_again(w, m + 105) == {"read": 2, "found": 0, "failed": 2}
+        assert {s: _stored(s, ts) for s in NAMES} == whole and len(bls._again_at) == 2
+        assert _ask_again(w, m + 135) == {"read": 2, "found": 0, "failed": 0} and {s: _stored(s, ts) for s in NAMES} == whole
+
+
+@pytest.mark.parametrize("taken_back", [0, 2])
+def test_R16_an_early_answer_lacked_an_older_minute(w, monkeypatch, taken_back):
+    """That machine was behind at the repair: its answer had neither 12:18, long over, nor 12:19. The stored candle, from the
+    process before, is not exchanged for one pieced together from that answer, but for a new answer with all of it, and then
+    also where the vendor has taken shares away since."""
+    _feed_until(w, -1)
+    whole = _whole(w, "AAA", range(-5, 0))
+    for s in NAMES:
+        w.bars[s][B0 - 240] = (*MINUTES[-4][:4], MINUTES[-4][4] - taken_back)
+    w.save()
+    w.connect(B0 + 3)
+    w.restart()
+    w.now = B0 + 6
+    w.pushes()
+    with monkeypatch.context() as mp:
+        mp.setattr(half, "LAG_S", 100)
+        mp.setattr(bf, "market_published_through", lambda now: B0 - 60)
+        for s in NAMES:
+            w.repair(s)
+    assert {len(x) for x in bls._again_mins.values()} == {3} and set(bls._again_at) == {(s, B0 - 60) for s in NAMES}, "NON-VACUITY"
+    own, answered = _writes(monkeypatch)
+    assert _ask_again(w, B0 + 45) == {"read": 2, "found": 0, "failed": 2} and {len(b) for b in bls._again_mins.values()} == set()
+    assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: whole for s in NAMES} and own == []
+    assert _ask_again(w, B0 + 75) == {"read": 2, "found": 2 if taken_back else 0, "failed": 0}
+    assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: _whole(w, s, range(-5, 0)) for s in NAMES}
+    assert len(own) == taken_back and answered == []
+
+
+def test_R16_the_vendor_is_minutes_late(w, monkeypatch):
+    """400 s, for the whole market, while this process is replaced and connected anew. Whole from the process before, the candle is
+    asked for in vain again and again, and no answer with a part of its minutes takes its place."""
+    monkeypatch.setattr(half, "LAG_S", 400)
+    _feed_until(w, -1)
+    whole = _whole(w, "AAA", range(-5, 0))
+    w.save()
+    w.connect(B0 + 65)
+    w.restart()
+    w.now = B0 + 166                                              # (12:15 alone is in the answer)
+    w.pushes()
+    for s in NAMES:
+        w.repair(s)
+    assert set(bls._again_mins[("AAA", B0 - 300)]) == {B0 - 300}, "NON-VACUITY"
+    failed = 0
+    for at in range(B0 + 170, B0 + 840, 10):
+        failed += _ask_again(w, at)["failed"]
+        assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: whole for s in NAMES}, (at - B0) / 60
+    assert failed and ("AAA", B0 - 60) not in bls._again_at, "NON-VACUITY: and it was whole in the end, by the vendor's word"
+
+
+def test_R16_one_of_its_machines_is_behind(w, monkeypatch):
+    """The market's minutes are out, this ticker's are not, long after the candle's end. That shows in a minute the stream has
+    sent: the vendor's answer about the whole candle lacks it, so it is not its last word either."""
+    _feed_until(w, -2)
+    w.save()
+    w.connect(B0 - 40)                                            # (the feed is replaced too: 12:15 to 12:17 are not sent again)
+    w.restart()
+    w.now = B0 - 38
+    w.pushes()
+    _repair_all(w)
+    _ask_again(w, B0 - 15)
+    w.minute(-1)
+    w.pushes()
+    whole = _whole(w, "AAA", range(-5, 0))
+    assert _stored("AAA", B0 - 300) == whole and {m for m in bls._recent1 if "AAA" in bls._recent1[m]} == {B0 - 120, B0 - 60}, "NON-VACUITY"
+    w.connect(B0 + 65, new_process=False)
+    w.pushes()
+    w.now = B0 + 66
+    with monkeypatch.context() as mp:
+        mp.setattr(half, "LAG_S", 250)                            # (12:15 alone)
+        mp.setattr(bf, "market_published_through", lambda now: B0 + 60)
+        for s in NAMES:
+            w.repair(s)
+        assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: whole for s in NAMES}
+        assert _ask_again(w, B0 + 67)["failed"] == 2
+    _ask_again(w, B0 + 105)
+    assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: whole for s in NAMES} and bls._again_at == {}
+
+
+@pytest.mark.parametrize("where", ["the candle before", "the same, its last minute not at the vendor yet", "the same, long over",
+                                   "the boundary candle"])
+def test_R17_a_price_the_vendor_has_taken_back(w, monkeypatch, where):
+    """An old socket sent a minute with a high of 103 that the vendor has corrected since. It was in the stored candle and in the
+    1m bar, and the minutes that socket sent stay here now: its last word counts before them, as when they were dropped."""
+    k = 0 if where == "the boundary candle" else -3
+    right = w.bars["AAA"][B0 + 60 * k]
+    w.bars["AAA"][B0 + 60 * k] = (right[0], 103.0, *right[2:])
+    _feed_until(w, max(k, -1))
+    ts = (B0 + 60 * k) // 300 * 300
+    w.bars["AAA"][B0 + 60 * k] = right
+    assert _stored("AAA", ts)[1] == 103.0 == _stored("AAA", B0 + 60 * k, "1")[1], "NON-VACUITY"
+    w.connect(B0 + {"the candle before": 30, "the same, its last minute not at the vendor yet": 6}.get(where, 125), new_process=False)
+    w.pushes()
+    _repair_all(w)
+    _ask_again(w, w.now + 60)
+    assert _stored("AAA", ts) == _whole(w, "AAA", range(-5, 0) if k else (0, 1)) and _stored("AAA", B0 + 60 * k, "1") == right
+    assert bls._own_minutes("AAA")[ts][B0 + 60 * k] == right, "and it does not come back with the next write from here"
+
+
+def test_R17_what_this_socket_sends_counts_before_the_vendors(w, monkeypatch):
+    """A ticker repaired minutes after the socket came up: the vendor's answer about those minutes does not replace them."""
+    _feed_until(w, 0)
+    w.connect(B0 + 65, new_process=False)
+    w.pushes()
+    for k in (1, 2):
+        w.minute(k)
+        w.pushes()
+    for s in NAMES:
+        w.bars[s] = {m: (*b[:4], b[4] + 7) for m, b in w.bars[s].items()}        # (the vendor's volumes differ by a few shares)
+    w.now = B0 + 235                                              # (12:23 is not over)
+    _repair_all(w)
+    assert [_stored("AAA", m, "1")[4] - MINUTES[k][4] for k, m in enumerate((B0, M1, M1 + 60))] == [7, 0, 0]
+    assert _stored("AAA")[4] == 1 + 7 + 10 + 100
+
+
+def test_R18_it_closes_where_none_of_the_new_ones_minutes_does(w, monkeypatch):
+    """The process before had the candle whole; the vendor's answer has a few more shares in the minutes before, more than the last
+    one held, and lacks that one. By the volume it would be the fuller candle, and it would close a minute earlier."""
+    for s in NAMES:
+        w.bars[s][B0 - 60] = (99.4, 99.5, 99.3, 99.45, 5)
+    _feed_until(w, -1)
+    whole = _whole(w, "AAA", range(-5, 0))
+    for s in NAMES:
+        for m in range(B0 - 300, B0 - 60, 60):
+            w.bars[s][m] = (*w.bars[s][m][:4], w.bars[s][m][4] + 3)
+    w.save()
+    w.connect(B0 + 3)
+    w.restart()
+    w.now = B0 + 6
+    w.pushes()
+    for s in NAMES:
+        w.repair(s)
+    assert bls._b0_provider["AAA"] == {} and sum(r[4] for r in bls._again_mins[("AAA", B0 - 300)].values()) > whole[4], "NON-VACUITY"
+    assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: whole for s in NAMES}
+    assert _ask_again(w, B0 + 45)["found"] == 2
+    assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: _whole(w, s, range(-5, 0)) for s in NAMES}
+
+
+def test_R18_the_boundary_candle_while_it_runs(w):
+    """Both are replaced inside it: it held two minutes, the new process's answer has one of them."""
+    _feed_until(w, 1)
+    w.save()
+    w.connect(B0 + 123)
+    w.restart()
+    w.now = B0 + 125
+    w.pushes()
+    bls._backfill_pass()
+    assert M1 not in bls._b0_provider["AAA"], "NON-VACUITY"
+    assert {s: _stored(s) for s in NAMES} == {s: _whole(w, s, (0, 1)) for s in NAMES}
+    assert _ask_again(w, B0 + 165) == {"read": 2, "found": 0, "failed": 0}
+    w.minute(2)
+    w.pushes()
+    assert {s: _stored(s) for s in NAMES} == {s: _whole(w, s, (0, 1, 2)) for s in NAMES}
+
+
+def test_R18_a_push_writes_the_running_candle_all_the_same(w):
+    """The same, and the minute that waits held the candle's high and most of its volume. The next push comes before it: a running
+    candle is never held back, its price moves on, and the second asking brings the minute back."""
+    for s in NAMES:
+        w.bars[s][M1] = (100.2, 105.0, 99.0, 100.1, 500)
+    _feed_until(w, 1)
+    w.save()
+    w.connect(B0 + 123)
+    w.restart()
+    w.now = B0 + 125
+    w.pushes()
+    bls._backfill_pass()
+    assert _stored("AAA") == _whole(w, "AAA", (0, 1)), "NON-VACUITY: it stays while nothing newer is known"
+    w.minute(2)
+    w.pushes()
+    assert {s: _stored(s) for s in NAMES} == {s: _whole(w, s, (0, 2)) for s in NAMES}
+    assert _ask_again(w, B0 + 182) == {"read": 2, "found": 2, "failed": 0}
+    assert {s: _stored(s) for s in NAMES} == {s: _whole(w, s, (0, 1, 2)) for s in NAMES}
+
+
+@pytest.mark.parametrize("gone", ["o", "h", "l", "c"])
+@pytest.mark.parametrize("candle", CANDLES)
+def test_R18_a_stored_candle_without_a_price_is_none(w, candle, gone):
+    """Of an old version's hand: there is nothing in it to be kept."""
+    k = 1 if candle == "the boundary one" else -1
+    _feed_until(w, k)
+    ts, minutes = (B0, (0, 1)) if k == 1 else (B0 - 300, range(-5, 0))
+    w.save()
+    sq._conn().execute(f"UPDATE ohlcv SET {gone} = NULL WHERE tf = '5' AND ts = {ts}")
+    sq._conn().commit()
+    w.connect(B0 + 60 * k + 63)
+    w.restart()
+    w.now += 3
+    w.pushes()
+    bls._backfill_pass()
+    assert _stored("AAA", ts) == _whole(w, "AAA", list(minutes)[:-1]), "what is known by now"
+    assert _ask_again(w, B0 + 60 * k + 105)["found"] == 2
+    assert {s: _stored(s, ts) for s in NAMES} == {s: _whole(w, s, minutes) for s in NAMES}
+
+
+def test_R18_two_minutes_of_one_candle_are_still_to_come(w, monkeypatch):
+    """A vendor 72 s behind, and the candle whole from the process before, with other volumes: the first of its two minutes alone
+    would take the last one away; that is no failure, the last one writes the candle. (Only its close shows it here.)"""
+    monkeypatch.setattr(half, "LAG_S", 72)
+    for s in NAMES:
+        w.bars[s][B0 - 60] = (99.4, 99.5, 99.3, 99.45, 5)
+    _feed_until(w, -1)
+    whole = _whole(w, "AAA", range(-5, 0))
+    for s in NAMES:
+        for m in range(B0 - 300, B0, 60):
+            w.bars[s][m] = (*w.bars[s][m][:4], w.bars[s][m][4] + 3)
+    w.save()
+    w.connect(B0 + 3)
+    w.restart()
+    w.now = B0 + 6
+    w.pushes()
+    for s in NAMES:
+        w.repair(s)
+    assert set(bls._again_at) == {(s, m) for s in NAMES for m in (B0 - 60, B0 - 120)}, "NON-VACUITY"
+    assert _ask_again(w, B0 + 16) == {"read": 2, "found": 0, "failed": 0} and {s: _stored(s, B0 - 300) for s in NAMES} == {
+        s: whole for s in NAMES}
+    assert set(bls._again_at) == {(s, B0 - 60) for s in NAMES}
+    assert _ask_again(w, B0 + 75) == {"read": 2, "found": 2, "failed": 0} and bls._again_at == {} == bls._again_mins
+    assert w.calls == [("AAA", 1), ("BBB", 1)], "one call each: the other minutes are at hand"
+    assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: _whole(w, s, range(-5, 0)) for s in NAMES}
+
+
+def test_R18_two_of_them_at_the_same_time(w, monkeypatch):
+    """Two workers, one candle: the one that writes last does not write what it knew before the other found its minute."""
+    _only_a_part_of_it(w, monkeypatch, final_s=72)
+    monkeypatch.setattr(bf, "market_published_through", lambda now: B0 - 120)
+    _feed_until(w, -3)
+    w.connect(B0 + 3)
+    w.pushes()
+    w.now = B0 + 6
+    w.repair("AAA")
+    assert set(bls._again_at) == {("AAA", B0 - 60), ("AAA", B0 - 120)}, "NON-VACUITY: both in part"
+    w.now = B0 + 75
+    real, inside = bls._write_rows, []
+
+    def write(tf, rows):
+        if not inside:                                            # the first has put the candle together, the second overtakes it
+            inside.append(1)
+            inside.append(bls._read_again_one("AAA", B0 - 60))
+        return real(tf, rows)
+    monkeypatch.setattr(bls, "_write_rows", write)
+    assert bls._read_again_one("AAA", B0 - 120) == (True, True) == inside[1]
+    assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0))
+
+
+def test_R18_one_was_sent_and_one_is_still_to_come(w, monkeypatch):
+    """12:18 was lost, 12:19 was sent by the socket after that, and then that one is gone too. The vendor has both in part: what was
+    sent goes into the candle, and stays in it when the other one comes."""
+    _only_a_part_of_it(w, monkeypatch, final_s=72)
+    monkeypatch.setattr(bf, "market_published_through", lambda now: B0 - 120 if now < B0 + 15 else B0)
+    _feed_until(w, -3)
+    w.connect(B0 - 62)
+    w.pushes()
+    w.minute(-1)
+    w.pushes()
+    w.connect(B0 + 3, new_process=False)
+    w.pushes()
+    w.now = B0 + 6
+    w.repair("AAA")
+    assert list(bls._again_at) == [("AAA", B0 - 120)], "NON-VACUITY"
+    assert _stored("AAA", B0 - 300) == _sum_of(w.bars["AAA"], -5, -4, -3, half_of=-2, last=-1)
+    assert _ask_again(w, B0 + 16) == {"read": 1, "found": 1, "failed": 0} and w.calls == [("AAA", 1)]
+    assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0))
+
+
+def test_R18_one_from_before_the_gap_is_not_asked_for(w, monkeypatch):
+    """The old socket was there for 12:19 and for 12:20. A vendor 72 s late may have neither, and a ticker without a trade in 12:19
+    gives no sign of itself: that costs nothing all the same, 5m and 1m."""
+    monkeypatch.setattr(half, "LAG_S", 72)
+    for s in NAMES:
+        del w.bars[s][B0 - 60]
+    _feed_until(w, 0)
+    w.connect(B0 + 63, new_process=False)
+    w.pushes()
+    w.now = B0 + 66
+    assert bls._unread(w.now) == [B0, B0 - 60], "NON-VACUITY"
+    _repair_all(w)
+    assert bls._again_at == {}
+
+
+def _the_real_loop(w, monkeypatch, until):
+    """`_backfill_loop` with a wake-up whose waiting moves the clock, until then."""
+    class Wake:
+        on = True
+
+        def wait(self, timeout):
+            woken = self.on
+            if not woken:
+                w.now += timeout
+            if w.now >= until:
+                raise SystemExit
+            return woken
+
+        def set(self):
+            self.on = True
+
+        def clear(self):
+            self.on = False
+
+        def is_set(self):
+            return self.on
+    monkeypatch.setattr(bls, "_backfill_wakeup", Wake())
+    monkeypatch.setattr(bls, "_now_mono", lambda: w.now)
+    with pytest.raises(SystemExit):
+        bls._backfill_loop()
+
+
+def test_R19_the_pass_keeps_its_own_pace(w, monkeypatch):
+    """A minute asked for every 30 s (the vendor fails) and a ticker whose repair fails: that one is tried once a minute, as
+    ever; and at once when somebody opens it."""
+    w.bars["DOWN"] = dict(w.bars["AAA"])
+    _minute_1_is_lost(w)
+    bls._covered5.discard("DOWN")
+    bls._again_at.pop(("DOWN", M1))
+    tried, asked = [], []
+
+    def fetch(sym, mult, frm, to):
+        (tried if sym == "DOWN" else asked).append(round(w.now - B0))
+        if len(asked) == 9 and sym != "DOWN":
+            bls._backfill_wakeup.set()                            # (a chart of it is opened)
+        raise RuntimeError("503")
+    monkeypatch.setattr(bls, "_fetch", fetch)
+    _the_real_loop(w, monkeypatch, B0 + 126 + 400)
+    assert tried == [126, 186, 246, 285, 345, 405, 465, 525], "once a minute, and once at 285 s"
+    assert asked[:10] == [165, 165, 195, 195, 225, 225, 255, 255, 285, 285]
+
+
+def test_R20_it_comes_late_over_the_new_socket(w):
+    """12:19 is sent a moment after its ticker was repaired. The forwarder passes on nothing from before its boundary candle, so it
+    never gets here: the second asking brings it, for the 5m candle and for the 1m bar."""
+    _feed_until(w, -2)
+    w.connect(B0 + 1)
+    w.pushes()
+    w.now = B0 + 2
+    _repair_all(w)
+    w.minute(-1, at=B0 + 3)
+    w.pushes()
+    assert B0 - 60 not in bls._recent1 and _stored("AAA", B0 - 60, "1") is None, "NON-VACUITY"
+    assert _ask_again(w, B0 + 45) == {"read": 2, "found": 2, "failed": 0} and w.calls == [("AAA", 1), ("BBB", 1)]
+    assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: _whole(w, s, range(-5, 0)) for s in NAMES}
+    assert _stored("AAA", B0 - 60, "1") == MINUTES[-1]
+
+
+def test_R21_switched_off_is_as_it_was(w, monkeypatch):
+    """The old socket's minutes are dropped, the vendor's answer is written as it is, and nothing is asked for twice."""
+    monkeypatch.setattr(bls, "READ_AGAIN_S", 0.0)
+    _feed_until(w, -1)
+    w.connect(B0 + 6, new_process=False)
+    w.pushes()
+    assert not any(bls._recent1.values()) and bls._b0_stream == {}
+    own, answered = _writes(monkeypatch)
+    w.calls.clear()
+    w.repair("AAA")
+    assert w.calls == [("AAA", 5), ("AAA", 1)] and answered == [("AAA", [B0 - 300])] and own == [] and bls._again_at == {}
+    assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, -1)), "short until the night, as it was"
+
+
+def test_R21_the_minutes_held_here_reach_back_far_enough():
+    """One that fails is asked for again for as long as they do: 15 minutes, in the busiest hour as well."""
+    assert bls.RECENT1_MAX >= bls.RECENT1_S // 60 * 10_000
+
+
+def test_R22_the_vendors_word_comes_back_for_a_candle_it_would_shorten(w, monkeypatch):
+    """Everything of the candle was sent, and the vendor's answer has fewer shares in one of its minutes: seconds after the end the
+    stored one stands; its last word is asked for, and counts."""
+    _feed_until(w, -1)
+    w.bars["AAA"][B0 - 240] = (*MINUTES[-4][:4], MINUTES[-4][4] - 2)
+    w.connect(B0 + 6, new_process=False)
+    w.pushes()
+    w.repair("AAA")
+    assert _stored("AAA", B0 - 300)[4] == _whole(w, "AAA", range(-5, 0))[4] + 2 and list(bls._again_at) == [("AAA", B0 - 60)]
+    assert _ask_again(w, B0 + 45) == {"read": 1, "found": 1, "failed": 0} and w.calls == [("AAA", 1)]
+    assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0)) and bls._again_at == {} == bls._again_mins
+
+
+@pytest.mark.parametrize("far", [1, 2])
+def test_R23_a_chart_has_replaced_a_candle_from_before_the_gap(w, monkeypatch, far):
+    """The old socket had it whole. Between the new one and the ticker's repair a chart is opened, and the vendor's answer to it lacks
+    the last minute, five shares. It has more than five late ones in the minutes before: not the thinner one, so it was written."""
+    monkeypatch.setattr(half, "LAG_S", 110)
+    for s in NAMES:
+        w.bars[s][B0 - 60] = (99.4, 99.5, 99.3, 99.45, 5)
+    _feed_until(w, 5 * far - 5)
+    whole, theirs = _whole(w, "AAA", range(-5, 0)), dict(w.bars["AAA"])
+    for m in range(B0 - 300, B0 - 60, 60):
+        w.bars["AAA"][m] = (*theirs[m][:4], theirs[m][4] + 3)
+    w.now = B0 + 81
+    with bf._provider_write(w.now):
+        answer = w.fetch("AAA", 5, (B0 - 300) * 1000, B0 * 1000 - 1)
+    w.connect(B0 + 300 * far - 222, new_process=False)
+    w.pushes()
+    w.now += 3
+    with bf._provider_write(B0 + 81):
+        sq.put_bars("AAA", "5", answer)
+    assert _stored("AAA", B0 - 300)[3:] == (99.4, 40) and whole[3:] == (99.45, 33), "NON-VACUITY"
+    w.calls.clear()
+    for s in NAMES:
+        w.repair(s)
+    assert w.calls.count(("AAA", 1)) == 2 and w.calls.count(("BBB", 1)) == 1, "one call more, and only for the one that lacks something"
+    assert _stored("BBB", B0 - 300) == whole and _stored("AAA", B0 - 300)[:4] == whole[:4] and _stored("AAA", B0 - 300)[4] == 45
 
 
 # ── R14: random hours ────────────────────────────────────────────────────────

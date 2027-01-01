@@ -1046,12 +1046,15 @@ class _NullCheck:
         return False
 
 
-def _provider_write(checked_at: float):
+def _provider_write(checked_at: float, through: float | None = None):
     """`bars_sqlite.provider_check(checked_at)`: the writes inside persist a provider
     answer taken at `checked_at` and cannot overwrite rows a NEWER check sealed. Every
     provider fetch → persist site opens one with the instant taken BEFORE its fetch.
-    They are a READ's (`read`): a fresh candle the store holds fuller stays (`bars_sqlite._without_thinner`)."""
-    return getattr(_sqlite, "provider_check", _NullCheck)(checked_at, read=True)
+    They are a READ's (`read`): a candle the store holds fuller stays until the answer is the provider's last word on it
+    (`bars_sqlite._without_thinner`). `through`: how far it had published for the market when it was asked
+    (`market_published_through`); not given: what is known of it by now."""
+    return getattr(_sqlite, "provider_check", _NullCheck)(
+        checked_at, read=True, through=_market_pub.get("through") if through is None else through)
 
 
 def _record_full_cover(ticker_up: str, tf: str, rows, checked_at: float) -> None:
@@ -1247,7 +1250,7 @@ def _heal_intraday_tail(ticker_up: str, tf: str, last_ts: int, tail_only: bool =
     status: dict = {}
     # Every write of this answer (incl. a derived tf's 15m base) carries its check instant:
     # it can never overwrite rows a NEWER check has sealed (`bars_sqlite.provider_check`).
-    with _provider_write(checked_at):
+    with _provider_write(checked_at, market_through):
         new = _delta_intraday(ticker_up, tf, last_ts, status=status, tail_only=tail_only)
         persisted = not new
         if new and not _is_intraday_stale(new):

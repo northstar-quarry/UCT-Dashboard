@@ -6,11 +6,13 @@ covered ticker again, so the candle stayed short until the night.
 
   F1  the whole way, through a request's real tail heal: while its answer was on the way the repair finished the ticker, or the
       checkpoint of the process before handed it over
-  F2  the rule alone: a fresh candle with less volume stays out, to the share and to the second; as much, more, an empty bucket and
-      an older candle are written; nothing moves for the charts when nothing is written
+  F2  the rule alone: a candle the store holds with more volume stays until the answer is the vendor's last word on it (asked 45 s
+      after its end or later, and published by then), to the share and to the second; as much, more and an empty bucket are
+      written; nothing moves for the charts when nothing is written
   F3  only a request's answer: not a repair's, not a named check's, not a derivation inside a request, not a plain write
   F4  only where the live tier runs, and not when it is switched off
   F5  every intraday timeframe, never a day
+  F6  the vendor takes volume away again: its correction is written as soon as its answer is the last word, the whole way too
 
 The world of tests/test_bars_live_half_candle.py: the real forwarder and the real tier on a real bars.db in a temp folder, a clock
 the test moves, a made-up vendor. Made-up names and prices.
@@ -36,9 +38,14 @@ def _bars(rows):
     return [{"t": t, **dict(zip("ohlcv", r))} for t, r in rows]
 
 
-def _answer(rows, asked, tf="5"):
-    with bf._provider_write(asked):
+def _answer(rows, asked, tf="5", through=None):
+    with bf._provider_write(asked, through):
         return sq.put_bars("ZZZ", tf, _bars(rows))
+
+
+@pytest.fixture(autouse=True)
+def _nothing_known_of_the_vendor(monkeypatch):
+    monkeypatch.setitem(bf._market_pub, "through", None)    # (another test's)
 
 
 # ── F1 ───────────────────────────────────────────────────────────────────────────
@@ -82,18 +89,23 @@ def test_F1_a_request_asked_before_its_ticker_was_finished(w, monkeypatch, who, 
 
 
 # ── F2 ───────────────────────────────────────────────────────────────────────────
-@pytest.mark.parametrize("what,asked,row,written", [
-    ("one share less, just over", 305, LESS, False),
-    ("one share less, still running", 100, LESS, False),
-    ("less, over for 299 seconds", 599, LESS, False),
-    ("less, over for five minutes", 600, LESS, True),
-    ("as much, another close", 305, (10.0, 11.2, 9.4, 10.7, 1000), True),
-    ("more", 305, (10.0, 11.3, 9.4, 11.1, 1001), True),
+@pytest.mark.parametrize("what,asked,published,row,written", [
+    ("one share less, just over", 305, 300, LESS, False),
+    ("one share less, still running", 100, 60, LESS, False),
+    ("less, over for 44 seconds", 344, 300, LESS, False),
+    ("less, the last word", 345, 300, LESS, True),
+    ("less, and published a minute short of its end", 345, 240, LESS, False),
+    ("the same, 299 seconds after its end", 599, 240, LESS, False),
+    ("the same, five minutes after its end", 600, 240, LESS, True),
+    ("less, not known how far it has published", 599, None, LESS, False),
+    ("the same after five minutes", 600, None, LESS, True),
+    ("as much, another close", 305, 300, (10.0, 11.2, 9.4, 10.7, 1000), True),
+    ("more", 305, 240, (10.0, 11.3, 9.4, 11.1, 1001), True),
 ])
-def test_F2_the_rule(w, what, asked, row, written):  # noqa: F811
+def test_F2_the_rule(w, what, asked, published, row, written):  # noqa: F811
     sq.put_bars("ZZZ", "5", _bars([(T, HELD)]))
     rev = sq.series_meta("ZZZ", "5")["rev"]
-    assert _answer([(T, row)], T + asked) == 1, "accepted, as every row that is there already"
+    assert _answer([(T, row)], T + asked, through=published and T + published) == 1, "accepted, as every row that is there already"
     assert _stored("ZZZ", T) == (row if written else HELD)
     assert (sq.series_meta("ZZZ", "5")["rev"] != rev) is written, "no chart reads again for nothing"
 
@@ -103,6 +115,17 @@ def test_F2_the_other_candles_of_the_same_answer_are_written(w):  # noqa: F811
     more = (10.0, 12.0, 9.0, 10.9, 2000)
     assert _answer([(T - 900, LESS), (T, LESS), (T + 300, more)], T + 305) == 3
     assert [_stored("ZZZ", t) for t in (T - 900, T, T + 300)] == [LESS, HELD, more]
+
+
+def test_F2_how_far_the_vendor_is_when_nobody_says(w, monkeypatch):  # noqa: F811
+    """The other places that ask the vendor give no value of their own: what the server knows by now counts."""
+    for through, stored in ((T + 240, HELD), (T + 300, LESS)):
+        sq.put_bars("ZZZ", "5", _bars([(T, HELD)]))
+        monkeypatch.setitem(bf._market_pub, "through", through)
+        _answer([(T, LESS)], T + 345)
+        assert _stored("ZZZ", T) == stored
+        _answer([(T, LESS)], T + 345, through=T + 240)
+        assert _stored("ZZZ", T) == stored, "a request's own value, where it has one"
 
 
 def test_F2_a_candle_the_answer_does_not_have_stays(w):  # noqa: F811
@@ -137,6 +160,12 @@ def test_F3_only_a_requests_answer(w):  # noqa: F811
         assert _put(sq.provider_check(asked)) == LESS, "a repair's inside a request"
         assert _put(nullcontext()) == HELD, "and then the request's own again"
     assert _put(nullcontext()) == LESS, "the mark went with the request"
+    with bf._provider_write(asked, asked - 400), bf._provider_write(asked + 40, asked):
+        pass
+    with bf._provider_write(asked + 40, asked - 65):
+        with bf._provider_write(asked + 40, asked):
+            assert _put(nullcontext()) == LESS, "the inner request's own word"
+        assert _put(nullcontext()) == HELD, "and the outer one's after it"
 
 
 # ── F4 ───────────────────────────────────────────────────────────────────────────
@@ -159,9 +188,9 @@ def test_F4_written_as_before(w, monkeypatch, where):  # noqa: F811
 @pytest.mark.parametrize("tf", ["1", "5", "15", "30", "60"])
 def test_F5_every_intraday_timeframe(w, tf):  # noqa: F811
     end = T + 60 * int(tf)
-    for asked, want in ((end + 299, HELD), (end + 300, LESS)):
+    for asked, through, want in ((end + 299, None, HELD), (end + 300, None, LESS), (end + 44, end, HELD), (end + 45, end, LESS)):
         sq.put_bars("ZZZ", tf, _bars([(T, HELD)]))
-        _answer([(T, LESS)], asked, tf)
+        _answer([(T, LESS)], asked, tf, through)
         assert _stored("ZZZ", T, tf) == want, asked - end
 
 
@@ -171,3 +200,26 @@ def test_F5_never_a_day(w):  # noqa: F811
     with bf._provider_write(T):
         sq.put_bars("ZZZ", "D", [{**day, **dict(zip("ohlcv", LESS))}], date_tf=True)
     assert [tuple(r[1:]) for r in sq.get_bars("ZZZ", "D", 5)] == [LESS]
+
+
+# ── F6 ───────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("published", [FFB, FFB - 60])
+def test_F6_a_correction_to_less_the_whole_way(w, monkeypatch, published):  # noqa: F811
+    """A chart is opened 45 s after the candle's end, before its ticker's repair, and the vendor has taken shares out of 12:21: the
+    answer is its last word if it has published that far. If not, the candle stays as it was sent."""
+    monkeypatch.setattr(bf, "market_published_through", lambda *_a: published)
+    _an_hour_of_feed(w)
+    for k in range(2, 5):
+        w.minute(k)
+        w.pushes()
+    sent = _whole(w, "AAA")
+    w.bars["AAA"][B0 + 60] = (*w.bars["AAA"][B0 + 60][:4], 3)
+    w.connect(FFB + 40, new_process=False)
+    w.pushes()
+    assert "AAA" not in bls._covered5 and _stored("AAA") == sent != _whole(w, "AAA"), "NON-VACUITY"
+    w.now = FFB + 45
+    monkeypatch.setattr(bf, "_get_client", lambda: SimpleNamespace(_api_key="none"))
+    monkeypatch.setattr(bf, "_paginate_massive_aggs", lambda _client, _url: [
+        {**r, "t": r["t"] * 1000} for r in w.fetch("AAA", 5, 0, None)])
+    bf._heal_intraday_tail("AAA", "5", B0, tail_only=True)
+    assert _stored("AAA") == (_whole(w, "AAA") if published == FFB else sent)
