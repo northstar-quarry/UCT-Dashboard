@@ -184,6 +184,12 @@ _SEED_SETTLE_MS = 2_000
 _COVER_LOOKBACK_MS = 60 * _MINUTE_MS
 #: Coverage: a first trade stamped this long before T was requested is a straggler, not the flow.
 _STRAGGLER_MS = 2_000
+#: ⛔ (2026-12-31) T GIVEN UP AND ASKED FOR AGAIN within seconds (a chart left and opened again before it was kept, or kept just after
+#: it was left): trades of the OLD subscription may still wait here, and the first of them was taken for the first of the new one. The
+#: trades of the pause, which the vendor never sent, were then fetched by nobody: the running candle lacked them (its high, its low)
+#: until the minute's own bar. What is stamped before the second asking, or so soon after it that the vendor cannot have answered yet,
+#: is not the new flow: the tape supplies it.
+_T_AGAIN_MS = 150
 
 
 class _Minute:
@@ -315,6 +321,7 @@ class BarBroadcaster:
         # frame twice (e.g. the closed bucket re-marked at the boundary).
         self._last_sent: dict[tuple[str, str], dict[int, dict]] = {}
         self._emit_throttle_ms: int = emit_throttle_ms_from_env()
+        self._emit_base_ms: int = self._emit_throttle_ms
         # `rest_post_close` on the frames it applies to (see `_rest_post_close_ended`); BARS_REST_POST_CLOSE_MARK_ENABLED=1
         # on stream-ingest (over the feed it rides in the batch's `ext.rpc`: no deploy order)
         self._mark_rpc: bool = (mark_rest_post_close if mark_rest_post_close is not None
@@ -344,7 +351,7 @@ class BarBroadcaster:
         self._cover_from: dict[str, int] = {}
         self._gap: dict = {}                # sym -> (minute M ms, first-trade ms B): see Coverage
         self._t_floor: dict = {}            # sym -> B+1: feed trades stamped before it are dropped
-        self._t_requested: dict = {}        # sym -> clock ms T was last requested (straggler guard)
+        self._flow_from: dict = {}          # sym -> a trade stamped before it (ms) is not the flow T was last requested for
         self._reseed_on_flow: set = set()   # seeded while coverage was still pending
         self._reseed_wanted: set = set()    # ...and their first trade has since arrived
         # D3 CP3 (G3): monotonic-ms of the last AM/A/T event received for this symbol,
@@ -542,7 +549,7 @@ class BarBroadcaster:
         self._cover_from.pop(sym, None)
         self._gap.pop(sym, None)
         self._t_floor.pop(sym, None)
-        self._t_requested.pop(sym, None)
+        self._flow_from.pop(sym, None)
         self._reseed_on_flow.discard(sym)
         self._reseed_wanted.discard(sym)
         self._day_volume.pop(sym, None)
@@ -689,8 +696,8 @@ class BarBroadcaster:
             if kind == "T":
                 if self._cover_from.get(sym) == _COVER_PENDING:
                     t0 = int(payload["t"])
-                    if t0 < self._t_requested.get(sym, 0) - _STRAGGLER_MS:
-                        return    # stamped well before T was asked for: a straggler, not the flow
+                    if t0 < self._flow_from.get(sym, 0):
+                        return    # stamped well before T was asked for (a straggler), or the old subscription's: not the flow
                     self._first_trade(sym, t0)
                 counts = print_counts(payload.get("c"), int(payload["t"]))
                 if counts is IGNORED:
@@ -704,6 +711,10 @@ class BarBroadcaster:
                 return
             work = self._mark_dirty(sym, [minute], prev_hwm, force=(kind == "AM"))
         self._run_flushes(sym, work)
+
+    def emit_no_sooner_than(self, ms: float) -> None:
+        """For now: a running candle goes out at most every `ms` (never sooner than BARS_EMIT_THROTTLE_MS says)."""
+        self._emit_throttle_ms = max(self._emit_base_ms, int(ms))
 
     def push_minute_bar(self, sym: str, bar: dict) -> None:
         """Backward-compat alias — delegates to push_aggregate with kind="AM"."""
@@ -767,13 +778,14 @@ class BarBroadcaster:
     # no seed yet / it failed ..... any bucket holding M or an earlier non-auth minute is not
     #     derived: never emitted, never snapshotted (a minute's AM still makes it derivable).
 
-    def trades_started(self, sym: str) -> None:
+    def trades_started(self, sym: str, again: bool = False) -> None:
         """Coverage: T was (re)requested for `sym` (see the block above). A seed mark from before
-        the restart no longer counts: the minutes since then miss the gap's trades."""
+        the restart no longer counts: the minutes since then miss the gap's trades.
+        `again`: it was given up a moment ago (_T_AGAIN_MS)."""
         su = sym.upper()
         with self._lock:
             self._cover_from[su] = _COVER_PENDING
-            self._t_requested[su] = self._clock_ms()
+            self._flow_from[su] = self._clock_ms() + (_T_AGAIN_MS if again else -_STRAGGLER_MS)
             self._gap.pop(su, None)
             self._t_floor.pop(su, None)
             self._reseed_on_flow.discard(su)
