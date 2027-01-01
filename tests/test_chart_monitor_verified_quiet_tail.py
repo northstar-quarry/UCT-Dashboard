@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
+
 from api.services.chart_monitor import checks as C
 
 from tests.test_chart_monitor_runtime import FakeEdge, _run, at
@@ -61,6 +63,50 @@ class QuietAfterHours(FakeEdge):
             body["tail_status"] = "verified"
             body["newest_bar_is_forming"] = False
         return r
+
+
+@pytest.mark.parametrize("through, status", [(t(FRI, 20, 0), C.WARN), (t(SUN, 11, 0), C.WARN), (t(FRI, 20, 0) - 1, C.FAIL),
+                                             (None, C.FAIL), (True, C.FAIL), ("x", C.FAIL), (float("nan"), C.FAIL)])
+def test_a_regular_hours_chart_says_current_and_its_proof_counts(through, status):
+    """The server judges ``session=rth`` against the last regular bucket; the series goes on to 20:00."""
+    now = at(SUN, 12, 0)
+    assert C.check_tail(now, "60", t(FRI, 17, 0), session="rth", tail_status="current", verified_through=through).status == status
+
+
+def test_the_proof_hides_no_missing_regular_bar():
+    now, all_ = at(SUN, 12, 0), t(FRI, 20, 0)
+    assert C.check_tail(now, "60", t(FRI, 14, 30), session="rth", tail_status="current", verified_through=all_).status == C.FAIL
+    assert C.check_tail(at(TUE, 8, 0), "60", t(FRI, 17, 0), session="rth", verified_through=t(TUE, 8, 0)).status == C.FAIL
+
+
+def test_before_the_days_first_bucket_the_proof_is_for_the_evening_before():
+    now = at(MON, 3, 0)
+    assert C.frontier(now, "60", "rth").expected_start == t(FRI, 19, 0)
+    assert C.check_tail(now, "60", t(FRI, 17, 0), session="rth", verified_through=t(FRI, 20, 0)).status == C.WARN
+    assert C.check_tail(now, "60", t(FRI, 17, 0), session="rth", verified_through=t(FRI, 19, 59)).status == C.FAIL
+
+
+class QuietRegularChart(FakeEdge):
+    """ONON on New Year's Day 2027: nothing after 17:55, every chart complete; only the regular 60m one says ``current``."""
+    through: "float | None" = t(FRI, 20, 0)
+
+    def get_json(self, path, max_retries=2, deadline=None):
+        r = super().get_json(path, max_retries=max_retries, deadline=deadline)
+        body = r.get("body")
+        if "/ONON?" in path and isinstance(body, dict) and "tf=D" not in path:
+            body["bars"] = [b for b in body["bars"] if isinstance(b["t"], int) and b["t"] <= t(FRI, 17, 55)]
+            body.update(tail_status="current" if "session=rth" in path else "verified", newest_bar_is_forming=False)
+            if self.through is not None:
+                body["verified_through"] = float(self.through)
+        return r
+
+
+def test_the_monitor_passes_the_servers_proof_on(monkeypatch):
+    now = at(SUN, 12, 0)
+    failing = lambda edge: {k for k, (f, _d) in _run(edge, now).observations.items() if f and k.startswith("freshness|")}   # noqa: E731
+    assert failing(QuietRegularChart(now)) == set()
+    monkeypatch.setattr(QuietRegularChart, "through", None)
+    assert failing(QuietRegularChart(now)) == {"freshness|60rth"}, "CONTROL: without the proof it is the alert of today"
 
 
 def test_the_monitor_passes_the_servers_tail_status_to_the_freshness_check():
