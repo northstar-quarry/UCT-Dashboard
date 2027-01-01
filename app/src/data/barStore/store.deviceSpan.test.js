@@ -9,8 +9,9 @@
 //      switch off, and under the server's kill, it waits
 //   N2 a stock that trades all the time: it was shown with such a candle, which the answer then took away; now it never appears
 //   N3 what stays: a candle below the copy's first one; one the lake holds; one of this page's live feed; every one on a regular-hours chart
-//   N4 ...and, at the reducer: one that ended after the copy's stamp, or after its build, or where the copy names no build; any where the copy is
-//      not one of both sessions; any of a saved answer, whichever of the two lands on the other; and all of the file's once the copy's rows are gone
+//      whose own switch is off
+//   N4 ...and, at the reducer: one that ended after the copy's stamp, or after its build, or where the copy names no build; those outside
+//      regular hours where the copy is one of regular hours; any of a saved answer, whichever of the two lands on the other; and all of the file's once the copy's rows are gone
 //   N5 a file at other prices: neither is drawn (`_disputes` is asked first)
 //   N6 the file's rows read once more, from the disk or from memory, also after the lake joined: the candle does not come back
 //   N7 a candle that both hold, with other values in the file: the copy's are drawn, also after the file's rows landed once more under a running
@@ -27,7 +28,7 @@ import { _intradayGapStart } from '../../utils/barsIDB'
 import { setViewShowExtended } from '../../utils/viewSession'
 import { _resetExtHours } from '../deviceStore/extHours'
 import { __resetChartSpeedForTests } from '../../lib/chartSpeed'
-import { __setPressDeviceSpanForTests, __setPressDeviceWordForTests } from '../../components/chart/pressSwitch'
+import { __setPressDeviceRegularForTests, __setPressDeviceSpanForTests, __setPressDeviceWordForTests } from '../../components/chart/pressSwitch'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -48,7 +49,7 @@ beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers(); _resetExtHours({ on: true, account: true }); setViewShowExtended(true); __setPressDeviceWordForTests(true) })
 afterEach(() => {
   for (const s of open.splice(0)) s.dispose()
-  vi.useRealTimers(); _resetExtHours(); setViewShowExtended(false); __setPressDeviceWordForTests(null); __setPressDeviceSpanForTests(null)
+  vi.useRealTimers(); _resetExtHours(); setViewShowExtended(false); __setPressDeviceWordForTests(null); __setPressDeviceSpanForTests(null); __setPressDeviceRegularForTests(null)
   document.cookie = `${KILL}=; Max-Age=0; path=/`; __resetChartSpeedForTests()
 })
 
@@ -156,7 +157,8 @@ describe('N3 what stays as it was', () => {
     expect([h.has([ODD[0], NOON]), h.s().bars.find((b) => b.t === NOON)?.src]).toEqual([[NOON], 'final'])
     expect([h.shows(), h.why()]).toEqual([true, null])
   })
-  it('every one on a regular-hours chart', async () => {
+  it('every one on a regular-hours chart (its own switch, store.deviceRegular.test.js, off)', async () => {
+    __setPressDeviceRegularForTests(false)
     const h = await typed({ at, first: 'file', copy: copyOf(at, { eth: false }) })
     expect(h.s(), 'NON-VACUITY: the copy of regular hours joined').toMatchObject({ source: 'device', deviceRows: true })
     expect(h.has(ODD)).toEqual(ODD)
@@ -196,9 +198,9 @@ describe('N4 at the reducer', () => {
     expect(joined({ [field]: value })).toEqual(ODD)
     expect(after(device(), file({ [field]: value })).has(ODD), 'the other order').toEqual(ODD)
   })
-  it.each([['the copy is not one of both sessions', { eth: undefined }], ['not asked', { own_span: undefined }]])('any: %s', (_, d) => {
-    expect(joined({}, d)).toEqual(ODD)
-    expect(after(device(d), file()).has(ODD), 'the other order').toEqual(ODD)
+  it.each([['a copy of regular hours leaves those outside them', { eth: undefined }, [ODD[0], ODD[2]]], ['any: not asked', { own_span: undefined }, ODD]])('%s', (_, d, stays) => {
+    expect(joined({}, d)).toEqual(stays)
+    expect(after(device(d), file()).has(ODD), 'the other order').toEqual(stays)
   })
   it('any, once a copy of regular hours has come after it', () => {
     expect(after(device(), [ACTION.DEVICE_HIT, { bars: regular.rows, through: CLOSE, built_at: BUILT * 1000 }], file()).has(ODD)).toEqual(ODD)

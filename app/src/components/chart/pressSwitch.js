@@ -83,6 +83,9 @@
 //     (2027-01-02) The next step of the one above: a candle that only the nightly file has (most are another vendor's of before 2026-12-11, without
 //     a trade) no longer joins the device's copy of both sessions where that copy, the server's own answer of last night, has none. It was
 //     drawn until the answer took it away, or it made the chart wait for that answer (data/barStore/reducer `withoutFileAlone`).
+//   ...AND SO DOES ITS COPY OF REGULAR HOURS   localStorage 'uct.press.deviceRegular'   (no build variable)
+//     (2027-01-02) The same for the charts of regular hours (5m, 1h, D). With a running candle the nightly file's values stood in place of the
+//     copy's from the moment the chart subscribed until the server's answer changed them back.
 //   WHILE NO SESSION RUNS, NO CHART WAITS FOR A CANDLE THAT CANNOT EXIST   localStorage 'uct.press.offHours'   (no build variable)
 //     (2026-12-31) In the first minutes after midnight in New York the clock took yesterday's 23:xx for the newest finished candle, so every
 //     copy counted as short and a timeframe press waited for the server (utils/marketSession expectedLatestCompletedBar). And a device copy
@@ -484,6 +487,24 @@ export function pressDeviceSpanOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressDeviceSpanForTests(v) { _deviceSpan = v === null || v === undefined ? null : !!v }
+
+export const PRESS_DEVICE_REGULAR_KEY = 'uct.press.deviceRegular'
+
+function _storedDeviceRegular() {
+  try { return globalThis.localStorage?.getItem(PRESS_DEVICE_REGULAR_KEY) ?? null } catch { return null }
+}
+
+let _deviceRegular = null
+/** Does the device's copy of regular hours (5m, 1h, D) keep its own candles where the nightly file's land on it (data/barStore/reducer
+ *  `withoutFileAlone`)? Yes, unless the browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a
+ *  browser's own '1'. */
+export function pressDeviceRegularOn() {
+  if (chartSpeedKilled()) return false
+  if (_deviceRegular === null) _deviceRegular = resolvePressSwitchOn({ stored: _storedDeviceRegular() })
+  return _deviceRegular
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDeviceRegularForTests(v) { _deviceRegular = v === null || v === undefined ? null : !!v }
 
 export const PRESS_REFUSED_COPY_KEY = 'uct.press.refusedCopy'
 
