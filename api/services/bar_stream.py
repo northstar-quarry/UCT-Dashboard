@@ -31,7 +31,7 @@ import logging
 import os
 import threading
 import time
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import deque
 from typing import Callable, Iterable, Optional
 
@@ -347,6 +347,19 @@ _hot: dict = {"enabled": False, "dedup": None, "connects": [0, 0], "gaps": 0}
 READ_FIRST = os.environ.get("INGEST_READ_FIRST", "1").strip() != "0"
 #: the longest stretch of work before the loop gets a turn
 TURN_S = 0.005
+#: TRADES IN RUNS (ingest_core.apply_frames): of the frames that wait, up to this much text is worked off together, the trades of one
+#: ticker in one go. INGEST_TRADE_RUNS=0 (and a restart of stream-ingest): frame by frame, trade by trade, as before.
+TRADE_RUNS = os.environ.get("INGEST_TRADE_RUNS", "1").strip() != "0"
+#: (2 MB are about 8,000 new trades and their copies. The more in one go, the more of them are one ticker's, and the less each costs:
+#: the closes of 2026-12-18 and 12-30 replayed side by side, the last five seconds: 9 in 10 prices at most 1.4 and 0.4 s old with it,
+#: 3.0 and 0.7 s with 1 MB, 4.3 and 1.1 s with half of that. The loop stands still for a run: 0.33 s at most there, 0.15 to 0.18 s in
+#: the cloud with 60,000 trades a second. While so much waits nobody is told anything more often than every 0.25 s anyway.)
+RUN_BYTES = 2_000_000
+#: ⛔ A run takes as long as many turns of TURN_S, so READ FIRST needs more than one look between two of them (review by a76c: what
+#: waited, waited at the vendor again, and the vendor gave up both connections). A look that brought this much (it takes 256 KB at
+#: most) left more behind: both sockets are emptied before the next run, for READ_ON_S at most since the last one.
+LOOK_FULL = 128_000
+READ_ON_S = 0.1
 #: text waiting in the line at most (at Wednesday's close, the busiest half minute measured, 11 MB a second came in)
 LINE_MAX_BYTES = 512_000_000
 #: ...and how long the oldest may wait: a minute's file comes 5 s after its minute, and the pages ask for one that is late for
@@ -373,6 +386,11 @@ class FrameLine:
         self._waiting_for_room: list = []
         self._last_end: Optional[float] = None
         self._last_cpu = 0.0
+        #: TRADES IN RUNS (set by who has an `on_trades`)
+        self.runs = False
+        #: ...a look left something in its socket; the sockets are looked at once more in any case
+        self._more = self._again = False
+        self._taken = self._looked = 0           # bytes taken in, ever; at the end of the last look
         self.bytes = 0
         #: when the frame in hand arrived (the filter's clock)
         self.at = mono()
@@ -393,12 +411,14 @@ class FrameLine:
     def put(self, raw, ctx) -> None:
         self._q.append((self._mono(), raw, ctx))
         self.bytes += len(raw)
+        self._taken += len(raw)
 
     def put_all(self, frames: list, ctx) -> int:
         """One look's frames of one socket. Returns their size."""
         now, size = self._mono(), sum(map(len, frames))
         self._q.extend([(now, raw, ctx) for raw in frames])
         self.bytes += size
+        self._taken += size
         return size
 
     def plan(self) -> None:
@@ -408,9 +428,19 @@ class FrameLine:
             self._loop.call_soon(self._turn)
 
     def work(self) -> None:
-        """Work it off now, unless frames wait for a turn already (then these wait behind them)."""
+        """One look at a socket is in the line. Work it off now, unless frames wait for a turn already (then these wait behind them)."""
+        if self._taken - self._looked >= LOOK_FULL:
+            self._more = True
+        self._looked = self._taken
         if not self._planned:
             self._turn()
+
+    def _read_on(self) -> bool:
+        """(runs) Do the sockets come first? Yes, until a whole pass of the loop has brought no full look (the pass under way may be
+        past the other socket already)."""
+        due = self._more or self._again
+        self._more, self._again = False, self._more
+        return due and not self.full and self._last_end is not None and self._mono() - self._last_end < READ_ON_S
 
     def _turn(self) -> None:
         """From the front, TURN_S at most; what is left gets the loop's next turn, after the sockets."""
@@ -418,6 +448,9 @@ class FrameLine:
         self._planned = False
         q, mono = self._q, self._mono
         if not q:
+            return
+        if self.runs and self._read_on():
+            self.plan()
             return
         start, wall, cpu = mono(), self._wall(), time.thread_time()
         end, to_wall = start + self._turn_s, wall - start
@@ -438,8 +471,29 @@ class FrameLine:
         if self.bytes > w["bytes_max"]:
             w["bytes_max"] = self.bytes
         n = 0
+
+        def arrived_at(when: float) -> float:                # (runs) the filter's clock, and the lag's
+            global _ing_recv_ms
+            self.at = when
+            _ing_recv_ms = (when + to_wall) * 1000.0
+            return _ing_recv_ms
         try:
             while q:
+                if self.runs and q[0][1] is not None:
+                    run, size = [], 0
+                    while q and size < RUN_BYTES and q[0][1] is not None:
+                        run.append(q.popleft())
+                        size += len(run[-1][1])
+                    self.bytes -= size
+                    n += len(run)
+                    try:
+                        ingest_core.apply_frames(run, arrived_at)
+                    except Exception:  # noqa: BLE001 - it cannot; if it did, one at a time is the way that is known to work
+                        self.runs = False
+                        _logger.exception("[bar_stream] a run of trades failed: one at a time from here on (INGEST_TRADE_RUNS)")
+                    if mono() >= end:
+                        break
+                    continue
                 arrived, raw, ctx = q.popleft()
                 if raw is None:
                     if not ctx.done():
@@ -461,6 +515,7 @@ class FrameLine:
                 for go_on in waiting:                        # (their sockets come before our next turn)
                     go_on()
             if q:
+                self._again = True                           # (runs: the sockets were last looked at before this one)
                 self.plan()
             self._last_end, self._last_cpu = mono(), time.thread_time()
             w["frames"] += n
@@ -688,13 +743,14 @@ def hot_standby_status() -> dict:
             "dedup": d.stats() if d is not None else None}
 
 
-async def _run_websocket(on_bar: OnBarCallback, policy=None, standby_policy=None) -> None:
+async def _run_websocket(on_bar: OnBarCallback, policy=None, standby_policy=None, on_trades=None) -> None:
     """Main reconnect loop. Returns only when the process exits.
 
     `policy` decides the waits between connections (and hears each successful
     connect); None = `_DefaultReconnectPolicy`, the web pod's historic behaviour.
     `standby_policy` (stream-ingest) + INGEST_HOT_STANDBY=1: a second connection with the same
-    subscriptions, its own policy (see HOT STANDBY above)."""
+    subscriptions, its own policy (see HOT STANDBY above). `on_trades` (READ FIRST): takes a ticker's
+    waiting trades in one go (TRADE_RUNS)."""
     if policy is None:
         policy = _DefaultReconnectPolicy()
 
@@ -707,13 +763,19 @@ async def _run_websocket(on_bar: OnBarCallback, policy=None, standby_policy=None
         line = _line = FrameLine(asyncio.get_running_loop()) if READ_FIRST else None
         dedup = ingest_core.EventDedup() if line is None else ingest_core.EventDedup(monotonic=lambda: line.at)
         _hot.update(enabled=True, dedup=dedup)
-        _logger.info("[bar_stream] HOT STANDBY on: two connections, same subscriptions, each event applied once%s",
-                     "" if line is None else "; frames are read first and worked off after")
+        if line is None or not TRADE_RUNS:
+            on_trades = None
+        else:
+            line.runs = on_trades is not None
+        _logger.info("[bar_stream] HOT STANDBY on: two connections, same subscriptions, each event applied once%s%s",
+                     "" if line is None else "; frames are read first and worked off after",
+                     "" if on_trades is None else ", a ticker's trades together")
         drain = asyncio.create_task(_drain_pending_broadcast())
         try:
             await asyncio.gather(
-                _connection_loop(on_bar, policy, slot=0, dedup=dedup, line=line),
-                _connection_loop(on_bar, standby_policy, slot=1, dedup=dedup, line=line, start_delay=STANDBY_START_DELAY_S))
+                _connection_loop(on_bar, policy, slot=0, dedup=dedup, line=line, on_trades=on_trades),
+                _connection_loop(on_bar, standby_policy, slot=1, dedup=dedup, line=line, on_trades=on_trades,
+                                 start_delay=STANDBY_START_DELAY_S))
         finally:
             drain.cancel()
             if line is not None:
@@ -733,7 +795,7 @@ def _socket_down(ws) -> None:
 
 
 async def _connection_loop(on_bar: OnBarCallback, policy, *, slot: int, dedup, line: Optional[FrameLine] = None,
-                           start_delay: float = 0.0) -> None:
+                           on_trades=None, start_delay: float = 0.0) -> None:
     """One connection's reconnect loop. `dedup` None: the only connection (the historic
     behaviour, line for line). Otherwise one of the two HOT STANDBY sockets, and `line` is
     where both put their frames (READ FIRST; None = switched off)."""
@@ -853,7 +915,8 @@ async def _connection_loop(on_bar: OnBarCallback, policy, *, slot: int, dedup, l
                     on_universe_am=(bars_live_ingest.universe_am_handler() if universe else None),
                     count_event=_count_event, note_am_lag=_note_am_lag,
                     on_status=policy.note_status, logger=_logger,
-                    dedup=(dedup.first if hot else None))
+                    dedup=(dedup.first if hot else None),
+                    on_trades=on_trades, copies=dedup, count_trades=_count_trades)
 
                 # Concurrent tasks: drain pending sub/unsub queue + read messages
                 # HOT STANDBY: one drain for both sockets (_drain_pending_broadcast, started once).
@@ -905,6 +968,23 @@ def _count_event(ec, ev) -> None:
     """Feed counters + ingest telemetry for one AM/A/T event (ingest_core hook)."""
     _feed_counts[ec] += 1
     _note_ingest_event(ec, ev)
+
+
+def _count_trades(seen: list) -> None:
+    """`_count_event` for the trades worked off together (ingest_core.apply_frames): [(when they arrived, wall ms; the `t` of each)]."""
+    n, w, now_ms = sum(len(ts) for _, ts in seen), _ing_cur, time.time() * 1000.0
+    _feed_counts["T"] += n
+    w["events"]["T"] += n
+    for h, lags in ((w["trade"], sorted([now_ms - t for _, ts in seen for t in ts])),
+                    (w["recv"], sorted([r - t for r, ts in seen for t in ts]))):
+        if h["max"] is None or lags[-1] > h["max"]:          # (before n: `_hist_add`)
+            h["max"] = lags[-1]
+        below = 0
+        for i, edge in enumerate((*_LAG_EDGES_MS, float("inf"))):
+            upto = bisect_right(lags, edge)
+            h["b"][i] += upto - below
+            below = upto
+        h["n"] += n
 
 
 def _note_am_lag(end_ms) -> None:

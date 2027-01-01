@@ -713,8 +713,8 @@ def test_whichever_connection_is_back_first_every_chart_starts_over(monkeypatch,
     monkeypatch.setattr(g, "may_open", lambda v: (True, ""))
     told = {}
 
-    async def fake_reader(on_bar, policy=None, standby_policy=None):
-        told.update(policy=policy, standby_policy=standby_policy)
+    async def fake_reader(on_bar, policy=None, standby_policy=None, on_trades=None):
+        told.update(policy=policy, standby_policy=standby_policy, takes=(on_bar, on_trades))
         await asyncio.Event().wait()
     monkeypatch.setattr(bs, "_run_websocket", fake_reader)
     rig = Rig(seeding=True)
@@ -729,6 +729,7 @@ def test_whichever_connection_is_back_first_every_chart_starts_over(monkeypatch,
     async def go():
         assert rig.rt.start_reader(grace_s=0) is True
         await until(lambda: told)
+        assert told["takes"] == (rig.rt.on_bar, rig.rt.on_trades)
         c = FakeConn([hello(), desired(1, OWN, frozenset({("ZZA", "1")}))])
         t = await run_until(c, rig.srv, lambda: ("ZZA", "1") in rig.rt._key_routes)
         told["policy"].connected(notify=True)                 # the start, as bar_stream tells it
