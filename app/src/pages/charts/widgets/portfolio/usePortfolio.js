@@ -8,7 +8,9 @@ import useRealtimePrices from '../../../../hooks/useRealtimePrices'
 import useWatchlistThemes from '../../../../hooks/useWatchlistThemes'
 import useWatchlistFacts from '../../../../hooks/useWatchlistFacts'
 import { useMarkPreferenceContext } from '../../../../hooks/useBrokerMarkPreference'
+import useShownSession from '../../../../hooks/useShownSession'
 import useJ2Accounts from '../../../journal-2-0/hooks/useJ2Accounts'
+import { useMarksOfToday } from '../../../journal-2-0/hooks/useJ2OptionMarks'
 import useJournalDataVersion from '../../../journal-2-0/hooks/useJournalDataVersion'
 import { isBrokerAccount } from '../../../journal-2-0/lib/accountHeadline'
 import { invalidateJournal } from '../../../journal-2-0/lib/invalidateJournal'
@@ -37,7 +39,7 @@ export default function usePortfolio(pickedIds) {
   const options = optionsRead.data?.strategies || NONE
   const trades = tradesRead.data?.trades || NONE
   const anyOption = options.some((s) => s.status === 'open')
-  const marks = useMobileSWR(anyOption ? '/api/j2/broker/option-marks' : null, read, LIVE).data?.marks || null
+  const marks = useMarksOfToday(useMobileSWR(anyOption ? '/api/j2/broker/option-marks' : null, read, LIVE).data?.marks)
 
   const accounts = useMemo(() => realAccounts(every, positions, options, trades), [every, positions, options, trades])
   const picked = useMemo(() => pickedAccounts(accounts, pickedIds), [accounts, pickedIds])
@@ -45,8 +47,9 @@ export default function usePortfolio(pickedIds) {
   const perfRead = useMobileSWR(brokers.length ? ['/api/j2/broker/performance', ...brokers] : null, readPerf, { ...CALM, keepPreviousData: true, refreshInterval: 15 * 60_000 })
   const statusRead = useMobileSWR(accounts.some(isBrokerAccount) ? '/api/j2/broker/status' : null, read, { ...LIVE, refreshInterval: 60_000 })
 
-  const today = todayET()
-  const symbols = useMemo(() => [...new Set([...positions.map((p) => p.symbol), ...trades.filter((t) => String(t.exitDate).slice(0, 10) === today).map((t) => t.symbol)])].filter(Boolean).sort(), [positions, trades, today])
+  // `today`: the calendar day, for how long something is held and when it reports. `session`: the day the prices are about.
+  const today = todayET(), session = useShownSession()
+  const symbols = useMemo(() => [...new Set([...positions.map((p) => p.symbol), ...trades.filter((t) => t.exitDate && String(t.exitDate).slice(0, 10) >= session).map((t) => t.symbol)])].filter(Boolean).sort(), [positions, trades, session])
   const { prices } = useRealtimePrices(symbols)
   const { sessionClosed, lastClosedSessionET } = useMarkPreferenceContext()
 
@@ -56,7 +59,7 @@ export default function usePortfolio(pickedIds) {
   const meta = useSWR(held.length ? ['/api/watchlists/bulk-meta', ...held] : null, readMeta, { ...CALM, keepPreviousData: true, dedupingInterval: 5 * 60_000 }).data
 
   const book = useMemo(() => {
-    const b = buildBook({ accounts: picked, positions, trades, options, prices, marks, perf: perfRead.data, today, sessionClosed, lastClosedSessionET })
+    const b = buildBook({ accounts: picked, positions, trades, options, prices, marks, perf: perfRead.data, today: session, sessionClosed, lastClosedSessionET })
     for (const r of b.rows) {
       const day = /^\d{4}-\d{2}-\d{2}/.exec(meta?.[r.sym]?.next_earnings || '')?.[0]
       r.earn = day && day >= today ? daysBetween(today, day) : null
@@ -65,7 +68,7 @@ export default function usePortfolio(pickedIds) {
       r.held = r.opened ? daysBetween(r.opened, today) : null
     }
     return b
-  }, [picked, positions, trades, options, prices, marks, perfRead.data, today, sessionClosed, lastClosedSessionET, meta, themeData, facts])
+  }, [picked, positions, trades, options, prices, marks, perfRead.data, today, session, sessionClosed, lastClosedSessionET, meta, themeData, facts])
 
   const refresh = useCallback(() => invalidateJournal(mutate), [mutate])
   const [busy, setBusy] = useState(false)
@@ -85,7 +88,7 @@ export default function usePortfolio(pickedIds) {
   const links = (statusRead.data?.accounts || NONE)
   return {
     credit: listCreditSource(symbols, prices),   // a coin's price is CoinGecko's, and the widget says so
-    accounts, every, picked, book, prices, today, refresh, sync, busy,
+    accounts, every, picked, book, prices, today, session, refresh, sync, busy,
     status: links.length ? brokersState(links) : null,   // the Journal's own sentence: "Trades checked 4 minutes ago", "Up to date, 2 hours ago"
     loading: accountsLoading || (!positionsRead.data && !positionsRead.error) || (!tradesRead.data && !tradesRead.error) || (brokers.length > 0 && !perfRead.data && !perfRead.error),
     failed: failed || (!!positionsRead.error && !positionsRead.data) || (!!tradesRead.error && !tradesRead.data) || (!!perfRead.error && !perfRead.data),

@@ -203,9 +203,9 @@
       }
     },
     "pages/journal-2-0/hooks/useIntradayEquityCurve.js": {
-      "/api/bars/${encodeURIComponent(sym)}?tf=5&bars=160": {
+      "/api/bars/${encodeURIComponent(sym)}?tf=5&bars=200": {
         "n": 1,
-        "at": "pages/journal-2-0/hooks/useIntradayEquityCurve.js:61"
+        "at": "pages/journal-2-0/hooks/useIntradayEquityCurve.js:90"
       }
     },
     "pages/journal-2-0/hooks/useSpyBenchmark.js": {

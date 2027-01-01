@@ -44,6 +44,18 @@ describe('yourPositionModel', () => {
   })
 })
 
+describe('a position bought in several goes', () => {
+  // ten shares for a month, ten more today at 108; yesterday's close was 103
+  const lots = [{ shares: 10, entryPrice: 80, entryDate: '2026-06-01' }, { shares: 10, entryPrice: 108, entryDate: TODAY }]
+  const of = (side) => yourPositionModel({ id: 1, symbol: 'AAPL', side, shares: 20, entryPrice: 94, entryDate: '2026-06-01', lots }, { price: 110, prev_close: 103 }, 5500, TODAY)
+  it('each counts from its own start, as in the list', () => {
+    expect(of('Long').todayDollar).toBe(70 + 20)
+    expect(of('Short').todayDollar).toBe(-70 - 20)
+    expect(of('Long').todayPct).toBeCloseTo(90 / (1030 + 1080), 10)
+    expect(of('Long').totalReturnDollar).toBeCloseTo(20 * (110 - 94), 10)
+  })
+})
+
 describe('statsModel', () => {
   const metrics = {
     market_cap: '$3.30T', pe_forward: 28.5, div_yield_pct: 0.5,

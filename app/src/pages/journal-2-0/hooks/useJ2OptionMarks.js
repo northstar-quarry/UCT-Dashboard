@@ -7,7 +7,10 @@
  * sync-time brokerCurrentValue for any strategy absent from the map.
  */
 
+import { useMemo } from 'react'
 import useMobileSWR from '../../../hooks/useMobileSWR'
+import { sessionAt } from '../../../lib/marketClock/sessionCalendar'
+import { serverNow } from '../../../lib/serverClock'
 import useJ2SelectedAccount from './useJ2SelectedAccount'
 
 const fetcher = (url) =>
@@ -15,6 +18,16 @@ const fetcher = (url) =>
     if (!r.ok) throw new Error(`${r.status}`)
     return r.json()
   })
+
+/**
+ * The marks as today has them, also for the Portfolio widget, which reads them itself.
+ * ⛔ (2027-01-01) No option trades before 9:30. Until then the feed has the last quote of the evening beside that day's close, and the gap between
+ * the two counted as a move of today: −$42 for one SPY call (quoted 44.86, last traded at 45.28).
+ */
+export function useMarksOfToday(marks) {
+  const early = sessionAt(serverNow()) === 'pre'
+  return useMemo(() => (early && marks ? Object.fromEntries(Object.entries(marks).map(([id, m]) => [id, { ...m, prevCloseValue: m.currentValue }])) : marks || null), [early, marks])
+}
 
 /**
  * @param {object} [opts]
@@ -38,7 +51,7 @@ export default function useJ2OptionMarks(opts = {}) {
   })
 
   return {
-    marks: data?.marks || null,
+    marks: useMarksOfToday(data?.marks),
     isLoading,
     isError: !!error,
   }
