@@ -231,15 +231,44 @@ def test_a_first_period_that_is_add_only_already_costs_nothing_more(store, monke
                                                          (F._delta_weekly, "W", 20040227, 20040220, "2004-02-18")])
 def test_a_split_reaches_a_chart_nobody_read_for_months_though_the_vendor_lacks_a_day(store, monkeypatch, delta, tf, last, join, gone):
     """The row before the newest one held is on the old scale, so the series is read again whole (`_joined`). A day of that very period only the
-    store has: the period stays, and all the others come in. Before, nothing did, and the chart ended where it was."""
+    store has: every period comes in, that one a day short. None stays on the old scale between right ones."""
     whole = _held(tf, base=40.0)
+    _shallow(monkeypatch, [d for d in LONG if d != gone])
+    monkeypatch.setattr(F, "_fetch_daily_yf", lambda *a, **k: [])
+    got = delta("AKAM", last)
+    assert not any(isinstance(b, S.AddOnlyBar) for b in got)
+    S.put_bars("AKAM", tf, got, date_tf=True)
+    now = _rows(tf)
+    assert now.keys() == whole.keys() and join in now and all(now[k][0] < 20 < whole[k][0] for k in now)
+
+
+@pytest.mark.parametrize("delta, tf, last, join, gone", [(F._delta_monthly, "M", 20040201, 20040101, "2004-01-30"),
+                                                         (F._delta_weekly, "W", 20040227, 20040220, "2004-02-20")])
+def test_a_last_day_only_the_store_has_stays_in_its_period(store, monkeypatch, delta, tf, last, join, gone):
+    """It moved the close by far more than `_JOIN_TOL`, so here too the series is read again whole. The stored period is the whole one and holds
+    the vendor's: it stays, and all the others come in. (Before this, nothing did, and the chart ended where it was.)"""
+    daily = [{**b, "h": b["h"] * 1.05, "c": b["h"] * 1.04} if b["t"] == gone else b for b in _bars(LONG)]
+    S.put_bars("AKAM", "D", daily, date_tf=True)
+    S.put_bars("AKAM", tf, (F._resample_monthly_iso if tf == "M" else F._resample_weekly_iso)(daily), date_tf=True)
+    whole = _rows(tf)
     _shallow(monkeypatch, [d for d in LONG if d != gone])
     monkeypatch.setattr(F, "_fetch_daily_yf", lambda *a, **k: [])
     got = delta("AKAM", last)
     assert [int(b["t"].replace("-", "")) for b in got if isinstance(b, S.AddOnlyBar)] == [join]
     S.put_bars("AKAM", tf, got, date_tf=True)
     now = _rows(tf)
-    assert now.keys() == whole.keys() and now[join] == whole[join] and all(now[k][0] < 20 < whole[k][0] for k in now if k != join)
+    assert now.keys() == whole.keys() and now[join] == whole[join] and now[max(now)] != whole[max(now)], "NON-VACUITY: the newest is the fetch's"
+
+
+@pytest.mark.parametrize("base", [40.0, 2.0], ids=["split", "reverse split"])
+@pytest.mark.parametrize("fetch, tf, key", LATER)
+def test_a_stored_period_on_another_scale_is_replaced_by_one_that_lacks_a_day(store, monkeypatch, fetch, tf, key, base):
+    """The daily and its weeks and months were written before the split, and nobody has read them since."""
+    whole = _held(tf, base=base)
+    now, added = _fetched(monkeypatch, HOLE, fetch, tf)
+    new = {k for k in now if 9 < now[k][0] < 20}
+    assert added == [] and now.keys() == whole.keys() and key in new
+    assert len(now) - len(new) == (0 if tf == "M" else 2), "but the two weeks the vendor has nothing of"
 
 
 @pytest.mark.parametrize("delta, tf, last", [(F._delta_monthly, "M", 20040201), (F._delta_weekly, "W", 20040227)])
@@ -254,6 +283,21 @@ def test_what_only_the_second_source_has_still_replaces_no_series(store, monkeyp
     assert delta("AKAM", last) == []
     monkeypatch.setattr(F, name, real)
     assert len(delta("AKAM", last)) == len(_rows(tf)), "NON-VACUITY: as the vendor's own it does"
+
+
+@pytest.mark.parametrize("fetch, tf, key", LATER)
+def test_the_stored_row_is_judged_and_not_what_is_served_in_its_place(store, monkeypatch, fetch, tf, key):
+    """A correction that fits the new scale stands in for the row of the old one: it is the row that would stay."""
+    from api.services import bars_corrections as cor
+    whole = _held(tf, base=40.0)
+    real = cor.apply_rows
+    monkeypatch.setattr(cor, "apply_rows", lambda ticker, T, rows, *a, **k: [
+        (r[0], 10.0, 99.0, 1.0, 10.0, r[5]) if T == tf and r[0] == key and not cor._raw.get() else r      # (a raw read gets the row as stored)
+        for r in real(ticker, T, rows, *a, **k)])
+    assert _rows(tf)[key][1] == 99.0, "NON-VACUITY: it is served"
+    _fetched(monkeypatch, HOLE, fetch, tf)
+    with cor.raw_reads():
+        assert _rows(tf)[key][0] < 20 < whole[key][0]
 
 
 @pytest.fixture

@@ -6748,7 +6748,7 @@ def _joined(ticker: str, tf: str, got: list[dict], new: list[dict], last_ts: int
         whole = {"D": _fetch_daily, "W": _fetch_weekly, "M": _fetch_monthly}[tf](ticker, 60000, deep=True)
         # (Massive's read can fail the second time, and what comes back is then Yahoo's: `AddOnlyBar`s, or its newest bar
         # alone. Only an answer that holds THIS day again, as Massive's, replaces the series. One of Massive's own that lacks a
-        # day of the store's is Massive's all the same: it stays as it is stored, and the others come in.)
+        # day of the store's is Massive's all the same: its stored row stays where it holds that one, and the others come in.)
         again = {int(b["t"].replace("-", "")) for b in whole if isinstance(b, _ShortOfDays) or not isinstance(b, _sqlite.AddOnlyBar)}
         return whole if int(r[0]) in again else []
     return new
@@ -7578,6 +7578,9 @@ def _short_of_days_add_only(ticker: str, daily: list[dict], periods: list[dict],
     THE RULE. The store's daily, as it is served, has a day WITH TRADES in the period that the fetch has not, older than the fetch's newest
     day (the days after that are late, not missing): the period fills a key the store lacks and replaces nothing. A fetch with every day the
     store knows writes as before: a restatement, a split's new scale, a listing's own first month. No daily in the store: nothing to judge by.
+    ⛔ Only a stored row that HOLDS the fetched one is kept: a whole always holds its part. One on another scale (a split since it was written)
+    or cut off itself does not, and a day short on the right scale is better than that between right ones for good. Never judged by the close:
+    a period that lacks its last day closes elsewhere.
     One that is add-only already is not judged again: every stock older than the vendor's history has such a first month, and the whole daily
     would be put into its served form for it on each fetch."""
     if not daily or not periods:
@@ -7596,6 +7599,13 @@ def _short_of_days_add_only(ticker: str, daily: list[dict], periods: list[dict],
         from api.services import bars_sanitize
         with bars_sanitize.suppress_meta_warm():     # (the days as served: never another company's, or one without a session)
             lacking = short((b["t"].replace("-", ""), b.get("v")) for b in _fmt_sqlite_bars(raw, "D", T))
+        if lacking:
+            from api.services import bars_corrections as _cor
+            part = {str(p["t"])[:10].replace("-", ""): p for p in periods}
+            with _cor.raw_reads():
+                held = {str(int(r[0])): r for r in _sqlite.get_bars(T, tf, _SHORT_ROWS)}
+            lacking = {k for k in lacking if k not in held or (held[k][2] >= part[k]["h"] * (1 - _JOIN_TOL)
+                                                               and held[k][3] <= part[k]["l"] * (1 + _JOIN_TOL))}
     except Exception as e:  # noqa: BLE001 - a store that cannot be read: the fetch writes as it did
         import logging as _log
         _log.getLogger(__name__).warning("[bars] %s %s: the store's daily cannot be read beside the fetch (%s)", ticker, tf, type(e).__name__)
