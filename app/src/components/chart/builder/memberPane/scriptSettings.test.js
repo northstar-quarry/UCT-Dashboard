@@ -9,6 +9,7 @@ import { registerOrdinaryFormBuilder, registerScriptReader, rememberScript, with
 import { createBinder } from '../../engine/binder'
 import { createFakeChart } from '../../engine/__tests__/fakeChart'
 import { applyPatch } from '../authoring/applyPatch'
+import { resolveInputs, treeScalars } from '../../engine/knobInputs'
 import { columnErrors } from '../../engine/astColumns'
 import { stripParamInputs } from '../../engine/paramInputs'
 import { SCRIPT_SETTING_GUARD } from '../../engine/scriptSettings'
@@ -86,6 +87,9 @@ describe('⛔ no formula sees them: the chart without the list and with it are t
     const r = build(fs.readFileSync('../corpus/committed/btc-charlie-trader-xo-macro-trend-scanner__1f1c092d6a.pine', 'utf8'))
     expect(r.ok, r.reason).toBe(true)
     expect(r.definition.meta.scriptSettings.settings.map((x) => x.key)).toContain('maTypeChoice')
+    const def = registry.validateUserDefinitions([r.definition]).defs[0]
+    expect(treeScalars(def, resolveInputs(def, { maTypeChoice: 'SMA', maLen: 50 }))).not.toMatchObject({ maTypeChoice: expect.anything() })
+    expect(Object.keys(treeScalars(def, resolveInputs(def, { maLen: 50 })))).not.toContain('maLen')
   })
 })
 

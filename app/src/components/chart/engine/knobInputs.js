@@ -68,7 +68,7 @@ export function enumIndexOf(input, value) {
 export function treeScalars(def, scalars) {
   let out = scalars
   for (const input of def?.inputs || []) {
-    if (!input || input.type !== 'enum' || typeof input.key !== 'string') continue
+    if (!input || input.type !== 'enum' || input.fromScript || typeof input.key !== 'string') continue
     const i = enumIndexOf(input, scalars[input.key])
     if (i === null) continue
     if (out === scalars) out = { ...scalars }
