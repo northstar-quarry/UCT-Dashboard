@@ -330,7 +330,7 @@
 .rowIcon { display: inline-flex; flex: none; align-self: flex-start; padding-top: 1px; color: var(--set-dim); }
 .rowPlus { display: inline-flex; flex: none; color: var(--set-dim); }
 .row:hover:not(:disabled) .rowPlus { color: var(--set-bright); }
-.card > * + * { border-top: 1px solid var(--set-line); }
+.card > :where(:not(:first-child)) { border-top: 1px solid var(--set-line); }
 .row { transition: background 0.12s ease; }
 /* A row that is pressed lights up. One that only holds a choice or a color does not: its button does. */
 .row:is(a, button):hover:not(:disabled) { background: var(--set-raised); }

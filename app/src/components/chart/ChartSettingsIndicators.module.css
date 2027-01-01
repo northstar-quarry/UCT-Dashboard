@@ -195,7 +195,7 @@
 .insSectionLabel { font-size: 11.5px; font-weight: 600; color: var(--ci-label); padding: 10px 4px 6px; }
 .edBody .insSectionLabel { padding-top: 8px; }
 .card { background: var(--ci-card); border-radius: 9px; display: flex; flex-direction: column; }
-.card > * + * { border-top: 1px solid var(--ci-line); }
+.card > :where(:not(:first-child)) { border-top: 1px solid var(--ci-line); }
 /* "What it draws": one row per line, marker or table (layout A, 2026-12-12) */
 .drawnTitle { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* the words at the section title's own size; the menu itself lies over them unseen (a phone holds a menu's text at 16px) */

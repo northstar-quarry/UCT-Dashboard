@@ -49,7 +49,7 @@
   color: var(--set-dim);
   font-size: var(--text-base);
 }
-.facts > * + *::before { content: '\00b7'; margin: 0 4px; color: var(--set-faint); }
+.facts > :where(:not(:first-child))::before { content: '\00b7'; margin: 0 4px; color: var(--set-faint); }
 /* The card's "…": there when the card is pointed at, is in use or is selected, and always for a finger. */
 .menu {
   margin: 0 -4px 0 auto;
