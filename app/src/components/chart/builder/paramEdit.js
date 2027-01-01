@@ -65,6 +65,7 @@ import { parseFormula, astHash } from '../engine/ast/parse.js'
 import { treesHash } from '../engine/ast/trees.js'
 import { getTree, readAt, literalValueOf } from '../engine/paramLiteral.js'
 import { guidesAtParam } from '../engine/levelTree.js'
+import { derivedWrites } from '../engine/paramDerived.js'
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -146,7 +147,9 @@ export function reconcileParams(definition) {
  *  failure) is never mutated in place. */
 function replaceLiteralAt(node, path, value) {
   if (path.length === 0) {
-    throw new Error('paramEdit: an astPath must not be empty')
+    // the whole formula is the literal (`plot(level)`)
+    if (literalValueOf(node) === null || !isPlainObject(node)) throw new Error('paramEdit: this position is not a plain literal')
+    return { ...node, value }
   }
   const [head, ...rest] = path
   if (rest.length === 0) {
@@ -306,7 +309,18 @@ export function applyParamEdit(definition, paramId, newValue) {
   const scanKey = definition.compute && isPlainObject(definition.compute.trees) && typeof definition.compute.scanPlot === 'string'
     && definition.compute.trees[definition.compute.scanPlot] !== undefined ? definition.compute.scanPlot : null
   const updatedFormulaByTreeIndex = new Map()
-  for (const locator of locators) {
+  // ⭐⭐ 2027-01-01 — AND EVERY LENGTH WORKED OUT FROM IT (`sma(close, len / 2)`, `engine/paramDerived.js`), in the same atomic
+  // edit: the half-applied case the header above records is closed for a formula translated since.
+  const others = reconcileParams(definition)
+  const worked = derivedWrites(definition, new Map([[paramId, newValue]]), (id) => {
+    if (id === paramId) return newValue
+    if (others[id]) return others[id].value
+    const only = definition.compute.paramDerived.params[id]
+    return only ? only.default : null
+  })
+  if (worked.refused) return { ok: false, error: `paramEdit: ${entry.title || paramId} at ${newValue}: ${worked.refused}` }
+  const edits = [...locators.map((l) => [l, newValue]), ...worked.map((w) => [w, w.value])]
+  for (const [locator, value] of edits) {
     const loc = scanKey !== null && (locator.treeIndex === null || locator.treeIndex === undefined) ? { ...locator, treeIndex: scanKey } : locator
     // ⛔⛔ 2026-09-26 — TWO LOCATORS IN ONE TREE MUST COMPOSE. This read the ORIGINAL
     // tree for every locator, so each mutation started from the unedited tree and
@@ -336,7 +350,7 @@ export function applyParamEdit(definition, paramId, newValue) {
     // batch exactly like a bad round-trip does, not crash the caller.
     let mutated
     try {
-      mutated = replaceLiteralAt(tree, loc.astPath, newValue)
+      mutated = replaceLiteralAt(tree, loc.astPath, value)
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : String(err) }
     }

@@ -49,7 +49,8 @@
   "159": "9a3e5c2188440249",
   "160": "ecef41a396a759d4",
   "161": "ecef41a396a759d4",
-  "162": "be4b6328c57228da"
+  "162": "be4b6328c57228da",
+  "163": "8b14eb8890984c40"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -73,7 +74,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4.pine": [
-   "6f9a24fa0c6bdcee",
+   "301b4a73f37f188e",
    "refused:lower-tf:store-unmeasured"
   ],
   "committed/adx-and-di-for-v4__932.pine": [
@@ -93,7 +94,7 @@
    "012fe33065fcbc52"
   ],
   "committed/artemis-oscillator-pro__ea1097ca9e.pine": [
-   "712083997ac514a1",
+   "6900ba156bc2517d",
    "refused:lower-tf:store-unmeasured"
   ],
   "committed/asianrange-and-killzones__ef41eb5ad6.pine": [
@@ -201,7 +202,7 @@
    "18b9d40a3aa9efd5"
   ],
   "committed/camarilla__jw9faob08r.pine": [
-   "934bf949f2676c87",
+   "87ecb32c003dd1b4",
    "refused:interpret:bind-time-text"
   ],
   "committed/candelacharts-equal-highslows-eqheql__4485a6c447.pine": [
@@ -209,7 +210,7 @@
    "refused:pine:window-dependent"
   ],
   "committed/candlestick-patterns-identified-update-1-17-26__1082.pine": [
-   "4065373975174ea7",
+   "ddd9e710ad35b863",
    "20d6a28b58274342"
   ],
   "committed/candlestick-patterns-on-backtest__c85b9d3ec6.pine": [
@@ -369,7 +370,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/heat-map-seasons__53acdf3223.pine": [
-   "c73f6a6cb86d1930",
+   "e6558f06b6a36fdb",
    "27639a39d9dac190"
   ],
   "committed/heikin-ashi-supertrend__2fb7267210.pine": [
@@ -389,7 +390,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/highlow-channel-swing__e3692e253c.pine": [
-   "2cd85b8307561b93",
+   "75e1da238f9ec3da",
    "refused:runtime:clock-zone"
   ],
   "committed/htf-candle-footprint-cartel-console__ca3ff4e904.pine": [
@@ -421,7 +422,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/implied-volatility-suite__CdN3hioOVl.pine": [
-   "87e6337ae7dae695",
+   "87f8b14774283bdf",
    "c40a4f0b55148d34"
   ],
   "committed/initial-balance-ib-and-previous-day-week-high-low-close__M0u1uaug4Q.pine": [
@@ -589,7 +590,7 @@
    "e6843efeb0c08602"
   ],
   "committed/momentum-volatility-scanner__4d1deaa855.pine": [
-   "e265e805f0104154",
+   "3cd817bf17d83a77",
    "666d12e088aeafc4"
   ],
   "committed/moving-averages-as-support-resistance-mtf__gcBksfRvvy.pine": [
@@ -625,7 +626,7 @@
    "refused:lower-tf:store-unmeasured"
   ],
   "committed/multicator-table__486858895c.pine": [
-   "2205cecf66b78a5c",
+   "8e3385947586ce11",
    "refused:interpret:bind-time-text"
   ],
   "committed/multiple-mtf-moving-average-xdecow__aArjfk9ShG.pine": [
@@ -697,7 +698,7 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/pivot-high-low-points__hoTsDQRY3L.pine": [
-   "4f0cd4aead3f6dd7",
+   "3ae3269d6354c578",
    "5ad99eb12fbb671b"
   ],
   "committed/pivot-point-supertrend__HN4w1eNW3B.pine": [
@@ -745,7 +746,7 @@
    "6a90a979ade1e055"
   ],
   "committed/qqe-signals__EhBrwQPjZ1.pine": [
-   "9a3cca37673dd49b",
+   "6173cac590f5a602",
    "cbfd6ad19a979aa7"
   ],
   "committed/range-filter-bs-signals__eCVFctFlqp.pine": [
@@ -765,7 +766,7 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/relative-volume__LnFmPEoFXQ.pine": [
-   "1e71011b0a0cf876",
+   "4464e68856a207aa",
    "refused:interpret:bind-time-text"
   ],
   "committed/renderingnature-smc-reversal-engine-v71__f8734584d9.pine": [
@@ -937,7 +938,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/support-and-resistance__UgNPprOr8h.pine": [
-   "6d80082f9f81dac8",
+   "0409c698b9663f78",
    "e00146792dc7edd2"
   ],
   "committed/support-and-resistance__c4792aabd0.pine": [
@@ -1001,7 +1002,7 @@
    "ae3c9133d6e53180"
   ],
   "committed/trendlines__43QQg9nDN0.pine": [
-   "9fba245a2e4ea812",
+   "347ffaf30dd455b9",
    "7ea4a459ffb45699"
   ],
   "committed/trendlinesample__61d59f90bc.pine": [
@@ -1009,7 +1010,7 @@
    "5bf36cd8693ca5c7"
   ],
   "committed/twin-range-filter__xF3L2PeXm7.pine": [
-   "00f276a134705001",
+   "2483c42f3543e638",
    "e4c7134561195354"
   ],
   "committed/ultimate-pivot-points__vRWbsbkQGe.pine": [
@@ -1085,7 +1086,7 @@
    "9bb3776fbb6c23e1"
   ],
   "committed/volume-suite-by-leviathan__48da793360.pine": [
-   "00654b36758919a0",
+   "afca3b93bd956f65",
    "refused:pine:request"
   ],
   "committed/volumized-order-blocks-flux-charts__1675b2b8e3.pine": [
