@@ -487,6 +487,19 @@ def _covered_from_view(sym: str, tf: str) -> bool:
     return False
 
 
+def _first1_locked(sym: str) -> bool:
+    """A member waits for `sym`'s 1m: its repair is the next one, also where it has been waiting for its turn: behind the other tickers covered
+    before a new socket (`_recover1`, in the order of their names), or in the seed (`_seed1`, minutes). False: covered, in hand or first already."""
+    if sym in _covered1 or sym in _repairing1 or sym in _urgent1:
+        return False
+    for waiting in (_recover1, _seed1) if sym in _queued1 else ():
+        if sym in waiting:
+            waiting.remove(sym)
+    _queued1.add(sym)
+    _urgent1.append(sym)
+    return True
+
+
 def want_from_follower(sym: str, tf: str) -> None:
     """A FOLLOWER's read found `sym` uncovered for `tf` (the leader's side of `_covered_from_view`). The
     follower already applied the interactive-read rule for 1m."""
@@ -503,12 +516,8 @@ def want_from_follower(sym: str, tf: str) -> None:
         _backfill_wakeup.set()
     elif tf == "1" and enabled1() and stream_alive() and m1_alive():
         with _lock:
-            if _state["epoch_ms"] is None or _retry1_after.get(sym, 0.0) > _now_mono():
+            if _state["epoch_ms"] is None or _retry1_after.get(sym, 0.0) > _now_mono() or not _first1_locked(sym):
                 return
-            if sym in _covered1 or sym in _queued1 or sym in _repairing1:
-                return
-            _queued1.add(sym)
-            _urgent1.append(sym)
         _m1_wakeup.set()
 
 
@@ -548,12 +557,8 @@ def _want1(sym: str) -> None:
     except Exception:  # noqa: BLE001
         return
     with _lock:
-        if _state["epoch_ms"] is None or _retry1_after.get(sym, 0.0) > _now_mono():
+        if _state["epoch_ms"] is None or _retry1_after.get(sym, 0.0) > _now_mono() or not _first1_locked(sym):
             return
-        if sym in _covered1 or sym in _queued1 or sym in _repairing1:
-            return
-        _queued1.add(sym)
-        _urgent1.append(sym)
     _m1_wakeup.set()
 
 
