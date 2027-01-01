@@ -14,6 +14,10 @@
   O9  the same in a 5m candle that was put right meanwhile: it stays right
   O10 a new connection in the night finds no minute of the day: nothing is asked for but the gap, nothing of the day is written
   O11 a finished minute a chart's answer stored in part is replaced at once by a repair's answer that has more of it
+  O12 a minute found at its second asking is written into an open 1m chart, and nothing else the old socket sent
+  O13 control: a minute of the last five that the vendor should have and has not is written as the old socket sent it
+  O14 the rule of O1 to O3 and O7 by itself
+  O15 a stored minute with an empty field keeps no repair from ending
 Made-up trades and prices. Of the first six O1, O2, O4 and O5 are red without the cure, O3 and O6 are green with and without it."""
 from __future__ import annotations
 
@@ -282,3 +286,64 @@ def test_O11_more_of_a_finished_minute_is_written_at_once(w):
     sq.put_bars("AAA", "1", [{"t": B0 - 60, **dict(zip("ohlcv", w.bar(B0 - 60, 60, B0 - 20)))}])
     w.repair(B0 + 6, one=True)
     assert _stored(B0 - 60, "1") == w.bar(B0 - 60, 60, B0) and ("AAA", B0 - 60) in bls._again_at
+
+
+def test_O12_only_the_minute_found_is_written_into_an_open_1m_chart(w):
+    """12:08 had a false print of 97.00 among others, taken back since, and the stored 1m bar was put right. 12:18 reached another ticker, not this
+    one, before the connection broke; the vendor has it half a minute later."""
+    _rising(w, B0 - 900, B0 + 600)
+    bad = B0 - 720
+    w.trades = sorted([*w.trades, (bad + 31, 97.0, 200)])
+    w.gone[bad + 31] = B0 - 600
+    w.connect(B0 - 890)
+    w.repair(B0 - 885, one=True)
+    for k in range(-14, -2):
+        w.sent(B0 + 60 * k)
+    ing.on_am("BBB", {"t": (B0 - 120) * 1000, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1})
+    w.pushes()
+    right = w.bar(bad, 60, B0)
+    bls._write_rows("1", [("AAA", bad, *right)])
+    assert bls._recent1[bad]["AAA"][2] == 97.0 and _stored(bad, "1") == right, "NON-VACUITY"
+    w.hide[B0 - 120] = B0 - 30
+    w.connect(B0 - 57)
+    w.repair(B0 - 53, one=True)
+    assert bls._recent1_meta["before"] == B0 - 120 and _stored(B0 - 120, "1") is None, "NON-VACUITY"
+    bls._backfill_wakeup.clear()
+    w.now = B0 - 14.0
+    assert bls._read_again()["found"] == 1
+    assert _stored(B0 - 120, "1") == w.bar(B0 - 120, 60, B0) and _stored(bad, "1") == right
+
+
+def test_O13_a_minute_the_vendor_is_late_with_is_written_as_it_was_sent(w):
+    _rising(w, B0 - 900, B0 + 600)
+    w.connect(B0 - 890)
+    w.repair(B0 - 885)
+    for k in range(-14, -1):
+        w.sent(B0 + 60 * k)
+    w.hide[B0 - 120] = B0 + 200                                     # (one of its machines: the market's 12:18 is out)
+    w.connect(B0 + 2)
+    w.repair(B0 + 6, one=True)
+    assert ("AAA", B0 - 120) not in bls._again_at, "NON-VACUITY"
+    assert _stored(B0 - 120, "1") == w.bar(B0 - 120, 60, B0 + 600)
+
+
+def test_O14_has_it_more():
+    a, b = (100.0, 101.0, 99.0, 100.2, 300), (100.2, 100.4, 100.1, 100.3, 200)
+    mins, late = {B0: a, B0 + 60: b}, [B0 + 60]
+    assert bls._has_more((B0, 100.0, 101.0, 99.0, 100.1, 400), B0, mins, late) is False, "an older look: every late one is there, and more"
+    assert bls._has_more((B0, 100.0, 101.0, 99.0, 100.1, 500), B0, mins, late) is True, "as much was traded, and another close"
+    assert bls._has_more((B0, 100.0, 101.0, 99.0, 100.1, 400), B0, {B0: (*a[:4], 450)}, late) is True, "the late one is not there"
+    assert bls._has_more((B0, 100.0, 101.0, 99.0, 100.1, 400), B0, {B0: (*a[:4], 450)}) is False, "none is late"
+    assert bls._has_more((B0, 100.0, 101.1, 99.0, 100.1, 400), B0, mins, late) is True, "its high is none of theirs"
+
+
+def test_O15_a_stored_minute_with_an_empty_field(w):
+    _rising(w, B0 - 900, B0 + 600)
+    w.connect(B0 + 2)
+    w.now = B0 + 3.0
+    sq.put_bars("AAA", "1", [{"t": B0 - 60, **dict(zip("ohlcv", w.bar(B0 - 60, 60, B0 - 20)))}])
+    with sq._WRITE_LOCK:
+        sq._conn().execute("UPDATE ohlcv SET v=NULL WHERE ticker='AAA' AND tf='1'")
+        sq._conn().commit()
+    w.repair(B0 + 6, one=True)
+    assert _stored(B0 - 60, "1") == w.bar(B0 - 60, 60, B0)
