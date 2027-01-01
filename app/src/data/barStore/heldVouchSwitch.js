@@ -8,7 +8,9 @@
 //   'device'   the device's word alone
 //   'server'   the server's own proof alone, whoever asked for it
 //   '1'        both
-//   '0'        off, over the build too. Any other value counts as not set; neither set: off.
+//   '0'        off (the browser's own: over the build too). Any other value counts as not set.
+// ⭐ ON FOR EVERYONE since 2027-01-01: neither set is '1', both witnesses. Measured on 2026-12-30 in market hours, two browsers side by
+// side: of 540 presses without it 21 were late only for want of the server's word, of 531 with it 6; none of 294 vouched charts was wrong.
 // Read once a page. The server's kill (lib/chartSpeed CHART_SPEED_ENABLED=0) turns it off over any of them.
 //
 // Tiny on purpose: prefetch.js imports it statically; the rule itself is one lazy chunk, loaded only where the switch is on
@@ -21,8 +23,8 @@ const MODES = ['device', 'server', '1']
 
 /** Pure: 'device' | 'server' | '1', or null (off), from the browser's stored value and the build's constant. */
 export function resolvePressVouch({ stored = null, buildConst } = {}) {
-  if (stored === '0') return null
-  return [stored, buildConst].find((v) => MODES.includes(v)) ?? null
+  const v = [stored, buildConst].find((x) => x === '0' || MODES.includes(x)) ?? '1'
+  return v === '0' ? null : v
 }
 
 let _build

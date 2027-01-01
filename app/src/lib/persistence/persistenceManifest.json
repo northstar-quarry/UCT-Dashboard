@@ -2972,6 +2972,17 @@
       ]
     },
     {
+      "key": "uct.chartIq.frameOnPress",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart IQ: it moves the chart only at a press on its button, switch",
+      "files": [
+        "app/src/components/chart/chartIq/chartIqFrame.js"
+      ]
+    },
+    {
       "key": "uct.chartIq.planCardOpen",
       "store": "localStorage",
       "scope": "device-local",
@@ -3261,6 +3272,28 @@
       "files": [
         "app/src/lib/persistence/safeStorage.js",
         "app/src/pages/charts/widgets/fixedFiguresShape.js"
+      ]
+    },
+    {
+      "key": "uct.dayLive",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "The day's running candle kept up with its day, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.dayOpens",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "The new day's candle asked for soon after the open, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
       ]
     },
     {
@@ -3763,6 +3796,17 @@
     },
     {
       "key": "uct.grid.axisKeep",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.grid.axisStill",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",
@@ -4786,6 +4830,17 @@
       ]
     },
     {
+      "key": "uct.press.listingDay",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.press.quietDaily",
       "store": "localStorage",
       "scope": "device-local",
@@ -4831,6 +4886,17 @@
     },
     {
       "key": "uct.press.priceDispute",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.refusedCopy",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",
@@ -4970,6 +5036,17 @@
       "label": "Chart switching rollout switch",
       "files": [
         "app/src/components/chart/sideAfterDraw.js"
+      ]
+    },
+    {
+      "key": "uct.press.tfShort",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
       ]
     },
     {

@@ -161,6 +161,17 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
     return barsBefore(ls, index, beforeT, want, signal, yieldTask, _use(wanted, rank))
   }
 
+  /** ⭐ (2027-01-01, persist.heldFromListing) The first second the lake holds of `key`'s series, by the index this page HAS READ; nothing is asked.
+   *  ⛔ Null wherever that index cannot say it today: none read, read on another day, its stamp LAKE_SPLITS_STALE_DAYS old, no such series. */
+  function lakeFrom(key) {
+    const ls = lakeSeriesOfKey(key)
+    const held = ls?.series && ls.to == null ? source.heldIndex?.(ls.sym) : null
+    const sec = now() / 1000
+    if (!held || etDateOf(held.at / 1000) !== etDateOf(sec)) return null
+    if (!(sec - Date.parse(`${held.index.splits_as_of}T00:00:00Z`) / 1000 <= LAKE_SPLITS_STALE_DAYS * 86400)) return null
+    return periodsFor(held.index, ls.series)[0]?.first ?? null
+  }
+
   const _use = (wanted, rank) => ({ ...(wanted ? { wanted } : {}), ...(rank ? { rank } : {}) })
   /** How many periods the index holds for a series (0: the lake does not carry it). */
   function periodsAll(index, series) { return periodsFor(index, series).length }
@@ -410,7 +421,7 @@ export function createHistoryFeed({ source = createHistorySource(), now = () => 
       return id && typeof id === 'object' ? id : null
     })
   }
-  return { olderBars, windowBars, prime, hasSymbol, edgeWarm, edgeWarmWindows, identityOf, raise: () => source.raise?.() }
+  return { olderBars, lakeFrom, windowBars, prime, hasSymbol, edgeWarm, edgeWarmWindows, identityOf, raise: () => source.raise?.() }
 }
 
 /** A lake period's place on its calendar (FORMAT.md: `YYYY-MM` a month, `YYYYQn` a quarter, `YYYY` a year), or null.
