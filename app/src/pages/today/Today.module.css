@@ -66,6 +66,10 @@
    the last card must be able to scroll fully clear of it, so the page ends with that much room. Touch only. */
 @media (max-width: 1024px) {
   :global(html[data-hub-engaged]) .page { padding-bottom: calc(32px + 152px); }
+  /* iPad, two abreast: both cards of a row end on one line. With `start` a short card (the Wire) left a black hole
+     under itself beside a tall one (My alerts); Today is the first screen after sign-in. Touch only: the desktop
+     column keeps `start`, and a phone's single column has nothing beside a card to stretch to. */
+  .grid { align-items: stretch; }
 }
 .card {
   background: var(--signature-card, #1a1b1f);
