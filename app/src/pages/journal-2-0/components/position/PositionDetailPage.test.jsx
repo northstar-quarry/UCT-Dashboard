@@ -129,8 +129,8 @@ vi.mock('../../hooks/useJ2PositionsAttention', () => ({
 const swrData = {
   '/api/bars/AAPL?tf=D&bars=30': {
     bars: [
-      { t: 1, o: 100, h: 105, l: 99, c: 104, v: 1_000_000 },
-      { t: 2, o: 104, h: 111, l: 103, c: 110, v: 2_000_000 },
+      { t: Date.UTC(2026, 11, 24, 5) / 1000, o: 100, h: 105, l: 99, c: 104, v: 1_000_000 },
+      { t: Date.UTC(2026, 11, 28, 5) / 1000, o: 104, h: 111, l: 103, c: 110, v: 2_000_000 },
     ],
   },
   '/api/chart-news/AAPL?days=30': {
@@ -171,6 +171,7 @@ describe('combinePositions', () => {
     expect(rows[0].shares).toBe(20)
     expect(rows[0].entryPrice).toBe(150)
     expect(rows[0].entryDate).toBe('2026-06-01')
+    expect(rows[0].lots.map((p) => p.id)).toEqual([1, 2])       // what the day made is added up from these
   })
 
   it('keeps long and short separate', () => {

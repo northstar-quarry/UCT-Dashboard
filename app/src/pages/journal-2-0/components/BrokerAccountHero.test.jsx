@@ -289,6 +289,58 @@ describe('the chart alone', () => {
   })
 })
 
+// ── The line of the day ends and starts at the figures above it ──────────────
+describe('the line of the day', () => {
+  afterEach(() => { vi.useRealTimers(); mockToday = { series: null, loading: false, failedSymbols: [] } })
+  const bar = (iso, value) => ({ t: Date.parse(iso) / 1000, value })
+  // Friday: 10 shares from 95 to 102 at the close, and to 120 in the evening
+  const SHARES = [{ ...bar('2026-12-18T14:29:59Z', 950), baseline: true }, bar('2026-12-18T14:30:00Z', 1000), bar('2026-12-18T20:55:00Z', 1020), bar('2026-12-18T23:00:00Z', 1200)]
+  const hero = (props) => <BrokerAccountHero full account={brokerAccount} aggregates={aggregates} {...props} />
+  const now = (iso) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso)) }
+  /** What stands above the chart with the pointer at `share` of its width. */
+  const under = (container, share) => {
+    const curve = container.querySelector('svg[viewBox="0 0 100 100"]').parentElement
+    curve.getBoundingClientRect = () => ({ left: 0, width: 300, top: 0, height: 170, right: 300, bottom: 170 })
+    fireEvent.pointerMove(curve, { clientX: 300 * share, pointerType: 'mouse' })
+    return container.querySelector('header').textContent.replace(/\s+/g, ' ')
+  }
+
+  it('on Saturday it ends with Friday’s session, as "Today" does, and not with the evening', () => {
+    now('2026-12-19T17:00:00Z')
+    mockToday = { series: SHARES, loading: false, failedSymbols: [] }
+    const { container } = render(hero({ liveSummary: { netLiq: 14632.18, today: 70, todayPct: 0.005 } }))
+    expect(under(container, 1)).toMatch(/\$14,632\.18.*\+\$70\.00 .* 3:55 PM/)
+    expect(under(container, 0)).toMatch(/\$14,562\.18/)
+  })
+  it('on a losing day it is red, also when the shares’ own bars rose', () => {
+    now('2026-12-19T17:00:00Z')
+    mockToday = { series: SHARES, loading: false, failedSymbols: [] }
+    const { container } = render(hero({ liveSummary: { netLiq: 14632.18, today: -20, todayPct: -0.001 } }))
+    expect(container.querySelector('path[fill="none"]')).toHaveAttribute('stroke', 'var(--set-down)')
+  })
+  it('on Friday evening it is today and after hours together', () => {
+    now('2026-12-18T23:30:00Z')
+    mockToday = { series: SHARES, loading: false, failedSymbols: [] }
+    const { container } = render(hero({
+      liveSummary: { netLiq: 14632.18, today: 250, todayPct: 0.02, optionsToday: 0 },
+      positions: [{ symbol: 'AAPL', side: 'Long', shares: 10, entryPrice: 80, entryDate: '2026-06-01', source: 'broker' }],
+      prices: { AAPL: { price: 120, ext_price: 120, ext_session: 'post_market', day_close: 102, prev_close: 95 } },
+    }))
+    expect(container.querySelector('header')).toHaveTextContent(/\+\$70\.00.*\+\$180\.00/)
+    expect(under(container, 1)).toMatch(/\+\$250\.00 .* 6:30 PM/)
+  })
+  it('left open it goes on: every five minutes what the day had made by then, and now at its end', () => {
+    now('2026-12-18T18:00:30Z')
+    mockToday = { series: SHARES.slice(0, 2), loading: false, failedSymbols: [] }
+    const live = (today) => ({ liveSummary: { netLiq: 14632.18, today, todayPct: today / 14632 } })
+    const { container, rerender } = render(hero(live(50)))
+    for (const [iso, today] of [['2026-12-18T18:04:00Z', 55], ['2026-12-18T18:06:00Z', 60], ['2026-12-18T18:11:00Z', 20]]) { vi.setSystemTime(new Date(iso)); rerender(hero(live(today))) }
+    // the start, 9:30, 13:00, 13:05, now
+    expect([0.25, 0.5, 0.75, 1].map((x) => /([+-]\$[\d.]+) \([^)]*\) (\d+:\d\d [AP]M)/.exec(under(container, x)).slice(1).join(' ')))
+      .toEqual(['+$55.00 9:30 AM', '+$55.00 1:00 PM', '+$60.00 1:05 PM', '+$20.00 1:11 PM'])
+  })
+})
+
 // ── RH extended-hours split (After-Hours / Overnight) ───────────────────────
 describe('extended-hours hero rows', () => {
   afterEach(() => { vi.useRealTimers() })

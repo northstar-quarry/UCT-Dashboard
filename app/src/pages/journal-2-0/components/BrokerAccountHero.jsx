@@ -8,19 +8,23 @@
  *
  * Curve and period P&L come from the cash-flow-adjusted performance engine (/api/j2/broker/performance → equitySeries),
  * which prepends ESTIMATED history walked back through realized trades, so the curve is there from day one and converges to
- * the daily values as they come in. Today's curve is reconstructed from the holdings' own bars (useIntradayEquityCurve.js).
+ * the daily values as they come in. Today's curve is reconstructed from the holdings' own bars (useIntradayEquityCurve.js), and starts and
+ * ends at the figures above it (lib/intradayEquity.js, lineOfTheDay).
  * The value itself, today and after hours are lib/accountHeadline.js. Renders null for an account kept by hand.
  */
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import { money, moneySigned, percent, effectiveBrokerCash } from '../../../lib/journal-2-0'
 import useJ2BrokerPerformance from '../hooks/useJ2BrokerPerformance'
 import useIntradayEquityCurve from '../hooks/useIntradayEquityCurve'
 import useAnimatedNumber from '../../../hooks/useAnimatedNumber'
 import useShownSession from '../../../hooks/useShownSession'
+import { closeTime, sessionAt } from '../../../lib/marketClock/sessionCalendar'
+import { serverNow } from '../../../lib/serverClock'
 import Waiting from '../board/Waiting'
 import PrivacyToggle from '../../../components/a11y/PrivacyToggle'
 import { accountHeadline, isBrokerAccount } from '../lib/accountHeadline'
+import { lineOfTheDay } from '../lib/intradayEquity'
 import LoadFailed from './LoadFailed'
 import styles from './BrokerAccountHero.module.css'
 
@@ -90,11 +94,9 @@ export default function BrokerAccountHero({
     isBroker ? account.id : null, isIntraday ? '1W' : range.period,
   )
   const { series: intradaySeries, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
-    positions, prices, optionMarketValue, cash: brokerCash ?? 0,
-    enabled: isIntraday && isBroker,
+    positions, prices, enabled: isIntraday && isBroker,
   })
 
-  const rawSeries = isIntraday ? (intradaySeries || []) : (data?.equitySeries || [])
   const isLoading = isIntraday ? intraLoading : perfLoading
 
   const todayIso = useShownSession()
@@ -103,18 +105,29 @@ export default function BrokerAccountHero({
   // RH-style "slides, doesn't jump": ticks tween; scrubbing stays instant (the finger IS the animation).
   const animatedHead = useAnimatedNumber(headTarget)
 
-  // Anchor the intraday (1D) curve on the same headline value: a constant offset
-  // preserves the curve SHAPE (it's min-max normalized) but makes the scrub
-  // readout report broker-anchored dollars, so dragging can't reveal the
+  // The day's curve is held to the figures above it at both ends, so dragging along it can never say another "today", nor the
   // reconstructed −$17,774 level after the headline was corrected.
+  const evening = headline?.after || null
+  const made = headline?.today == null ? null : headline.today + (evening?.dollar ?? 0)
+  const clock = Math.floor(serverNow() / 60_000) * 60            // the minute, in epoch seconds
+  const trading = sessionAt(clock * 1000) !== 'closed'
+  // While the page is open it notes what the day had made, every five minutes: the line goes on without reading the bars again.
+  const noted = useRef({ of: null, at: new Map() })
+  const notedOf = `${account?.id}|${todayIso}`
+  useEffect(() => {
+    if (!isIntraday || !trading || made == null) return
+    if (noted.current.of !== notedOf) noted.current = { of: notedOf, at: new Map() }
+    noted.current.at.set(Math.floor(clock / 300), made)
+  })
+  const hasEvening = evening != null
   const series = useMemo(() => {
-    if (!isIntraday || rawSeries.length === 0) return rawSeries
-    const lastVal = rawSeries[rawSeries.length - 1]?.value
-    if (!Number.isFinite(lastVal) || !Number.isFinite(headTarget)) return rawSeries
-    const offset = headTarget - lastVal
-    if (Math.abs(offset) < 0.005) return rawSeries
-    return rawSeries.map((p) => ({ ...p, value: p.value + offset }))
-  }, [isIntraday, rawSeries, headTarget])
+    if (!isIntraday) return data?.equitySeries || []
+    const close = hasEvening ? null : closeTime(todayIso)        // what is not said beside "Today" is not in the line either
+    return lineOfTheDay(intradaySeries, {
+      value: headTarget, made, until: close ? close / 1000 : Infinity, now: trading ? clock : null,
+      seen: noted.current.of === notedOf ? [...noted.current.at] : [],
+    })
+  }, [isIntraday, data, intradaySeries, headTarget, made, hasEvening, todayIso, trading, clock, notedOf])
 
   const model = useMemo(() => {
     if (series.length < 2) return null
@@ -157,7 +170,7 @@ export default function BrokerAccountHero({
     rangePct = headline.todayPct
     if (headline.word === 'overnight') rangeLabel = 'Overnight'
   }
-  const after = isIntraday ? headline.after : null
+  const after = isIntraday ? evening : null
 
   const scrubChange = scrubbing ? series[scrub].value - series[0].value : null
   const scrubPct = scrubbing && series[0].value ? scrubChange / Math.abs(series[0].value) : null
