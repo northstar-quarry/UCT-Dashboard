@@ -786,7 +786,17 @@ SEVERAL_LANGUAGES_RULE = (
     "ONE ANSWER WRITES ONE PROGRAM. Asked for the same indicator in several languages (Pine, JavaScript, a formula), write this "
     "one and say that in one plain sentence, with the words that get the next: \"Ask for the Pine version next and I will "
     "write it with the same settings.\" Never say another version exists, is written or is coming by itself.")
-ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE)
+#: NICKNAME (ambiguous_clarify-004): the answer to "which one?" was a nickname of none of the offered builds, and its digits were
+#: read as two averages. MISSING DAY (breadth-010): one unrecorded day blanked a 10-day average of new highs for two weeks
+NICKNAME_RULE = (
+    "A NICKNAME YOU CANNOT DEFINE IS ASKED ABOUT, NEVER GUESSED FROM ITS DIGITS: when the member names a tool by a nickname or a "
+    "person's name and you do not know its published rule, set disposition clarify and ask what it measures or when it marks a "
+    "bar, with your best reading as the first choice. Words that do state the rule are built.")
+MISSING_DAY_RULE = (
+    "ONE DAY NOT RECORDED NEVER BLANKS AN AVERAGE OF A MARKET SERIES: a daily market count (breadth, new highs, put/call) can miss "
+    "a day. Keep the last N recorded values in `bar.state` (push only a value that is not null, drop the oldest past N), average "
+    "those once there are N, and return that average on the missing day too. Never fill the missing day with 0.")
+ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE)
 
 
 def text(lane: str = "script") -> str:
@@ -830,6 +840,9 @@ JS_GATES = (
     (ROLLING_STAT_RULE, r"beta|correlat|z.?score|percentile|normali|rebase|rank|ratio|relative|\bvs\b|versus|compar"),
     (EDIT_LEAVES_RULE, _EDIT_LEAVES_WORDS),
     (BAR_EVENT_RULE, _BAR_EVENT_WORDS),
+    (NICKNAME_RULE, r"\bthe [\w./%-]+ (one|thing)\b|\b[a-z]+ thing\b|\b(made|used|invented) by\b|'s (indicator|setup|tool|system|scan)\b"),
+    (MISSING_DAY_RULE, r"breadth|advanc|declin|new (52.?week )?(high|low)s|put.?call|mcclellan|\bnh\b|\bnl\b|% ?(of stocks )?above|"
+                       r"percent (of stocks )?above|high.?low index"),
     (SIGNED_COLUMNS_RULE, r"\bnet\b|difference|minus|\bspread\b|histogram|columns?\b|oscillator|\bless\b"),
     (TIME_SLOT_RULE, r"time.of.day|same (time|minute|hour|slot)|time slot|by (the )?(hour|minute)\b|each (hour|minute)\b|"
                      r"relative volume|\brvol\b|seasonal"),

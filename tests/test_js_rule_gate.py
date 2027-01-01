@@ -65,6 +65,8 @@ def test_an_ask_that_names_nothing_reads_the_core_only(monkeypatch):
     ("net advancers with their average", "SIGNED_COLUMNS_RULE"),
     ("volume against its average for the same time", "TIME_SLOT_RULE"),
     ("write it in Pine and JavaScript", "SEVERAL_LANGUAGES_RULE"),
+    ("the 3.100 one", "NICKNAME_RULE"),
+    ("average of new highs over ten days", "MISSING_DAY_RULE"),
 ])
 def test_a_named_rule_is_handed_over_uncached(monkeypatch, named, rule):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
