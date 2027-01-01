@@ -9,6 +9,7 @@
  *   CM4 two clicks in a row: the first row is never marked after the second was picked
  *   CM5 a name from outside (a chart's search) right after the click: the mark goes to that name
  *   CM6 a host without a store draws the mark in the click's own task, as before
+ *   CM7 a busy page, where the transition does not get to its end: the mark is drawn right after the first frame all the same
  */
 import React, { useSyncExternalStore } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -19,11 +20,25 @@ import { PRESS_ROW_AFTER_KEY, __setPressRowAfterForTests } from '../components/c
 import { CHART_SPEED_COOKIE, __resetChartSpeedForTests } from '../lib/chartSpeed'
 
 const mkItems = (n) => Array.from({ length: n }, (_, i) => ({ id: `S${i}`, sym: `S${i}`, notes: '' }))
-const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map() }))
+const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), busy: null, unfinished: 0 }))
 
-vi.mock('../components/mobile/RowSpark', () => ({
-  default: ({ sym }) => { hoisted.renders.set(sym, (hoisted.renders.get(sym) || 0) + 1); return null },
-}))
+// A row's sparkline: it counts the row's renders. On the row named `busy` it also renders with every pick, in the pick's own lane, and that
+// render never finishes (it suspends): a transition that does not get to its end, as on a page busy with everything else.
+vi.mock('../components/mobile/RowSpark', async () => {
+  const { useContext, useEffect, useState } = await import('react')
+  const { ListSelectionContext } = await import('./watchlist/listSelection')
+  const never = new Promise(() => {})
+  return {
+    default: function RowSpark({ sym }) {
+      const list = useContext(ListSelectionContext)
+      const [picks, setPicks] = useState(0)
+      useEffect(() => list?.subscribe(() => { if (hoisted.busy === sym) setPicks((n) => n + 1) }), [list, sym])
+      if (picks) { hoisted.unfinished += 1; throw never }
+      hoisted.renders.set(sym, (hoisted.renders.get(sym) || 0) + 1)
+      return null
+    },
+  }
+})
 vi.mock('swr', () => ({
   default: (key) => {
     const k = Array.isArray(key) ? key[0] : key
@@ -67,7 +82,7 @@ const page = (stored) => {
 const wasAct = globalThis.IS_REACT_ACT_ENVIRONMENT
 beforeEach(() => {
   localStorage.clear()
-  hoisted.renders = new Map()
+  Object.assign(hoisted, { renders: new Map(), busy: null, unfinished: 0 })
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, value: 30 })
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, value: 400 })
@@ -170,6 +185,18 @@ describe.each([['a virtualized list', 400], ['a list rendered outright', 12]])('
     await until(() => false)
     expect(marked(box)).toBe('S6')
     expect(chartOf(box)).toBe('S6')
+  })
+
+  it('CM7 a busy page, the transition never gets to its end: the mark comes right after the first frame', async () => {
+    const { box } = await onFirstRow(rows)
+    hoisted.busy = 'S1'
+    click(box, 'S4')
+    await microtasks()
+    expect(chartOf(box)).toBe('S4')
+    expect(marked(box), 'drawn in the click\'s own task').toBe('S0')
+    await until(() => marked(box) === 'S4')
+    expect(hoisted.unfinished, 'NON-VACUITY: the transition was rendered and did not finish').toBeGreaterThan(0)
+    expect(marked(box), 'the mark waits for the transition').toBe('S4')
   })
 })
 

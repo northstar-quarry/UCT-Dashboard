@@ -3824,7 +3824,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // outright, the two rows were rendered and painted, and their fades begun, in the frame that shows the charts. The store holds the pick
     // at once (`selection.get()`, what the next key steps from); only the drawing of it waits. Only beside the /charts board (a store host): a
     // host that renders this list for the symbol draws both in one pass, as before. Switch: pressSwitch.js pressRowAfterOn.
-    if (hubStore && pressRowAfterOn()) startTransition(() => { setSelectedSym(sym) })
+    // ⛔ A transition waits behind everything else a busy page does (measured: the mark 294 and 1,748 ms after the charts while other programs
+    // had the PC), so past the picture's own frame the rows still waiting are drawn outright (`settle`; usually there are none).
+    if (hubStore && pressRowAfterOn()) { startTransition(() => { setSelectedSym(sym) }); afterPaint(() => selection.settle()) }
     else setSelectedSym(sym)
     rowStateRef.current.setHubSym(sym)
     try {
@@ -3836,7 +3838,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         symbol: sym,
       }))
     } catch { /* a review is a convenience; the chart is not */ }
-  }, [clickCame, hubStore])   // (the host's store is one object for the list's life)
+  }, [clickCame, hubStore, selection])   // (the host's store and the list's own are one object each for the list's life)
   const onRowFlag = useCallback((sym) => rowStateRef.current.toggleFlag(sym), [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
