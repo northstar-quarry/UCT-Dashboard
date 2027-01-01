@@ -13,6 +13,8 @@
 //   W7 the server's answer that lands later changes no candle and adds none
 //   W8 the series' stated start comes with the joined copy, so a young name is not "short" (with the switch off it was lost)
 //   W9 a candle of this page's live feed that the copy does not have yet says nothing against it
+//   W10 the saved rows reach back further than the copy: nothing vouches for the older ones, also where the lake's candles now stand beside them:
+//      it waits. The lake's own older candles are fine
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch } from './prefetch'
@@ -56,13 +58,13 @@ const copyOf = (at, tf, { from = -Infinity, without = () => false, eth = true, t
   return { rows, n: rows.length, through: whole, savedAt: whole * 1000, formingT: endOf(last, tf === '60' ? '60e' : tf) > whole ? last : null, ...(eth ? { eth: true } : null) }
 }
 /** A name typed: the device's copy and the saved rows both land in the page before Enter. `first`: which one. */
-async function typed({ at, tf = '5', first = 'copy', saved = NIGHT, copy = copyOf(at, tf), word = true, live = null, joins = true }) {
+async function typed({ at, tf = '5', first = 'copy', saved = NIGHT, newest = Infinity, copy = copyOf(at, tf), word = true, live = null, lake = null, joins = true }) {
   vi.setSystemTime(at * 1000)
   __setPressDeviceWordForTests(word === 'killed' ? true : word)
   document.cookie = word === 'killed' ? `${KILL}=0; path=/` : `${KILL}=; Max-Age=0; path=/`
   __resetChartSpeedForTests()
   const key = keyOf({ sym: SYM, tf, session: 'eth' }), wire = parseKey(key).cacheTf
-  const rows = rowsOf(saved, tf === '60' ? '60e' : tf)
+  const rows = rowsOf(saved, tf === '60' ? '60e' : tf).slice(-newest)
   const record = { bars: rows, lastT: rows.at(-1).t, savedAt: et(NYE, 23) * 1000, meta: null, repairFromT: _intradayGapStart(rows, wire) }
   expect(record.repairFromT, 'NON-VACUITY: the saved rows read as rows with a hole').toBeGreaterThan(0)
   const request = vi.fn(() => new Promise(() => {}))
@@ -77,6 +79,7 @@ async function typed({ at, tf = '5', first = 'copy', saved = NIGHT, copy = copyO
   open.push(store)
   const pf = createPrefetch({ store, tickerMeta: () => {}, extended: () => true })
   const send = (type, payload) => store.registry.dispatch(key, { type, key, gen: store.registry.getSnapshot(key).gen, payload: { sym: SYM, ...payload } })
+  if (lake) send(ACTION.LAKE_HIT, { bars: lake })
   if (first === 'copy') { pf.deviceWarm(SYM, tf, { showExtended }); await vi.advanceTimersByTimeAsync(5) }
   if (live) send(ACTION.PUSH_BAR, live)
   await store.persist.hydrate(key)
@@ -84,7 +87,7 @@ async function typed({ at, tf = '5', first = 'copy', saved = NIGHT, copy = copyO
   if (!there) { there = true; pf.deviceWarm(SYM, tf, { showExtended }); await vi.advanceTimersByTimeAsync(20) }
   const s = store.peek(key)
   if (joins) expect(s, 'NON-VACUITY: the copy is in the entry, no answer').toMatchObject({ source: 'device', deviceRows: true, restSeen: false })
-  expect(s.bars[0].t, 'NON-VACUITY: ...and so are the saved rows').toBe(Math.min(rows[0].t, copy.rows[0].t))
+  expect(s.bars[0].t, 'NON-VACUITY: ...and so are the saved rows').toBe(Math.min(rows[0].t, copy.rows[0].t, lake?.[0].t ?? Infinity))
   const plain = (bars) => bars.map((b) => [b.t, b.o, b.h, b.l, b.c, b.v])
   return { store, key, pf, send, request, s: () => store.peek(key), shows: (ext = true) => pf.peekDisplayable(SYM, tf, { showExtended: ext }),
     why: () => pf.deviceHold(SYM, tf, { showExtended: true, peekOnly: true }), rows: () => plain(store.peek(key).bars),
@@ -103,7 +106,7 @@ describe.each(MOMENTS)('W1 %s', (_, at) => {
         shown[word] = [h.shows(), h.why(), h.request.mock.calls.length]
         if (word === true) {
           expect(h.ofCopy(), `${tf}: the copy's candles, no other`).toEqual(h.copy)
-          if (tf !== '60') expect(h.pf.heldPaints(SYM, tf, { showExtended: true }), `${tf}: a hidden chart may be drawn from it too`).toBe(true)
+          expect(h.pf.heldPaints(SYM, tf, { showExtended: true }), `${tf}: a hidden chart may be drawn from it too`).toBe(true)
         }
       }
       got.push([tf, shown.true, shown.false, shown.killed])
@@ -180,5 +183,29 @@ describe('the other direction', () => {
     const h = await typed({ at, live })
     expect(Math.max(h.s().bars.at(-1).t, h.s().developing?.t ?? 0), 'NON-VACUITY').toBe(t)
     expect([h.shows(), h.s().localHoleFrom]).toEqual([true, null])
+  })
+  describe('W10 older candles below the copy', () => {
+    const all = rowsOf(NIGHT, '5'), from = all.at(-220).t            // (the copy starts among the oldest 40 of the file's 240)
+    const old = all.filter((b) => b.t < from).slice(-20)
+    const lake = (without) => rowsOf([...day('2026-12-28'), ...NIGHT], '5').filter((b) => b.t !== without && b.t < et(NYE, 4))
+    const below = (h) => h.s().bars.filter((b) => b.t < from)
+    it.each(FIRST)('from the file (the %s first)', async (first) => {
+      const h = await typed({ at, first, newest: 240, copy: copyOf(at, '5', { from }) })
+      expect(below(h).map((b) => b.t), 'NON-VACUITY: 20 candles nothing vouches for').toEqual(old.map((b) => b.t))
+      expect(h.s().localHoleFrom, 'NON-VACUITY: the marked stretch itself lies inside the copy').toBeGreaterThan(from)
+      expect([h.shows(), h.why()]).toEqual([false, 'ext-hours'])
+    })
+    it.each(FIRST)('from the file, and the lake, there before them, holds all but one (the %s first)', async (first) => {
+      const h = await typed({ at, first, newest: 240, copy: copyOf(at, '5', { from }), lake: lake(old[5].t) })
+      expect(below(h).filter((b) => b.lk !== true).map((b) => b.t), 'NON-VACUITY: one that nothing vouches for').toEqual([old[5].t])
+      expect(below(h).at(-1).lk, 'NON-VACUITY: ...and the candle next to the copy is the lake\'s').toBe(true)
+      expect([h.shows(), h.why()]).toEqual([false, 'ext-hours'])
+    })
+    it.each(FIRST)('from the lake alone (the %s first)', async (first) => {
+      const h = await typed({ at, first, newest: 200, copy: copyOf(at, '5', { from }), lake: lake(null) })
+      expect(below(h).length, 'NON-VACUITY').toBeGreaterThan(200)
+      expect(below(h).every((b) => b.lk === true), 'NON-VACUITY').toBe(true)
+      expect([h.shows(), h.why(), h.s().localHoleFrom]).toEqual([true, null, null])
+    })
   })
 })

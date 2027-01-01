@@ -2081,20 +2081,24 @@ function _disputed(state, ctx) {
  * the day session nearly every stock has such a stretch. The nightly file's rows, read while a name was typed, so marked nearly every joined
  * copy; the mark took `deviceExt` from it (below), the switch refused it on an extended chart and waited for the server: 117 of the 120 such
  * 5m charts of a run at a person's typing pace (2027-01-01). The copy holds every candle from its first one to its stamp. Yes only where
- *   - the stretch starts at or after the copy's first candle (an older one stays a hole), and
+ *   - the stretch starts at or after the copy's first candle (an older one stays a hole),
  *   - every candle held from there on is in the copy as well (this page's live ones apart): both ends of each stretch are then the copy's own
- *     candles, and what it holds between them is all there was. One that it lacks says that the copy is not whole: nothing is known then.
+ *     candles, and what it holds between them is all there was. One that it lacks says that the copy is not whole: nothing is known then, and
+ *   - every older candle held is the lake's. The nightly file reaches back 240 candles, also past the packs' first day, before which the
+ *     packs leave out on purpose what the worker's store holds: nothing vouches for such a candle (review of #7169).
  * `rows`: the copy's, ascending. ⛔ Never asked of a regular-hours copy: it says nothing of the hours around the day session.
  */
 function _stretchKnown(state, rows) {
   if (!(state.localHoleFrom >= rows[0].t)) return false
   const held = state.bars
-  for (let k = held.length - 1, i = rows.length - 1; k >= 0 && held[k].t >= rows[0].t; k--) {
+  let k = held.length - 1
+  for (let i = rows.length - 1; k >= 0 && held[k].t >= rows[0].t; k--) {
     const b = held[k]
     if (b.src === 'push' || b.src === 'final' || b.src === 'tick') continue
     while (i >= 0 && rows[i].t > b.t) i--
     if (i < 0 || rows[i].t !== b.t) return false
   }
+  for (; k >= 0; k--) if (held[k].lk !== true) return false
   return true
 }
 

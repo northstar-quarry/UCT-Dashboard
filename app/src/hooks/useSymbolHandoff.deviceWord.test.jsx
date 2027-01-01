@@ -38,7 +38,7 @@ const QUIET = [[5, 0, 7, 30], [16, 10, 19, 0]]
 const all = (iso) => steady(et(iso, 4), et(iso, 19, 59))
 const quiet = (iso) => all(iso).filter(([t]) => !QUIET.some(([a, b, c, d]) => t >= et(iso, a, b) && t < et(iso, c, d)))
 const TRADES = { AAA: [...DAYS, MON].flatMap(all), BBB: [...DAYS, MON].flatMap(quiet) }
-const NEED = 600, TF = '5'
+const NEED = 600, FILE = 240, TF = '5'          // (the view's candles; the file's)
 const before = (trades, at) => trades.filter(([t]) => t < at)
 const soon = (ms, v) => new Promise((resolve) => setTimeout(() => resolve(v()), ms))
 
@@ -51,7 +51,7 @@ function world({ at, copyMs, fileMs, saved = before(TRADES.BBB, et(NYE, 20)), co
     const rows = rowsOf(before(TRADES.BBB, through), TF).filter((b) => !copyLacks(b.t)), last = rows.at(-1).t
     return { rows, n: rows.length, through, savedAt: through * 1000, formingT: endOf(last, TF) > through ? last : null, eth: true }
   }
-  const file = rowsOf(saved, TF).slice(-NEED)
+  const file = rowsOf(saved, TF).slice(-FILE)
   const record = { bars: file, lastT: file.at(-1).t, savedAt: et(NYE, 23) * 1000, meta: null, repairFromT: _intradayGapStart(file, TF) }
   expect(record.repairFromT, 'NON-VACUITY: the file\'s rows read as rows with a hole').toBeGreaterThan(0)
   const store = createBarStore({
