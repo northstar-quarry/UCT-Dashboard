@@ -1449,7 +1449,9 @@ export function useBarSnapshotBars({
     // painted in that call, before the first frame. ⛔ Asked of the store: an answer that brought the newer price itself flushed nothing
     const offSwap = _layerBoard?.subscribe(() => {
       swap = _layerBoard.showsCurrent && liveSoonOn() ? { base: _baseSnapRef.current, nb: store.getBaseSnapshot(key) } : null
-      if (swap) onDev(store.getSnapshot(key))
+      if (!swap) return
+      store.takeLiveNow?.(key)   // (a candle that waits for the page's pace came ~50 ms behind the picture: 3 of 96 clicks on a slow machine)
+      onDev(store.getSnapshot(key))
     })
     // (Lane G) a KEPT current board paints its developing bar in an idle task about once a second
     const f = forwardWhileShown(_layerBoard, onDev, () => { const s = store.getSnapshot(key); if (s) onDev(s) }, { idle: true })

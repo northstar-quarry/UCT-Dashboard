@@ -560,6 +560,15 @@ function _askSoon(key, shown, early = false) {
  *  carrying the pair, it goes before the hidden charts'. Never opens anything in the caller's task. */
 export function want(sym, tf, session) { _askSoon(_pairKey(sym, tf, session), true) }
 
+/** (2026-12-31) The chart of this pair is shown in this very task: the candle that waits for the pair's gap goes on now, into the chart's
+ *  first picture and not up to 250 ms behind it (a page with long tasks: the draw-cost guard above). */
+export function takeNow(sym, tf, session) {
+  const key = _pairKey(sym, tf, session), data = _pendingBar.get(key)
+  if (!data) return
+  _pendingBar.delete(key)
+  _dispatchDeveloping(key, data, _clock())
+}
+
 // a browser on HTTP/1 has six connections per site for everything, and three of them are streams already: never an extra one
 const _maxExtra = () => {
   try { return /^http\/1/i.test(performance.getEntriesByType('navigation')[0].nextHopProtocol) ? 0 : QUICK_MAX_EXTRA } catch { return QUICK_MAX_EXTRA }

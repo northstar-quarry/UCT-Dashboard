@@ -398,6 +398,8 @@ export function createBarStore(o = {}) {
     /** Does a read of window `key` (a chart at a past date) ask the history lake first (network.lakeCarriesWindow)? */
     lakeCarriesWindow: (key) => !!network.lakeCarriesWindow?.(key),
     applyLive: (key, frame) => live.applyFrame(key, frame),
+    /** (2026-12-31) `key`'s chart is shown in this very task: `getSnapshot` holds the newest candle its stream has brought. */
+    takeLiveNow: (key) => { live.takeNow?.(key) },
     NEIGHBOR_LIVE_MAX_KEYS,
     /**
      * ⭐ A ROW AHEAD OF THE MEMBER ON THE PUSH STREAM (2026-11-25, prefetch.createNeighborHold `live`). The key is held in
