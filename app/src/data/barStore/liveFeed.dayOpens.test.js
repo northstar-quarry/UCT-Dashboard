@@ -12,17 +12,18 @@
 //   N8 a hidden layer's chart asks nothing; shown, it does
 //   N9 a page in the background asks nothing; seen again, it asks at once, and once
 //   N10 a coin and an index: as before
-//   N11 many charts hear the same first trade: their questions are spread over 15 s; one that left meanwhile asks nothing
+//   N11 many charts hear the same first trade: their questions are spread over 15 s
 //   N12 the day came another way, the chart left, a running week: no question
 //   N13 the switch ('uct.dayOpens' = '0'), and the one it rides on: as before
 //   N14 a chart that stands for days asks anew for each of them
+//   N15 the live feed alone: a chart that left asks nothing, and where nothing is missing nothing is planned
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createRegistry } from './registry'
 import { createLiveFeed, NEW_DAY_ASK_MS } from './liveFeed'
 import { keyOf } from './types'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
-import { DAY_OPENS_KEY, LIVE_SOON_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
+import { __resetLiveSoonForTests } from './liveSoonSwitch'
 
 const et = (day, hhmm) => { const [y, m, d] = day.split('-').map(Number), [h, n] = hhmm.split(':').map(Number); return Date.UTC(y, m - 1, d, h + 5, n) / 1000 }   // (EST)
 const MON = '2027-01-04', OPEN = et(MON, '09:30')
@@ -39,7 +40,7 @@ const K = (tf = 'D', sym = 'ZZDAY') => keyOf({ sym, tf, session: 'rth' })
 const run = (ms) => vi.advanceTimersByTimeAsync(ms)
 
 /** The server: the day's row from `has` (unix s) on, written anew every 10 s; `asked`: when each question came (unix s). */
-function server({ has = OPEN + 5, rows = ROWS, tf = 'D' } = {}) {
+function server({ has = OPEN + 5, rows = ROWS, tf = 'D', sym = 'ZZDAY' } = {}) {
   const asked = []
   const answer = () => {
     asked.push(now())
@@ -47,7 +48,7 @@ function server({ has = OPEN + 5, rows = ROWS, tf = 'D' } = {}) {
     const old = rows[tf].old.map((t) => ({ t, o: 10, h: 11, l: 9, c: 10.5, v: 100 }))
     const dev = day ? { t: rows[tf].today, o: 10.8, h: 11, l: 10.7, c: 10.9, v: 50 } : null
     return {
-      ticker: 'ZZDAY', tf, bars: dev ? [...old, dev] : old, contract: 1, grid: 'plain', session: null, cache_key: `b1:ZZDAY:${tf}:plain`, series_rev: rev, history_rev: 5,
+      ticker: sym, tf, bars: dev ? [...old, dev] : old, contract: 1, grid: 'plain', session: null, cache_key: `b1:${sym}:${tf}:plain`, series_rev: rev, history_rev: 5,
       newest_bar_is_forming: !!dev, verified_through: null, sealed_through: null, complete_through: null, developing: dev ? { ...dev, rev } : null,
     }
   }
@@ -181,13 +182,15 @@ describe('a chart on screen while a new day opens', () => {
   })
 
   it.each([['BTCUSD'], ['ZZCUSD']])('N10 a coin (%s) keeps its own pace, even if a minute of it came', async (sym) => {
-    const srv = server({ has: Infinity }), w = world(srv, { sym })
+    const srv = server({ has: Infinity, sym }), w = world(srv, { sym })
     await until(w, OPEN + 200, OPEN)
+    expect(w.newest()).toBe(label('2026-12-31'))
     expect(since(srv, OPEN)).toEqual([])
   })
   it('N10 an index has no trades here: nothing is asked for it', async () => {
-    const srv = server({ has: Infinity }), w = world(srv, { sym: 'SPX' })
+    const srv = server({ has: Infinity, sym: 'SPX' }), w = world(srv, { sym: 'SPX' })
     await until(w, OPEN + 200)
+    expect(w.newest()).toBe(label('2026-12-31'))
     expect(since(srv, OPEN)).toEqual([])
   })
 
@@ -208,7 +211,7 @@ describe('a chart on screen while a new day opens', () => {
     expect(week.close()).toBe(11.5)
   })
 
-  it.each([[DAY_OPENS_KEY], [LIVE_SOON_KEY]])('N13 %s = 0: the five-minute turn alone, as before', async (name) => {
+  it.each([['uct.dayOpens'], ['uct.liveSoon']])('N13 %s = 0: the five-minute turn alone, as before', async (name) => {
     localStorage.setItem(name, '0'); __resetLiveSoonForTests()
     const srv = server(), w = world(srv)
     await until(w, OPEN + 200, OPEN)
@@ -229,20 +232,44 @@ describe('a chart on screen while a new day opens', () => {
   })
 })
 
-it('N11 400 charts that hear the same first trade: 8 to 23 s later, spread', () => {
+/** The live feed alone: `chart(sym, day)` attaches a daily chart whose rows end with `day` and lets its ticker trade at the open; `at`: when it asked. */
+function feed(o = {}) {
   vi.setSystemTime(OPEN * 1000)
   const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) }), stream = fakeStream(), at = []
-  const live = createLiveFeed({ registry, stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true, onReanchor: () => at.push(now() - OPEN) })
-  for (let i = 0; i < 401; i++) {
-    const key = K('D', `ZZ${i}`), off = live.attach(key)
-    registry.dispatch(key, { type: 'rest-full', payload: { bars: [{ t: '2026-12-31', o: 10, h: 11, l: 9, c: 10.5, v: 100 }] } })
-    stream.emit(`ZZ${i}`, '1', { sym: `ZZ${i}`, tf: '1', t_s: OPEN, bar: { t: OPEN * 1000, o: 10, h: 10, l: 10, c: 10, v: 1, final: false }, rev: 1 })
-    if (i === 400) off()                                            // (the one that left)
+  const live = createLiveFeed({ registry, stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true, onReanchor: () => at.push(now() - OPEN), ...o })
+  const chart = (sym, day = '2026-12-31') => {
+    const key = K('D', sym), off = live.attach(key)
+    registry.dispatch(key, { type: 'rest-full', payload: {
+      ticker: sym, tf: 'D', bars: [{ t: day, o: 10, h: 11, l: 9, c: 10.5, v: 100 }], contract: 1, grid: 'plain', cache_key: `b1:${sym}:D:plain`, series_rev: 1, history_rev: 1, complete_through: null, developing: null,
+    } })
+    stream.emit(sym, '1', { sym, tf: '1', t_s: OPEN, bar: { t: OPEN * 1000, o: 10, h: 10, l: 10, c: 10, v: 1, final: false }, rev: 1 })
+    return off
   }
+  return { at, chart }
+}
+
+it('N11 400 charts that hear the same first trade: 8 to 23 s later, spread', () => {
+  const { at, chart } = feed()
+  for (let i = 0; i < 400; i++) chart(`ZZ${i}`)
   vi.advanceTimersByTime(60_000)
   expect(at.length).toBe(400)
   expect(Math.min(...at)).toBeGreaterThanOrEqual(8); expect(Math.max(...at)).toBeLessThanOrEqual(23)
   const perSecond = Array.from({ length: 15 }, (_, s) => at.filter((t) => t >= 8 + s && t < 9 + s).length)
   expect(Math.max(...perSecond)).toBeLessThan(400 / 15 * 2.2)
   expect(Math.min(...perSecond)).toBeGreaterThan(400 / 15 * 0.2)
+})
+
+it('N15 a chart that left asks nothing; where the day is there already, nothing is planned', () => {
+  let planned = 0
+  const { at, chart } = feed({ setTimer: (fn, ms) => { planned++; return setTimeout(fn, ms) } })
+  const off = chart('ZZLEFT')
+  expect(planned).toBe(1)
+  off()
+  vi.advanceTimersByTime(60_000)
+  expect(at).toEqual([])
+  chart('ZZHAS', MON)                                               // (its row is there, no running candle: the minute is dropped all the same)
+  expect(planned).toBe(1)
+  chart('ZZSTAYS')                                                  // (the control)
+  vi.advanceTimersByTime(60_000)
+  expect([planned, at.length]).toEqual([2, 1])
 })
