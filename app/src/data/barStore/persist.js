@@ -56,7 +56,7 @@ import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, deviceCopyOfLastNight, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { pressDayMarkOn, pressDeviceSpanOn, pressDeviceWordOn, pressLeftWorkOn, pressListingDayOn, pressPriceDisputeOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
+import { pressDayMarkOn, pressDeviceRegularOn, pressDeviceSpanOn, pressDeviceWordOn, pressLeftWorkOn, pressListingDayOn, pressPriceDisputeOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -83,6 +83,8 @@ export const SAVE_BUILD_MARGIN_UNSTAMPED_MS = 60 * 60 * 1000
  *  alive for a write after the store let it go. */
 export const WRITE_SOON_MAX = 32
 export const META_VERSION = 1
+/** The timeframes the nightly files write into this browser's IndexedDB: rows that name no answer (api/services/intradaypack.py, barspack.py). */
+const _FILE_TFS = new Set(['5', '60', 'D'])
 /** How long a hydrate waits, after its saved-copy reads, for an on-device read still in flight (a
  *  ready device store answers in ~1 ms; a later answer still lands, it just does not hold the caller). */
 export const DEVICE_HYDRATE_WAIT_MS = 8
@@ -586,6 +588,15 @@ export function createPersist({
   const _wmReleased = new Map()
   const WM_RELEASE_MS = 60_000
   const _devEq = (a, b) => !!a && !!b && a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
+  /** Does the device's copy `got` decide about its own span (reducer `own_span`)? One of both sessions: `uct.press.deviceSpan`. One of regular hours:
+   *  `uct.press.deviceRegular`, where the nightly files write rows (5m, 1h, D). */
+  const _ownSpan = (got, p) => (got.eth === true ? pressDeviceSpanOn() : _FILE_TFS.has(String(p.tf)) && pressDeviceRegularOn())
+  /** The rows of `before` that `got` is asked about: without the intraday ones only the nightly file has in the copy's span (reducer `withoutFileAlone`). */
+  function _heldFor(before, got, p) {
+    if (before.developing || !isIntradayTf(p.tf) || !namesNoAnswer(before) || !_ownSpan(got, p)) return before.bars
+    const span = ownSpanOf(normT(got.rows[0].t, p.tf), got.through, got.builtAt)
+    return span ? withoutFileAlone(before.bars, got.rows, span, before, got.eth !== true) : before.bars
+  }
   /**
    * ⭐ (2026-11-21) THE JOIN: a device copy landing on a held copy that is not its own. Every universe symbol holds
    * the daily pack's ~300 rows in IndexedDB once the pack is ingested, and that read answers in a few ms: it took
@@ -649,7 +660,11 @@ export function createPersist({
     // refused it ('held-newer' / 'stamped', measured: held 17 rows 12-04 09:00..12-05 00:00 UTC against a device copy
     // ending 12-04 20:30). Rows after the close are not rows the device copy could hold or replace: the join keeps them.
     // Only where the device copy vouches past them (`through`), and never a forming bar.
-    let tail = Math.max(before.bars.length ? before.bars[before.bars.length - 1].t : -Infinity, before.developing ? before.developing.t : -Infinity)
+    // (2027-01-02, `uct.press.deviceSpan` / `deviceRegular`) ...nor is a candle that only the nightly file has in the copy's span, after the name's last trade
+    let held = before.bars
+    const newest = () => Math.max(held.length ? held[held.length - 1].t : -Infinity, before.developing ? before.developing.t : -Infinity)
+    let tail = newest()
+    if (tail > last) { held = _heldFor(before, got, p); tail = newest() }
     // ⛔ (2026-12-13, the 12-13 sweeps: 318 'held-newer' and 291 'stamped' refusals in three 15-minute runs) ...AND THE POST-MARKET
     // OF THE DEVICE COPY'S OWN LAST SESSION IS ALWAYS AFTER ITS CLOSE. A regular-hours copy's stamp is UTC midnight after its
     // as-of day (deviceStore/engine.js `_serve`): 20:00 ET in summer, but 19:00 ET in winter, so a saved extended answer of
@@ -658,15 +673,9 @@ export function createPersist({
     const postClose = (t) => etDateOf(t) === etDateOf(last) && etMinuteOfDay(t) >= RTH_CLOSE_MIN
     // (a copy of both sessions could hold them: one that lacks a row the held copy has is not joined)
     if (isIntradayTf(p.tf) && got.eth !== true && !before.developing && tail > last && Number.isFinite(got.through) && (tail < got.through || postClose(tail))) {
-      let i = before.bars.length - 1
-      while (i >= 0 && before.bars[i].t > last && !isRthBar(before.bars[i].t)) i--
-      if (i < 0 || before.bars[i].t <= last) tail = i < 0 ? -Infinity : before.bars[i].t
-    }
-    // (2027-01-02, `uct.press.deviceSpan`) ...nor is a candle that only the nightly file has, after the name's last trade but in the copy's span
-    if (tail > last && got.eth === true && !before.developing && isIntradayTf(p.tf) && pressDeviceSpanOn()) {
-      const span = namesNoAnswer(before) ? ownSpanOf(normT(got.rows[0].t, p.tf), got.through, got.builtAt) : null
-      const held = span ? withoutFileAlone(before.bars, got.rows, span, before) : before.bars
-      tail = held.length ? held[held.length - 1].t : -Infinity
+      let i = held.length - 1
+      while (i >= 0 && held[i].t > last && !isRthBar(held[i].t)) i--
+      if (i < 0 || held[i].t <= last) tail = i < 0 ? -Infinity : held[i].t
     }
     // ⭐ (2026-12-05) ...OR AS NEW AND NO DEEPER. A ticker opened earlier the same evening leaves a saved answer that ends on
     // the device copy's own last row and holds the answer's first page only (measured on a returning profile: 16, 77, 104
@@ -1030,12 +1039,13 @@ export function createPersist({
     // `whole_from` (2026-12-09): the server's stated oldest row of the series (the pack's `series_from`, deviceStore/source.js):
     // the reducer's one rule for it (applyLocal `wholeFrom`), held there to a seed or a join its shared rows prove
     const wholeFrom = Number.isSafeInteger(got.seriesFrom) ? { whole_from: got.seriesFrom } : null
-    const eth = got.eth === true ? { eth: true, ...(pressDeviceWordOn() ? { gaps_known: true } : null), ...(pressDeviceSpanOn() ? { own_span: true } : null) } : null   // (2026-12-10) both sessions' rows (reducer `deviceExt`; `gaps_known`: 2027-01-01; `own_span`: 2027-01-02)
+    const eth = got.eth === true ? { eth: true, ...(pressDeviceWordOn() ? { gaps_known: true } : null) } : null   // (2026-12-10) both sessions' rows (reducer `deviceExt`; `gaps_known`: 2027-01-01)
+    const ownSpan = _ownSpan(got, p) ? { own_span: true } : null   // (2027-01-02)
     // `built_at` (2026-12-13): when the copy's pack was built (epoch ms, deviceStore/source.js `builtAt`): the reducer's
     // `_deviceOverSaved` 'built' rule (a saved copy of an older history gives the device its shared bars)
     // (2026-12-23) ...and `built_after_save`: a W / M pack built after the saved copy the entry holds was WRITTEN (`_builtAfterSave`)
     const builtAt = Number.isFinite(got.builtAt) ? { built_at: got.builtAt, ...(afterSave ? { built_after_save: true } : null) } : null
-    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth, ...builtAt,
+    registry.dispatch(key, { type: ACTION.DEVICE_HIT, key, gen, payload: { sym: p.sym, bars: got.rows, saved_at: got.savedAt ?? null, through: got.through ?? null, ...formingT, ...wholeFrom, ...eth, ...ownSpan, ...builtAt,
       // (2026-12-29) `day_ok`: a D copy the build named the server's whole daily (deviceStore/source.js `dayOk`; reducer `deviceDayOk`).
       // ⛔ Not taken in at all with its switch off (pressSwitch pressDayMarkOn: this browser's key, the chart-speed kill): the entry is then
       // the one it was before the mark existed, field for field
@@ -1132,6 +1142,14 @@ export function createPersist({
     if (got && peeked && peeked.of != null && peeked.of === got.of && peeked.eth === got.eth) got = peeked
     if (got) { _deviceHit(key, p, gen, got, ownDev); return }
     Promise.resolve().then(() => _devRead(p, tf, urgent)).then((g) => _deviceHit(key, p, gen, g, ownDev)).catch(() => {})
+  }
+  /** (2027-01-02, `uct.press.deviceRegular`) Did the device's daily copy keep its newest candle when a saved copy landed on it (the nightly file's rows, none of
+   *  them taken in its span: reducer `deviceUntil`)? Then the key's saved time stays the copy's: the file's is older than today's candle, and the
+   *  chart's daily gate refused the very picture it was showing (`_deviceAgain`'s blank chart). `was`: the entry before the landing. */
+  const _copyKept = (key, p, was) => {
+    if (p.tf !== 'D' || !was || was.restSeen || was.deviceRows !== true || was.deviceUntil == null) return false
+    const s = registry.peek(key)
+    return !!s && !s.restSeen && s.deviceRows === true && _devEq(s.developing ?? s.bars[s.bars.length - 1], was.developing ?? was.bars[was.bars.length - 1])
   }
   /** key → {first, last} of the deep-history segment last written / read (bounded). */
   const hist = new Map()
@@ -1356,6 +1374,7 @@ export function createPersist({
     const m = read !== undefined ? read : IO.memPeekEntry(p.sym, p.cacheTf)
     let olderThanDevice = false
     if (m?.bars?.length) {
+      const was0 = registry.peek(key)
       // ⭐ (2026-11-25, next-row key task) A COPY THAT PROVABLY CHANGES NOTHING IS NOT DECODED. A chart's switch onto a
       // row the list warmed (the entry holds the server's answer) re-reads this record in the switch's own task
       // (index.js _start: the first subscriber hydrates), and there it can only add rows older than everything held.
@@ -1386,7 +1405,7 @@ export function createPersist({
           }
         }
       }
-      if (!olderThanDevice) _noteSaved(key, m.savedAt, m.meta?.serverStamped)
+      if (!olderThanDevice && !_copyKept(key, p, was0)) _noteSaved(key, m.savedAt, m.meta?.serverStamped)
     }
     // (after a mem record too: one that makes no claim, the pack's rows promoted from IndexedDB, is joined)
     if (_devKey(p) && _deviceMay(registry.peek(key))) {
@@ -1582,7 +1601,7 @@ export function createPersist({
         // promoted, the synchronous readers read it, and after an eviction the next visit painted it before the device's
         if (!m?.bars?.length && !olderThanBuild && !disputed) {
           try { IO.memPutMonotonic(p.sym, p.cacheTf, e.bars, { savedAt: e.savedAt ?? null, meta: e.meta ?? null }) } catch { /* derived */ }
-          if (!overWm) _noteSaved(key, e.savedAt, e.meta?.serverStamped)
+          if (!overWm && !_copyKept(key, p, held0)) _noteSaved(key, e.savedAt, e.meta?.serverStamped)
         }
         // the device copy held the key and this saved copy joined it: the key stays the device's (_deviceAgain)
         if (deviceHeld && !disputed) _deviceAgain(key, p, gen, held0.developing, urgent, again)
