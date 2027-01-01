@@ -258,7 +258,7 @@ def check(now: float) -> None:
         yahoo = entry["series"][-100:-1]
         for before, b in zip(yahoo, yahoo[1:]):         # (before the day's first one: the last of the session before)
             mine = [m for m in minutes if b["t"] <= m[0] < b["t"] + 300]
-            if b["t"] >= session[0] and _covered(mine, b["t"], gap) and b["t"] + 300 - mine[-1][0] - mine[-1][6] <= gap:
+            if _covered(mine, b["t"], gap) and b["t"] + 300 - mine[-1][0] - mine[-1][6] <= gap:
                 pairs.append((abs(mine[-1][4] / divisor - b["c"]), abs(b["c"] - before["c"]), b["c"], b["h"] - b["l"]))
         pairs = pairs[-PROOF_MOST:]
         few = len(pairs) < PROOF_LEAST

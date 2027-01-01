@@ -109,7 +109,8 @@ def v(monkeypatch, tmp_path):
     monkeypatch.setattr(index_live, "_waiting", {})
     monkeypatch.setattr(index_live, "_seen", {})
     monkeypatch.setattr(index_live, "_proven", set(index_live.ASKED))
-    monkeypatch.setattr(index_live, "_state", {"asking": True, "failed": 0, "checked": 0.0, "said": 0.0, "looked": 0.0, "read": None})
+    monkeypatch.setattr(index_live, "_state", {"asking": True, "failed": 0, "checked": 0.0, "said": 0.0, "looked": 0.0, "read": None,
+                                               "off": False})
     keys = [f"idxbars_{n}_{tf}" for n in NAMES for tf in (*TFS, "D")]
     for k in keys:
         cache.invalidate(k)
@@ -746,11 +747,15 @@ def test_L16_watch_says_what_it_refused(v, monkeypatch, caplog):
         for v.now in (closes(WED) - 3, closes(WED) - 1, closes(WED), closes(WED) + 60):
             index_live._turn(v.now)
     assert len([m for m in caplog.messages if "prices" in m]) == 2, "the day's last line is said once"
+    row.update(price=1.0, ago=1)
+    v.now = at(WED + dt.timedelta(1), "09:30", 5)
+    with caplog.at_level(logging.INFO, logger=index_live.__name__):
+        index_live._turn(v.now)
+    assert "^GSPC 1 prices, 1.0 s old (oldest 1.0), longest pause 0 s (0 over 20), the day's first 4 s after the open, the newest" in caplog.text
 
 
 def test_L16_the_file_that_takes_them_off(v, monkeypatch, tmp_path, caplog):
-    monkeypatch.setattr(fmp_client, "get_index_quotes", lambda *a, **k: SimpleNamespace(
-        value=[{"symbol": "^RUT", "price": price("^RUT", told(v.now)), "timestamp": told(v.now)}]))
+    monkeypatch.setattr(fmp_client, "get_index_quotes", lambda *a, **k: 1 / 0)      # whether FMP answers or not
     feed(v, "^RUT", v.now - 2400, v.now)
     shown = lambda: "live_as_of" in index_bars.fetch_index_bars("RUT", "5", 5000)        # noqa: E731
     ask(v, "RUT", "5")
@@ -758,9 +763,10 @@ def test_L16_the_file_that_takes_them_off(v, monkeypatch, tmp_path, caplog):
     (tmp_path / "_live.off").write_text("")
     for there in (True, False):
         v.now += 2
-        with caplog.at_level(logging.WARNING, logger=index_live.__name__):
+        with caplog.at_level(logging.INFO, logger=index_live.__name__):
             index_live._turn(v.now)
-        assert shown() is not there
+            index_live._say(v.now)
+        assert shown() is not there and caplog.messages[-1].count("shown") == (0 if there else 5)
         index_live._state.update(asking=False, looked=0.0, read=None, off=not there)     # another process reads it in the file
         assert shown() is not there
         index_live._state["asking"] = True
