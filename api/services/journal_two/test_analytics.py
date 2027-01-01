@@ -286,6 +286,19 @@ def test_win_loss_streaks(db_conn):
     assert streaks[2] == {"index": 3, "type": "win", "length": 1}
 
 
+@pytest.mark.parametrize("n, points", [(29, []), (30, [30]), (31, [30, 31]), (37, [30, 35, 37]), (40, [30, 35, 40])])
+def test_the_edge_line_ends_at_the_newest_trade(n, points):
+    """It stepped by five from trade 30: with 37 trades it ended at 35, and with 31 to 34 there was no line at all."""
+    from api.services.journal_two.analytics import _edge_score
+    trade = lambda i: {"id": i, "pnl_dollar": -40 if i % 3 == 0 else 100 + i, "fees": 0, "r_multiple": -1.0 if i % 3 == 0 else 1.0 + i / 50,  # noqa: E731
+                       "result": "Loss" if i % 3 == 0 else "Win"}
+    rows = [trade(i) for i in range(n)]
+    trend = _edge_score(rows)["trend"]
+    assert [p["tradeIndex"] for p in trend] == points
+    if points:      # and that point is the score of the last thirty trades
+        assert trend[-1]["score"] == pytest.approx(_edge_score(rows[-30:])["score"], abs=1e-4)
+
+
 # ─── Attribution section ──────────────────────────────────────────────────────
 
 
@@ -351,6 +364,33 @@ def test_attribution_low_confidence_flag(db_conn):
     assert setups["EP"]["lowConfidence"] is False
     assert syms["AAA"]["lowConfidence"] is True
     assert syms["BBB"]["lowConfidence"] is False
+
+
+def test_every_win_rate_comes_with_the_wins_and_the_losses_it_is_made_of(db_conn):
+    """Under ten trades the page writes "2 of 3" and no percent. A trade that broke even is in neither count, as it is not in the rate."""
+    from api.services.journal_two.analytics import get_analytics
+    from api.services.journal_two.filters import FilterSpec
+    _add_user(db_conn, "u1", "u1@x.com")
+    aid = _add_account(db_conn, "u1")
+    for side, setup, symbol, pnl, result in [
+        ("Long", "VCP", "NVDA", 100, "Win"), ("Long", "VCP", "NVDA", 80, "Win"), ("Long", "VCP", "NVDA", -50, "Loss"), ("Long", "VCP", "NVDA", 0, "BE"),
+        ("Short", "EP", "AMD", -20, "Loss"),
+    ]:
+        _add_trade(db_conn, "u1", account_id=aid, side=side, setup=setup, symbol=symbol, pnl=pnl, result=result, regime="green")
+
+    got = get_analytics("u1", account_id=aid, conn=db_conn)
+    counts = lambda row: (row["winCount"], row["lossCount"], row["tradeCount"])  # noqa: E731
+    assert {s["setup"]: counts(s) for s in got["attribution"]["bySetup"]} == {"VCP": (2, 1, 4), "EP": (0, 1, 1)}
+    assert {s["symbol"]: counts(s) for s in got["attribution"]["bySymbol"]} == {"NVDA": (2, 1, 4), "AMD": (0, 1, 1)}
+    assert {k: counts(v) for k, v in got["distribution"]["longVsShort"].items()} == {"long": (2, 1, 4), "short": (0, 1, 1)}
+    assert [counts(b) for b in got["regime"]["byRegime"]] == [(2, 2, 5)]
+    assert counts(got["edgeScore"]["components"]) == (2, 2, 5)
+    stocks = got["options"]["byAssetType"]["equity"]
+    assert (stocks["winCount"], stocks["lossCount"], stocks["count"]) == (2, 2, 5)
+    # nothing there: no win and no loss, never a missing count
+    none = get_analytics("u1", account_id=aid, spec=FilterSpec(symbol="TSLA"), conn=db_conn)
+    assert counts(none["distribution"]["longVsShort"]["long"]) == (0, 0, 0)
+    assert (none["options"]["headline"]["winCount"], none["options"]["headline"]["lossCount"]) == (0, 0)
 
 
 def test_rolling_win_rate_window(db_conn):
@@ -555,6 +595,18 @@ def test_options_section_with_closed_strategies(db_conn):
     # dteScatter: only strategies with r_multiple have points
     # long_call has max_risk, credit_spread has max_risk → both have R → 2 points
     assert len(opts["dteScatter"]) == 2
+
+
+def test_option_kinds_stand_by_how_often_they_were_traded_then_by_their_result():
+    """With one trade each the order looked drawn by lot: +987, -728, +715, -445."""
+    from api.services.journal_two.analytics import _options_section
+    rows = [{"id": str(i), "underlying": "SPY", "strategy_type": kind, "net_entry": 100, "pnl_dollar": pnl, "r_multiple": None,
+             "result": "Win" if pnl > 0 else "Loss"}
+            for i, (kind, pnl) in enumerate([("long_put", -728), ("iron_condor", 715), ("long_call", -5), ("butterfly", 987), ("long_call", -10)])]
+    kinds = _options_section([], rows)["byStrategyType"]
+    assert [(k["strategyType"], k["count"], k["totalPnl"]) for k in kinds] == [
+        ("long_call", 2, -15.0), ("butterfly", 1, 987.0), ("iron_condor", 1, 715.0), ("long_put", 1, -728.0)]
+    assert [(k["winCount"], k["lossCount"]) for k in kinds] == [(0, 2), (1, 0), (1, 0), (0, 1)]
 
 
 # ─── trading_day_et spine (Task 4) ────────────────────────────────────────────

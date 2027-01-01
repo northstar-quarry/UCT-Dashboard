@@ -43,6 +43,8 @@
   z-index: 0;
   pointer-events: none;
 }
+/* The drawing fades into the page at its edges. On a light page that was still into black, a dark ring round the cover (until 2026-12-31). */
+:global([data-theme='light']) .hubEdge { stop-color: var(--bg); }
 /* Soft, slowly-breathing gold/green glows behind the content. */
 .hubGlow {
   position: absolute;
@@ -195,6 +197,12 @@
   border-color: var(--accent);
   background: linear-gradient(90deg, rgba(40, 31, 12, 0.72), rgba(12, 13, 17, 0.6) 60%);
 }
+/* Under the pointer, and on the member's own band, the light card stays light: the dark panels below the light theme's ink read 1.3:1. */
+:global([data-theme='light']) .hubCardLive:hover,
+:global([data-theme='light']) .hubCardSoon:hover,
+:global([data-theme='light']) .hubCardYours,
+:global([data-theme='light']) .hubCardYours:hover { background: #ffffff; }
+:global([data-theme='light']) .hubCardSoon:hover { border-color: var(--border-accent); }
 .hubCardYours .hubCardLabel { flex: none; }
 .hubCardYours .hubCardBlurb { flex: 1; }
 .hubCardYours .hubCardCta { margin-top: 0; }

@@ -5,7 +5,7 @@
  * The server's disclaimer is shown word for word, and what the report leaves out (trades it could not work out, options)
  * stands beside the totals: a year full of options must never look like a quiet one. Mounted when its row is opened.
  */
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import PrivacyShareNote from '../../../../components/a11y/PrivacyShareNote'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import { downloadBlob } from '../../../../components/chart/chartScreenshot'
@@ -74,7 +74,8 @@ export default function TaxCenterSection() {
         <Part title="Losses that look like wash sales" help="You bought the same symbol within 30 days before or after you sold it at a loss, so part of that loss may not count this year.">
           <StatTable
             label="Losses that look like wash sales" rows={all ? wash : wash.slice(0, SHOWN)} keyOf={(l) => `${l.symbol}-${l.sold}-${l.acquired}-${l.gain}`}
-            noteOf={(l) => `Bought again: ${l.washSale.replacements.map((r) => whole(`${plural(r.shares, 'share')} on ${dateWord(r.date)}`)).join(', ')}`}
+            // privacy: how many shares is the size of the trade; the day stays
+            noteOf={(l) => <>Bought again: {l.washSale.replacements.map((r, i) => <Fragment key={i}>{i > 0 && ', '}<span data-private>{whole(plural(r.shares, 'share'))}</span>{whole(` on ${dateWord(r.date)}`)}</Fragment>)}</>}
             columns={[
               { key: 'symbol', label: 'Symbol', cell: (l) => l.symbol },
               { key: 'loss', label: 'Loss', main: true, money: true, sign: (l) => l.gain, cell: (l) => fmtSignedDollar(l.gain) },   // privacy: a money column (StatTable)

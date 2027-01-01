@@ -4,6 +4,7 @@
  */
 
 import useSWR from 'swr'
+import { sendJson } from '../lib/sendJson'
 import { compassScope } from './compassScope'
 
 const fetcher = (url) =>
@@ -11,24 +12,6 @@ const fetcher = (url) =>
     if (!r.ok) throw new Error(`${r.status}`)
     return r.json()
   })
-
-async function jsonPost(url, body) {
-  const r = await fetch(url, {
-    method: 'POST',
-    credentials: 'include',
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
-  if (!r.ok) {
-    let msg = `${r.status}`
-    try {
-      const data = await r.json()
-      if (data?.detail) msg = data.detail
-    } catch { /* ignore */ }
-    throw Object.assign(new Error(msg), { status: r.status })
-  }
-  return r.json()
-}
 
 export default function useJ2CoachReviews(accountId) {
   const scope = compassScope(accountId)
@@ -45,21 +28,21 @@ export default function useJ2CoachReviews(accountId) {
     error,
     refresh: () => mutate(),
     generate: async (weekStart) => {
-      const out = await jsonPost(`${base}/generate`, weekStart ? { weekStart } : undefined)
+      const out = await sendJson(`${base}/generate`, 'POST', weekStart ? { weekStart } : undefined)
       await mutate()
       return out
     },
     regenerate: async (reviewId) => {
-      const out = await jsonPost(`${base}/${reviewId}/regenerate`)
+      const out = await sendJson(`${base}/${reviewId}/regenerate`)
       await mutate()
       return out
     },
     feedback: async (reviewId, value) => {
-      await jsonPost(`${base}/${reviewId}/feedback`, { feedback: value })
+      await sendJson(`${base}/${reviewId}/feedback`, 'POST', { feedback: value })
       await mutate()
     },
     forget: async (reviewId) => {
-      await jsonPost(`${base}/${reviewId}/forget`)
+      await sendJson(`${base}/${reviewId}/forget`)
       await mutate()
     },
   }

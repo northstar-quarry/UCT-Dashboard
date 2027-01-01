@@ -158,7 +158,7 @@ function ClosedTrades({ equity, performance, tradeCount, menu }) {
       )}
     >
       <Figures>
-        <Figure label="Result" value={fmtSignedDollar(total)} sign={total} money lead note={plural(tradeCount, 'closed trade')} />
+        <Figure label="Net P&L" value={fmtSignedDollar(total)} sign={total} money lead note={plural(tradeCount, 'closed trade')} />
         <Figure label="Peak P&L" value={fmtSignedDollar(kpis.peakPnl)} sign={kpis.peakPnl} money />
         <Figure label="Max drawdown" value={fmtSignedDollar(kpis.maxDrawdown)} sign={kpis.maxDrawdown} money note={fmtSignedPct(kpis.maxDrawdownPct, 1)} />
         <Figure label="Drawdown now" value={fmtSignedDollar(kpis.currentDrawdown)} sign={kpis.currentDrawdown} money />

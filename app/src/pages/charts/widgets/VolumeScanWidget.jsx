@@ -29,6 +29,7 @@ import usePreferences, { parsePref } from '../../../hooks/usePreferences'
 const PREF_KEYS = ['volume_scan_lists']
 import { useWorkspace } from '../WorkspaceContext'
 import usePlacedTheme from '../../../hooks/usePlacedTheme'
+import useKeepOnScreen from '../../../hooks/useKeepOnScreen'
 import { menuThemeVars } from '../../../utils/dividerColor'
 import UIcon from '../../../components/ui/UIcon'
 import CoverageLine from '../../../components/provenance/CoverageLine'
@@ -213,6 +214,7 @@ export default function VolumeScanWidget({ color, opts, onOptsChange, frozen = n
   const customEmpty = !!(activeList && activeList.syms.length === 0)
   const [ctxMenu, setCtxMenu] = useState(null)   // {sym,x,y} right-click "remove from list" menu
   const ctxRef = useRef(null)
+  useKeepOnScreen(ctxRef, !!ctxMenu)   // whole on the screen, however low the row is
   const onRowContext = useCallback((ev, sym) => {
     ev.preventDefault()
     setCtxMenu({ sym, x: ev.clientX, y: ev.clientY })

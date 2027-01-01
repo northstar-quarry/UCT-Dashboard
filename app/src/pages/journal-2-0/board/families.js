@@ -51,7 +51,7 @@ export const SHELF = Object.freeze({
       ['symbol-net', 'The most profitable'], ['symbol-losers', 'The ones that cost the most'], ['symbol-expectancy', 'Expectancy (R)'], ['symbol-table', 'Side by side'],
     ]),
     'long-short',
-    kind('by-hour', 'By time of day', 'By the hour a trade was opened, Eastern time.', [
+    kind('by-hour', 'By hour opened', 'By the time of day a trade was opened, Eastern time.', [
       ['hour-net', 'Net P&L'], ['hour-win-rate', 'Win rate'], ['hour-expectancy', 'Expectancy (R)'], ['hour-trades', 'How many trades'],
     ]),
     kind('by-weekday', 'By weekday', 'How each day of the week goes.', [

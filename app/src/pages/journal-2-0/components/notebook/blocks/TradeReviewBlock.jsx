@@ -19,7 +19,7 @@ import ChoiceMenu from '../../../../../components/chart/ChoiceMenu'
 import useChecklistSources from '../../../hooks/useChecklistSources'
 import useCardMenu from '../../../lib/cardMenu'
 import { CHECKLIST_ACCOUNT_LINES, checklistItems, uncheckedItems } from '../../../lib/blocks/checklistItems'
-import { checkDetail, checkVerdict, px } from '../../../lib/planGradeText'
+import { checkDetail, checkVerdict, px, saysShares } from '../../../lib/planGradeText'
 import tagWords from '../../../lib/tagWords'
 import { BlockEmpty, BlockError, BlockLoading, BlockNeedsSwitch } from './blockStates'
 import styles from './Blocks.module.css'
@@ -81,9 +81,10 @@ function TradePicker({ setParams }) {
 }
 
 /** "Stop: Not honored. Stop 96.00 · exit 94.50"; a check with no verdict yet says only what is known. */
-function checkLine(key, label, check, plan) {
+function CheckLine({ of: key, label, check, plan }) {
   const { word } = checkVerdict(key, check)
-  return `${label}: ${word === '—' ? '' : `${word}. `}${checkDetail(key, check, plan)}`
+  const detail = checkDetail(key, check, plan)
+  return <li>{`${label}: ${word === '—' ? '' : `${word}. `}`}{saysShares(key, check) ? <span data-private>{detail}</span> : detail}</li>
 }
 
 function PlanGrade({ grade }) {
@@ -96,7 +97,7 @@ function PlanGrade({ grade }) {
       <p className={styles.fieldName}>Plan vs execution</p>
       <ul className={styles.list} aria-label="Plan checks">
         {PLAN_CHECKS.map(([key, label]) => (
-          <li key={key}>{checkLine(key, label, checks[key], grade.plan || {})}</li>
+          <CheckLine key={key} of={key} label={label} check={checks[key]} plan={grade.plan || {}} />
         ))}
       </ul>
     </div>
@@ -110,7 +111,7 @@ function Tags({ tags }) {
   return (
     <>
       {mistakes.length > 0 && <p>{`Mistakes: ${mistakes.join(', ')}`}</p>}
-      {emotions.length > 0 && <p>{`Emotions: ${emotions.join(', ')}`}</p>}
+      {emotions.length > 0 && <p>{`Feelings: ${emotions.join(', ')}`}</p>}
     </>
   )
 }

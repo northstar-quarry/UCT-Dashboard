@@ -243,10 +243,10 @@ describe('a row', () => {
   it('says when it will be deleted, with the date the server sent (ruling R6-2)', async () => {
     renderCard()
     await waitFor(() => expect(rowIds()).toEqual(['d1', 'd2']))
-    expect(row('d1').querySelector('[data-discord-keep]').textContent).toBe('Not marked. Deleted on December 22, 2027.')
+    expect(row('d1').querySelector('[data-discord-keep]').textContent).toMatch(/^Not marked\. Deleted on December 22(, 2027)?\.$/)   // (its year is left out in 2027: `deleteDay` below)
     fireEvent.click(tab('Marked'))
     await waitFor(() => expect(rowIds()).toEqual(['d3']))
-    expect(row('d3').querySelector('[data-discord-keep]').textContent).toBe('Marked 2 days ago. Deleted on June 21, 2027.')
+    expect(row('d3').querySelector('[data-discord-keep]').textContent).toMatch(/^Marked 2 days ago\. Deleted on June 21(, 2027)?\.$/)
   })
 
   it('no date from the server: no date is made up', async () => {
@@ -340,7 +340,7 @@ describe('marking', () => {
     fireEvent.click(tab('Marked'))
     await waitFor(() => expect(rowIds()).toContain('d1'))
     expect(row('d1').querySelector('[data-discord-status]').textContent).toBe(name)
-    expect(row('d1').querySelector('[data-discord-keep]').textContent).toBe('Marked just now. Deleted on June 22, 2027.')
+    expect(row('d1').querySelector('[data-discord-keep]').textContent).toMatch(/^Marked just now\. Deleted on June 22(, 2027)?\.$/)
   })
 
   it('"Put back" posts { as: "new" } and the row is new again', async () => {

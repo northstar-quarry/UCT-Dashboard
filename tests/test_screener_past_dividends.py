@@ -426,7 +426,7 @@ def test_d7_the_yield_and_the_part_of_the_earnings():
     put = lambda dollars, own_books=True, **more: (lambda r: (V.put(r, dollars, own_books), {c: r.get(c) for c in ("dividend_yield", "payout_ratio")})[1])({**held, **more})
     assert put(1.0) == {"dividend_yield": 2.0, "payout_ratio": 25.0} and put(1.0, eps_ttm=-2.0) == {"dividend_yield": 2.0, "payout_ratio": -50.0}
     assert put(1.0, eps_ttm=None) == {"dividend_yield": 2.0, "payout_ratio": None}         # the filings' year was another
-    assert put(0.0) == {"dividend_yield": 0.0, "payout_ratio": 0.0}
+    assert put(0.0) == {"dividend_yield": 0.0, "payout_ratio": 0.0} == put(0.0, own_books=False) == put(0.0, eps_ttm=None)
     assert put(1.0, own_books=False) == {"dividend_yield": 2.0, "payout_ratio": 1.0}       # a receipt: both sides for one share at home
     assert put(None) == {"dividend_yield": 0.09, "payout_ratio": 1.0} == put(1.0, price=None)
     assert put(None, own_books=False) == {"dividend_yield": None, "payout_ratio": 1.0}     # the filings' is not over a price in dollars

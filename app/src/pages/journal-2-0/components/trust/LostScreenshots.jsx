@@ -7,6 +7,8 @@ import UIcon from '../../../../components/ui/UIcon'
 import { showAppToast } from '../../../../lib/appToast'
 import { moneySigned, dateWord } from '../../../../lib/journal-2-0'
 import useJ2Trades from '../../hooks/useJ2Trades'
+import Waiting from '../../board/Waiting'
+import LoadFailed from '../LoadFailed'
 import { nearestTrades } from './nearestTrades'
 import p from '../pageParts.module.css'
 import s from './SyncTrustCenter.module.css'
@@ -17,19 +19,21 @@ const inWords = ({ symbol, summary, date }) =>
   [symbol, /\d+ screenshots?/.exec(summary)?.[0] || 'Screenshots', date && `added ${dateWord(date)}`].filter(Boolean).join(', ')
 
 export default function LostScreenshots({ orphans, onAttach }) {
-  const { trades } = useJ2Trades()
+  const closed = useJ2Trades()
   return (
     <section aria-label="Screenshots that lost their trade">
       <h4 className={s.label}>Screenshots that lost their trade</h4>
       <p className={p.quiet}>A sync changed the trade, or it was deleted. Pick the trade they belong to.</p>
       <ul className={s.rows}>
-        {orphans.map((o) => <Lost key={o.tradeRef} orphan={o} trades={trades} onAttach={onAttach} />)}
+        {orphans.map((o) => <Lost key={o.tradeRef} orphan={o} closed={closed} onAttach={onAttach} />)}
       </ul>
     </section>
   )
 }
 
-function Lost({ orphan, trades, onAttach }) {
+/** `closed`: the member's closed trades as they are read (useJ2Trades). */
+function Lost({ orphan, closed, onAttach }) {
+  const { trades } = closed
   const id = useId()
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
@@ -70,7 +74,9 @@ function Lost({ orphan, trades, onAttach }) {
           : <button type="button" className={p.btn} aria-expanded={open} aria-label={`Pick the trade for ${what}`} onClick={() => setOpen(!open)}>Pick its trade</button>}
       </div>
       {open && !done && (
-        near.length === 0 ? <p className={p.quiet}>There is no closed trade to attach them to yet.</p> : (
+        closed.failed ? <LoadFailed compact what="your closed trades" error={closed.error} onRetry={closed.refresh} />
+        : closed.isLoading ? <Waiting kind="list" />
+        : near.length === 0 ? <p className={p.quiet}>There is no closed trade to attach them to yet.</p> : (
           <>
             <div className={s.near} role="radiogroup" aria-label={`Trades for ${what}`}>
               {shown.map((t) => (

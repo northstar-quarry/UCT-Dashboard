@@ -155,7 +155,8 @@ def test_open_shares_that_were_moved_are_no_brokers_either(broker, monkeypatch, 
     member, prices = engine._bulk_load_user_contexts()["u1"], {"live_prices": {"AMD": 50.0, "NVDA": 100.0, "TSLA": 30.0}}
     assert len(member["positions"]) == 3 and rules.rule_stop_watch(prices, member) == []
     monkeypatch.setattr(position_risk_projection._rollout, "cohort_user_ids", lambda _which: ["u1"])
-    assert position_risk_projection.project_cohort_positions() == {"u1": member["positions"]}      # the rule that is to follow it sees the same
+    # The rule that is to follow it sees the same, and is told besides which stops the member moved.
+    assert position_risk_projection.project_cohort_positions() == {"u1": [{**p, "stop_moved": False} for p in member["positions"]]}
 
 
 @pytest.mark.parametrize("told", ("by its record", "by the list alone"))

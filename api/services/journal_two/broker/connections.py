@@ -765,6 +765,23 @@ def record_manual_refresh(
     )
 
 
+def record_fills_checked(broker_account_ids: list[str], asked_at: str) -> None:
+    """These accounts were asked for new trades at `asked_at` (UTC), and what came is in: the broker line says when that was ("Trades
+    checked 4 minutes ago"). One short statement of its own that never moves the time back. A busy database is waited for a quarter of a
+    second, not the usual three; then the error is the caller's, who leaves the time out (recent_orders._note_looks)."""
+    if not broker_account_ids:
+        return
+    conn = get_connection()
+    try:
+        conn.execute("PRAGMA busy_timeout=250")
+        conn.execute(
+            f"UPDATE j2_broker_accounts SET fills_checked_at = ? WHERE id IN ({', '.join('?' * len(broker_account_ids))}) "
+            "AND (fills_checked_at IS NULL OR fills_checked_at < ?)", (asked_at, *broker_account_ids, asked_at))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def record_sync_result(
     user_id: str, broker_account_id: str, *, ok: bool, error: str | None = None,
     conn: sqlite3.Connection | None = None,
@@ -894,6 +911,7 @@ def _row_to_broker_account(row: sqlite3.Row | None) -> dict[str, Any] | None:
         "lastSyncAt": row["last_sync_at"],
         "lastSyncStatus": row["last_sync_status"],
         "lastError": row["last_error"],
+        "fillsCheckedAt": row["fills_checked_at"],
         "warmingUntil": row["warming_until"],
         "warmingLastActivityCount": row["warming_last_activity_count"],
         "warmingStableTicks": row["warming_stable_ticks"] or 0,

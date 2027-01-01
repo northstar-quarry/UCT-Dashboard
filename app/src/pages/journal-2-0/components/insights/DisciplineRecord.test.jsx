@@ -92,15 +92,49 @@ describe('DisciplineRecord', () => {
     expect(screen.queryByText(/Couldn't load/)).toBeNull()
   })
 
-  it('trades without one plan: says how to start, and draws no row of checks that nothing is in', async () => {
+  const withoutPlan = (over) => () => {
+    const record = sampled()
+    record.windows = record.windows.map((w) => ({ ...w, planned: 0, unplanned: w.trades, planRate: { ...w.planRate, k: 0, rate: 0 }, ...over?.(w) }))
+    return { ok: true, status: 200, json: async () => record }
+  }
+  const all = () => screen.getByTestId('discipline-record').textContent
+
+  // Until 2026-12-31 it was said four times: in the counts, in the sentence, in a row "0% (0 of 20)" and as a thin sample.
+  it('trades without one plan: one sentence that says how to start, and no table', async () => {
+    answer = withoutPlan()
+    await opened()
+    expect(screen.getByText(/^None of these trades had a plan\. Write one before you enter/)).toBeTruthy()
+    expect(screen.getByText('20 closed trades')).toBeTruthy()
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(all()).not.toMatch(/0 planned|0%|thin sample|likely/i)
+  })
+
+  it('beside option trades it counts the share trades alone: the counts add up without the note under them', async () => {
+    answer = withoutPlan(() => ({ options: 8, unplanned: 12 }))
+    await opened()
+    expect(screen.getByText('12 share trades')).toBeTruthy()
+    expect(screen.getByText('8 option trades are not graded.')).toBeTruthy()
+    expect(all()).not.toMatch(/20 (closed|share)/)
+  })
+
+  it('with a plan too: the parts are those of the share trades, and what waits for its plan is one of them', async () => {
     answer = () => {
       const record = sampled()
-      record.windows = record.windows.map((w) => ({ ...w, planned: 0, unplanned: w.trades, planRate: { ...w.planRate, k: 0, rate: 0 } }))
+      Object.assign(record.windows[0], { options: 4, planned: 6, unplanned: 8, needsPick: 2 })
       return { ok: true, status: 200, json: async () => record }
     }
     await opened()
-    expect(screen.getByText(/^None of these trades had a plan\. Write one before you enter/)).toBeTruthy()
-    expect(screen.getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['Trades with a plan'])
+    expect(screen.getByText('16 share trades: 6 planned, 8 not, 2 waiting')).toBeTruthy()
+    expect(screen.getByText('2 trades wait for you to pick their plan. 4 option trades are not graded.')).toBeTruthy()
+  })
+
+  it('a trade that waits for its plan may have had one: nobody is told that none did', async () => {
+    answer = withoutPlan(() => ({ unplanned: 19, needsPick: 1 }))
+    await opened()
+    expect(screen.getByText('20 closed trades: 0 planned, 19 not, 1 waiting')).toBeTruthy()
+    expect(screen.getByText('1 trade waits for you to pick its plan.')).toBeTruthy()
+    expect(all()).not.toMatch(/None of these/)
+    expect(screen.queryByRole('table')).toBeNull()
   })
 
   it('a failed read says so and offers Try again; it is never the empty state', async () => {

@@ -202,6 +202,57 @@ def test_the_ratings_rank_the_curated_names_and_the_larger_companies_alone(marke
     assert seen["curated"] == set(OLD)
 
 
+def test_a_ticker_used_again_is_rated_by_its_own_chart(market, monkeypatch):
+    """GOLD was Barrick's ticker and is another company's now. The store has Barrick's prices under it, the chart its own: its row was
+    made from the chart and its rating from the store (2027-01-01), in a run for all names and in one for some."""
+    from api.services.screener import rs_history
+    read, asked = rs_history.default_bars_reader, {}
+    monkeypatch.setattr(rs_history, "default_bars_reader", lambda t, n, to: [
+        (b[0], *(x * 1.01 ** i for x in b[1:5]), b[5]) for i, b in enumerate(read(t, n, to))] if t == "OLDB" else read(t, n, to))
+    chart = asof_scan.served_daily
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: asked.update({t: asked.get(t, 0) + 1}) or chart(t))
+
+    def told(s):
+        return {t: r["rs_rating_score"] for t, r in B.rows_of(market.day(s)).items()}
+
+    def right(s):
+        return {t: pytest.approx(rs_history.ibd_score([b["c"] for b in market.series[t] if b["t"] <= s][-rs_history.READ_BARS:]), rel=1e-5)
+                for t in ALL}
+    market.run()
+    assert all(told(s) == right(s) for s in (S1, S2, S3))
+    assert max(n for t, n in asked.items() if t in ALL) == 1                 # from the store once, for the rows and the ratings together
+    asked.clear()
+    market.run(only={"OLDA"}, block=1)
+    assert all(told(s) == right(s) for s in (S1, S2, S3))
+    assert max(n for t, n in asked.items() if t in ALL) == 1
+
+
+def test_a_name_outside_the_ranked_population_has_no_rating_and_moves_none(market, monkeypatch):
+    from api.services.screener import rs_history
+    monkeypatch.setattr(rs_history, "ranking_universe", lambda: {*OLD, LATE})
+    market.run()
+    got = {t: r.get("rs_rating_ibd") for t, r in B.rows_of(market.day(S3)).items()}
+    assert got[NEW] is None and got["OLDA"] == 99 and got["OLDB"] == 33       # the best and the last of three
+
+
+def test_before_its_chart_begins_a_ticker_is_rated_by_its_former_owners_prices(tmp_path, monkeypatch):
+    """The row of the former owner stays on the days before the chart begins, and its rating with it. No window holds both."""
+    from api.services.screener import rs_history
+    chart = [dict(b) for b in BARS["OLDB"][200:]]
+    store = [(d, *(3 * 1.01 ** i,) * 4, 1e6) for i, d in enumerate(DAYS)]
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: chart if t == "GOLD" else [])
+    monkeypatch.setattr(rs_history, "default_bars_reader", lambda t, n, to: [b for b in store if b[0] <= to][-n:])
+    series = B._w_rs_series(["GOLD", "GONE"], DAYS[-1], 320, str(tmp_path), 0)
+
+    def rated(i):
+        return {t: (r["bars"], r["score"]) for t, r in B.ratings_at(series, set(), DAYS[i]).items()}
+    own, his = [b["c"] for b in chart], [b[4] for b in store]
+    at = lambda closes: (len(closes), None if len(closes) < 64 else pytest.approx(rs_history.ibd_score(closes), abs=1e-5))
+    assert rated(199) == {"GOLD": at(his[:200]), "GONE": at(his[10:200])}    # the store is read 320 bars deep
+    assert rated(200)["GOLD"] == at(own[:1]) and rated(262)["GOLD"] == at(own[:63])
+    assert rated(329) == {"GOLD": at(own), "GONE": at(his[60:])}
+
+
 def test_a_fund_only_the_list_knows_is_not_ranked_among_the_stocks(market, monkeypatch):
     """The machine that builds the past has no Screener table: it knew 101 of the 5,798 funds and ranked the rest as stocks."""
     from api.services.screener import rs_history
@@ -1722,6 +1773,39 @@ def test_a_block_of_days_gives_each_day_the_row_it_gets_alone(market):
         alone = asof_scan._build_chunk(s, ["NEWC", "OLDA"], {})
         for t, row in alone.items():
             assert row and {c: block[s][t].get(c) for c in row} == row, (s, t)
+
+
+def test_the_all_time_high_of_a_past_day_is_the_whole_charts(market, monkeypatch):
+    """A row is made of the newest 5,000 bars. By those alone Cisco stood at its all-time high in August 2021, 29% under March 2000."""
+    chart = market.series["OLDA"]
+    monkeypatch.setattr(asof_scan, "DEEP_BARS", 260)
+    at = next(i for i, b in enumerate(chart) if b["t"] == S1)
+    assert at > 260 + 20
+    first, older, later = at - 260 - 15, [dict(b) for b in chart], dict(chart[-1])
+    older[first].update(h=900.0)                                                  # before the bars the rows are made of
+    later.update(t=20991231, h=5000.0)                                            # after the day: says nothing about it
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: [*older, later] if t == "OLDA" else market.series[t])
+    block = asof_scan._w_ticker_block(["OLDA"], [S1, S2, S3], {})
+    for s in (S1, S2, S3):
+        alone, close = asof_scan._build_chunk(s, ["OLDA"], {})["OLDA"], next(b["c"] for b in older if b["t"] == s)
+        for row in (block[s]["OLDA"], alone):
+            assert row["dist_ath_pct"] == pytest.approx((close / 900.0 - 1) * 100, abs=0.01), s
+            assert row["new_ath"] in (False, 0) and row["dist_52w_high_pct"] > -50                 # the year's high is the year's
+    older[first].update(h=chart[first]["h"])
+    peak = {**next(b for b in older if b["t"] == S2)}
+    next(b for b in older if b["t"] == S2).update(h=800.0)
+    block = asof_scan._w_ticker_block(["OLDA"], [S1, S2, S3], {})
+    assert block[S1]["OLDA"]["dist_ath_pct"] > -50                                # the day before the high: not yet
+    assert block[S2]["OLDA"]["new_ath"] in (True, 1)
+    assert block[S3]["OLDA"]["dist_ath_pct"] == pytest.approx((next(b["c"] for b in older if b["t"] == S3) / 800.0 - 1) * 100, abs=0.01)
+    assert peak["h"] < 800.0
+
+
+def test_the_highest_price_of_a_chart_up_to_a_day():
+    bars = [{"t": 20200101 + i, "o": 1.0, "h": h, "l": 1.0, "c": 1.0} for i, h in enumerate((5.0, 9.0, 7.0, float("nan"), 11.0))]
+    tops = asof_scan._tops(bars)
+    assert [asof_scan._top_at(tops, d) for d in (20191231, 20200101, 20200102, 20200103, 20200104, 20200105, 20300101)] == [None, 5.0, 9.0, 9.0, 9.0, 11.0, 11.0]
+    assert asof_scan._top_at(asof_scan._tops([]), 20200101) is None
 
 
 # ── how it runs ────────────────────────────────────────────────

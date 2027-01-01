@@ -666,7 +666,10 @@ def _norm_range(rng: Any) -> dict:
             raise PlanError(S_UNKNOWN_RANGE)
         return {"token": rng["token"]}
     _need(set(rng) == {"from", "to"})
-    _check_span(rng["from"], rng["to"])
+    if rng["from"] is None:              # a board's own last day alone: from the first trade on
+        _parse_day(rng["to"])
+    else:
+        _check_span(rng["from"], rng["to"])
     return {"from": rng["from"], "to": rng["to"]}
 
 
@@ -960,7 +963,7 @@ def validate_plan(raw: dict, catalog: Catalog, *, extra_filters: int = 0) -> dic
             compare = {"mode": "range", "from": raw_cmp["from"], "to": raw_cmp["to"]}
         else:
             _need(set(raw_cmp) == {"mode"})
-            if mode == "previous" and rng.get("token") in _UNBOUNDED_TOKENS:
+            if mode == "previous" and (rng.get("token") in _UNBOUNDED_TOKENS or rng.get("from", "") is None):
                 raise PlanError(S_NO_EARLIER)
             compare = {"mode": mode}
 
@@ -1063,8 +1066,7 @@ def resolve_range(rng: dict, today: date) -> ResolvedRange:
     norm = _norm_range(rng)
     t = today
     if "from" in norm:
-        a, b = _check_span(norm["from"], norm["to"])
-        return ResolvedRange(a.isoformat(), b.isoformat(), None, _fmt_span(a, b))
+        return ResolvedRange(norm["from"], norm["to"], None, _range_label(norm))
     tok = norm["token"]
     label = _TOKEN_LABELS[tok]
     if tok in _LAST_N_TRADES:
@@ -1168,6 +1170,8 @@ def previous_range(r: ResolvedRange) -> ResolvedRange:
 def _range_label(rng: dict) -> str:
     if "token" in rng:
         return _TOKEN_LABELS[rng["token"]]
+    if rng["from"] is None:
+        return f"until {_fmt_day(_parse_day(rng['to']), True)}"
     a, b = _check_span(rng["from"], rng["to"])
     return _fmt_span(a, b)
 
@@ -1189,7 +1193,7 @@ def _range_phrase(rng: dict) -> str:
     label = _range_label(rng)
     tok = rng.get("token")
     if tok is None:
-        return f"from {label}"
+        return label if rng["from"] is None else f"from {label}"
     if tok in _TRAILING_DAYS or tok == "last_12m" or tok in _LAST_N_TRADES:
         return f"in the {label}"
     if tok == "ytd":

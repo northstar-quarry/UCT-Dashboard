@@ -57,6 +57,24 @@ describe('useScope — setFacet scalar', () => {
   })
 })
 
+describe('useScope — a filter that came from a board', () => {
+  const FROM_A_BOARD = '/journal?j2tab=journal&sc_sym=NVDA&sc_exact=1&sc_side=Long&sc_v=1'
+  it('looks for the whole symbol, until one is typed: letters typed here are the beginning of one', () => {
+    const { result } = setup(FROM_A_BOARD)
+    expect(result.current.apiParams).toMatchObject({ symbol: 'NVDA', symbol_exact: 'true' })
+    act(() => result.current.setFacet('sides', ['Short']))
+    expect(result.current.apiParams).toMatchObject({ symbol: 'NVDA', symbol_exact: 'true', sides: 'Short' })
+    act(() => result.current.setFacet('symbol', 'NV'))
+    expect(result.current.params.toString()).toBe('j2tab=journal&sc_sym=NV&sc_side=Short&sc_v=1')
+    expect('symbol_exact' in result.current.apiParams).toBe(false)
+  })
+  it('clearing it leaves nothing of it behind', () => {
+    const { result } = setup(FROM_A_BOARD)
+    act(() => result.current.clearScope())
+    expect(result.current.params.toString()).toBe('j2tab=journal')
+  })
+})
+
 describe('useScope — toggleMember (array facet)', () => {
   it('adds a setup, then removes it on a second toggle', () => {
     const { result } = setup('/journal')

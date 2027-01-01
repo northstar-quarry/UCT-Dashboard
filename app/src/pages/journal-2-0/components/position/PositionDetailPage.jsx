@@ -37,6 +37,7 @@ import { optionClosedToRow } from '../../lib/optionCalcs'
 import { positionChoices } from '../../lib/positionChoices'
 import { yourPositionModel, statsModel, analystModel } from '../../lib/positionDetail'
 import { money, moneySigned, percent } from '../../../../lib/journal-2-0'
+import { symbolKey } from '../../../../lib/journal-2-0/scope'
 import BackLink from '../BackLink'
 import HoldingsList from '../HoldingsList'
 import LoadFailed from '../LoadFailed'
@@ -112,7 +113,7 @@ export function combinePositions(rows) {
 export function idsBySide(rows, sym) {
   const map = new Map()
   for (const p of rows || []) {
-    if (p.symbol !== sym || p.id == null) continue
+    if (symbolKey(p.symbol) !== symbolKey(sym) || p.id == null) continue
     const arr = map.get(p.side) || []
     if (!arr.includes(p.id)) arr.push(p.id)
     map.set(p.side, arr)
@@ -123,7 +124,9 @@ export function idsBySide(rows, sym) {
 const TRADES = { to: '/journal?j2tab=positions', label: 'Trades' }     // where a page opened from a link goes back to
 
 export default function PositionDetailPage() {
-  const { settings } = useOutletContext() || {}
+  const frame = useOutletContext()
+  const { settings } = frame || {}
+  const framed = frame ? '' : undefined       // inside the Journal's own frame, which has a margin already (pageParts.module.css)
   const onPhone = useIsPhone()
   const { sym: rawSym } = useParams()
   const sym = (rawSym || '').toUpperCase().trim()
@@ -176,8 +179,10 @@ export default function PositionDetailPage() {
     () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
     [],
   )
+  // One stock, one page: shares stand in the Journal as BRK-B, an option put in by hand as it was typed (BRK.B), and a link carries either.
+  const ofThis = useMemo(() => (symbol) => symbolKey(symbol) === symbolKey(sym), [sym])
   // As they were bought: each one is changed and closed by itself.
-  const lots = useMemo(() => positions.filter((p) => p.symbol === sym), [positions, sym])
+  const lots = useMemo(() => positions.filter((p) => ofThis(p.symbol)), [positions, ofThis])
   const symPositions = useMemo(() => combinePositions(lots), [lots])
   // See idsBySide's own docstring (P1-19 fix) for why this reads the raw,
   // pre-merge position list rather than symPositions/positionModels.
@@ -191,11 +196,11 @@ export default function PositionDetailPage() {
     { what: 'your past trades', error: (noTrades && tradesError) || (noEnded && endedError), retry: () => Promise.all([refreshTrades(), refreshEnded()]) },
   ]
   const { showsOption } = useTradingMode(settings)
-  const options = useMemo(() => openOptions.filter((o) => o.underlying === sym && showsOption(o)), [showsOption, openOptions, sym])
+  const options = useMemo(() => openOptions.filter((o) => ofThis(o.underlying) && showsOption(o)), [showsOption, openOptions, ofThis])
   const { marks: optionMarks } = useJ2OptionMarks({ enabled: options.length > 0 })
   const symTrades = useMemo(
-    () => [...trades.filter((t) => t.symbol === sym), ...closedOptions.filter((o) => o.underlying === sym && showsOption(o)).map(optionClosedToRow)],
-    [trades, closedOptions, showsOption, sym],
+    () => [...trades.filter((t) => ofThis(t.symbol)), ...closedOptions.filter((o) => ofThis(o.underlying) && showsOption(o)).map(optionClosedToRow)],
+    [trades, closedOptions, showsOption, ofThis],
   )
   const [optionTrade, setOptionTrade] = useState(null)
   const { acts, forms } = usePositionActions({ settings, prices, refreshPositions, refreshOptions })
@@ -225,10 +230,10 @@ export default function PositionDetailPage() {
   const company = snapshot?.name && snapshot.name.toUpperCase() !== sym ? snapshot.name : null
   const back = <div className={p.top}><BackLink fallback={TRADES} /></div>
 
-  if (!sym) return <div className={p.page}>{back}<p className={p.text}>No symbol.</p></div>
+  if (!sym) return <div className={p.page} data-framed={framed}>{back}<p className={p.text}>No symbol.</p></div>
 
   return (
-    <div className={p.page} data-rows-of-book="">
+    <div className={p.page} data-framed={framed} data-rows-of-book="">
       {back}
 
       <header className={p.head}>

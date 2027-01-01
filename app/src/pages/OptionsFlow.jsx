@@ -9583,6 +9583,16 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
           const renderItem = (item, idx, side) => {
             const key = side+"-"+idx;
             const isEditing = wlEditing===key;
+            // ⛔ THE ROW CLICK BELONGS TO THE DETAIL, NOT THE EDITOR (2026-12-31). It used
+            // to toggle `wlEditing` for EVERY reader: this tab's only isAdmin gate guarded
+            // the Discord push block, so a member could open score/tier/notes, change a
+            // tier, and have `wlSave()` POST into `require_flow_admin`
+            // (watchlist_router.py) → 403 → swallowed by `.catch(()=>{})`. It looked saved
+            // until the next reload. Editing is now the admin-only Edit button, and the
+            // row opens `renderDetailPanel` — the same contract detail Market Read, Search
+            // and Top Flow open, so there is one detail surface on this page, not two.
+            const isDetail = !!selectedItem && selectedItem.sym===item.sym && selectedItem.cp===item.cp
+              && String(selectedItem.K)===String(item.strike) && selectedItem.exp===item.exp;
             const isRemoving = wlRemoving===key;
             const setList = side==="bull"?setWlBull:setWlBear;
             const list = side==="bull"?wlBull:wlBear;
@@ -9611,15 +9621,21 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
             return (
               <div key={key} style={{ display:"flex", flexDirection:"column", gap:0 }}>
               <div style={{ display:"flex", alignItems:"flex-start", gap:8, padding:"8px 10px",
-                background:isEditing?P.ac+"08":(isRemoving?P.be+"08":P.cd), borderRadius:isRemoving?"6px 6px 0 0":6, border:"1px solid "+(isRemoving?P.be+"40":isEditing?P.ac+"40":P.bd),
+                background:isEditing?P.ac+"08":(isRemoving?P.be+"08":P.cd), borderRadius:isRemoving?"6px 6px 0 0":6, border:"1px solid "+(isRemoving?P.be+"40":isEditing?P.ac+"40":isDetail?P.bl:P.bd),
                 borderBottom:isRemoving?"none":undefined,
                 cursor:"pointer", transition:"all 0.15s" }}
-                onClick={()=>{if(!isRemoving){setWlEditing(isEditing?null:key); setWlRemoving(null);}}}>
-                {/* Quick remove ✗ */}
+                onClick={()=>{ if(isRemoving) return;
+                  fetchContractHistory(item.sym, item.cp, item.strike, item.exp);
+                  setSelectedItem(isDetail ? null : {sym:item.sym, cp:item.cp, K:item.strike, exp:item.exp});
+                  setWlRemoving(null); }}>
+                {/* Quick remove ✗ — a MUTATION, so admin only (the save it feeds is
+                    require_flow_admin). A member gets the spacer so rows stay aligned. */}
+                {isAdmin ? (
                 <button onClick={e=>{e.stopPropagation(); const n=[...list]; n.splice(idx,1); setList(n);}}
                   style={{ background:"transparent", border:"none", color:P.dm, fontSize:12, cursor:"pointer", padding:"2px 4px", lineHeight:1, flexShrink:0, opacity:0.5 }}
                   onMouseEnter={e=>e.target.style.opacity=1} onMouseLeave={e=>e.target.style.opacity=0.5}
                   title="Remove ticker"><FlowIcon name="x" size={11}/></button>
+                ) : <span style={{ width:19, flexShrink:0 }} aria-hidden="true"/>}
                 <div style={{ width:120, flexShrink:0 }}>
                   <div style={{ display:"flex", alignItems:"center", gap:4 }}>
                     <span style={{ fontSize:14, fontWeight:900, color:P.wh }}>{item.sym}</span>
@@ -9704,6 +9720,11 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:2, minWidth:50 }}>
                   <Tag c={GRADE_COLORS[item.grade]||P.mt}>{item.grade}</Tag>
                   <span style={{ fontSize:11 }}><span style={{ color:item.hits>=10?P.ac:item.hits>=5?P.ye:P.dm, fontWeight:700 }}>{item.hits}x</span> · <span style={{ color:premC(item.prem), fontWeight:800 }}>{fmt(item.prem)}</span></span>
+                  {isAdmin && !isRemoving && (
+                    <button onClick={e=>{e.stopPropagation(); setWlEditing(isEditing?null:key); setWlDetail(null);}}
+                      style={{ fontSize:10, color:isEditing?P.ac:P.dm, background:"transparent", border:"1px solid "+(isEditing?P.ac+"60":P.bd), borderRadius:3, padding:"1px 6px", cursor:"pointer", fontFamily:"inherit", fontWeight:700, marginTop:2 }}
+                      title={isEditing?"Close the editor":"Edit score, tier and notes"}>{isEditing?"Done":"Edit"}</button>
+                  )}
                   {isEditing && !isRemoving && (
                     <button onClick={e=>{e.stopPropagation(); setWlRemoving(key); setWlRemoveReason("");}}
                       style={{ fontSize:10, color:P.be, background:"transparent", border:"1px solid "+P.be+"40", borderRadius:3, padding:"1px 6px", cursor:"pointer", fontFamily:"inherit", fontWeight:700, marginTop:2 }}><FlowIcon name="x"/> Remove</button>
@@ -9769,7 +9790,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   <div style={{ width:3, height:28, background:P.ac, borderRadius:2 }}/>
                   <div>
                     <div style={{ fontSize:13, fontWeight:700, color:P.ac }}>Final Watchlist — {wlDate}</div>
-                    <div style={{ fontSize:10, color:P.dm }}>Auto-scored from flow data. Click any row to edit score, tier, and notes.</div>
+                    <div style={{ fontSize:10, color:P.dm }}>Auto-scored from flow data. Click any row for the prints behind it{isAdmin?"; Edit sets score, tier and notes.":"."}</div>
                   </div>
                 </div>
                 <div style={{ display:"flex", gap:6, flexWrap:"wrap", alignItems:"center" }}>
@@ -9780,6 +9801,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       {wlDates.map(d=><option key={d} value={d}>{d}</option>)}
                     </select>
                   )}
+                  {/* Fill and Clear REBUILD the list, so they are admin-only for the
+                      same reason the row editor is: wlSave() POSTs to require_flow_admin. */}
+                  {isAdmin && (<>
                   <button onClick={wlPopulate}
                     style={{ padding:"5px 14px", borderRadius:4, border:"1px solid "+P.ac+"60", background:"transparent", color:P.ac, fontSize:10, fontWeight:700, fontFamily:"inherit", textAlign:"center", cursor:"pointer" }}>
                     ⟳ Auto-Fill from Scanner
@@ -9792,6 +9816,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     style={{ padding:"5px 14px", borderRadius:4, border:"1px solid "+P.be+"40", background:"transparent", color:P.be, fontSize:10, fontWeight:700, fontFamily:"inherit", cursor:"pointer" }}>
                     <FlowIcon name="trash"/> Clear All
                   </button>
+                  </>)}
                   {/* Discord push — admin-only. Preview Images is the single push
                       path (renders the branded card, previews, then posts). The old
                       text-push Watchlist/Unusual buttons were retired. */}
@@ -10126,6 +10151,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 </div>
               </Card>
             )}
+            {selectedItem && renderDetailPanel(selectedItem.sym, selectedItem.cp, selectedItem.K, selectedItem.exp, ()=>setSelectedItem(null))}
           </div>
           );
         })()}

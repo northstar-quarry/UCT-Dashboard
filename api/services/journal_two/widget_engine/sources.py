@@ -124,7 +124,7 @@ class Field:
     #: the group order: a tuple, or a callable returning one (read at call time, M-3)
     bucket: tuple | Callable[[], tuple] | None = None
     needs_times: bool = False
-    #: case-insensitive text (`UPPER(...)` in SQL, ASCII-only like SQLite's UPPER, in Python)
+    #: a ticker: compared without its case (`UPPER(...)` in SQL, ASCII-only like SQLite's UPPER, in Python), a dot as a hyphen
     ci: bool = False
     #: value -> the label a group shows (else `str(value)`)
     fmt: Callable[[Any], str] | None = None
@@ -457,8 +457,9 @@ CLOSED_FIELDS: dict[str, Field] = {f.key: f for f in [
        none_label="No regime", choices=_regime_choices, fmt=_regime_label, option_lacks="no regime stored"),
     _f("mistake", "Mistake", "tag", sql="t.mistake_tags", py=lambda r: r.get("mistake"),
        split=True, none_label="No mistake tagged", option_lacks="no mistake tags"),
-    _f("emotion", "Emotion", "tag", sql="t.emotion_tags", py=lambda r: r.get("emotion"),
-       split=True, none_label="No emotion tagged", option_lacks="no emotion tags"),
+    # A "feeling" wherever a member reads it (the page says so too); the key is stored in their widgets and keeps its name.
+    _f("emotion", "Feeling", "tag", sql="t.emotion_tags", py=lambda r: r.get("emotion"),
+       split=True, none_label="No feeling tagged", option_lacks="no feeling tags"),
     _f("origin", "How it was logged", "enum", sql=_T_ORIGIN, split=True,
        fmt=lambda v: _ORIGIN_LABELS.get(v, str(v)), bucket=("manual", "csv", "broker")),
     _f("account", "Account", "enum", sql="t.account_id", split=True, label_from="account_name",
@@ -759,12 +760,12 @@ def _position_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict],
         unreal = None
         if mark is not None and entry is not None and shares is not None:
             unreal = round((mark - entry) * shares * (1 if r.get("side") == "Long" else -1), 2)
-        risk = _risk(r.get("entry_price"), r.get("stop_price"), r.get("shares"))
-        if risk is not None and entry is not None:
-            stop = _num(r.get("stop_price"))
-            # Risk is only the LOSS-side distance: a stop on the profit side risks nothing.
-            if stop is not None and (stop >= entry if r.get("side") == "Long" else stop <= entry):
-                risk = 0.0
+        # (2026-12-31: the stop it has today, not the first one of a position whose stop was raised.)
+        now, moved = placeholder_stop.stop_now(r.get("stop_price"), r.get("raise_to_breakeven"), r.get("breakeven_stop"))
+        risk, stop = _risk(r.get("entry_price"), now, r.get("shares")), _num(now)
+        if entry is not None and stop is not None and (moved or risk is not None):
+            # Risk is only the LOSS-side distance: a stop at the entry or on the profit side risks nothing.
+            risk = 0.0 if (stop >= entry if r.get("side") == "Long" else stop <= entry) else risk or 0.0
         price = mark if mark is not None else entry
         value = None if price is None or shares is None else abs(price * shares)
         out.append({

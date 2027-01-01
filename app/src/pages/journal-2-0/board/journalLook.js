@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import usePreferences from '../../../hooks/usePreferences'
 import {
-  resolveDensity, mergeDensity, savedLooksOf, saveLook, deleteLook, boardThemeOf, setBoardTheme, densityAttrs, gapFor,
+  DEFAULT_DENSITY, resolveDensity, mergeDensity, savedLooksOf, saveLook, deleteLook, boardThemeOf, setBoardTheme, densityAttrs, gapFor, lookOnly,
 } from '../../charts/density/boardDensity'
 import { themeColours } from './widgetColours'
 import { applyUpDown, upDownPalette } from '../../../lib/displayPrefs'
@@ -56,6 +56,8 @@ export default function useJournalLook(settings) {
     setBoardTheme: t => write(setBoardTheme(t)),
     saveLook: name => write(saveLook(name, density)),
     deleteLook: id => write(deleteLook(id)),
+    // "Restore UCT defaults": the standard look and no widget theme; the looks the member saved stay
+    restoreLook: () => write(was => setBoardTheme(null)(mergeDensity(lookOnly(DEFAULT_DENSITY))(was))),
   }), [density, savedLooks, boardTheme, write])
   const pair = pairFor(settings, prefs?.updown_colors)
   useJournalPair(pair, prefs?.updown_colors)

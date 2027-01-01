@@ -184,6 +184,7 @@
 
 @media (max-width: 1024px) {
   .pill, .scopeBtn, .search { min-height: var(--tap-min); }
+  .close { width: var(--tap-min); height: var(--tap-min); }
 }
 @media (max-width: 640px) {
   .backdrop { padding: 0; }

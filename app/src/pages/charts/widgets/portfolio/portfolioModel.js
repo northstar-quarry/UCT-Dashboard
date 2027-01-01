@@ -6,7 +6,7 @@
 // deposits and withdrawals taken out. An account typed in by hand has no daily value: it is the balance it started with, what closed
 // since and what is open now, and a closed trade counts on the day it closed.
 import { sortRows as sortGrid } from '../../../../lib/presentation/dataGrid/gridSort'
-import { activeStop, stopInProfit, brokerLiveSummary, currentPriceFor, openedTodayFill, preferBrokerMarks, realStop, todayReferenceFor, isBrokerPlaceholderStop } from '../../../../lib/journal-2-0'
+import { activeStop, stopInProfit, brokerLiveSummary, currentPriceFor, openedTodayFill, preferBrokerMarks, realStop, todayReferenceFor } from '../../../../lib/journal-2-0'
 import { isBrokerAccount, resolveHeadlineEquity } from '../../../journal-2-0/lib/accountHeadline'
 import { optionToRow } from '../../../journal-2-0/lib/openBook'
 import { strategyFace } from '../../../journal-2-0/lib/optionCalcs'
@@ -40,7 +40,7 @@ export function shareRow(p, { prices, today, prefer = false }) {
   const px = currentPriceFor(p, prices, prefer) ?? null
   const ref = (fin(snap?.price) || prefer) ? todayReferenceFor(p, snap, today, prefer) : undefined
   const stop = realStop(p)
-  const first = isBrokerPlaceholderStop(p) || !(p.stopPrice > 0) ? null : p.stopPrice
+  const first = realStop({ ...p, raiseToBreakeven: false })
   const each = first == null ? null : Math.abs(p.entryPrice - first)      // R stays on the stop it was opened with
   const has = fin(px)
   return {

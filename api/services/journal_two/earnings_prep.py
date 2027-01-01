@@ -43,6 +43,8 @@ import sys
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+from api.services.placeholder_stop import is_placeholder_stop, stop_now
+
 
 _log = logging.getLogger(__name__)
 
@@ -514,10 +516,16 @@ def _member_cells(user_id: str, sym: str, read_at: str) -> dict[str, dict]:
         out["myTrades"] = _missing(SRC_TRADES, UNREADABLE)
     try:
         from api.services.journal_two.positions import list_open_positions
-        held = [{"id": p["id"], "symbol": p.get("symbol"), "side": p.get("side"),
-                 "shares": p.get("shares"), "entryPrice": p.get("entryPrice"),
-                 "stopPrice": p.get("stopPrice"), "entryDate": p.get("entryDate")}
-                for p in list_open_positions(user_id) if str(p.get("symbol") or "").upper() in wanted]
+        held = []
+        for p in list_open_positions(user_id):
+            if str(p.get("symbol") or "").upper() not in wanted:
+                continue
+            # Where the stop is today; None when there is none (0, or the broker's placeholder).
+            stop, moved = stop_now(p.get("stopPrice"), p.get("raiseToBreakeven"), p.get("breakevenStop"))
+            held.append({"id": p["id"], "symbol": p.get("symbol"), "side": p.get("side"),
+                         "shares": p.get("shares"), "entryPrice": p.get("entryPrice"),
+                         "stopPrice": stop if moved or not is_placeholder_stop(stop, p.get("entryPrice")) else None,
+                         "stopMoved": moved, "entryDate": p.get("entryDate")})
         out["myPosition"] = (_cell(held, SRC_POSITIONS, read_at) if held
                              else _missing(SRC_POSITIONS, MISSING_POSITION.format(sym=sym)))
     except Exception as e:  # noqa: BLE001

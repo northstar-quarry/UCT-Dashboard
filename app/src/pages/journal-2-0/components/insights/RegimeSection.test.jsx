@@ -5,8 +5,8 @@ import RegimeSection from './RegimeSection'
 const analytics = {
   regime: {
     byRegime: [
-      { regime: 'green', tradeCount: 24, winRate: 0.65, avgR: 0.9, expectancy: 88.5 },
-      { regime: 'red', tradeCount: 5, winRate: 0.4, avgR: -0.3, expectancy: -40 },
+      { regime: 'green', tradeCount: 24, winRate: 0.6522, winCount: 15, lossCount: 8, avgR: 0.9, expectancy: 88.5 },
+      { regime: 'red', tradeCount: 5, winRate: 0.4, winCount: 2, lossCount: 3, avgR: -0.3, expectancy: -40 },
     ],
     unknownCount: 7,
   },
@@ -26,6 +26,13 @@ describe('RegimeSection', () => {
     expect(cell(row, 'Win rate').textContent).toBe('65%')
     expect(cell(row, 'Average R').textContent).toBe('+0.90R')
     expect(cell(rowOf('Red'), 'Expectancy').textContent).toBe('-$40.00')
+    expect(cell(rowOf('Red'), 'Win rate').textContent).toBe('2 of 5')
+  })
+
+  // On a phone the headings are gone: "+$88.50, Trades 24" read as what 24 trades made together.
+  it('what a trade made keeps its name on a narrow card', () => {
+    open()
+    expect(rowOf('Green').querySelector('td[data-main]')).toHaveAttribute('data-said')
   })
 
   // O8: one word for the backdrop. The bucket key stays `amber`; the member reads Yellow (regimeWords.js).

@@ -58,7 +58,9 @@ describe('PlanGradeCard', () => {
     expect(check('target').getByText('—')).toBeTruthy()          // the best price is computed overnight
     expect(screen.getByText('Planned 100.00 · filled 100.50 (+0.13R)')).toBeTruthy()
     expect(screen.getByText('Stop 96.00 · exit 94.50 · line 95.00')).toBeTruthy()
-    expect(screen.getByText('Planned 100 · entered 150 (+50.0%)')).toBeTruthy()
+    // In privacy mode how many shares there were is hidden: beside the prices it is the result.
+    expect(screen.getByText('Planned 100 · entered 150 (+50.0%)')).toHaveAttribute('data-private')
+    expect(screen.getByText('Stop 96.00 · exit 94.50 · line 95.00')).not.toHaveAttribute('data-private')
     expect(screen.getByText('Target 120.00 · the best price reached is computed overnight.')).toBeTruthy()
     expect(screen.getByText('Frozen when it was first matched. Editing the plan does not change this grade.')).toBeTruthy()
     // The source line: what kind of plan, how it was matched, a link to it, and the size of 1R.
@@ -76,7 +78,7 @@ describe('PlanGradeCard', () => {
     expect(screen.getByText('Target 120.00 · exit 104.00 · best 121.00')).toBeTruthy()
     expect(check('stop').getByText('Honored')).toBeTruthy()
     // The drawn plan names no share count: the size check is not graded, in words.
-    expect(check('size').getByText('No planned shares.')).toBeTruthy()
+    expect(check('size').getByText('No planned shares.')).not.toHaveAttribute('data-private')
     expect(within(screen.getByRole('list', { name: 'About this grade' })).getByText('Entry time unknown, so it is judged by day')).toBeTruthy()
     expect(document.querySelector('[data-tour="plan-grade-source"]').textContent)
       .toBe('Chart plan · written before entry · PGDR plan · 1R = 4.00')

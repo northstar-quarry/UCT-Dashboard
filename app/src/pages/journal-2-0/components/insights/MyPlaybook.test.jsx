@@ -17,7 +17,7 @@
 // (Pullback, 25), one with too few (EP, 9), three untagged trades, and two patterns. The
 // "every displayed number is the authority's" rail therefore runs on what the server sends.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, within, act } from '@testing-library/react'
+import { cleanup, render, screen, within, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SWRConfig } from 'swr'
@@ -133,6 +133,7 @@ describe('My Playbook (wave 13, lane 13B)', () => {
     expect(normal.textContent).not.toMatch(/thin sample|too few|likely/i)
     expect(normal.querySelector('details')).toBeNull()
     expect(screen.getByTestId('playbook-untagged').textContent).toContain('3 closed trades have no setup')
+    expect(screen.getByTestId('playbook-untagged').querySelector('a')).toHaveAttribute('href', '/journal/trades?seg=closed&sc_all=1')      // of all time, as counted here
   })
 
   it('every displayed number is found in the authority’s payload', async () => {
@@ -197,7 +198,7 @@ describe('My Playbook (wave 13, lane 13B)', () => {
   it('every number opens the trades it was computed from, exactly n of them', async () => {
     renderPage()
     const card = await screen.findByRole('article', { name: 'Breakout' })
-    for (const [label, n] of [['Win rate', 24], ['Average R', 24], ['Expectancy', 24], ['P&L', 24]]) {
+    for (const [label, n] of [['Win rate', 24], ['Average R', 24], ['Expectancy', 24], ['Net P&L', 24]]) {
       await userEvent.click(within(card).getByRole('button', { name: new RegExp(`^${label} `) }))
       const drill = within(card).getByTestId('playbook-drill')
       expect(drill.querySelectorAll('tbody tr').length).toBe(n)
@@ -206,8 +207,35 @@ describe('My Playbook (wave 13, lane 13B)', () => {
     // A too-few setup still opens its trades, from inside the reveal.
     const few = screen.getByRole('article', { name: 'EP' })
     await userEvent.click(within(few).getByText('Show the figures'))
-    await userEvent.click(within(few).getByRole('button', { name: /^Win rate 67%/ }))   // 6 of 9
+    await userEvent.click(within(few).getByRole('button', { name: /^Win rate 6 of 9,/ }))
     expect(within(few).getByTestId('playbook-drill').querySelectorAll('tbody tr').length).toBe(9)
+  })
+
+  it('under ten trades a win rate is its count, said once, never a percent of so few', async () => {
+    renderPage()
+    const few = await screen.findByRole('article', { name: 'EP' })
+    const win = within(few).getByText('Win rate').closest('[data-stat]')
+    expect(win.textContent).toBe('Win rate6 of 9')
+    // Enough trades, and only seven of them won or lost: its own fold, with what it stands on beside it.
+    const flat = structuredClone(PAYLOAD)
+    flat.setups.find((x) => x.setup === 'Breakout').winRateStat = { k: 5, n: 7, rate: 0.7143, band: 'too_few', wording: 'too few to judge', range: null }
+    globalThis.fetch = vi.fn((url) => json(String(url).startsWith('/api/j2/my-playbook') ? flat : {}))
+    cleanup()
+    renderPage()
+    const cell = within(await screen.findByRole('article', { name: 'Breakout' })).getByText('Win rate').closest('[data-stat]')
+    expect(cell.querySelector('details button').textContent).toBe('5 of 7')
+    expect(within(cell).getByText('from 7 trades')).toBeInTheDocument()
+    expect(cell.textContent).not.toContain('%')
+  })
+
+  // Until 2026-12-31 it went on offering what was on the screen already.
+  it('"Show the figures" says Hide while they are open', async () => {
+    renderPage()
+    const few = await screen.findByRole('article', { name: 'EP' })
+    await userEvent.click(within(few).getByText('Show the figures'))
+    await userEvent.click(await within(few).findByText('Hide the figures'))
+    expect(await within(few).findByText('Show the figures')).toBeInTheDocument()
+    expect(few.querySelector('details').open).toBe(false)
   })
 
   it('an option trade behind a number says what it was and opens in its window, a share trade with the same number on its page', async () => {

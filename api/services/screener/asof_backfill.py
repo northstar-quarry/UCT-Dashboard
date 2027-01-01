@@ -935,17 +935,22 @@ def _fmp_prefetch(universe) -> None:
         log.warning("[asof-backfill] FMP pre-SEC fetch failed; rows use what the cache holds", exc_info=True)
 
 
-def _w_rs_series(tickers: list, end_ymd: int, depth: int) -> dict:
-    """{TICKER: (ts_list, closes)} for the RS pass: one indexed read per ticker."""
+def _w_rs_series(tickers: list, end_ymd: int, depth: int, folder: str, part) -> dict:
+    """{TICKER: [(ts_list, closes), …]} for the RS pass: the chart the rows are made of (`_charts`), then, for the days before it
+    begins, the store's own bars (the row of a ticker's former owner stays, and is rated by that owner's prices).
+    ⚰️ Until 2027-01-01 the store's alone, where a ticker that is used again has its former owner's prices: GOLD was rated by
+    Barrick's, COHR by those of the Coherent that II-VI bought. 315,000 of 30 million ratings were off by ten points and more."""
     from . import rs_history
-    out = {}
+    out, read = {}, _charts(tickers, folder, part)
     for t in tickers:
         try:
-            ts_list, closes = rs_history.closes_from_rows(rs_history.default_bars_reader(t, depth, end_ymd))
+            chart = [tuple(b[c] for c in "tohlcv") for b in read(t) if b["t"] <= end_ymd][-depth:]
+            older = [] if len(chart) == depth else rs_history.default_bars_reader(t, depth, chart[0][0] - 1 if chart else end_ymd)
+            both = [rs_history.closes_from_rows(bars) for bars in (chart, older)]
         except Exception:                                              # noqa: BLE001
             continue
-        if ts_list:
-            out[t] = (ts_list, closes)
+        if both := [x for x in both if x[0]]:
+            out[t] = both
     return out
 
 
@@ -955,8 +960,12 @@ def ratings_at(series: dict, etfs: set, session: int) -> dict:
     """{TICKER: ratings} for one session: the nightly rating's own window and function."""
     from . import rs_history
     closes_by_ticker, suspects = {}, set()
-    for t, (ts_list, closes) in series.items():
-        b = rs_history._window_bounds(ts_list, int(session), closes)
+    for t, lives in series.items():
+        b = None
+        for ts_list, closes in lives:                          # the chart's bars, then the store's from before it began
+            b = rs_history._window_bounds(ts_list, int(session), closes)
+            if b is not None:
+                break
         if b is None:
             continue
         win = closes[b[0]:b[1]]
@@ -1211,6 +1220,12 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
              len(todo), todo[0], todo[-1], len(universe), len(rs_targets), workers)
     folder = _run_folder()
     parts = _chunks(universe, NAMES_AT_ONCE)
+    asked = [(n, ch) for n, part in enumerate(parts) if (ch := [t for t in part if not only or t in only])]
+    others = [(n, ch) for n, part in enumerate(parts) if only and (ch := [t for t in part if t not in only])]
+    # the ratings read the charts the rows are made of, from the same files; those ranked with them that no list has get their own
+    ranked = set(rs_targets)
+    rated = [*asked, *((f"{n}-others", ch) for n, ch in others),
+             *((f"{n}-ranked", ch) for n, ch in enumerate(_chunks(sorted(ranked - set(universe)), NAMES_AT_ONCE)))]
     pool, rating = _Paced(workers), threading.Lock()
 
     def before(s: int):
@@ -1250,18 +1265,16 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         found = asof_traded.put_closes(traded, around)
         if found < 0.9 * len(around):
             raise asof_archive.StoreUnavailable(f"the traded closes of {sessions[0]} to {sessions[-1]}: only {found} days of {len(around)}")
-        reads = [pool.submit(_w_rs_series, ch, sessions[-1], depth) for ch in _chunks(rs_targets, 400)]
-        asked = [(n, [t for t in ch if not only or t in only]) for n, ch in enumerate(parts)]
+        reads = [pool.submit(_w_rs_series, ch, sessions[-1], depth, folder, n) for n, ch in rated]
         rows = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: split_lists.get(t) for t in ch}, mcap_path,
                             {s: {t: h[t] for t in ch if t in h} for s, h in held.items()}, folder, n, traded,
-                            {t: filings[t] for t in ch if t in filings}, asof_dividends.of(ch, dividends)) for n, ch in asked if ch]
-        for n, ch in enumerate(parts) if only else ():         # the others stay as they are, and are ranked with them
-            if rest := [t for t in ch if t not in only]:
-                rows.append(pool.submit(_w_others, rest, {t: statics[t]["coming"] for t in rest if statics[t].get("coming")},
-                                        {s: {t: h[t] for t in rest if t in h} for s, h in held.items()}, folder, n))
+                            {t: filings[t] for t in ch if t in filings}, asof_dividends.of(ch, dividends)) for n, ch in asked]
+        for n, rest in others:                                 # they stay as they are, and are ranked with them
+            rows.append(pool.submit(_w_others, rest, {t: statics[t]["coming"] for t in rest if statics[t].get("coming")},
+                                    {s: {t: h[t] for t in rest if t in h} for s, h in held.items()}, folder, n))
         series = {}
         for f in reads:
-            series.update(f.result())
+            series.update((t, v) for t, v in f.result().items() if t in ranked)
         with rating:                                           # the block after this one asks for its first 20 again
             for s in rs_sessions:
                 path = os.path.join(folder, f"rs-{s}")

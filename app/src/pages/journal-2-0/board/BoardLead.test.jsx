@@ -9,13 +9,15 @@ vi.mock('../hooks/useFirstReport', () => ({ default: () => now.report }))
 vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: now.prefs, setPref: now.setPref }) }))
 vi.mock('../components/DisciplineLockStrip', () => ({ default: ({ accountId }) => <p>{`lock ${accountId}`}</p> }))
 vi.mock('../components/onboarding/FirstEdgeReport', () => ({ default: ({ onDismiss }) => <button onClick={onDismiss}>first report</button> }))
-vi.mock('../components/ImportCsvModal', () => ({ default: ({ onConfirmed }) => <button onClick={onConfirmed}>import it</button> }))
+vi.mock('../components/ImportCsvModal', () => ({ default: ({ onConfirmed, onClose }) => <button onClick={() => { onConfirmed(3, 1); onClose() }}>import it</button> }))
+vi.mock('../components/options/AddOptionStrategyModal', () => ({ default: () => null }))
 vi.mock('../lib/invalidateJournal', () => ({ invalidateJournal: () => { now.invalidated += 1 } }))
 import BoardLead, { NEW_BOARDS, REPORT_READY } from './BoardLead'
 import { THE_FIGURES } from './boardWords'
 
 const EMPTY = { zeroData: true, isLoading: false, failed: false, failures: [] }
-const draw = (more) => render(<MemoryRouter><BoardLead accountId="a1" today onLogTrade={() => {}} {...more} /></MemoryRouter>)
+const lead = (more) => <MemoryRouter><BoardLead accountId="a1" today onLogTrade={() => {}} {...more} /></MemoryRouter>
+const draw = (more) => render(lead(more))
 afterEach(() => { cleanup(); now.state = {}; now.report = { show: false, dismiss: () => {} }; now.prefs = {}; now.invalidated = 0 })
 
 describe('what comes before a board', () => {
@@ -49,18 +51,29 @@ describe('what comes before a board', () => {
       unmount()
     }
   })
-  it('opens the trade form and the import, and an import refreshes the whole Journal', async () => {
+  it('opens the ways to log a trade under its own button, and the import; an import refreshes the whole Journal', async () => {
     now.state = EMPTY; now.setPref = vi.fn()
-    const onLogTrade = vi.fn()
-    draw({ onLogTrade })
+    const pressed = []
+    draw({ onLogTrade: e => pressed.push(e.currentTarget) })
     fireEvent.click(screen.getByRole('button', { name: 'Log a trade' }))
-    expect(onLogTrade).toHaveBeenCalledTimes(1)
+    expect(pressed).toEqual([screen.getByRole('button', { name: 'Log a trade' })])
     fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }))
     fireEvent.click(await screen.findByText('import it'))
     expect(now.invalidated).toBe(1)
     expect(screen.queryByText('import it')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Close getting started' }))
     expect(now.setPref).toHaveBeenCalledWith('journal_onboarding_dismissed', '1')
+  })
+  it('says how many trades an import brought in, in the words of the bar\'s own import, also once the first steps are gone', async () => {
+    now.state = EMPTY
+    const page = draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Import CSV' }))
+    fireEvent.click(await screen.findByText('import it'))
+    expect(screen.getByRole('status').textContent).toBe('Imported 3 trades (1 skipped)')
+    now.state = { ...EMPTY, zeroData: false }
+    page.rerender(lead())
+    expect(screen.queryByRole('region', { name: 'Get started' })).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('Imported 3 trades (1 skipped)')
   })
   it('a read that failed is said, never "you have nothing"', () => {
     now.state = { ...EMPTY, zeroData: false, failed: true, failures: [{ what: 'your open positions', error: new Error('500') }] }

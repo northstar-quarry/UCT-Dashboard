@@ -120,6 +120,8 @@
 }
 @media (max-width: 640px) {
   .page { padding: 4px 14px 96px; gap: 10px; }
+  /* Inside the Journal's own frame, which has its margin already: two of them took the width of a word from every line. */
+  .page[data-framed] { padding-inline: 0; }
   .top { margin-bottom: -10px; }
   /* The icon says it; its name is still read out. */
   .actWord { display: none; }

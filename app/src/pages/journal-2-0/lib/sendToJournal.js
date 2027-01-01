@@ -9,6 +9,7 @@
 // module keeps the capture-building half: attrs, the bars warm, the label.
 
 import { buildWidgetEmbedAttrs } from './widgetEmbedCore'
+import { CAPTURE_FAILED } from './captureLines'
 import { noteHasUnsentWork, STILL_SYNCING_MESSAGE } from './offline/noteHasUnsentWork'
 import { openNotebookDb } from './offline/notebookDb'
 import { freshLastNote } from './captureTargets'
@@ -56,7 +57,8 @@ export function buildCapture(widgetId, capture, extra) {
 }
 
 /** Capture → the chosen target. Returns the toast line — the CALLER owns its
- *  toast surface. `label` names the capture in toasts (a symbol, a date…);
+ *  toast surface, and `captureWorked(line)` (captureLines.js) says whether it
+ *  worked. `label` names the capture in toasts (a symbol, a date…);
  *  `target` selects a captureTargets entry and defaults to the historical
  *  behavior (current note, inbox fallback), so every existing door is
  *  byte-identical without passing anything. `comment`/`tradeRef` (Wave 1,
@@ -118,6 +120,6 @@ export async function sendCaptureToJournal(
     }
     return result
   } catch {
-    return 'Capture failed — try again'
+    return CAPTURE_FAILED
   }
 }

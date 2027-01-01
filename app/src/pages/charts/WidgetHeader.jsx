@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useLayoutEffect, useContext } from 'react'
+import useKeepOnScreen from '../../hooks/useKeepOnScreen'
 import { useLongPressBinder } from '../../components/mobile/useLongPress'
 import MoreDoor from '../../components/mobile/MoreDoor'
 import { createPortal } from 'react-dom'
@@ -218,6 +219,7 @@ export default function WidgetHeader({
   // Portaled to the tab's own document (popped-out windows too), fixed at the pointer.
   const [tabMenu, setTabMenu] = useState(null)   // { id, x, y, target }
   const tabMenuRef = useRef(null)
+  useKeepOnScreen(tabMenuRef, !!tabMenu)   // by its measured size (it was clamped by an assumed 176 x 150)
   useEffect(() => {
     if (!tabMenu) return undefined
     const doc = tabMenu.target.ownerDocument
@@ -240,12 +242,10 @@ export default function WidgetHeader({
   const openTabMenu = (e, tab) => {
     e.preventDefault()
     e.stopPropagation()
-    const win = e.currentTarget.ownerDocument.defaultView || window
-    const W = 176, H = 150
     setTabMenu({
       id: tab.id,
-      x: Math.max(6, Math.min(e.clientX, win.innerWidth - W - 6)),
-      y: Math.max(6, Math.min(e.clientY + 2, win.innerHeight - H - 6)),
+      x: Math.max(6, e.clientX),
+      y: Math.max(6, e.clientY + 2),
       target: e.currentTarget.ownerDocument.body,
     })
   }

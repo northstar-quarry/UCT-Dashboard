@@ -451,6 +451,58 @@ def test_the_job_runs_only_in_the_quiet_span_once_an_evening(screener_db):
     assert ft.last_run()["stored"] is True
 
 
+def _bank(sales=100.0, profit=300.0):
+    """A bank's filings as the store has them: its fees as its sales, its whole profit."""
+    year = {"2025-09-30": 1.0, "2026-09-30": 1.0}
+    return _artifact(3, {"revenue_ttm": quarterly({e: sales * v for e, v in year.items()}), "net_income_ttm": quarterly({e: profit * v for e, v in year.items()}),
+                         "net_margin_ttm": quarterly({"2025-09-30": 900.0, "2026-09-30": 300.0}), "gross_margin_ttm": quarterly({"2025-09-30": 50.0, "2026-09-30": 60.0}),
+                         "revenue_growth_yoy_q": quarterly({"2026-06-30": 15.0, "2026-09-30": 20.0}), "eps_growth_yoy_q": quarterly(EPS)})
+
+
+def test_a_banks_fees_are_not_its_sales(screener_db, caplog):
+    """Camden Property's net margin had "risen by 4,567 points": its filings' revenue is the fees it earns from contracts."""
+    from api.services.screener import snapshot_db
+    eps = {"eps_streak_25": 3, "eps_growth_min_2q": 30.0, "eps_growth_min_3q": 26.0, "eps_growth_min_4q": 24.0}
+    whole = {**eps, "rev_accel_q": 1, "net_margin_chg_1y": -600.0, "gross_margin_chg_1y": 10.0}
+
+    def told(art, listed):
+        rows, receipt = ft.build(EVENING, symbols=["ZZQA"], read=_stub_read({"ZZQA": art}), yield_s=0.0, listed=listed)
+        return rows["ZZQA"], receipt["sales_a_part"]
+    for listed, part in (((1500.0, 300.0), True), ((300.0, 300.0), True), ((299.0, 300.0), False),        # three times them and more
+                         ((1500.0, 400.0), True), ((1500.0, 401.0), False), ((1500.0, 240.0), True), ((1500.0, 239.0), False),     # the same profit
+                         ((1500.0, -300.0), False), (None, False)):
+        assert told(_bank(), {"ZZQA": listed} if listed else {}) == ((eps, 1) if part else (whole, 0)), listed
+    assert told(_bank(profit=-300.0), {"ZZQA": (1500.0, -300.0)}) == (eps, 1)                            # a year's loss
+    assert told(_bank(sales=0.0), {"ZZQA": (1500.0, 300.0)}) == (whole, 0)                                # no sales are no part of them
+    no_profit = _bank()
+    del no_profit["metrics"]["net_income_ttm"]
+    assert told(no_profit, {"ZZQA": (1500.0, 300.0)}) == (whole, 0)
+
+    # the list's sales: its market cap over its P/S, and its net margin of that
+    assert ft.listed_sales() == {} and "could not be read" in caplog.text
+    snapshot_db.init_db()
+    snapshot_db.upsert_rows([{"ticker": "ZZQA", "market_cap": 3000.0, "ps": 2.0, "net_margin": 20.0}, {"ticker": "ZZQB", "market_cap": 3000.0, "net_margin": 20.0},
+                             {"ticker": "ZZQC", "market_cap": 3000.0, "ps": 2.0}])
+    assert ft.listed_sales() == {"ZZQA": (1500.0, 300.0)}
+    receipt = ft.run_evening(QUIET, symbols=["ZZQA"], read=_stub_read({"ZZQA": _bank()}), yield_s=0.0)
+    assert receipt["sales_a_part"] == 1 and ft.read_fields(["ZZQA"]) == {"ZZQA": eps} and "sales_a_part=1" in ft.log_text(receipt)
+
+
+def test_an_evening_worked_out_by_other_rules_is_worked_out_once_more(screener_db, monkeypatch):
+    run = lambda h=0: ft.run_evening(QUIET + timedelta(hours=h), symbols=list(GOOD), read=_stub_read(GOOD), yield_s=0.0)
+    ft.store(EVENING, {"ZZQA": {"rev_accel_q": 4}}, {"evening": EVENING}, stored=True)                     # from before there was a number
+    assert run()["rules"] == ft.RULES and ft.read_fields(["ZZQA"]) == {"ZZQA": {"rev_accel_q": 1}}
+    assert run(1) == {"skipped": "stored", "evening": EVENING}
+    monkeypatch.setattr(ft, "RULES", ft.RULES + 1)
+    assert run(2)["rules"] == ft.RULES and run(3) == {"skipped": "stored", "evening": EVENING}
+    # one that could not be stored does not count as worked out
+    ft.reset_for_tests()
+    monkeypatch.setattr(ft, "RULES", ft.RULES + 1)
+    broken = {s: OSError("store down") for s in GOOD}
+    assert ft.run_evening(QUIET, symbols=list(GOOD), read=_stub_read(broken), yield_s=0.0)["not_stored"]
+    assert ft.stored_evening() == EVENING and run(1)["rules"] == ft.RULES and run(2) == {"skipped": "stored", "evening": EVENING}
+
+
 def test_an_evening_whose_reads_mostly_failed_does_not_replace_the_stored_one(screener_db):
     ft.store("2026-11-19", {"ZZQA": {"rev_accel_q": 2}}, {}, stored=True)
     broken = {**GOOD, "ZZQC": OSError("store down"), "ZZQD": OSError("store down")}

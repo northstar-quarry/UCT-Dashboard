@@ -65,12 +65,12 @@ describe('the fields of a trade', () => {
     expect(within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent.replace('✓', ''))).toEqual(['None', 'Old one', 'VCP', 'Breakout'])
   })
 
-  it('a list of mistakes or emotions the member never made takes no room; one the trade already has is shown', () => {
+  it('a list of mistakes or feelings the member never made takes no room; one the trade already has is shown', () => {
     const { container, rerender } = render(<TagFields settings={{}} mistakes={[]} emotions={[]} onMistakes={() => {}} onEmotions={() => {}} />)
     expect(container).toBeEmptyDOMElement()
     rerender(<TagFields settings={{ emotionTags: ['Calm'] }} mistakes={['No plan']} emotions={[]} onMistakes={() => {}} onEmotions={() => {}} />)
     expect(screen.getByText('Mistakes')).toBeInTheDocument()
-    expect(screen.getByText('Emotions')).toBeInTheDocument()
+    expect(screen.getByText('Feelings')).toBeInTheDocument()
   })
 
   it('what the trade comes to is said once the prices are in, and says when fees are taken off', () => {

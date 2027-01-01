@@ -32,6 +32,7 @@
 // member, so it is never written automatically.
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import useKeepOnScreen from '../../hooks/useKeepOnScreen'
 import { useLongPressBinder } from '../../components/mobile/useLongPress'
 import MoreDoor from '../../components/mobile/MoreDoor'
 import usePreferences from '../../hooks/usePreferences'
@@ -207,6 +208,8 @@ export default function LayoutDock({
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [overflowOpen, setOverflowOpen] = useState(false)
   const [menu, setMenu] = useState(null)          // { slot, x }
+  const menuBoxRef = useRef(null)
+  useKeepOnScreen(menuBoxRef, !!menu)   // a pinned layout far right, or a short window: the menu stays whole
   // Touch: a 500 ms hold on a pinned layout opens the same menu as a right-click (iOS never fires contextmenu).
   const pinPressFor = useLongPressBinder()
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
@@ -590,6 +593,7 @@ export default function LayoutDock({
       {/* ── right-click: rail actions ONLY. No delete lives here. ───────── */}
       {menu && (
         <div
+          ref={menuBoxRef}
           className={styles.menu}
           role="menu"
           aria-label={`${menuEntry.name} actions`}

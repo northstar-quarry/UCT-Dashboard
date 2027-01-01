@@ -70,8 +70,8 @@ function TrackRecord({ name, data }) {
             <Figure label="Win rate" value={share(s.winRate)} />
             <Figure label="Average win" value={s.avgWin == null ? '—' : moneySigned(s.avgWin)} sign={s.avgWin} money />
             <Figure label="Average loss" value={s.avgLoss == null ? '—' : moneySigned(-Math.abs(s.avgLoss))} sign={s.avgLoss == null ? null : -1} money />
-            <Figure label="Payoff" value={ratio(s.payoff)} />
-            <Figure label="Days with a gain" value={share(s.profitableDayPct)} />
+            <Figure label="Payoff ratio" value={ratio(s.payoff)} />
+            <Figure label="Profitable days" value={share(s.profitableDayPct)} />
             <Figure label="Max drawdown" value={share(s.maxDrawdownPct)} sign={s.maxDrawdownPct} />
             <Figure label="Return in a year" value={share(s.annualizedReturn, { signed: true })} sign={s.annualizedReturn} />
             <Figure label="Sharpe" value={ratio(s.sharpe)} />
