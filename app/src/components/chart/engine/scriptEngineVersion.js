@@ -1077,8 +1077,13 @@
  *  `sma(close, n) - close[n]`, `close[2 * n]`, and `linreg`'s own weights (Squeeze Momentum). `roc`, `mom`, `change`, and a script whose every length is worked
  *  out (the Hull Suite) had no setting to move; a line that IS a setting (`plot(level)`) stayed where it was.
  *  ⛔ A setting that decides how a formula is BUILT (how many terms it has) is not offered, and the pane says so.
- *  Rail: paramDerived.test.js; faults: settings-move-every-length.json. */
-export const SCRIPT_ENGINE_VERSION = 163
+ *  Rail: paramDerived.test.js; faults: settings-move-every-length.json.
+ *
+ *  164 (2027-01-01) — A BAR THAT OPENS EXACTLY HALF-WAY BETWEEN ITS HIGH AND LOW GOES TO ITS LOW FIRST in a strategy's run, as TradingView's
+ *  does (`s3-halfway-bars`, NASDAQ:AMD 1D: 4,384 trades of 4,384). It refused the run, or its drawdown. No indicator moves.
+ *  Rail: runtime/__tests__/engine164HalfwayBars.test.js.
+ */
+export const SCRIPT_ENGINE_VERSION = 164
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

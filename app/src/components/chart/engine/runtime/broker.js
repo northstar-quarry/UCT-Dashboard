@@ -2292,13 +2292,6 @@ export function makeBroker(cfg, data) {
   /** ⭐ [B-FILL] fill everything bar `bar` fills, BEFORE the script runs on it.
    *  ⭐⭐ W9-T6 — a GENERATOR, so a run under calc_on_order_fills can stop at a fill tick, run the script
    *  there (`vm.js`), and resume the walk from that tick. Without it the walk never yields. */
-  /** [B-PATH] a bar that opened exactly half-way: which extreme came first is not stated, and does not matter when ONE order is in reach
-   *  and its fill brings no other into play (an exit waiting for that entry, a trailing stop, a margin call, an extra execution) */
-  const oneOrderEitherWay = (l, h) => {
-    const near = liveOrders().filter((lo) => lo.level >= l && lo.level <= h)
-    return near.length === 1 && !coof && maxDd === null && !exits.some((x) => x.trail) && !marginCallServes()
-      && (near[0].kind === 'exit' || (near[0].kind === 'entry' && exits.length === 0))
-  }
   function* barTicks(bar) {
     nowBar = bar
     if (extremes !== null) extremes.beginBar()
@@ -2341,7 +2334,7 @@ export function makeBroker(cfg, data) {
     if (open.length) track((x) => x.reach(open, o, pointvalue))
     ratchetTrails(raw.o)
     riskAt(o, bar)
-    const afterOpen = raw.h - raw.o < raw.o - raw.l ? h : raw.o - raw.l < raw.h - raw.o ? l : NaN
+    const afterOpen = raw.h - raw.o < raw.o - raw.l ? h : h > l ? l : NaN
     if (coof && !opened.filled && calledAtOpen) rule('B-FILLS-CALL')
     if (coof && (opened.filled || calledAtOpen)) { nextPx = opened.filled ? o : open.length || poc ? afterOpen : o; tickPx = o; yield o; closesNowWait(); if (!opened.filled || waiting()) afterExtra(o) }
     // ⭐⭐ ENGINE 158 [B-FILLS-REENTER] THE OPEN IS TWO TICKS: what the script calls on the fill made there fills at that same open, whether that fill opened a position or
@@ -2374,26 +2367,10 @@ export function makeBroker(cfg, data) {
     if (liveOrders().some((lo) => lo.level >= l && lo.level <= h)) rule('B-PATH')
     const dh = raw.h - raw.o; const dl = raw.o - raw.l
     const own = new Map([[h, raw.h], [l, raw.l], [c, raw.c]])
-    let path
-    if (dh < dl) path = [h, l, c]
-    else if (dl < dh) path = [l, h, c]
-    else if (oneOrderEitherWay(l, h)) path = [h, l, c]
-    else {
-      if (liveOrders().some((lo) => lo.level >= l && lo.level <= h) || (coof && waiting())) {
-        throw new BrokerRefusal('the bar opened exactly half-way between its high and low, so the order in which '
-          + 'TradingView assumes it reached them is not stated', 'Q-S1c')
-      }
-      // [B-MARGIN-CALL] with no order to fill on the path, the order of the two extremes cannot move a short's margin
-      // call: it can fall due only at the high (Available Funds falls as the price rises), so either order gives it
-      // (nor which extreme sets a fall or a rise, unless a trade closed at this open: then either order gives its own)
-      if (open.length && opened.filled) unmeasured = unmeasured || 'a fill at the open of a bar exactly half-way between its high and low'
-      for (const v of [h, l, c]) {
-        if (open.length) track((x) => x.reach(open, v, pointvalue))
-        if (marginCallServes()) marginTick(v, bar, false)
-        riskAt(v, bar)
-      }
-      return
-    }
+    // ⭐⭐ ENGINE 164 [B-PATH] THE HIGH FIRST ONLY WHERE THE OPEN IS STRICTLY NEARER TO IT: a bar that opens exactly half-way goes to its low
+    // (`s3-halfway-bars`, NASDAQ:AMD 1D, 4,384 trades with a target and a stop inside one bar: 4,384 as said here, 226 of them half-way), by the
+    // bar's own prices, not the grid's. ⚰️ It was unread, and one such bar in a chart's history refused the whole strategy.
+    const path = dh < dl ? [h, l, c] : [l, h, c]
     // [B-FILLS] a fill on the CLOSING tick under calc_on_order_fills: whether that is one execution or two is
     // not stated, so it stops the run by name.
     const closingTick = () => {

@@ -4031,6 +4031,10 @@ _PINE_LIVE_RX = re.compile(r"\b(barstate\s*\.\s*(islast|isrealtime|islastconfirm
                            r"last_bar_time|timenow)\b")
 
 
+#: the bar-by-bar lane's refusals that rest on the symbol's exchange (its tick size, prefix and listing facts)
+EXCHANGE_REFUSALS = frozenset({"runtime:interpret:bind-time-text", "runtime:strategy-unsettled"})
+
+
 def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: Any, live: bool,
                     bars: Optional[List[Mapping[str, Any]]], families: Sequence[str] = ()) -> Verdict:
     """Run a build through the browser's own engine bundle (``door_verify_engine``) on the chart's own bars and check it.
@@ -4079,6 +4083,11 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                 return _refused(v, hit[0], hit[1], started)
         if (answer or {}).get("skip") == "pine-refused" and guard.startswith(REPAIRABLE_REFUSALS):
             return _refused(v, guard, answer.get("why"), started)
+        if lane == "pine" and not own_exchange and (answer or {}).get("skip") in EXCHANGE_REFUSALS:
+            # ⭐⭐ (2027-01-01) OUR FACT WAS MISSING, NOT THE SCRIPT'S FAULT: a symbol whose listing this server does not hold yet
+            # has no tick size here, and every strategy on it was called a script "the chart cannot draw" (the chart reads the
+            # exchange itself and draws it)
+            return _skip(v, "no-exchange", sym)
         if lane == "pine" and runtime_refusal((answer or {}).get("skip")):
             # ⭐⭐ (2026-12-11) the member's chart draws this script bar by bar and REFUSES it on these bars: a finding
             return _refused(v, str(answer.get("skip")), answer.get("why"), started)

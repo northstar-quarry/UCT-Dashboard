@@ -63,6 +63,7 @@ def test_an_ask_that_names_nothing_reads_the_core_only(monkeypatch):
     # (2027-01-01, arm F1)
     ("lose VWAP", "EDIT_LEAVES_RULE"),
     ("net advancers with their average", "SIGNED_COLUMNS_RULE"),
+    ("average range of the London hours", "MARKET_HOURS_RULE"),
     ("volume against its average for the same time", "TIME_SLOT_RULE"),
     ("write it in Pine and JavaScript", "SEVERAL_LANGUAGES_RULE"),
     ("the 3.100 one", "NICKNAME_RULE"),
