@@ -272,3 +272,5 @@ def test_a_call_the_vendor_refused_puts_no_second_source_over_the_stored_ones(st
     now, newest = _rows(tf), max(whole)
     assert now.keys() == whole.keys() and now[key][0] < 20 and now[newest][0] < 20, "NON-VACUITY: its answer was written"
     assert all(now[k] == whole[k] for k in whole if k not in (key, newest))
+    monkeypatch.setattr(F, "_fetch_daily_yf", lambda *a, **k: [])
+    assert fetch("AKAM", 600) == [], "neither source answers"
