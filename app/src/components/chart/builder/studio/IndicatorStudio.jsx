@@ -38,7 +38,7 @@ import { converseTurn } from '../authoring/converseClient'
 import { isDefinitionOffered, subscribeServerDefinitions, serverDefinitionsVersion } from '../../engine/serverCompute'
 import { conversationEditability, CARRIED_NOTE } from '../authoring/memberWords'
 import { ackCheckboxText } from '../authoring/repaintWarning'
-import { emptyOnThisChart, emptyOnChartWords, watchEmptyOnChart } from '../authoring/emptyOnChart'
+import { EMPTY_READ_DELAYS_MS, emptyOnThisChart, emptyOnChartWords, watchEmptyOnChart } from '../authoring/emptyOnChart'
 import { settingsTurn, readingTurn } from '../authoring/authoringSession'
 import { useMarkCompute } from '../inspect/markCompute'
 import MessageLength from '../authoring/MessageLength'
@@ -70,7 +70,7 @@ import { useScriptLaneOpen, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
 import { plainText, plainLines, plainSetting, flipWords, numberSwap, looksLikeScript } from './plainWords'
 import { choiceHint, dockText, saidParts } from './dockText'
 import { subscribeTableReads, tableReadOf } from '../../engine/tableReads.js'
-import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
+import { countFires, newestMark, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
 import { partsShown, messageAbout } from './programParts'
 import { readingsOf } from '../authoring/readings'
@@ -333,7 +333,7 @@ function StudioBody({
   dockHost = null, onDocked = null, sessionKey = null, editRow = null, onEditFormula = null,
   seed = null, sendSeed = false, previewChartRef = null, readHistory = undefined, engineChart = null,
   onOpenDraftInEditor = null, startedOver = null, onStartOver = null,
-  openOnCode = false, onOpenOnCodeTaken = null,
+  openOnCode = false, onOpenOnCodeTaken = null, onShowBar = null,
 }) {
   const chartRef = useRef(engineChart)
   useEffect(() => { chartRef.current = engineChart }, [engineChart])
@@ -624,6 +624,19 @@ function StudioBody({
   const sigKeys = useMemo(() => signalKeys(state.working, rb.outputs), [state.working, rb])
   const fire = useMemo(() => (compute && state.working && bars && sigKeys.length
     ? countFires(compute, state.working, bars, { keys: sigKeys, tf, symbol: sym }) : null), [compute, state.working, bars, sigKeys, tf, sym])
+  // ⭐ (2027-01-01) a program's newest mark: its marks are read once the chart has run it, so it is asked for a few times
+  // ⛔ per new bar, never per tick: a live chart hands over a new array every second
+  const [programMark, setProgramMark] = useState(null)
+  const newestBar = bars && bars.length ? `${bars.length}:${bars[bars.length - 1].t ?? bars[bars.length - 1].time}` : null
+  useEffect(() => {
+    if (!standIn || !newestBar || !onShowBar) return undefined
+    const timers = EMPTY_READ_DELAYS_MS.map((ms) => setTimeout(() => {
+      const c = chartRef.current
+      const f = c ? newestMark(engineRegistry.computeFor, standIn, c.bars, c.ctx) : null
+      if (f) { setProgramMark({ of: standIn, fire: f }); timers.forEach(clearTimeout) }
+    }, ms))
+    return () => timers.forEach(clearTimeout)
+  }, [standIn, newestBar, onShowBar])
   // ⭐ (2026-12-09) "Why did it fire?" (a formula, a program) / "Inspect a bar" (a Pine script): the editor's readers, here (`DockInsight.jsx`)
   const insight = insightLane({ working: state.working, workingScript: conv.workingScript })
   // counts of readings already seen on this chart, by their words (a flip's previous reading keeps its count)
@@ -1240,6 +1253,13 @@ function StudioBody({
           {live && typeof js.source === 'string'
             ? <ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} line={liveLine} />
             : <p className={styles.replyNote}>{js.runs ? (live ? liveLine : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : d.notes[0]}</p>}
+          {live && onShowBar && programMark && programMark.of === js.definition && (
+            <div className={styles.cardStats}>
+              <span>{lastWords(programMark.fire).replace('Last on', 'Newest mark:')}</span>
+              <button type="button" className={styles.linkBtn} data-testid="create-indicator-show-last" title="Move the chart to the newest one"
+                onClick={() => onShowBar(programMark.fire.lastBar)}>Show it</button>
+            </div>
+          )}
           {live && (
             <div className={styles.cardActions}>
               {scriptEdit ? (
@@ -1325,6 +1345,11 @@ function StudioBody({
       <div className={styles.cardStats}>
         {fire && <span data-testid="create-indicator-fire-count" data-count={fire.count}><b>{firedWords(fire)}</b></span>}
         {fire && lastWords(fire) && <span>{lastWords(fire)}</span>}
+        {/* ⭐ (2027-01-01) ten builds of 117 worked and looked empty: their newest signal was further back than the screen shows */}
+        {fire && fire.lastBar != null && onShowBar && (
+          <button type="button" className={styles.linkBtn} data-testid="create-indicator-show-last" title="Move the chart to the newest one"
+            onClick={() => onShowBar(fire.lastBar)}>Show it</button>
+        )}
         <span data-testid="create-indicator-place">{placeWords(!!(state.working.placement && state.working.placement.target === 'price'))}</span>
       </div>
       {emptyLines.length > 0 && (

@@ -19240,11 +19240,12 @@ function StockChartBody({
 
   // ── Go to date (Alt+G): a tiny date box that scrolls the chart to a session ──
   const [dateJumpOpen, setDateJumpOpen] = useState(false)
-  const jumpToDate = useCallback((dateStr) => {
+  /** `at`: a session's 'YYYY-MM-DD', or an intraday bar's own time in seconds (the Create Indicator window's "Show it"). */
+  const jumpToDate = useCallback((at) => {
     const chart = chartRef.current
     const arr = canvasBarsRef.current || []
-    if (!chart || !arr.length || !dateStr) return
-    const target = new Date(dateStr + 'T12:00:00').getTime() / 1000
+    if (!chart || !arr.length || !at) return
+    const target = typeof at === 'number' ? at : new Date(at + 'T12:00:00').getTime() / 1000
     let bestIdx = 0, bestDiff = Infinity
     for (let i = 0; i < arr.length; i++) {
       const t = arr[i].t
@@ -26118,6 +26119,7 @@ function StockChartBody({
             /* ⭐ THE WINDOW THE USER SEES (Phase D Task 13) — the concierge's
                compute stage runs on these. Same array the chart is drawing. */
             bars={bars}
+            onShowBar={jumpToDate}
             engineChart={engineChart}
             activeTool={activeTool}
             setActiveTool={setActiveTool}
@@ -26290,6 +26292,7 @@ function StockChartBody({
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
               bars={bars}
+              onShowBar={jumpToDate}
               engineChart={engineChart}
               activeTool={activeTool}
               setActiveTool={setActiveTool}
@@ -26393,6 +26396,7 @@ function StockChartBody({
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
               bars={bars}
+              onShowBar={jumpToDate}
               engineChart={engineChart}
               activeTool={indexActiveTool}
               setActiveTool={setIndexActiveTool}

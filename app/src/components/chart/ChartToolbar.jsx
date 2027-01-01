@@ -1257,6 +1257,7 @@ function ChartToolbar({
   // skips the compute check on an empty list rather than refusing, so a mount
   // site with no bars still gets a parseable proposal.
   bars = null,
+  onShowBar = null, // (bar time) => void: centres the chart on that bar ("Show it" beside a signal's last date)
   // ⭐ 2026-11-19 -- the chart as the ENGINE sees it: `{bars, ctx}`, the bars the binder computes on and
   // the compute context it is handed. For a check made beside the chart (`builder/runsHere.js`): a
   // script Create Indicator's assistant wrote is run on it before the dock says it runs. Default
@@ -2337,6 +2338,7 @@ function ChartToolbar({
               seed={createSeed}
               sendSeed={!!createSeed && createSendSeed}
               openOnCode={createOnCode}
+              onShowBar={onShowBar}
               onOpenOnCodeTaken={() => setCreateOnCode(false)}
               /* ⭐ a script answer is RUN on this chart before the dock says it runs (`builder/runsHere.js`) */
               engineChart={engineChart}

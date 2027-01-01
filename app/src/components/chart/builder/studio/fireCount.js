@@ -79,12 +79,32 @@ export function countFires(compute, definition, bars, { keys = null, tf = null, 
     let last = null
     // values are aligned to the bars from the end (a column may be shorter than the bars it was computed on)
     const offset = rows.length - vals.length
-    for (let i = Math.max(start, offset); i < rows.length; i += 1) {
-      if (yes(vals[i - offset])) { n += 1; last = i }
+    for (let i = Math.max(0, offset); i < rows.length; i += 1) {
+      if (yes(vals[i - offset])) { if (i >= start) n += 1; last = i }
     }
-    return { count: n, key, days, last: last === null ? null : barTimeMs(rows[last]), values: vals }
+    // `last` is the newest one on the whole chart, in the last year or before it; `lastBar` the chart's own time of that bar
+    return { count: n, key, days, last: last === null ? null : barTimeMs(rows[last]), values: vals,
+      lastBar: last === null ? null : (rows[last].t ?? rows[last].time), lastOld: last !== null && last < start }
   }
   return null
+}
+
+/**
+ * ⭐ (2027-01-01) The newest mark of ANY of a program's signals on this chart. null when it has none, or the chart has not run
+ * it yet.
+ * @param {Function} computeFor  the engine's own (`nativeRegistry.computeFor`): the columns the chart draws, `{key: column}`
+ */
+export function newestMark(computeFor, definition, bars, ctx = null) {
+  const keys = signalKeys(definition)
+  if (typeof computeFor !== 'function' || !keys.length || !Array.isArray(bars) || !bars.length) return null
+  let cols
+  try { cols = computeFor(definition, bars, {}, ctx || {}) } catch { return null }
+  let best = null
+  for (const key of keys) {
+    const f = countFires(() => ({ outputs: [{ key, values: (cols && cols[key]) || [] }] }), definition, bars, { keys: [key] })
+    if (f && f.lastBar != null && (!best || f.last > best.last)) best = f
+  }
+  return best
 }
 
 /** "Happened 16 times in the last year" / "Happened once ..." / "Did not happen ... on this chart". */
@@ -96,10 +116,10 @@ export function firedWords(fire) {
   return `Happened ${fire.count === 1 ? 'once' : `${fire.count.toLocaleString('en-US')} times`} ${span}`
 }
 
-/** "Last on Oct 19". '' when unknown. */
+/** "Last on Oct 19", with its year when it is more than a year back. '' when unknown. */
 export function lastWords(fire) {
   if (!fire || !Number.isFinite(fire.last)) return ''
   try {
-    return `Last on ${new Date(fire.last).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`
+    return `Last on ${new Date(fire.last).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(fire.lastOld ? { year: 'numeric' } : {}), timeZone: 'UTC' })}`
   } catch { return '' }
 }

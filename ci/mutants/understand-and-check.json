@@ -316,6 +316,15 @@
    "to": "docOut = withoutRunHalf(definition, t)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalf.test.jsx",
    "expectRed": "A6 CONTROL"
+  },
+  {
+   "id": "UC-37",
+   "mutant": "the newest mark is the first signal's, not the newest of all",
+   "file": "app/src/components/chart/builder/studio/fireCount.js",
+   "from": "if (f && f.lastBar != null && (!best || f.last > best.last)) best = f",
+   "to": "if (f && f.lastBar != null && !best) best = f",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/newestMark.test.jsx",
+   "expectRed": "is the newest of ALL its signals"
   }
  ]
 }
