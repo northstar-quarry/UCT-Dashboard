@@ -34,7 +34,7 @@ it.each([['Friday evening', '2026-12-18T23:00:00Z', '2026-12-18'], ['Saturday', 
   expect([w.session, w.today]).toEqual(['2026-12-18', calendarDay])
 })
 
-it('until 9:30 an option has made nothing today: its price still tells the move of the session before', () => {
+it('until 9:30 an option has made nothing today', () => {
   reads['/api/j2/options'] = { strategies: [{ id: 'o', accountId: 'm', underlying: 'AAA', strategyType: 'long_call', status: 'open', source: 'moved', netEntry: 600, entryDate: '2026-12-01T16:00:00+00:00',
     legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 100, expiration: '2027-01-15', qty: 1, entryPrice: 6 }] }] }
   reads['/api/j2/broker/option-marks'] = { marks: { o: { currentValue: 900, prevCloseValue: 600 } } }

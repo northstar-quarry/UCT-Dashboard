@@ -21,8 +21,8 @@ const fetcher = (url) =>
 
 /**
  * The marks as today has them, also for the Portfolio widget, which reads them itself.
- * ⛔ (2027-01-01) No option trades before 9:30. Until then the feed still has the last session's close beside the close before it, and that
- * session's move was counted once more: "+$350 overnight" from 4:00 on where the shares had made $50.
+ * ⛔ (2027-01-01) No option trades before 9:30. Until then the feed has the last quote of the evening beside that day's close, and the gap between
+ * the two counted as a move of today: −$42 for one SPY call (quoted 44.86, last traded at 45.28).
  */
 export function useMarksOfToday(marks) {
   const early = sessionAt(serverNow()) === 'pre'
