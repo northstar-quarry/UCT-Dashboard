@@ -48,6 +48,7 @@
 // for placement is exactly the drift Task 6 exists to prevent.
 
 import { labelSpacingOn } from './objectLabelSpread.js'
+import { createTextLedgers } from './markerTextRows.js'
 import { withNumbers } from './numberSettings.js'
 import {
   planBindings,
@@ -1657,6 +1658,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
 
   /** instanceId → the live object layer for that indicator, if it draws any. */
   const objectLayers = new Map()
+  /** Where the words of one indicator's marks stand, so its outputs keep off each other's (`markerTextRows.js`). */
+  const textLedgers = createTextLedgers()
   /** ⭐ (e85) instanceId → the pane (`{def, pane}`) whose SERVED run-half picture its layer holds: a pending run of
    *  that same pane keeps the layer as it stands (`syncObjects`). Any other drawing of the layer forgets it. */
   const runHalfServed = new Map()
@@ -3998,7 +4001,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
             // (2026-12-21) a sibling host can be blank on a marked bar: its natives there are drawn by the glyph primitive
             const inTurn = isPineMark(markerSpec)
             markerLayer = createMarkerLayer(ctx.createSeriesMarkers, markerHost, (prim) => (inTurn ? series : markerHost).attachPrimitive(prim),
-              { inTurn, strandable: markerHost === siblingHost && siblingHost !== null,
+              { inTurn, seat: textLedgers.seat(`${b.instanceId}|${attempt(() => markerHost.getPane().paneIndex()).value ?? ''}`), strandable: markerHost === siblingHost && siblingHost !== null,
                 // (2026-12-22, flag-top) a top row's flag under the legend's ink drops below it (`legendInk.js`)
                 legendInk: ctx.legendInk && typeof ctx.legendInk.linesIn === 'function' ? ctx.legendInk : null })
             // the host it rides, and whether it outlives the plot's own series

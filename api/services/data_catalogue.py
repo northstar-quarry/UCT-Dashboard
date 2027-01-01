@@ -83,6 +83,7 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("dark-pool blocks", r"\bdark[\s-]*pool\s+(?:prints?|blocks?|trades?)\b", "EV-FDB-D0"),
     ("options-flow prints", r"\bflow\s+prints?\b|\b(?:options?|call|put)\s+sweeps?\b|\bunusual\s+options\s+activity\b", "EV-FPR-D0"),
     ("the options chain", r"\boptions?\s+chains?\b", "EV-FCH-D0"),
+    ("a stock's first trading day", r"\bipo(?:'?s|ed)?\b|\bwent\s+public\b|\b(?:listing|ipo|first\s+trading)\s+(?:date|day)\b", "EV-FID-D0"),
     ("the next earnings date", r"earnings[\s-]+(?:calendar|dates?|schedule)|(?:next|upcoming|scheduled|forward)[\s-]+"
      r"earnings[\s-]+(?:dates?|reports?|calendar)", "EV-FND-D0"),
     ("the consensus estimate for the next quarter", r"estimates?\b[^.]{0,40}\b(?:next|upcoming|coming|current)\W+"

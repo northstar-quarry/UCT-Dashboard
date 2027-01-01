@@ -251,6 +251,8 @@ _SERVED_EXTRA: Tuple[Tuple[str, str, str, Tuple[str, ...]], ...] = (
     ("earnings_calls", "what was said on a company's last 8 earnings calls: how often a word or phrase was said, and the sentence "
                        "(a program's `bar.calls(words)`)",
      r"\btranscripts?\b|\bearnings[\s-]+calls?\b|\bconference\s+calls?\b", ("EV-FCL-D0",)),
+    ("listing_day", "the day a stock first traded (its IPO), as the days since it on each bar",
+     r"\bipo(?:'?s|ed)?\b|\bwent\s+public\b|\b(?:listing|first\s+trading)\s+(?:date|day)\b", ("EV-FID-D0",)),
     ("headlines", "news headlines about the company, each with its source, day and time (a program's `bar.headlines(words)`)",
      r"\b(?:news\s+)?headlines?\b|\bcompany\s+news\b", ("EV-FHL-D0",)),
     ("dark_pool_blocks", "dark-pool blocks print by print, about 120 sessions (a program's `bar.blocks()`)",

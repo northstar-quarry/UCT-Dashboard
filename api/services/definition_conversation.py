@@ -176,10 +176,12 @@ def formula_data_reads() -> Dict[str, Dict[str, Any]]:
 
 
 def days_since_fields() -> frozenset:
-    """⭐⭐ (2026-12-04, F024) the catalogue's financial fields that count days since an event (``derive: daysSince``)."""
+    """⭐⭐ (2026-12-04, F024) the catalogue's financial fields that count days since a REPORT (``derive: daysSince``): each falls
+    back at the next one. (The days since a stock listed never do: there is one listing.)"""
     from api.services import pine_data_catalog as cat
     fields = ((cat.families().get("financial") or {}).get("fields") or {})
-    return frozenset(f for f, spec in fields.items() if isinstance(spec, Mapping) and spec.get("derive") == "daysSince")
+    return frozenset(f for f, spec in fields.items() if isinstance(spec, Mapping) and spec.get("derive") == "daysSince"
+                     and spec.get("store") != "listing")
 
 
 def other_symbol_read_refusal(value: Any) -> Optional[str]:
@@ -9860,6 +9862,8 @@ def daily_only_names(tickers: Any, chart: Any) -> List[str]:
             entry = data.get(value) if isinstance(value, str) else None
             if entry is None or set(entry.get("charts") or ()) - {"D", "W", "M"}:
                 continue                                   # served on an intraday chart too: no such note
+            if entry.get("field") == "UCT_DAYS_SINCE_IPO":
+                continue                                   # a date, not a figure of the day: its rule says which charts show it
             name = str(entry.get("words") or value).split(" (")[0].strip() or value
             if name not in out:
                 out.append(name)

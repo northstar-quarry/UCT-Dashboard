@@ -51,6 +51,9 @@ function fieldOf(id) {
     // `current_point`: ONE point, in force for the session it was computed in and no other (so it is read on the
     // chart's newest bar, and an older one on no bar at all: every bar after it is unknown)
     points = [{ publicAt: 1_790_000_000, knownFrom: DAYS[23], v: base, periodEnd: DAYS[23], method: 'current', staleFrom: '2026-12-07' }]
+  } else if (spec.store === 'listing') {
+    // `listing_points`: one point, in force from the first session the symbol traded, its value that day's number
+    points = [{ publicAt: 1_790_000_000, knownFrom: DAYS[3], v: dayNum(DAYS[3]), periodEnd: DAYS[3], method: 'direct', staleFrom: null }]
   } else if (spec.store === 'earnings_reports') {
     // `report_points`: one point per report, known from the session after its report date, never stale; a derived
     // series carries its report date's day number. Ten reports, so the deepest lag (seven back) still reads past the

@@ -48,6 +48,7 @@ const FIN_WORDS = {
   UCT_CONGRESS_NOW: 'trades by members of Congress disclosed in the last 90 days', UCT_SEGMENTS_NOW: "largest segment's share of revenue",
   UCT_CALLS_NOW: 'words spoken on the newest earnings call',
   // and `bar.headlines()`, `bar.blocks()`, `bar.prints()`, `bar.holders()`, `bar.chain()`
+  UCT_DAYS_SINCE_IPO: 'calendar days since the symbol first traded (its IPO)',
   UCT_HEADLINES_NOW: 'company headlines in the last 30 days', UCT_BLOCKS_NOW: 'price of the largest dark-pool block held',
   UCT_PRINTS_NOW: 'premium of the largest options-flow print in 60 days', UCT_HOLDERS_NOW: 'percent held by the ten largest institutional holders',
   UCT_CHAIN_NOW: 'expected move into the front options expiration (percent)',
