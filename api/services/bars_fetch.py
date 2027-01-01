@@ -1036,7 +1036,7 @@ def tail_verified_through(ticker: str, tf: str):
 
 class _NullCheck:
     """`provider_check` stand-in for a store double without one (tests)."""
-    def __init__(self, *_a):
+    def __init__(self, *_a, **_k):
         pass
 
     def __enter__(self):
@@ -1049,8 +1049,9 @@ class _NullCheck:
 def _provider_write(checked_at: float):
     """`bars_sqlite.provider_check(checked_at)`: the writes inside persist a provider
     answer taken at `checked_at` and cannot overwrite rows a NEWER check sealed. Every
-    provider fetch → persist site opens one with the instant taken BEFORE its fetch."""
-    return getattr(_sqlite, "provider_check", _NullCheck)(checked_at)
+    provider fetch → persist site opens one with the instant taken BEFORE its fetch.
+    They are a READ's (`read`): a fresh candle the store holds fuller stays (`bars_sqlite._without_thinner`)."""
+    return getattr(_sqlite, "provider_check", _NullCheck)(checked_at, read=True)
 
 
 def _record_full_cover(ticker_up: str, tf: str, rows, checked_at: float) -> None:

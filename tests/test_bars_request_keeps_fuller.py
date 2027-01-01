@@ -1,0 +1,173 @@
+"""A request's answer never takes a minute away from a fresh candle (`bars_sqlite._without_thinner`, BARS_KEEP_FULLER).
+
+A chart opened right after a new connection or a restart, before the repair got to its ticker, asks the vendor itself. The vendor
+may not have the last minute yet, and its answer lands a moment later, over a candle that is whole by then. Nobody asks for a
+covered ticker again, so the candle stayed short until the night.
+
+  F1  the whole way, through a request's real tail heal: while its answer was on the way the repair finished the ticker, or the
+      checkpoint of the process before handed it over
+  F2  the rule alone: a fresh candle with less volume stays out, to the share and to the second; as much, more, an empty bucket and
+      an older candle are written; nothing moves for the charts when nothing is written
+  F3  only a request's answer: not a repair's, not a named check's, not a derivation inside a request, not a plain write
+  F4  only where the live tier runs, and not when it is switched off
+  F5  every intraday timeframe, never a day
+
+The world of tests/test_bars_live_half_candle.py: the real forwarder and the real tier on a real bars.db in a temp folder, a clock
+the test moves, a made-up vendor. Made-up names and prices.
+"""
+from __future__ import annotations
+
+from contextlib import nullcontext
+from types import SimpleNamespace
+
+import pytest
+
+from api.services import bars_fetch as bf
+from api.services import bars_live_store as bls
+from api.services import bars_sqlite as sq
+from tests.test_bars_live_half_candle import B0, FFB, _an_hour_of_feed, _stored, _whole, w  # noqa: F401 - the fixture
+
+T = B0 + 600                                                # 12:30 ET: on the grid of every intraday timeframe
+HELD = (10.0, 11.2, 9.4, 10.8, 1000)
+LESS = (10.0, 11.0, 9.5, 10.5, 999)
+
+
+def _bars(rows):
+    return [{"t": t, **dict(zip("ohlcv", r))} for t, r in rows]
+
+
+def _answer(rows, asked, tf="5"):
+    with bf._provider_write(asked):
+        return sq.put_bars("ZZZ", tf, _bars(rows))
+
+
+# ── F1 ───────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("switch", ["1", "0"])
+@pytest.mark.parametrize("who", ["the repair", "the checkpoint"])
+def test_F1_a_request_asked_before_its_ticker_was_finished(w, monkeypatch, who, switch):  # noqa: F811
+    monkeypatch.setenv("BARS_KEEP_FULLER", switch)
+    monkeypatch.setenv("BARS_LIVE_1M_ENABLED", "1")         # (the repair knows the stream's minutes, as on the live server)
+    monkeypatch.setattr(bf, "market_published_through", lambda *_a: None)
+    _an_hour_of_feed(w)
+    bls._again_at.clear()                                   # (the minute before that first socket, long ago)
+    for k in range(2, 5):
+        w.minute(k)
+        w.pushes()
+    w.save()
+    if who == "the repair":
+        w.connect(FFB + 3, new_process=False)
+        w.pushes()
+    else:
+        w.now = FFB + 3
+        w.restart()
+    assert "AAA" not in bls._covered5 and _stored("AAA") == _whole(w, "AAA"), "NON-VACUITY: whole, and not taken over yet"
+    w.now = FFB + 5                                         # a chart is opened: the vendor lacks 12:24 until 12:25:20
+
+    def _vendor(_client, _url):
+        rows = w.fetch("AAA", 5, 0, None)
+        w.now = FFB + 6                                     # the answer is on its way
+        if who == "the repair":
+            w.repair("AAA")
+        else:
+            w.pushes()
+        w.now = FFB + 7
+        return [{**r, "t": r["t"] * 1000} for r in rows]
+    monkeypatch.setattr(bf, "_get_client", lambda: SimpleNamespace(_api_key="none"))
+    monkeypatch.setattr(bf, "_paginate_massive_aggs", _vendor)
+    new = bf._heal_intraday_tail("AAA", "5", B0, tail_only=True)
+    short = _whole(w, "AAA", range(4))
+    assert {b["t"]: (b["o"], b["h"], b["l"], b["c"], b["v"]) for b in new}[B0] == short, "NON-VACUITY: the answer is short"
+    assert "AAA" in bls._covered5, "NON-VACUITY: nobody asks for it again"
+    assert _stored("AAA") == (_whole(w, "AAA") if switch == "1" else short)
+
+
+# ── F2 ───────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("what,asked,row,written", [
+    ("one share less, just over", 305, LESS, False),
+    ("one share less, still running", 100, LESS, False),
+    ("less, over for 299 seconds", 599, LESS, False),
+    ("less, over for five minutes", 600, LESS, True),
+    ("as much, another close", 305, (10.0, 11.2, 9.4, 10.7, 1000), True),
+    ("more", 305, (10.0, 11.3, 9.4, 11.1, 1001), True),
+])
+def test_F2_the_rule(w, what, asked, row, written):  # noqa: F811
+    sq.put_bars("ZZZ", "5", _bars([(T, HELD)]))
+    rev = sq.series_meta("ZZZ", "5")["rev"]
+    assert _answer([(T, row)], T + asked) == 1, "accepted, as every row that is there already"
+    assert _stored("ZZZ", T) == (row if written else HELD)
+    assert (sq.series_meta("ZZZ", "5")["rev"] != rev) is written, "no chart reads again for nothing"
+
+
+def test_F2_the_other_candles_of_the_same_answer_are_written(w):  # noqa: F811
+    sq.put_bars("ZZZ", "5", _bars([(T - 900, HELD), (T, HELD)]))
+    more = (10.0, 12.0, 9.0, 10.9, 2000)
+    assert _answer([(T - 900, LESS), (T, LESS), (T + 300, more)], T + 305) == 3
+    assert [_stored("ZZZ", t) for t in (T - 900, T, T + 300)] == [LESS, HELD, more]
+
+
+def test_F2_a_candle_the_answer_does_not_have_stays(w):  # noqa: F811
+    sq.put_bars("ZZZ", "1", _bars([(T, HELD), (T + 60, HELD), (T + 120, HELD)]))
+    assert _answer([(T, LESS), (T + 120, LESS), (T + 180, LESS)], T + 185, "1") == 3
+    assert [_stored("ZZZ", T + 60 * k, "1") for k in range(4)] == [HELD, HELD, HELD, LESS]
+
+
+@pytest.mark.parametrize("held", ["0", "NULL"])
+def test_F2_a_candle_without_volume_is_the_answers(w, held):  # noqa: F811
+    sq.put_bars("ZZZ", "5", _bars([(T, HELD)]))
+    sq._conn().execute(f"UPDATE ohlcv SET v = {held} WHERE ticker = 'ZZZ'")
+    sq._conn().commit()
+    assert _answer([(T, (10.0, 11.0, 9.5, 10.6, 0))], T + 305) == 1 and _stored("ZZZ", T)[3] == 10.6
+
+
+# ── F3 ───────────────────────────────────────────────────────────────────────────
+def test_F3_only_a_requests_answer(w):  # noqa: F811
+    asked = T + 305
+
+    def _put(ctx, **kw):
+        sq.put_bars("ZZZ", "5", _bars([(T, HELD)]))
+        with ctx:
+            sq.put_bars("ZZZ", "5", _bars([(T, LESS)]), **kw)
+        return _stored("ZZZ", T)
+    assert _put(nullcontext()) == LESS, "a plain write"
+    assert _put(sq.provider_check(asked)) == LESS, "a repair's"
+    assert _put(nullcontext(), checked_at=asked) == LESS, "a named check's"
+    with bf._provider_write(asked):
+        assert _put(nullcontext(), checked_at=asked) == LESS, "a named check's inside a request"
+        assert _put(bf._no_provider_check()) == LESS, "a derivation inside a request"
+        assert _put(sq.provider_check(asked)) == LESS, "a repair's inside a request"
+        assert _put(nullcontext()) == HELD, "and then the request's own again"
+    assert _put(nullcontext()) == LESS, "the mark went with the request"
+
+
+# ── F4 ───────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("where", ["no live tier", "switched off", "the tier cannot say"])
+def test_F4_written_as_before(w, monkeypatch, where):  # noqa: F811
+    if where == "no live tier":
+        monkeypatch.delenv("BARS_LIVE_COVERAGE_ENABLED")
+    elif where == "switched off":
+        monkeypatch.setenv("BARS_KEEP_FULLER", "0")
+    else:
+        def _boom():
+            raise RuntimeError("no answer")
+        monkeypatch.setattr(bls, "enabled", _boom)
+    sq.put_bars("ZZZ", "5", _bars([(T, HELD)]))
+    _answer([(T, LESS)], T + 305)
+    assert _stored("ZZZ", T) == LESS
+
+
+# ── F5 ───────────────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("tf", ["1", "5", "15", "30", "60"])
+def test_F5_every_intraday_timeframe(w, tf):  # noqa: F811
+    end = T + 60 * int(tf)
+    for asked, want in ((end + 299, HELD), (end + 300, LESS)):
+        sq.put_bars("ZZZ", tf, _bars([(T, HELD)]))
+        _answer([(T, LESS)], asked, tf)
+        assert _stored("ZZZ", T, tf) == want, asked - end
+
+
+def test_F5_never_a_day(w):  # noqa: F811
+    day = {"t": "2026-11-11", **dict(zip("ohlcv", HELD))}
+    sq.put_bars("ZZZ", "D", [day], date_tf=True)
+    with bf._provider_write(T):
+        sq.put_bars("ZZZ", "D", [{**day, **dict(zip("ohlcv", LESS))}], date_tf=True)
+    assert [tuple(r[1:]) for r in sq.get_bars("ZZZ", "D", 5)] == [LESS]
