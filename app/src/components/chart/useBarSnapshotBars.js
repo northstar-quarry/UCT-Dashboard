@@ -1409,7 +1409,11 @@ export function useBarSnapshotBars({
     return day?.ageMs != null && t - day.ageMs > at ? { ...dev, h: Math.max(dev.h, day.h), l: Math.min(dev.l, day.l), c: day.c } : dev
   }
 
-  const _devHeldRef = useRef({ key: null, devRev: -1 })
+  // ⛔ (2026-12-31, the live page after hours: NVDA 60m stood at an older price for 0.8 s after a click, the newer one here 7 ms before it)
+  // WHAT A RENDER READ IS NOT YET DRAWN: `drawn`. A render notes the candle it read, an effect draws it, and React also runs renders it
+  // throws away with their effects (a state set to what it was) or puts aside for a press. Read by such a one, the candle was taken for
+  // drawn: the swap and the channel left it out until the next price came, seconds later for a quiet name.
+  const _devHeldRef = useRef({ key: null, devRev: -1, drawn: -1 })
   const _baseSnapRef = useRef(null)
   _baseSnapRef.current = snap
   if (_storeDevRef) {
@@ -1421,7 +1425,7 @@ export function useBarSnapshotBars({
     const src = (live && snap && live.key === snap.key && live.baseRev === snap.baseRev && live.devRev >= snap.devRev) ? live : snap
     const h = _devHeldRef.current
     if (h.key !== key || !src || src.devRev >= h.devRev) {
-      _devHeldRef.current = { key, devRev: src?.devRev ?? -1 }
+      _devHeldRef.current = { ...h, key, devRev: src?.devRev ?? -1 }
       _storeDevRef.current = _withDay(viewDevelopingOf(src, snap, _devViewRef.current))
     }
   }
@@ -1439,8 +1443,8 @@ export function useBarSnapshotBars({
       if (devFlushTakes(base, s, key, store)) swap = null   // (spent: no old rows are kept for it)
       else if (!swapFlushTakes(swap, base, s, key, store)) return
       const h = _devHeldRef.current
-      if (h.key === key && s.devRev <= h.devRev) return
-      _devHeldRef.current = { key, devRev: s.devRev }
+      if (h.key === key && s.devRev <= h.devRev && s.devRev <= h.drawn) return
+      _devHeldRef.current = { key, devRev: s.devRev, drawn: s.devRev }
       // (a made-up timeframe's candle is put together from closed rows: the store's, one of which the answer may have corrected)
       _storeDevRef.current = viewDevelopingOf(s, swap ? swap.nb : base, _devViewRef.current)
       try { _storeDevPaintRef?.current?.() } catch { /* a paint failure never breaks the feed */ }
@@ -1468,6 +1472,7 @@ export function useBarSnapshotBars({
   // (the paint refuses a stale / foreign series and an older frame by itself).
   useEffect(() => {
     if (!_storeDevRef || !key) return
+    _devHeldRef.current.drawn = _devHeldRef.current.devRev
     try { _storeDevPaintRef?.current?.() } catch { /* a paint failure never breaks the render */ }
   }, [key, _heldDevRev, _devFrozen])  // eslint-disable-line react-hooks/exhaustive-deps
 
