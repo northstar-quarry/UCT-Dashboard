@@ -19023,10 +19023,8 @@ function StockChartBody({
     const id = {}
     let raf = 0
     let iv = 0
-    const measure = () => {
-      raf = 0
-      try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ }
-    }
+    const say = () => { try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ } }
+    const measure = () => { raf = 0; say() }
     const soon = () => { if (!raf) raf = requestAnimationFrame(measure) }
     // (a frame asked for BEFORE the column was set reads the old width: asked again, behind the library's own)
     const watch = () => {
@@ -19040,7 +19038,9 @@ function StockChartBody({
       axisShareWRef.current = w
       try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
       try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
-      if (again) watch()
+      // ('now': nobody sees the grid and no frame comes, so the library is made to draw, and measure, here)
+      if (again === 'now') { try { chart.takeScreenshot() } catch { /* nothing drawn yet */ } say() }
+      else if (again) watch()
     }
     applyW(axisShare.get())
     const off = axisShare.subscribe(applyW)
