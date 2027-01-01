@@ -126,7 +126,7 @@ SERIES = {
 FRACTION_SERIES = {"revenue_growth_yoy_q", "eps_growth_yoy_q", "gross_margin_ttm", "operating_margin_ttm",
                    "net_margin_ttm", "roe_ttm", "roa_ttm"}
 #: what the store works out from its sales
-OF_SALES = ("revenue_ttm", "net_margin_ttm", "revenue_growth_yoy_q")
+OF_SALES = ("revenue_ttm", "net_margin_ttm", "revenue_growth_yoy_q", "gross_margin_ttm", "operating_margin_ttm")
 #: the anchor primitive whose newest period a series describes (metrics.METRICS' second element)
 ANCHOR = {"revenue_ttm": "revenue", "net_income_ttm": "net_income", "eps_diluted_ttm": "eps_diluted",
           "operating_cash_flow_ttm": "operating_cash_flow", "fcf_ttm": "fcf",
@@ -568,11 +568,12 @@ def whole_sales(sec_metrics: dict, doc: dict) -> dict:
     """The store's series without sales that are only a part of the company's, for FMP's to take their place.
 
     A part: FMP's for the same quarter are A_PART over them, and half of such quarters or more have the same profit in both (in
-    another currency, or of another company, none has). In MOSTLY_PARTS of the quarters: none of the store's sales stay, nor the net
-    margin and the growth it made of them. In fewer: those quarters go, and `between` fills them.
+    another currency, or of another company, none has). In MOSTLY_PARTS of the quarters: none of the store's sales stay, nor the
+    margins and the growth it made of them. In fewer: those quarters go, and `between` fills them.
 
     ⚰️ 2027-01-01: since 2018 a bank's filing names the fees it earns from contracts, and the store took those for its sales:
-    with some landlords and lenders 255 companies. Regions stood at 148 times sales with a net margin of 2,003% in June 2020, Huntington at 21 times in June 2026."""
+    with some landlords and lenders 255 companies. Regions stood at 148 times sales with a net margin of 2,003% in June 2020, Huntington at 21 times in June 2026, Peoples
+    Bancorp at an operating margin of 26,542% in 2019."""
     theirs = series(doc, {"revenue_ttm", "net_income_ttm"}) if (sec_metrics or {}).get("revenue_ttm") else {}
     sales, profit = (dict(_pairs(s, sec_metrics.get(s) or (), [p for p in theirs.get(s) or () if p[1] and (p[1] > 0 or s != "revenue_ttm")]))
                      for s in ("revenue_ttm", "net_income_ttm"))
