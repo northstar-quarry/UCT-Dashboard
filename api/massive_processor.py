@@ -11,7 +11,9 @@ dict matching BBS CSV schema -> flow_db.insert_csv()
 
 V1 limitations (documented, fixed in V2):
 - Side classification stubbed (no NBBO yet -- needs Quotes file or live Q stream)
-- Spot, IV, OI, MktCap, Sector, ER stubbed (wired to existing helpers at deploy)
+- Spot, OI, MktCap, Sector, ER stubbed (wired to existing helpers at deploy)
+- IV is no longer stubbed: it is SOLVED here at write time (see IV_SOLVE_ENABLED
+  and the block in event_to_bbs_row). Massive carries no per-print IV.
 """
 
 import os
@@ -21,6 +23,8 @@ from datetime import datetime, date
 from zoneinfo import ZoneInfo
 from collections import defaultdict
 from typing import Optional
+
+from api import bs_iv
 
 ET = ZoneInfo("America/New_York")
 UTC = ZoneInfo("UTC")
@@ -156,6 +160,27 @@ SWEEP_BREADTH_OVERRIDE = 4
 # Trigger: AMD 480C 7/31 — a 1150ct/18-venue 209 sweep was tagged ML/ by 17ct
 # of stray [233]/[236]. Extends the 7/10 breadth override (single-leg only) to ML.
 ML_MIN_SIZE_FRAC = float(os.environ.get("ML_MIN_SIZE_FRAC", "0.20"))
+
+# Solve implied volatility at write time from the print itself. Kill switch:
+# MASSIVE_IV_SOLVE=0 makes every row write '0' again, exactly as before.
+# Read at import, so flipping it needs a flow-worker restart.
+IV_SOLVE_ENABLED = os.environ.get("MASSIVE_IV_SOLVE", "1") != "0"
+
+# A fill that is essentially all intrinsic carries almost no vega, so the solve
+# is ill-conditioned -- and BS-EUROPEAN cannot express the American early-
+# exercise value a deep-ITM price actually holds. Measured over 12/31/2026
+# stocks tape (58,359 solved rows): rows whose extrinsic value is under 2% of
+# the fill are 9.3% of the tape but carry 689 of the 744 IV>=200% results, 93%
+# of the whole absurd tail; above 2% that rate is <=0.8% and flat, so the knee
+# is in the data, not in anyone's taste. Worst real offenders were a CALL
+# struck 72 against a 145.64 spot and a PUT struck 37 against 2.505 -- both
+# priced within pennies of intrinsic, both solving over 300%.
+# (R) DECLINE, DO NOT CLAMP. "No IV" is already a normal state on this column
+# (17.4% of rows solve to None), so a blank adds no new concept to the UI,
+# whereas a clamped 200% is a number a trader would act on. Set
+# MASSIVE_IV_MIN_EXTRINSIC_FRAC=0 to write them anyway.
+IV_MIN_EXTRINSIC_FRAC = float(
+    os.environ.get("MASSIVE_IV_MIN_EXTRINSIC_FRAC", "0.02"))
 
 # Tick-test side for flat-file events (no NBBO in the trades file). Same rule as
 # the heal's Phase-2i tick test (flow_heal_enrich._tick_test_contract): compare the
@@ -665,9 +690,13 @@ def event_to_bbs_row(
     """
     Convert an AggEvent to a BBS CSV row dict.
 
-    Enrichment params (spot, iv, oi, mktcap, sector, er_flag, uoa_flag) come
+    Enrichment params (spot, oi, mktcap, sector, er_flag, uoa_flag) come
     from your existing helpers at deploy time. Defaults are V1 stubs that
     insert cleanly but show 0/blank in the UI for those fields.
+
+    `iv` is different: no caller has ever passed it, so it is SOLVED below from
+    the fill, spot, strike and DTE rather than left at its default. Passing a
+    real `iv` still wins -- the solve only fills a zero.
 
     cumulative_volume (Phase 2d): if provided, this is the total day-cumulative
     volume on this contract (sum of THIS event + all prior events today).
@@ -689,6 +718,41 @@ def event_to_bbs_row(
             uoa_flag = 'F'
 
     stock_etf = 'ETF' if source == 'indexes' else 'STOCK'
+
+    # -- Implied volatility, reconstructed from the print (2026-12-31) --------
+    # Massive carries no per-print IV and NO CALLER HAS EVER PASSED `iv`, so
+    # every Massive-era row wrote '0': measured 0 of 181,377 rows on 12/31,
+    # against 99.1% populated on 6/2 when BBS CSVs still supplied the column.
+    # It was never a regression -- it was this stub, never wired. api/bs_iv.py
+    # was written for exactly this ("Every live flow print currently renders
+    # IV=0 because the raw Massive feed does not carry a per-print implied
+    # volatility") and reconstructs it from data already on the row.
+    #
+    # (R) SOLVED AT WRITE TIME, NEVER IN THE SERVE PATH. A solve is ~20us,
+    # which is free on an ingest seeing a handful of events a second. The
+    # reader is a different story: flow_router's 19-day UNCAPPED window is
+    # 1,788,050 rows = 35.8s of GIL-held Python inside _get_cached_or_build's
+    # lock, against a version bucket that rolls every 60s -- precisely the
+    # self-reinforcing permanent-miss failure its docstring records from the
+    # 2026-07-01 524 outage. Both numbers measured 2026-12-31. Do not move it.
+    #
+    # Needs `spot`, which ONLY the live path passes. The four backfill callers
+    # (flow_tape_spool, flow_gap_autofill, flow_rest_backfill,
+    # massive_flatfiles_worker) leave spot at 0, so their rows keep IV='0'
+    # exactly as before -- no regression, and no silently wrong number.
+    if not iv and IV_SOLVE_ENABLED and spot:
+        try:
+            _itm = ((spot - evt.strike) if str(evt.cp).upper().startswith('C')
+                    else (evt.strike - spot))
+            _extrinsic = evt.avg_price - max(0.0, _itm)
+            if (evt.avg_price > 0
+                    and _extrinsic >= IV_MIN_EXTRINSIC_FRAC * evt.avg_price):
+                iv = bs_iv.iv_for_row(
+                    evt.avg_price, spot, evt.strike, dte, evt.cp) or 0.0
+        except Exception:
+            # An ingest must never lose a print to an enrichment. bs_iv is
+            # documented never to raise; this is the belt on top of that.
+            iv = 0.0
 
     return {
         'CreatedDate': _fmt_mdY(ts_et.date()),

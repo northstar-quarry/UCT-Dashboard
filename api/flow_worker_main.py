@@ -142,7 +142,17 @@ that list is expanded as `api/<name>.py`.
 ✅ DONE (2026-09-12): `confluence_flow.py` IS now on the dashboard watch list, and
 `bs_iv.py` came OFF it in the same edit — bs_iv is not reachable from this module's
 import closure, so watching it only bought tape gaps for a file flow-worker never
-runs. Applied via the Railway GraphQL API (`serviceInstanceUpdate`), re-read to
+runs.
+⚰️ THE bs_iv HALF OF THAT SENTENCE IS NO LONGER TRUE (2026-12-31). `massive_processor`
+now does `from api import bs_iv` to solve per-print implied volatility at write time,
+so **flow-worker RUNS bs_iv.py today** and it is NOT on the watch list. That is a
+latent stranded strand: a change to `bs_iv.py` ALONE would ship inert to this service.
+`flow_worker_watch_coverage.py` will not warn, because it only judges files a branch
+CHANGED — the gap opens for whoever edits bs_iv next, not for the commit that created
+it. ⚠️ Harmless while `repoTriggers=0` (auto-deploy OFF by owner decision 2026-11-12,
+never to be re-armed), because every deploy here is already by hand and picks up the
+whole tree. It stops being harmless the moment anybody re-arms auto-deploy — so if
+that is ever reconsidered, put `bs_iv.py` back on the list FIRST. Applied via the Railway GraphQL API (`serviceInstanceUpdate`), re-read to
 confirm exactly one removal and one addition and nothing else changed, and verified
 against this mirror by `tools/railway_watch_patterns.py --check` (exit 0).
 ⛔ THE LIST ABOVE IS A MIRROR, NOT THE AUTHORITY — the Railway dashboard is. Run that
