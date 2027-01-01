@@ -8,14 +8,22 @@
 // Two sources, both already in the product; nothing here guesses a session or a holiday:
 //   the SESSION is the market clock's (hooks/useMarketOpen -> lib/marketClock, the NYSE calendar in
 //     lib/marketClock/market_calendar.json, holidays and early closes included, on the server's clock);
-//   the PRICE is the live price row's (api/routers/live_prices.py): `price` stays the regular session's close outside
-//     regular hours, `ext_price` is the extended session's last print, `ext_fresh` says that print is from THIS
-//     session (not last night's), `overnight` marks an overnight-session print (20:00 to 04:00 ET). The reference close
-//     is the Watchlist's RTH · EXT one (pages/Watchlists.jsx sessionQuote): pre-market moves from the previous close,
-//     after hours and overnight from the last regular close.
-import { isPairShaped } from './cryptoPairs'
+//   the PRICE is the live price row's (api/routers/live_prices.py): `ext_price` is the extended session's last print,
+//     `ext_fresh` says that print is from THIS session (not last night's), `overnight` marks an overnight-session print
+//     (20:00 to 04:00 ET). The reference close is the Watchlist's RTH · EXT one (pages/Watchlists.jsx sessionQuote):
+//     pre-market moves from the previous close, after hours and overnight from the last regular close.
+//   ⛔ the row's `price` is the regular close only as the server sends it. The live stream lays its last trade over it
+//     (lib/liveQuoteMerge.js) and leaves the day's change alone: a header's big line comes from `headerQuote` below.
+import { isPairShaped } from './pairShape'
+import { parseRatio } from './ratioSymbol'
 
 const fin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+const known = (v) => fin(v) || null   // (the server writes 0 for a close it does not have)
+/** A coin, or a ratio of coins only: no session, and no closing price. */
+const aroundTheClock = (sym) => {
+  const s = String(sym || '').toUpperCase()
+  return isPairShaped(s) || !!parseRatio(s)?.legs.every(isPairShaped)
+}
 
 export const SESSION_LABELS = Object.freeze({
   pre: 'Pre-market',
@@ -23,6 +31,27 @@ export const SESSION_LABELS = Object.freeze({
   overnight: 'Overnight',
   closed: 'Market closed',
 })
+
+/**
+ * What a header's big line says for one quote row, `{ price, change, change_pct }`: two numbers that belong together at
+ * any hour. While the market is open, for a coin and without a market clock it is the row itself. Otherwise it is the
+ * last regular close with its own change, as the Watchlist's RTH view has it (pages/Watchlists.jsx sessionQuote); until
+ * 2027-01-01 the headers showed the last after-hours price beside the change of the close.
+ *   the day has closed: its close (`rth_close`; on a weekend, a holiday and after an early close the row names it
+ *     `day_close` only) against the close before it;
+ *   it has none yet (before the open, when the vendor's day already carries pre-market trades, or once the vendor has
+ *     begun its next day): the previous close, with that session's own change;
+ *   no close known: the price without a change, never beside another price's.
+ *   market: useMarketOpen()'s { isOpen, isPremarket, isExtended }.
+ */
+export function headerQuote(row, market, sym = '') {
+  if (!row || !market || market.isOpen || row.asset_class === 'crypto' || aroundTheClock(sym)) return row
+  const pre = row.market_session === 'pre_market'   // (such a row's `rth_close` is the previous close)
+  const own = pre ? (market.isPremarket ? null : known(row.day_close)) : known(row.rth_close) ?? known(row.day_close)
+  const prev = known(row.prev_close)
+  if (own == null) return prev == null ? { price: row.price } : { price: prev, change: row.prev_change, change_pct: row.prev_change_pct }
+  return prev == null ? { price: own } : { price: own, change: own - prev, change_pct: ((own - prev) / Math.abs(prev)) * 100 }
+}
 
 /**
  * The session line for one quote row, or null when there is none to show (the regular session, a symbol with no
