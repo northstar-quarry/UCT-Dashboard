@@ -298,6 +298,24 @@
    "to": "t for t",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_self_verify.py",
    "expectRed": "test_a_build_that_also_reads_a_longer_series_says_which_choice_is_short"
+  },
+  {
+   "id": "UC-35",
+   "mutant": "a settings layout takes a script past the size it can be saved at",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "  return storedBytesOf(out) > storeCapOf(out) && storedBytesOf(def) <= storeCapOf(def) ? def : out",
+   "to": "  return out",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/pinePresentation.test.js",
+   "expectRed": "left off where it alone takes the document past"
+  },
+  {
+   "id": "UC-36",
+   "mutant": "a document that loses its run half loses its settings layout",
+   "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+   "from": "docOut = withInputLayout(withoutRunHalf(definition, t), source)",
+   "to": "docOut = withoutRunHalf(definition, t)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalf.test.jsx",
+   "expectRed": "A6 CONTROL"
   }
  ]
 }

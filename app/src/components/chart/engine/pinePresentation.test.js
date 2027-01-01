@@ -9,9 +9,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { memberPaneDefinition } from '../builder/memberPane/memberPaneDefinition'
+import { storedBytesOf, storeCapOf } from '../builder/memberPane/storedBytes'
 import * as registry from './nativeRegistry'
 import { fieldsForInstance, fieldsFromDefinition } from '../indicatorRegistry'
-import { pineInputDeclarations, pineFieldPresentation } from './pinePresentation'
+import { pineInputDeclarations, pineFieldPresentation, inputLayoutOf } from './pinePresentation'
 import { __permitRuntimePaneForTests, __resetRuntimePanePermission } from './runtimePaneGate'
 import { __allowEveryRuntimeScriptForTests, setRuntimeKillList } from './runtimeKill'
 
@@ -150,5 +151,27 @@ plot(e2 * mult, "Slow")`
     const plain = PAIR('"a"', '"a"').replace(/, group="a"/g, '').replace(/, tooltip="[^"]*"/, '')
     const { def } = fieldsOf(plain, 'u_sections_c')
     expect(def.meta).not.toHaveProperty('inputLayout')
+  })
+})
+
+// ⭐⭐ (2027-01-01) the layout was put on after the store's size was counted: the size said was too small, and a script that fits
+// without it could not have been saved
+describe('a settings layout never costs a script its save', () => {
+  const src = (n, tip) => `//@version=5\nindicator("t")\n${Array.from({ length: n }, (_, i) => `a${i} = input.float(${i + 1}, "Level ${i}", group = "Levels", tooltip = "${tip}")`).join('\n')}\n${Array.from({ length: n / 10 }, (_, k) => `plot(close + ${Array.from({ length: 10 }, (__, i) => `a${k * 10 + i}`).join(' + ')})`).join('\n')}\n`
+  const made = (n, tip) => { const r = memberPaneDefinition({ source: src(n, tip), id: 'u_member-pane-fit', name: 'x' }); expect(r.ok, r.reason).toBe(true); return r }
+  const N = 130
+  it('left off where it alone takes the document past what the store keeps; the script is still saved', () => {
+    const r = made(N, 'x'.repeat(199))
+    const bytes = storedBytesOf(r.definition), cap = storeCapOf(r.definition)
+    const layout = inputLayoutOf(src(N, 'x'.repeat(199)))
+    expect(storedBytesOf({ ...r.definition, meta: { ...r.definition.meta, inputLayout: layout } }), 'the case is a real one').toBeGreaterThan(cap)
+    expect(bytes).toBeLessThanOrEqual(cap)
+    expect(r.definition.meta).not.toHaveProperty('inputLayout')
+    expect(r.oversize).toBeFalsy()
+  })
+  it('CONTROL: the same settings with short tooltips keep their layout, inside the cap', () => {
+    const r = made(N, 'x')
+    expect(r.definition.meta.inputLayout).toHaveLength(N)
+    expect(storedBytesOf(r.definition)).toBeLessThanOrEqual(storeCapOf(r.definition))
   })
 })

@@ -19,6 +19,7 @@ import path from 'node:path'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { memberPaneDefinition, RUN_HALF_SOURCE_STAMP } from './memberPaneDefinition'
 import * as registry from '../../engine/nativeRegistry'
+import { inputLayoutOf } from '../../engine/pinePresentation'
 import { RUN_HALF_DRAWING_SENTENCE } from '../../engine/ast/objectLoss'
 import { runHalfOf, runtimeObjectsOf } from '../../engine/runtime/runtimeObjects'
 import { runtimeColumnsFor, setRuntimeDoorClock } from '../../engine/runtime/runtimeColumns'
@@ -106,7 +107,11 @@ describe('⭐⭐ chart-pane only: the saved document is the host document', () =
     paneOff()
     const off = memberPaneDefinition({ source: script(ATR_SR), id: ID }).definition
     expect(off.compute.runtimeObjects).toBeUndefined()
-    expect(JSON.stringify(withoutRunHalf(on))).toBe(JSON.stringify(off))
+    // (2027-01-01) ...but for the script's settings layout: read from the run half's source there, carried by a document with none
+    const { inputLayout, ...meta } = off.meta
+    expect(inputLayout).toEqual(inputLayoutOf(script(ATR_SR)))
+    expect(on.meta).not.toHaveProperty('inputLayout')
+    expect(JSON.stringify(withoutRunHalf(on))).toBe(JSON.stringify({ ...off, meta }))
   })
 })
 
