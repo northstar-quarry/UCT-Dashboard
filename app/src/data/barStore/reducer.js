@@ -2075,6 +2075,29 @@ function _disputed(state, ctx) {
     bars: live.length ? Object.freeze(live) : EMPTY_BARS, developing: dev }), { priceDispute: true }, ctx)
 }
 
+/**
+ * ⭐⭐ (2027-01-01, `uct.press.deviceWord`: persist `gaps_known`) IS THE MARKED HOLE (`localHoleFrom`) ONE THE DEVICE'S COPY OF BOTH SESSIONS
+ * FILLS OR KNOWS TO BE EMPTY? The mark comes from a saved copy's own rows: two candles of one day further apart than a few buckets. Outside
+ * the day session nearly every stock has such a stretch. The nightly file's rows, read while a name was typed, so marked nearly every joined
+ * copy; the mark took `deviceExt` from it (below), the switch refused it on an extended chart and waited for the server: 117 of the 120 such
+ * 5m charts of a run at a person's typing pace (2027-01-01). The copy holds every candle from its first one to its stamp. Yes only where
+ *   - the stretch starts at or after the copy's first candle (an older one stays a hole), and
+ *   - every candle held from there on is in the copy as well (this page's live ones apart): both ends of each stretch are then the copy's own
+ *     candles, and what it holds between them is all there was. One that it lacks says that the copy is not whole: nothing is known then.
+ * `rows`: the copy's, ascending. ⛔ Never asked of a regular-hours copy: it says nothing of the hours around the day session.
+ */
+function _stretchKnown(state, rows) {
+  if (!(state.localHoleFrom >= rows[0].t)) return false
+  const held = state.bars
+  for (let k = held.length - 1, i = rows.length - 1; k >= 0 && held[k].t >= rows[0].t; k--) {
+    const b = held[k]
+    if (b.src === 'push' || b.src === 'final' || b.src === 'tick') continue
+    while (i >= 0 && rows[i].t > b.t) i--
+    if (i < 0 || rows[i].t !== b.t) return false
+  }
+  return true
+}
+
 function _applyLocal(state, action, ctx, source) {
   const p = action.payload || {}
   if (isForeign(state, p)) return state
@@ -2231,6 +2254,8 @@ function _applyLocal(state, action, ctx, source) {
     if (state.restSeen && state.adjBasis != null) rows = rows.map((r) => (r.ab != null ? r : freezeBar({ ...r, ab: state.adjBasis })))
     return finalize(state, { bars: mergeRows(state, rows), ...(_regularCopy(state, p, source) ? { extWhole: false } : null) }, ctx)
   }
+  // (before the copy takes the place of what it covers, below: judged on what was held)
+  const known = source === 'device' && p.eth === true && p.gaps_known === true && joinProven && finite(state.localHoleFrom) && _stretchKnown(state, rows)
   // No server answer yet: the local copy is the best we have. Its last row is the forming
   // bucket when the clock says that bucket has not ended...
   // ⛔ ...OR WHEN THE DEVICE SAYS SO (review of #2537, M1). A device copy's last row may be the bucket in progress
@@ -2341,7 +2366,8 @@ function _applyLocal(state, action, ctx, source) {
   // `repair_from` = the bar before it) that no restored seal explains (a sealed absence is the
   // server's): remembered, so finalize's rule asks for a full read when a delta could not reach it.
   const holeIn = numOrNull(p.repair_from)
-  const localHoleFrom = (holeIn != null && !_absenceSealed(spans, bars, holeIn))
+  // (`_stretchKnown`: a stretch the device's copy of both sessions fills, or knows to be empty, is no hole)
+  const localHoleFrom = known ? null : (holeIn != null && !_absenceSealed(spans, bars, holeIn))
     ? Math.min(state.localHoleFrom ?? Infinity, holeIn) : state.localHoleFrom
   // ⭐ (2026-12-29) `deviceDayOk`: the build's word that this D copy is the server's whole daily though its last day is missing
   // (persist `day_ok`; status.deviceDayProvenOf). ⛔ It speaks for the device's rows alone: not of an entry whose newest row is
