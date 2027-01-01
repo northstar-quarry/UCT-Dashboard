@@ -60,6 +60,25 @@ def _short(monkeypatch, seconds):
     monkeypatch.setattr(massive._http, "timeout", httpx.Timeout(seconds))
 
 
+def _ended(call, within=20.0):
+    """What `call()` returned or raised. A call that still waits after `within` seconds fails the test, instead of
+    holding the whole run until the runner's own limit."""
+    out = {}
+
+    def run():
+        try:
+            out["value"] = call()
+        except BaseException as e:      # noqa: BLE001 - handed to the test below
+            out["error"] = e
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(within)
+    assert not t.is_alive(), f"the call still waits after {within:.0f} s"
+    if "error" in out:
+        raise out["error"]
+    return out["value"]
+
+
 def _silent(conn):
     """Takes the request and says nothing."""
 
@@ -96,14 +115,13 @@ def test_a_caller_that_names_no_limit_has_the_clients_and_its_own_when_it_names_
 @pytest.mark.parametrize("script", [_silent, _half], ids=["never a word", "stops in the middle"])
 def test_an_answer_that_never_comes_ends_the_call(client, server, monkeypatch, script):
     _short(monkeypatch, 0.5)
-    url, t0 = server(script), time.monotonic()
+    url = server(script)
     with pytest.raises(httpx.ReadTimeout):
-        client._get(url + "/a")
+        _ended(lambda: client._get(url + "/a"))
     monkeypatch.setattr(massive, "_REST_BASE", url)
     with pytest.raises(Exception, match="Massive request failed: ReadTimeout") as e:
-        client._typed_get("/a?apiKey=" + KEY)
+        _ended(lambda: client._typed_get("/a?apiKey=" + KEY))
     assert KEY not in str(e.value)
-    assert time.monotonic() - t0 < 20
 
 
 def test_a_slow_answer_is_read_to_its_end(client, server, monkeypatch):
@@ -119,10 +137,8 @@ def test_a_charts_fetch_ends_and_says_so(client, server, monkeypatch):
     from api.services import bars_fetch
     _short(monkeypatch, 0.5)
     monkeypatch.setattr(bars_fetch, "_REST_BASE", server(_silent))
-    t0 = time.monotonic()
     with pytest.raises(httpx.ReadTimeout):
-        bars_fetch._fetch_intraday_range("ZZLIM", "5", "2026-12-28", "2026-12-28", raise_errors=True)
-    assert time.monotonic() - t0 < 20
+        _ended(lambda: bars_fetch._fetch_intraday_range("ZZLIM", "5", "2026-12-28", "2026-12-28", raise_errors=True))
 
 
 def test_the_clients_limits_are_wide():
