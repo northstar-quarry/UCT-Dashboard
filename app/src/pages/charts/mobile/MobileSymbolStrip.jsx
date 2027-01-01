@@ -6,7 +6,7 @@ import useTickerMeta from '../../../hooks/useTickerMeta'
 import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useBreadthSymbols from '../../../hooks/useBreadthSymbols'
 import useMarketOpen from '../../../hooks/useMarketOpen'
-import { quoteSessionLine } from '../../../lib/quoteSession'
+import { headerQuote, quoteSessionLine } from '../../../lib/quoteSession'
 import { useOpenMoreSheet } from '../../../components/mobile/MoreSheetContext'
 import { tfLabel } from '../../../components/chart/timeframes'
 import { COINGECKO_CREDIT, lastTradedText, pairPriceDigits, useCryptoPair, useCryptoQuote } from '../../../lib/cryptoPairs'
@@ -21,6 +21,7 @@ const NO_SCRUB = { subscribe: () => () => {}, get: () => null }
 // "1,234.56" / "0.0045", "+1.23 (+0.45%)", the true minus sign, and grey (never green) for a move that rounds to 0.
 const fmtPrice = (p, opts) => quotePrice(p, opts)
 const CHG_TONE = { up: styles.chgUp, down: styles.chgDown, flat: styles.chgFlat, none: styles.chgFlat }
+
 
 /* The tappable identity row above the phone chart: logo + ticker + company name
  * on the left, live price + day % on the right. The WHOLE strip is one button —
@@ -97,6 +98,7 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
   // change as a quieter line under the regular quote (lib/quoteSession.js). Never the chart's hidden LIVE/STALE pill.
   const market = useMarketOpen()
   const session = synthetic ? null : quoteSessionLine(q, market, sym)
+  const main = pair ? q : headerQuote(q, market, sym)   // the big line: while the market is not open, the last close and its change
 
   const displaySym = useMemo(() => {
     if (isThemeIdx) {
@@ -111,9 +113,9 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
     : pair ? (credited ? `${pair.name.length > 16 ? `${pair.name.slice(0, 15).trim()}…` : pair.name} · ${COINGECKO_CREDIT}` : pair.name)
     : (meta?.name || '')
 
-  const price = Number.isFinite(q?.price) ? q.price : null
-  const chg = Number.isFinite(q?.change_pct) ? q.change_pct : null
-  const chgAbs = Number.isFinite(q?.change) ? q.change : null
+  const price = Number.isFinite(main?.price) ? main.price : null
+  const chg = Number.isFinite(main?.change_pct) ? main.change_pct : null
+  const chgAbs = Number.isFinite(main?.change) ? main.change : null
   const move = chg != null ? quoteMove({ change: chgAbs, pct: chg, price }) : null
   const scrubMove = scrub && scrub.changePct != null
     ? quoteMove({ change: scrub.change, pct: scrub.changePct, price: scrub.price }) : null

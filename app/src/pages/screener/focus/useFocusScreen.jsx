@@ -23,7 +23,7 @@ import { nextSort } from '../../../lib/presentation/dataGrid/gridSort'
 import { exportQuota, downloadExport } from '../../../lib/dataExport'
 import { fileColumns, fileHeads, fileNameOf } from './listFile'
 import { marketDay } from './dates'
-import useRealtimePrices from '../../../hooks/useRealtimePrices'
+import useListPrices from './useListPrices'
 import useWatchlistThemes from '../../../hooks/useWatchlistThemes'
 import usePreferences, { parsePref } from '../../../hooks/usePreferences'
 import { useFlagged } from '../../../hooks/useFlagged'
@@ -262,7 +262,7 @@ export default function useFocusScreen({ groupRows = false, home = PAGE_HOME, wa
   // per step: the pane names the selected stock's theme beside its setup.
   const themeTickers = useMemo(() => rows.map(r => r.ticker), [rows])
   const { themeData } = useWatchlistThemes(themeTickers)
-  const { prices = {} } = useRealtimePrices(liveTickers) || {}
+  const prices = useListPrices(liveTickers)
   useEffect(() => { if (warm && rows.length) prefetchBars(rows.slice(0, 30).map(r => r.ticker), 'D') }, [rows, warm])
   const [liveSortOn, setLiveSortOn] = useState(false)
   const liveSortEligible = LIVE_SORTABLE.has(sortOf(s)?.key)
