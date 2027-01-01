@@ -8,13 +8,14 @@ which no checkpoint carries: the 12:20 candle of exactly those names kept two of
 
 End to end: the real forwarder's pushes, applied by the real tier into a real bars.db (a temp dir), a clock the test moves and
 a made-up vendor whose REST answers hold a minute only LAG_S after it ended. Made-up prices.
+Against the rule before this one H1 to H4 and H7 to H10 are red; H5, H6, H11 and H12 are controls and green with both.
 
-  H1  (red before) both replaced inside one candle: every ticker's candle is whole, the taken-over one's too
+  H1  both replaced inside one candle: every ticker's candle is whole, the taken-over one's too
   H2  a minute only the OLD tier process was given (a thin name's only trade): the forwarder is asked for it again (resync)
-  H3  (red before) the new process's first push comes after the candle's end: no resync (it would begin at the NEXT candle and
+  H3  the new process's first push comes after the candle's end: no resync (it would begin at the NEXT candle and
       lose this one's last minutes); the push carries them
   H4  the same with the end a few seconds away: the answer may get there after it, so no resync either
-  H5  CONTROL: a candle that was over is taken over at once: covered, not one call to the vendor
+  H5  a candle that was over is taken over at once: covered, not one call to the vendor
   H6  a night or a holiday: no minute ever comes, two pushes a minute after the candle's end prove it over: taken over
   H7  one push does not: the forwarder sends an unacknowledged push again as it was built, so it may be older than the last
       minutes
@@ -22,7 +23,7 @@ a made-up vendor whose REST answers hold a minute only LAG_S after it ended. Mad
   H9  nothing was acknowledged (the answer got lost): the same push comes again, nothing is missing, no resync
   H10 no minute yet in this database's life: each ticker costs its candle's minutes, never a repair of all its days
   H11 taken over once in a quiet night and replaced again three seconds later: taken over again
-  H12 1m, CONTROL: the minutes of a 1m-covered name are all there after such a restart, and it is repaired, not forgotten
+  H12 1m: the minutes of a 1m-covered name are all there after such a restart, and it is repaired, not forgotten
 """
 from __future__ import annotations
 
