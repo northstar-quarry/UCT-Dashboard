@@ -1,9 +1,11 @@
 """Live option marks for OPEN broker strategies — Massive options data.
 
 Source order: the REAL-TIME v3 options snapshot (NBBO midpoint = the mark
-brokers display; today's session close + its own previous_close — entitlement
-verified live 2026-08-21), falling back to daily aggregates when the snapshot
-is unavailable. 30s/60s server caches; a handful of contracts per user.
+brokers display; today's session close — entitlement verified live 2026-08-21),
+falling back to daily aggregates when the snapshot is unavailable. 30s/60s
+server caches; a handful of contracts per user. The close BEFORE is the one of
+the session before the one the pages show (`_close_before`), not the snapshot's
+`previous_close`: after the close the vendor starts the contract's next day.
 
 `broker_current_value` refreshes only at sync (daily cadence), so between syncs
 the account hero's net-liq and "Today" were blind to option day moves — the
@@ -31,11 +33,11 @@ no bars for is omitted; the frontend falls back to the sync-time
 from __future__ import annotations
 
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from api.services import massive
+from api.services import massive, session_calendar
 from api.services.auth_db import get_connection
 from api.services.journal_two import timeutil
 from api.services.journal_two.broker.historical_equity import occ_symbol
@@ -87,6 +89,93 @@ def _bars_for(occ: str, *, today_et: date) -> list[dict]:
     return _agg_cache[occ][1]
 
 
+def _now_et() -> datetime:
+    return datetime.now(_ET)
+
+
+def _trading_day_until(day: date) -> date:
+    while not session_calendar.is_trading_day(day):
+        day -= timedelta(days=1)
+    return day
+
+
+def _session_shown(now: datetime) -> date:
+    """The session the pages show (`shownSessionET`, app/src/utils/marketSession.js): today from 4:00 New York on
+    a trading day, otherwise the last one."""
+    return _trading_day_until(now.date() if now.hour >= 4 else now.date() - timedelta(days=1))
+
+
+def _session_over(now: datetime, shown: date) -> date | None:
+    """The last session that is over, or None while it trades."""
+    if session_calendar.session_at(now) == "rth":
+        return None
+    return shown if now >= session_calendar.close_time(shown) else _trading_day_until(shown - timedelta(days=1))
+
+
+# What a session that is over has left: {(occ, session, what): (the price, good until)}.
+_settled: dict[tuple[str, date, str], tuple[float | None, float]] = {}
+
+
+def _keep(key: tuple[str, date, str], price: float | None, final: bool) -> float | None:
+    now = time.time()
+    for old in [k for k, (_price, until) in list(_settled.items()) if until < now]:
+        _settled.pop(old, None)
+    _settled[key] = (price, now + (86_400.0 if final else _AGG_TTL_SECONDS))
+    return price
+
+
+def _kept(key: tuple[str, date, str]) -> tuple[float | None, float] | None:
+    hit = _settled.get(key)
+    return hit if hit and time.time() < hit[1] else None
+
+
+def _quotes_until(occ: str, moment: datetime) -> list[dict]:
+    try:
+        path = f"/v3/quotes/{occ}?timestamp.lte={int(moment.timestamp()) * 10**9}&order=desc&sort=timestamp&limit=10"
+        return massive._get_client().get_rest_json(path).get("results") or []
+    except Exception:
+        return []
+
+
+def _last_quote(occ: str, session: date) -> float | None:
+    """The middle of the contract's last two-sided quote in a session that is over. (On index funds they trade until 16:15.)"""
+    key = (occ, session, "quote")
+    if hit := _kept(key):
+        return hit[0]
+    until = session_calendar.close_time(session) + timedelta(minutes=20)
+    for q in _quotes_until(occ, until):
+        bid, ask = _f(q.get("bid_price")), _f(q.get("ask_price"))
+        if bid and ask and bid > 0 and ask > 0:
+            return _keep(key, (bid + ask) / 2, _now_et() >= until)
+    return _keep(key, None, False)
+
+
+def _close_before(occ: str, shown: date, today_et: date) -> float | None:
+    """The contract's close in the session before the one shown: its last trade of that session, as the brokers count;
+    without one, the middle of its last quote then; else its last trade before that. None when there is nothing.
+
+    ⚰️ 2027-01-01, a holiday, 12:42 New York: a NVDA call had closed at 7.00 on Dec 30 and at 5.70 on Dec 31, and
+    its snapshot said close 5.70, previous_close 5.70. So from some hour after the close until the next session,
+    all weekend and on a holiday, "Today" had nothing of what the options had made in the session it was about.
+    And `previous_close` is the last trade however old: a GME call, last traded on Dec 24 at 4.55 and quoted
+    3.45/4.75 on Dec 30 and 3.75/4.30 on Dec 31, lost $52 "today" on every day again."""
+    key = (occ, shown, "close before")
+    if hit := _kept(key):
+        return hit[0]
+    day = _trading_day_until(shown - timedelta(days=1))
+    bars = _bars_for(occ, today_et=today_et)
+    traded = [(_bar_date(b), c) for b in bars if _bar_date(b) < shown and (c := _f(b.get("c"))) and c > 0]
+    if traded and traded[-1][0] == day:
+        return _keep(key, traded[-1][1], True)
+    if (quoted := _last_quote(occ, day)) is not None:
+        return _keep(key, quoted, bool(bars))      # no bars at all: perhaps only the request failed
+    return _keep(key, traded[-1][1] if traded else None, False)
+
+
+def _traded_in(occ: str, session: date, today_et: date) -> bool:
+    return any(_bar_date(b) >= session for b in _bars_for(occ, today_et=today_et))
+
+
 def _bar_date(bar: dict) -> date:
     return datetime.fromtimestamp(bar["t"] / 1000, tz=timezone.utc).date()
 
@@ -111,6 +200,11 @@ def _snapshot_for(underlying: str, occ: str) -> dict | None:
     snap = massive.get_option_snapshot(underlying, occ)
     _snap_cache[occ] = (now, snap)
     return snap
+
+
+def _has_quote(snap: dict | None) -> bool:
+    quote = (snap or {}).get("last_quote") or {}
+    return (_f(quote.get("bid")) or 0) > 0 and (_f(quote.get("ask")) or 0) > 0
 
 
 def _mark_from_snapshot(snap: dict) -> tuple[float | None, float | None]:
@@ -158,7 +252,9 @@ def get_option_marks(user_id: str, account_id: str | None = None,
         if owned:
             conn.close()
 
-    today_et = datetime.now(_ET).date()
+    now_et = _now_et()
+    today_et, shown = now_et.date(), _session_shown(now_et)
+    over = _session_over(now_et, shown)
     # Broker-imported strategies are single-leg by construction
     # (option_reconstruct's v1 non-goal). If a multi-leg row ever reaches
     # this query, the per-leg loop below would let the LAST leg silently
@@ -181,11 +277,21 @@ def get_option_marks(user_id: str, account_id: str | None = None,
                              r["contract_type"], r["strike"])
         except Exception:
             continue
-        # Real-time snapshot first (live NBBO midpoint / today's tape +
-        # the session's own previous_close), daily aggregates as fallback.
+        # Real-time snapshot first (live NBBO midpoint / today's tape), daily
+        # aggregates as fallback.
         source = "snapshot"
-        mark, prev = _mark_from_snapshot(_snapshot_for(r["underlying"], occ))
-        if mark is None:
+        snap = _snapshot_for(r["underlying"], occ)
+        mark, prev = _mark_from_snapshot(snap)
+        if mark is not None:
+            before = _close_before(occ, shown, today_et)
+            if not _has_quote(snap):
+                # Overnight the book is empty: the option is worth what it was quoted at last, as in the evening. For one that runs out
+                # worthless nobody bids by day either: then its last trade counts, if it is one of the session shown.
+                # ⛔ Never an older one. Against last night's quote a trade of ten days before made +$137 "today" out of nothing.
+                mark = (_last_quote(occ, over) if over else None) or (mark if _traded_in(occ, shown, today_et) else before) or mark
+            # Once the session is over, the vendor's own previous_close may be that session's.
+            prev = before or (None if over else prev)
+        else:
             source = "aggs"
             bars = _bars_for(occ, today_et=today_et)
             if not bars:
@@ -194,12 +300,9 @@ def get_option_marks(user_id: str, account_id: str | None = None,
             mark = last.get("c")
             if mark is None:
                 continue
-            if _bar_date(last) >= today_et and len(bars) >= 2:
-                prev = bars[-2].get("c")
-            else:
-                # No trade today yet → last session close is both mark and
-                # baseline (day move 0). Honest, never fabricated.
-                prev = mark
+            # No trade in the session shown → the last close is both mark and
+            # baseline (day move 0). Honest, never fabricated.
+            prev = _close_before(occ, shown, today_et) if _bar_date(last) >= shown else mark
         if prev is None:
             prev = mark
         qty = abs(float(r["leg_qty"] or 0.0))
@@ -225,6 +328,7 @@ def get_option_marks(user_id: str, account_id: str | None = None,
 def _reset_cache_for_tests() -> None:
     _agg_cache.clear()
     _snap_cache.clear()
+    _settled.clear()
 
 def compare_prior_marks(user_id: str | None = None, conn=None) -> dict[str, Any]:
     """Our feed's implied option day-move vs THE BROKER'S, side by side.
@@ -236,6 +340,10 @@ def compare_prior_marks(user_id: str | None = None, conn=None) -> dict[str, Any]
     Today from Robinhood's figure. Neither side could be called right from a
     single Saturday, so `_roll_option_marks` began STORING the broker's prior
     mark and this reports the two implied moves against each other.
+
+    Answered on 2027-01-01: 675 was Friday's own last trade, for the vendor had
+    started the contract's next day, and the broker's 655 was Thursday's last
+    trade. `_close_before` takes that one since, and both say +$10.
 
     Read it after a few sessions: if `brokerDay` tracks the broker's own Today
     and `feedDay` does not, the option's Today baseline should move to the

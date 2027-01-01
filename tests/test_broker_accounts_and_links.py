@@ -159,6 +159,12 @@ def test_open_shares_that_were_moved_are_no_brokers_either(broker, monkeypatch, 
     assert position_risk_projection.project_cohort_positions() == {"u1": [{**p, "stop_moved": False} for p in member["positions"]]}
 
 
+def _trades_at_six(monkeypatch):
+    monkeypatch.setattr(option_marks, "_snapshot_for", lambda *_a: {"day": {"close": 6.0, "previous_close": 5.5}})
+    monkeypatch.setattr(option_marks, "_bars_for", lambda *_a, **_k: [])
+    monkeypatch.setattr(option_marks, "_quotes_until", lambda *_a: [])
+
+
 @pytest.mark.parametrize("told", ("by its record", "by the list alone"))
 def test_an_open_option_that_was_moved_stays_open_until_its_member_ends_it(broker, monkeypatch, told):  # noqa: F811
     """The other broker's list does not name it, which is how one looks that was sold. It is worth what the market says, as before."""
@@ -169,7 +175,7 @@ def test_an_open_option_that_was_moved_stays_open_until_its_member_ends_it(broke
     option, = broker.options()
     accounts.move_all_to("u1", broker.account, two.account)
     assert accounts.delete_account("u1", broker.account)
-    monkeypatch.setattr(option_marks, "_snapshot_for", lambda *_a: {"day": {"close": 6.0, "previous_close": 5.5}})
+    _trades_at_six(monkeypatch)
 
     def goes_on():
         two.syncs()
@@ -190,7 +196,7 @@ def test_a_moved_option_that_has_run_out_is_worth_nothing(broker, monkeypatch): 
     _lists(broker, _holding(CALL, average=3.0))
     option, = broker.options()
     accounts.move_all_to("u1", broker.account, main)
-    monkeypatch.setattr(option_marks, "_snapshot_for", lambda *_a: {"day": {"close": 6.0, "previous_close": 5.5}})
+    _trades_at_six(monkeypatch)
 
     def worth():
         now, = options_service.list_strategies("u1", account_id=main)
