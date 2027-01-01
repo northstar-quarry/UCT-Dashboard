@@ -118,6 +118,11 @@
 //     (2026-12-31) The cell swaps to its hidden chart in the key's own task (hooks/useSymbolHandoff swapInPress), as a linked board's
 //     charts do, instead of after React's second render, one or two screen frames later. Only where the typed layer above is.
 //     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
+//   A TYPED DATE'S CHART IS DRAWN BEFORE ENTER   localStorage 'uct.press.dateSwap'   (no build constant)
+//     (2027-01-01) The hidden chart takes the front's ticker at the date typed into the date box, once that date's candles are on the
+//     page, and Enter shows it when it is proved to be that date, that width and the store's candles (chart/useDoubleBuffer
+//     `dateDraft`, doubleBuffer dateViewParity). Anything less is the jump as it was. Meanwhile the next ticker is not held.
+//     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the ones marked ON: no member gets a change until its count test and the
@@ -459,6 +464,23 @@ export function pressOffHoursOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressOffHoursForTests(v) { _offHours = v === null || v === undefined ? null : !!v }
+
+export const PRESS_DATE_SWAP_KEY = 'uct.press.dateSwap'
+
+function _storedDateSwap() {
+  try { return globalThis.localStorage?.getItem(PRESS_DATE_SWAP_KEY) ?? null } catch { return null }
+}
+
+let _dateSwap = null
+/** Is a date typed into a chart's date box drawn on the hidden chart before Enter (chart/useDoubleBuffer `dateDraft`)? Yes, unless the
+ *  browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
+export function pressDateSwapOn() {
+  if (chartSpeedKilled()) return false
+  if (_dateSwap === null) _dateSwap = resolvePressSwitchOn({ stored: _storedDateSwap() })
+  return _dateSwap
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDateSwapForTests(v) { _dateSwap = v === null || v === undefined ? null : !!v }
 
 export const PRESS_REFUSED_COPY_KEY = 'uct.press.refusedCopy'
 
