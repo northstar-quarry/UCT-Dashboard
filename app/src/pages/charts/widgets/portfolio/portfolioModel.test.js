@@ -199,7 +199,7 @@ describe('an option', () => {
   it('exercised or assigned in a linked account, the day is what the account made, whatever its shares met there', () => {
     // As the server books it (api/services/journal_two/fifo.py): the oldest shares go first, and what is left of a stock is one row with its
     // average price and the day of its first purchase. `n`: bought above 0, sold below.
-    const S = '2026-12-31', long = '2026-11-10T16:00:00+00:00', night = `${S}T00:00:00Z`, mean = (l) => l.reduce((a, x) => a + x.n * x.at, 0) / l.reduce((a, x) => a + x.n, 0)
+    const long = '2026-11-10T16:00:00+00:00', mean = (l) => l.reduce((a, x) => a + x.n * x.at, 0) / l.reduce((a, x) => a + x.n, 0)
     const booked = (fills) => {
       const lots = [], trades = []
       for (const f of fills) {
@@ -215,29 +215,36 @@ describe('an option', () => {
       const n = lots.reduce((a, x) => a + x.n, 0)
       return { trades, positions: n ? [pos({ accountId: 'b', source: 'broker', symbol: 'CCC', side: n > 0 ? 'Long' : 'Short', shares: Math.abs(n), entryPrice: mean(lots), entryDate: lots[0].when, entryEstimated: false })] : [] }
     }
-    const was = 60, now = 61, wrong = []; let seen = 0
-    for (const [type, side, strikes] of [['call', 'buy', [50, 60.5]], ['put', 'sell', [70, 61.5]], ['put', 'buy', [70, 61.5]], ['call', 'sell', [50, 60.5]]])
-      for (const strike of strikes) for (const held of [0, 50, 100, 300, -100, -50]) for (const qty of [1, 2]) for (const since of ['weeks', 'the day before', 'that day']) for (const records of ['whole', 'without its fill', 'without the shares held', 'and its shares sold at once']) {
-        const dir = side === 'buy' ? 1 : -1, up = type === 'call' ? 1 : -1, came = dir * up * qty * 100, again = records.endsWith('at once')
-        if ((again && came < 0) || (records === 'without the shares held' && !held)) continue
+    const wrong = [], friday = [[60, 61]], monday = [[61, 58], [61, 75]]; let seen = 0      // Friday's exercise can be dated Monday, when the stock stands beyond the strike no more
+    for (const [S, prices, legs] of [
+      ['2026-12-31', friday, [['call', 'buy', 50], ['call', 'buy', 60.5], ['put', 'sell', 70], ['put', 'sell', 61.5], ['put', 'buy', 70], ['put', 'buy', 61.5], ['call', 'sell', 50], ['call', 'sell', 60.5]]],
+      ['2027-01-04', monday, [['call', 'buy', 60], ['put', 'sell', 70], ['put', 'buy', 70], ['call', 'sell', 60]]],
+    ])
+      for (const [was, now] of prices) for (const [type, side, strike] of legs) for (const held of [0, 50, 100, 300, -100, -50]) for (const qty of [1, 2]) for (const since of ['weeks', 'the day before', 'that day']) for (const records of ['whole', 'without its fill', 'without the shares held', 'and its shares sold at once', 'and its shares sold with 50 bought that day']) {
+        const night = `${S}T00:00:00Z`, dir = side === 'buy' ? 1 : -1, up = type === 'call' ? 1 : -1, came = dir * up * qty * 100, more = records.endsWith('that day') ? 50 : 0, again = more || records.endsWith('at once')
+        if ((again && came < 0) || (more && held > 50) || (records === 'without the shares held' && !held)) continue
         const worth = since === 'that day' ? 0 : dir * qty * 100 * Math.max(0, up * (was - strike)), paid = dir * qty * 380
-        const fills = [{ n: held, at: 40, when: long }, { n: came, at: strike, when: night }, ...(again ? [{ n: -came, at: 60.5, when: `${S}T19:00:00Z` }] : [])].filter((f) => f.n)
+        const fills = [{ n: held, at: 40, when: long }, { n: came, at: strike, when: night }, { n: more, at: 60.8, when: `${S}T15:00:00Z` }, ...(again ? [{ n: -came - more, at: 60.5, when: `${S}T19:00:00Z` }] : [])].filter((f) => f.n)
         const b = booked(fills), total = fills.reduce((a, f) => a + f.n, 0), flow = fills.slice(held ? 1 : 0).reduce((a, f) => a - f.n * f.at, 0)
         const estimate = { entryEstimated: true, entryDate: '2027-01-01T05:30:00Z' }
         if (records === 'without its fill') b.positions = b.positions.map((p) => ({ ...p, ...estimate }))
         if (records === 'without the shares held') { b.trades = []; if (!total || Math.sign(total) === Math.sign(held)) b.positions = b.positions.map((p) => ({ ...p, ...estimate })) }
+        if (side === 'buy' && up * (now - strike) <= 0 && !b.trades.length && !b.positions.length) continue      // nobody can tell it from one sold for $0.00
         const option = call({ strategyType: `${side === 'buy' ? 'long' : 'short'}_${type}`, status: side === 'buy' ? 'closed' : 'assigned', closedAt: night, netExit: 0, netEntry: paid, pnlDollar: -paid,
-          entryDate: { weeks: '2026-12-01T16:00:00+00:00', 'the day before': '2026-12-30T16:00:00+00:00', 'that day': `${S}T15:00:00+00:00` }[since],
+          entryDate: { weeks: '2026-12-01T16:00:00+00:00', 'the day before': `${S > '2027' ? '2026-12-31' : '2026-12-30'}T16:00:00+00:00`, 'that day': `${S}T15:00:00+00:00` }[since],
           legs: [{ legIndex: 0, side, contractType: type, strike, expiration: S, qty, entryPrice: 3.8, exitPrice: 0 }] })
         const made = total * now + flow - (since === 'that day' ? paid : 0) - held * was - worth
         const { today: said } = book({ accounts: [broker], today: S, prices: { CCC: { price: now, prev_close: was } }, options: [option], ...b })
-        seen++; if (Math.abs(said - made) > 0.01) wrong.push(`${side} ${type} ${strike}, ${held} held, ${qty} contracts, opened ${since}, records ${records}: ${said} and not ${made}`)
+        seen++; if (Math.abs(said - made) > 0.01) wrong.push(`${was} to ${now}: ${side} ${type} ${strike}, ${held} held, ${qty} contracts, opened ${since}, records ${records}: ${said} and not ${made}`)
       }
-    expect([seen, wrong]).toEqual([960, []])
+    expect([seen, wrong]).toEqual([2106, []])
   })
   it('sold for $0.00 in a linked account it brought no shares: what it was worth, or what one night cost', () => {
     const day = (entryDate, strike, close) => book({ accounts: [broker], today: '2026-12-31', prices: { CCC: { price: 61, prev_close: close } }, options: [call({ status: 'closed', entryDate, closedAt: '2026-12-31T15:00:00Z', netExit: 0, pnlDollar: -300, legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike, expiration: '2026-12-31', qty: 1, entryPrice: 3 }] })] }).today
     expect([day('2026-12-10', 65, 60), day('2026-12-10', 62, 63), day('2026-12-30', 65, 60), day('2026-12-31', 65, 60)]).toEqual([0, -100, -300, -300])
+    // 50 shares of it bought that day at $60.80 are not its own
+    const beside = (strike, type, side) => book({ accounts: [broker], today: '2026-12-31', prices: { CCC: { price: 61, prev_close: 60 } }, positions: [pos({ accountId: 'b', source: 'broker', symbol: 'CCC', shares: 50, entryPrice: 60.8, entryDate: '2026-12-31T15:30:00Z' })], options: [call({ status: 'closed', entryDate: '2026-12-10', closedAt: '2026-12-31T15:00:00Z', netExit: 0, pnlDollar: -300, legs: [{ legIndex: 0, side, contractType: type, strike, expiration: '2026-12-31', qty: 1, entryPrice: 3, exitPrice: 0 }] })] }).today
+    expect([beside(65, 'call', 'buy'), beside(55, 'put', 'sell')].map((v) => Math.round(v * 100) / 100)).toEqual([10, 10])
   })
   it('exercised or assigned in a linked account, it takes back what it was worth at the close before, and its shares bring the rest', () => {
     // the stock closed at $60 and stands at $61

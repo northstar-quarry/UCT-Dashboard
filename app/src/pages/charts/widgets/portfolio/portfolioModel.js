@@ -97,7 +97,7 @@ export function doneTrade(t, kind = 'share') {
     const f = strategyFace(t)
     const day = tradeDay(t.closedAt)
     const pnl = fin(t.pnlDollar) ? t.pnlDollar : null
-    return { id: `o${t.id}`, kind, accountId: t.accountId, sym: t.underlying, name: f.symbol, dir: f.long ? 1 : -1, qty: f.contracts, en: f.entryPrice, ex: f.exitPrice, opened: openedOn(t), closed: day, day: day && weekdayOf(day), leg: t.status !== 'expired' && t.netExit === 0 && t.legs?.length === 1 ? t.legs[0] : null, pnl, pct: pnl != null && t.netEntry ? pnl / Math.abs(t.netEntry) * 100 : null }
+    return { id: `o${t.id}`, kind, accountId: t.accountId, sym: t.underlying, name: f.symbol, dir: f.long ? 1 : -1, qty: f.contracts, en: f.entryPrice, ex: f.exitPrice, opened: openedOn(t), closed: day, day: day && weekdayOf(day), assigned: t.status === 'assigned', leg: t.status !== 'expired' && t.netExit === 0 && t.legs?.length === 1 ? t.legs[0] : null, pnl, pct: pnl != null && t.netEntry ? pnl / Math.abs(t.netEntry) * 100 : null }
   }
   const closed = tradeDay(t.exitDate), coin = isPairShaped(t.symbol)
   return { id: t.id, kind, accountId: t.accountId, sym: t.symbol, name: t.symbol, dir: t.side === 'Short' ? -1 : 1, qty: t.shares, en: t.entryPrice, ex: t.exitPrice, entry: t.entryDate, opened: tradeDay(t.entryDate), closed, day: closed && weekdayOf(closed), coinDay: coin && closed ? t.exitDate.slice(0, 10) : null, pnl: netOf(t), pct: t.entryPrice ? (t.side === 'Short' ? -1 : 1) * (t.exitPrice - t.entryPrice) / t.entryPrice * 100 : null }
@@ -109,16 +109,21 @@ const coinIsPast = (t) => t.coinDay != null && t.coinDay < new Date(serverNow())
 
 /** An option of a linked account that ended at 0: exercised, assigned, or sold for $0.00. `was`: its stock's close before. It takes back what it
  *  was worth then, as far as the stock stood beyond the strike. Its shares come (`way` 1) or go (-1) at the strike, and where their own line says
- *  so, that is all. The others joined shares held for longer (one holding is one row), or nobody knows their fill or sale: they count from the close
- *  before or not at all, and the way from there to the strike is added. */
+ *  so, that is all: closed at the strike, or opened in this session. The others joined shares held for longer (one holding is one row), or nobody
+ *  knows their fill or sale: they count from the close before or not at all, and the way from there to the strike is added. */
 function endedAtZero(t, was, snap, today, held, sold) {
   const { strike } = t.leg, up = t.leg.contractType === 'call' ? 1 : -1, way = up * t.dir, all = t.qty * 100
-  const struck = (x) => (x.dir === way ? openedTodayFill({ entryDate: x.entry }, today) && Math.abs(x.en - strike) < 0.01 : Math.abs(x.ex - strike) < 0.01)
-  const row = held.find((p) => p.source === 'broker' && p.symbol === t.sym && (p.side === 'Short' ? -1 : 1) === way)
-  const told = (row && countsFromFill(row, snap, today) ? row.shares : 0) + sum(sold.filter((x) => x.kind === 'share' && x.sym === t.sym && struck(x)), (x) => x.qty)
+  const at = (price) => Math.abs(price - strike) < 0.01, beyond = (price) => up * (price - strike) > 0
+  const rows = held.filter((p) => p.source === 'broker' && p.symbol === t.sym), shares = sold.filter((x) => x.kind === 'share' && x.sym === t.sym)
+  const struck = shares.filter((x) => x.dir !== way && at(x.ex))
+  const fresh = [
+    ...rows.filter((p) => (p.side === 'Short' ? -1 : 1) === way && countsFromFill(p, snap, today)).map((p) => ({ qty: p.shares, en: p.entryPrice })),
+    ...shares.filter((x) => x.dir === way && openedTodayFill({ entryDate: x.entry }, today)),
+  ]
   const back = t.opened >= today ? t.pnl : t.dir * all * Math.min(0, up * (strike - was))
-  if (!told && !(up * (snap.price - strike) > 0)) return t.opened >= sessionOf(addDays(today, -1)) ? t.pnl : back      // no shares: sold for $0.00
-  return back + way * Math.max(0, all - told) * (was - strike)
+  // Did shares come or go at all? Otherwise it was sold for $0.00. An exercise on a Friday can be dated Monday, when the stock stands beyond the strike no more.
+  if (!(t.assigned || beyond(snap.price) || struck.length || fresh.some((x) => at(x.en)) || (beyond(was) && (rows.length || shares.length)))) return t.opened >= sessionOf(addDays(today, -1)) ? t.pnl : back
+  return back + way * Math.max(0, all - sum([...struck, ...fresh], (x) => x.qty)) * (was - strike)
 }
 
 /** What a trade closed today did to the day: from where the stock's own day started, or from the entry when it was opened today too.

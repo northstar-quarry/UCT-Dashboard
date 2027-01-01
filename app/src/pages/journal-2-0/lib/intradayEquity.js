@@ -88,19 +88,18 @@ export function dayNotes() {
  * @param {Array<{t: number, value: number, baseline?: boolean}>|null} points  buildIntradayEquitySeries
  * @param {{
  *   value: number,            what the account is worth now
- *   made?: number|null,       what the day made of that value, the evening in it or not; null when nobody knows
+ *   made?: number|null,       what the day made of that value, and the evening when that is said beside it; null when nobody knows
  *   options?: number,         the options' part of it
  *   optionsFrom?: number,     epoch seconds since when they can have made it: 9:30, or the first fill when all were bought in this session
  *   close?: number,           epoch seconds of the session's close
  *   atClose?: number|null,    what the day had made by then, when the evening is said beside it; else null, and the line ends there
- *   after?: number|null,      that evening, as it is said: the value may lack some of it
  *   seen?: Array<[number, number, number?, number?]>,  dayNotes().seen
  *   readAt?: number|null,     epoch seconds: when the bars were read
  *   now?: number|null,        epoch seconds while something trades, else null
  * }} day
  * @returns {Array<{t: number, value: number, baseline?: boolean}>}
  */
-export function lineOfTheDay(points, { value, made = null, options = 0, optionsFrom = -Infinity, close = Infinity, atClose = null, after = null, seen = [], readAt = null, now = null }) {
+export function lineOfTheDay(points, { value, made = null, options = 0, optionsFrom = -Infinity, close = Infinity, atClose = null, seen = [], readAt = null, now = null }) {
   const shown = (t) => t < close || atClose != null
   const bars = (points || []).filter((p) => !p.baseline && shown(p.t))
   if (!bars.length || !Number.isFinite(value)) return []
@@ -146,11 +145,8 @@ export function lineOfTheDay(points, { value, made = null, options = 0, optionsF
     line.push(...along(day, by, whole ? atClose ?? all : began ? null : (noteOf(day.at(-1)) || later[0])?.had ?? all))
   }
   if (night.length) {
-    // Only as much of the evening as the value has in it: a stock without a trade since the page was opened is still valued at its close.
     const bell = day.length ? day.at(-1).value : from, had = day.length ? atClose : 0
-    const own = last.value - bell, lacks = after == null ? 0 : atClose + after - all
-    const keep = own ? Math.min(1, Math.max(0, 1 - lacks / own)) : 1
-    line.push(...along(night, night.map((p) => had + keep * (p.value - bell)), began || day.length ? had + own - lacks : all))
+    line.push(...along(night, night.map((p) => had + p.value - bell), began || day.length ? null : all))
   }
   line.push(...later.map((p) => ({ t: p.t, value: start + p.had })))
 

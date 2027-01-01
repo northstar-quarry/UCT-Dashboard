@@ -112,8 +112,10 @@ export default function BrokerAccountHero({
   // reconstructed −$17,774 level after the headline was corrected.
   const evening = headline?.after || null
   const atClose = evening && headline.today != null ? Number(headline.today) : null    // what is not said beside "Today" is not in the line either
-  const afterClose = atClose == null ? null : Number(evening.dollar)
-  const made = headline ? liveSummary?.today ?? null : null                            // of the value above, which may not have the whole evening yet
+  // ⛔ (2027-01-01) A stock without a trade since the page was opened is valued at its close: the value lacks its evening, the figure beside it does
+  // not. Held to the value, the line drew an evening of +$200 as a fall of $100.
+  const ofValue = headline ? liveSummary?.today ?? null : null, made = atClose == null ? ofValue : atClose + Number(evening.dollar)
+  const worth = made == null || ofValue == null ? headTarget : headTarget + made - ofValue
   const clock = Math.floor(serverNow() / 60_000) * 60            // the minute, in epoch seconds
   const trading = sessionAt(clock * 1000) !== 'closed'
   // In the night before a session stocks trade too, and no bar tells of it: from 8 PM on the line goes on to what the account is worth now.
@@ -132,9 +134,9 @@ export default function BrokerAccountHero({
     const close = (closeTime(todayIso)?.getTime() ?? Infinity) / 1000
     const open = close - (isHalfDay(todayIso) ? 3.5 : 6.5) * 3600
     return lineOfTheDay(intradaySeries, {
-      value: headTarget, made, options: ofOptions, optionsFrom: Math.max(open, firstFill), atClose, after: afterClose, close, now: going ? clock : null, readAt, seen: notes.seen(notedOf),
+      value: worth, made, options: ofOptions, optionsFrom: Math.max(open, firstFill), atClose, close, now: going ? clock : null, readAt, seen: notes.seen(notedOf),
     })
-  }, [isIntraday, data, intradaySeries, readAt, headTarget, made, ofOptions, firstFill, atClose, afterClose, todayIso, going, clock, notes, notedOf])
+  }, [isIntraday, data, intradaySeries, readAt, worth, made, ofOptions, firstFill, atClose, todayIso, going, clock, notes, notedOf])
 
   const model = useMemo(() => {
     if (series.length < 2) return null

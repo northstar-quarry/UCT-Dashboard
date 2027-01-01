@@ -348,6 +348,16 @@ describe('the line of the day', () => {
     rerender(hero({ ...live(390, 300), prices, options: [CALL] }))
     expect(along(container, 4)).toEqual(['+$53.85 9:30 AM', '+$370.00 3:55 PM', '+$390.00 5:25 PM', '+$390.00 5:31 PM'])
   })
+  it('opened in the evening, a stock has not traded since: the value has it at its close, the line has the evening it says', () => {
+    const quiet = (ext) => ({ ...live(70), prices: { AAPL: { price: 102, ext_price: ext, ext_session: 'post_market', day_close: 102, prev_close: 95 } } })
+    now('2026-12-18T23:31:05Z')
+    mockToday = { series: SHARES, readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const { container, rerender } = render(hero(quiet(120)))
+    expect(container.querySelector('header')).toHaveTextContent(/\$14,632\.18.*\+\$70\.00.*\+\$180\.00/)
+    expect(along(container, 4)).toEqual(['+$50.00 9:30 AM', '+$70.00 3:55 PM', '+$250.00 6:00 PM', '+$250.00 6:31 PM'])
+    stay(rerender, '2026-12-18T23:36:05Z', { ...live(260), prices: { AAPL: { price: 121, ext_price: 121, ext_session: 'post_market', day_close: 102, prev_close: 95 } } })
+    expect(along(container, 5).slice(2)).toEqual(['+$250.00 6:00 PM', '+$260.00 6:30 PM', '+$260.00 6:36 PM'])
+  })
   it('in the night before a session it still trades: the line goes on to what the account is worth now. Before a weekend it ends with the evening', () => {
     const night = (price) => ({ ...live(10 * (price - 95)), prices: { AAPL: { price, ext_price: price, ext_session: 'post_market', day_close: 102, prev_close: 95 } } })
     now('2026-12-18T03:03:00Z')                                                                                    // Thursday, 10:03 PM
