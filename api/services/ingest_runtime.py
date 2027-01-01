@@ -70,11 +70,16 @@ upstream subscription here and so no data; it is counted (keys_without_channels)
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import itertools
 import logging
 import os
+import pickle
 import re
+import socket
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Optional
 
@@ -113,6 +118,9 @@ SEED_RETRY_MAX = 64
 #: the allowance for the vendor's minute aggregates to include the newest trades.
 SEED_WAIT_T_S = float(os.environ.get("INGEST_SEED_WAIT_T_S", "5"))
 SEED_LAG_S = float(os.environ.get("INGEST_SEED_LAG_S", "1.0"))
+#: T asked for again this soon after it was given up: trades of the old subscription may still wait here (bar_broadcaster._T_AGAIN_MS;
+#: none waits longer than bar_stream.LINE_MAX_S)
+T_AGAIN_S = 60.0
 #: Coverage: a trades tape that does not yet hold the first live trade is asked again this often,
 #: up to TAPE_RETRY_MAX times, before the slow seed backoff takes over.
 TAPE_RETRY_S = 0.5
@@ -136,14 +144,251 @@ def first_candle_at_once() -> bool:
     return (os.environ.get("INGEST_FIRST_CANDLE_AT_ONCE_ENABLED", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
 
 
+# ⭐ (2026-12-31) A TICKER OPENED FOR THE FIRST TIME IS ASKED FOR IN A PROCESS OF ITS OWN. Its seed is three requests to the
+# vendor (the day's minutes, a one-row probe of the tape, the trades of the minute so far). Their TLS, HTTP, JSON and rows are
+# Python, and in SEED_WORKERS threads of THIS process they held the GIL the tape is read with. Production, that afternoon: 73 ms
+# of processor for one of them (0.56 of a core with one in 30 s, 0.75 with 79); with 60 and more around the start of a minute
+# nine live prices in ten were up to 0.6 to 1 s old, with fewer than 15 up to 0.2 s. The child asks, reads and cuts
+# (`_seed_child`); this loop sends it one line and is handed the rows.
+#   * It hands over what `_fetch_seed` does, newest minute first and without those the minute map cannot keep (`seed_rows`).
+#   * A vendor's error is that seed's error, retried as before. A child that died, or left one unanswered for
+#     SEED_CHILD_LIMIT_S, is ended: what it had been asked is asked for by this process's threads, as before it, and a new one is
+#     started beside them (nothing ever waits for a child to start). SEED_CHILD_LOSSES within a day: the threads, for that day.
+#   * It lives below this process's priority (SEED_CHILD_NICE): on a busy machine the tape comes first.
+#   * Off (the threads, rows as they come): INGEST_SEED_CHILD=0 and a restart.
+SEED_CHILD_LIMIT_S = 60.0           # the vendor client's own limits add up to ~35 s
+SEED_CHILD_LOSSES = 3
+SEED_CHILD_NICE = 5
+
+
+def seed_child_enabled() -> bool:
+    return (os.environ.get("INGEST_SEED_CHILD", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
+
+
+def fetch_seed(fetch, probe, fetch_trades, sym: str, gap, fetched_at: int) -> tuple:
+    """The three requests of one seed, one after the other: see `IngestRuntime._fetch_seed`."""
+    bars = fetch(sym) or []
+    if gap is None:
+        return bars, None, fetched_at, None, True
+    m0, b0 = gap
+    prev = m0 - 60_000
+    has_prev = any(int(b.get("t", -1)) // 60_000 * 60_000 == prev for b in bars)
+    tape_from = m0 if has_prev else prev
+    reaches = bool(probe(sym, b0))     # probed first: the tape then holds it all
+    trades = list(fetch_trades(sym, tape_from, b0 + 1) or [])
+    return bars, trades, fetched_at, tape_from, reaches
+
+
+def seed_rows(sym: str, bars: list, fetched_at: int) -> list:
+    """`bars` newest first, without the minutes the minute map cannot keep. It keeps _RETAIN_MS behind the newest minute it
+    took and refuses anything older (bar_broadcaster `_accept_minute`), so of a day's rows given oldest first each one was
+    taken, and thrown out again as the mark rose, with a scan of the whole map every time: 2 to 4 ms of the loop for a ticker
+    without a live trade. Newest first the mark stands with the first row. The map, and what is sent, are the same."""
+    rows = sorted(bars, key=lambda b: int(b["t"]), reverse=True)
+    for b in rows:
+        m = int(b["t"]) // 60_000 * 60_000
+        # the newest minute it is sure to take: settled when it was asked for, and in a session this ticker has
+        if m + 60_000 + bbm._SEED_SETTLE_MS <= fetched_at and bbm._session_minute_ok(sym.upper(), m):
+            return [x for x in rows if int(x["t"]) // 60_000 * 60_000 >= m - bbm._RETAIN_MS]
+    return rows
+
+
+class SeedChildLost(RuntimeError):
+    """The seeds' process is gone or did not answer: ask here."""
+
+
+class SeedAskFailed(RuntimeError):
+    """The vendor's error inside the child. `kind`: its type's name (its text can hold the request, and the request the key)."""
+
+    def __init__(self, kind: str):
+        super().__init__(kind)
+        self.kind = kind
+
+
+def _packed(what) -> bytes:
+    body = pickle.dumps(what, protocol=5)
+    return len(body).to_bytes(4, "big") + body
+
+
+def _seed_child(sock, fns: tuple, workers: int) -> None:
+    """CHILD PROCESS. It is asked (ident, ticker, gap, the clock when it was asked for) and answers (ident, True, what
+    `fetch_seed` returns) or (ident, False, the error's type), each when it is ready, `workers` at a time. Its first word is
+    its hello (0, True, None): what it needs is imported. It ends with its socket, so it never outlives its parent."""
+    try:
+        os.nice(SEED_CHILD_NICE)
+    except (AttributeError, OSError):          # not a POSIX machine, or not allowed: it works as well without
+        pass
+    from api.services import log_redaction
+    log_redaction.configure_process_logging("%(asctime)s %(levelname)s %(name)s %(message)s")
+    fetch, fetch_trades, probe = fns
+    if fetch is bbm._default_seed_fetcher:
+        from api.services import bars_fetch    # noqa: F401 - seconds of imports, before the first ticker needs them
+    say = threading.Lock()
+
+    def answer(ident, sym, gap, fetched_at) -> None:
+        try:
+            bars, trades, fetched_at, tape_from, reaches = fetch_seed(fetch, probe, fetch_trades, sym, gap, fetched_at)
+            said = _packed((ident, True, (seed_rows(sym, bars, fetched_at), trades, fetched_at, tape_from, reaches)))
+        except Exception as e:  # noqa: BLE001 - this seed's error, never the child's
+            said = _packed((ident, False, type(e).__name__))
+        try:
+            with say:
+                sock.sendall(said)
+        except OSError:                        # the parent is gone: the reader below ends this
+            pass
+
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="seed")
+    with say:
+        sock.sendall(_packed((0, True, None)))
+    asked = sock.makefile("rb")
+    try:
+        while True:
+            head = asked.read(4)
+            if len(head) < 4:
+                break
+            pool.submit(answer, *pickle.loads(asked.read(int.from_bytes(head, "big"))))
+    except (OSError, EOFError, pickle.UnpicklingError):
+        pass
+    os._exit(0)                                # requests still under way are nobody's any more
+
+
+class SeedChild:
+    """The one child the seeds are asked in, driven from the loop. `fns`: (minutes, trades, probe), pickled by name."""
+
+    def __init__(self, fns: tuple, *, workers: int = SEED_WORKERS, limit_s: float = SEED_CHILD_LIMIT_S):
+        self.fns, self.workers, self.limit_s = tuple(fns), int(workers), float(limit_s)
+        self._ids = itertools.count(1)
+        self._waiting: dict = {}                   # ident -> the future of who asked
+        self._life: Optional[asyncio.Task] = None  # one child, from its start to its end
+        self._writer = self._proc = None           # set while it can be asked / while it lives
+        self._why: Optional[str] = None            # what it was ended for
+        self._lost_at: deque = deque(maxlen=SEED_CHILD_LOSSES)
+        self.counters = {"started": 0, "answers": 0, "errors": 0, "lost": 0}
+        self._minute: list = [None, []]            # the minute being counted, and how long each answer in it took (ms)
+
+    def ready(self) -> bool:
+        """Can it be asked now? If not, one is started beside whatever the caller does instead."""
+        if self._writer is not None:
+            return True
+        if self._life is None and not self.given_up():
+            self._life = asyncio.get_running_loop().create_task(self._live())
+        return False
+
+    def given_up(self) -> bool:
+        return len(self._lost_at) >= SEED_CHILD_LOSSES and time.monotonic() - self._lost_at[0] < 86_400
+
+    async def ask(self, sym: str, gap, fetched_at: int) -> tuple:
+        """`_fetch_seed`'s answer. Raises SeedAskFailed (the vendor's error) or SeedChildLost."""
+        if self._writer is None:
+            raise SeedChildLost("not there")
+        t0, ident, fut = time.monotonic(), next(self._ids), asyncio.get_running_loop().create_future()
+        self._waiting[ident] = fut
+        try:
+            self._writer.write(_packed((ident, sym, gap, fetched_at)))
+            ok, said = await asyncio.wait_for(fut, self.limit_s)
+        except asyncio.TimeoutError:
+            self._kill(f"one ticker unanswered for {self.limit_s:.0f} s")
+            raise SeedChildLost("no answer") from None
+        finally:
+            self._waiting.pop(ident, None)
+        self.counters["answers"] += 1
+        self._note((time.monotonic() - t0) * 1000)
+        if not ok:
+            self.counters["errors"] += 1
+            raise SeedAskFailed(said)
+        return said
+
+    def _note(self, ms: float) -> None:
+        """One log line for every minute with first looks in it (the vendor client's own line per request is off in there)."""
+        minute = int(time.time() // 60)
+        if self._minute[0] not in (None, minute) and self._minute[1]:
+            took = sorted(self._minute[1])
+            log.info("[stream-ingest] seeds asked by the child: %d in the minute, answered in %.0f ms (9 in 10: %.0f, most %.0f); "
+                     "so far %d errors, %d lost", len(took), took[len(took) // 2], took[len(took) * 9 // 10], took[-1],
+                     self.counters["errors"], self.counters["lost"])
+            self._minute[1] = []
+        self._minute[0] = minute
+        self._minute[1].append(ms)
+
+    def _spawn(self, there):
+        import multiprocessing as mp
+        proc = mp.get_context("spawn").Process(target=_seed_child, args=(there, self.fns, self.workers), daemon=True,
+                                               name="ingest-seeds")
+        proc.start()
+        return proc
+
+    async def _live(self) -> None:
+        loop, writer = asyncio.get_running_loop(), None
+        self._why = None
+        try:
+            ours, there = socket.socketpair()
+            try:
+                self._proc = await loop.run_in_executor(None, self._spawn, there)
+            except BaseException:
+                ours.close()
+                raise
+            finally:
+                there.close()                      # (the child has its own: when it ends, this pair does)
+            reader, writer = await asyncio.open_connection(sock=ours)
+
+            async def word():
+                return pickle.loads(await reader.readexactly(int.from_bytes(await reader.readexactly(4), "big")))
+            await asyncio.wait_for(word(), self.limit_s)       # its hello
+            self.counters["started"] += 1
+            self._writer = writer
+            while True:
+                ident, ok, said = await word()
+                fut = self._waiting.get(ident)
+                if fut is not None and not fut.done():
+                    fut.set_result((ok, said))
+        except asyncio.CancelledError:             # `end`: nobody is told, nothing is counted
+            self._why = "ended"
+            raise
+        except Exception as e:  # noqa: BLE001 - whatever it is, this child is done with
+            why = self._why = self._why or type(e).__name__
+            self.counters["lost"] += 1
+            self._lost_at.append(time.monotonic())
+            log.warning("[stream-ingest] the seeds' process is lost (%s), %d were waiting: this process's threads ask%s", why,
+                        len(self._waiting), " for the rest of the day" if self.given_up() else " until the next one is up")
+        finally:
+            self._writer = self._life = None
+            self._kill("ended")
+            if writer is not None:
+                writer.close()
+            for fut in list(self._waiting.values()):
+                if not fut.done():
+                    fut.set_exception(SeedChildLost(self._why))
+
+    def _kill(self, why: str) -> None:
+        self._why = self._why or why
+        proc, self._proc = self._proc, None
+        if proc is not None:
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001 - never started, or gone already
+                pass
+
+    def end(self) -> None:
+        """No more seeds (SIGTERM)."""
+        if self._life is not None:
+            self._life.cancel()
+        self._kill("ended")
+
+
 #: ⭐ (2026-12-30) A TICKER SOMEBODY HAD ON A CHART STAYS ON THE TAPE for CHART_KEEP_S after its last chart closed
 #: (INGEST_CHART_KEEP_S, default 30 minutes; 0: dropped with the chart, as before). A ticker nobody else holds lost its trades
 #: with the chart, so going back to it was a cold start again: the first trade, SEED_LAG_S, the vendor's answer (1.2 to 4.4 s for
 #: 45 of 80 well-known ETFs, live site, 12-30). Kept, its candles go on being built here and the chart finds them.
 #: At most CHART_KEEP_MAX tickers without a chart are kept (INGEST_CHART_KEEP_MAX, default 500): the one whose last chart closed
 #: longest ago goes first. They are held like any pod's wish, by a client of the union that is this process itself (KEEP_CLIENT),
-#: brought up to date once per CHART_KEEP_EVERY_S: one change of the union costs ~4 ms (3,600 tickers), as much as a chart's own.
+#: brought up to date once per CHART_KEEP_EVERY_S (with whole lists one change of the union cost ~4 ms, as much as a chart's own).
 CHART_KEEP_S = float(os.environ.get("INGEST_CHART_KEEP_S", "1800"))
+#: ⭐ (2026-12-31) WHILE TRADES WAIT, WHAT THEY CHANGE IS TOLD LESS OFTEN. Every chart server is told 20 times a second which candles
+#: and prices changed. With more trades than one core can take in, that telling is most of the work and the trades wait for it: at
+#: 14:50 ET and at the close that day a live price was up to 12.8 s old. So from one telling to the next it is as long as the oldest
+#: frame has waited (bar_stream READ FIRST), and this long at most (`_in_steps`). Nothing waits: 50 ms, as ever.
+#: INGEST_BURST_STEP_MS=0 (and a restart of stream-ingest): always 50 ms, as before.
+BURST_STEP_MS = int(os.environ.get("INGEST_BURST_STEP_MS", "250"))
 CHART_KEEP_MAX = int(os.environ.get("INGEST_CHART_KEEP_MAX", "500"))
 CHART_KEEP_EVERY_S = 1.0
 KEEP_CLIENT = "stream-ingest-keep"
@@ -323,6 +568,10 @@ class IngestRuntime:
         # coverage: the vendor's trades of a gap [M, B) as [(t ms, price, size, conditions)]
         self._fetch_trades = trades_fetcher or bbm._default_trades_fetcher
         self._tape_probe = tape_probe or bbm._default_tape_probe
+        # the vendor's own three, asked in a process of their own (SEED_CHILD); a caller's own readers are asked here
+        self._seeds_child: Optional[SeedChild] = None
+        if seed_fetcher is None and trades_fetcher is None and tape_probe is None and seed_child_enabled():
+            self._seeds_child = SeedChild((self._fetch, self._fetch_trades, self._tape_probe))
         self._flow_events: dict = {}             # sym -> asyncio.Event set by its first trade
         # Seeds only when the socket will really open (no live data = nothing to merge into).
         self.seeding = connect_decision()[0] if seeding is None else bool(seeding)
@@ -337,6 +586,8 @@ class IngestRuntime:
         # what this process holds, mirroring the union
         self._interest: set = set()              # symbols holding broadcaster interest
         self._keys: set = set()                  # (sym, key) holding a sink
+        self._charted: dict = {}                 # sym -> how many keys of `_keys` it has
+        self._check_next = 0.0                   # when `_check_wishes` looks again
         # routing: who gets what (connected clients only; a leased client has no buffer)
         self._routes: dict = {}                  # client_id -> _Client
         self._key_routes: dict = {}              # (sym, key) -> [client]
@@ -345,6 +596,7 @@ class IngestRuntime:
         self._added_ref: dict = {}               # (client_id, sym, key) -> the symbol's trade-time mark when it was added
         self._resuming: set = set()              # client_ids whose connection has not applied its first `desired` yet
         self._price_dirty: set = set()
+        self._told_ms = 0.0                      # when it was told last (`_in_steps`)
         self._price_sent: dict = {}              # (client_id, sym) -> last price dict offered
         self._pool: Optional[ThreadPoolExecutor] = None
         self._seed_sem: Optional[asyncio.Semaphore] = None
@@ -359,6 +611,7 @@ class IngestRuntime:
         self._first_seed: set = set()            # first seed scheduled, not finished
         self._seed_gen: dict = {}                # sym -> bumped each time T restarts (stale-seed guard)
         self._seed_attempts: dict = {}           # sym -> retries spent since its last T restart
+        self._t_left: dict = {}                  # sym -> the second its T was given up (T_AGAIN_S)
         self._tape_attempts: dict = {}           # sym -> quick re-asks while the tape lags B
         # tickers kept on the tape after their last chart (CHART_KEEP_S): sym -> [channels, None while a chart shows it, else
         # the second its last chart closed]; `_keep_held`: what KEEP_CLIENT holds in the union now
@@ -403,7 +656,7 @@ class IngestRuntime:
                          "seeds_superseded": 0, "seeds_empty": 0, "seed_retries": 0,
                          "seed_retry_exhausted": 0, "reseeds_on_flow": 0,
                          "seeds_before_flow": 0, "seed_tape_behind": 0,
-                         "charts_kept": 0, "charts_kept_expired": 0, "charts_kept_over": 0,
+                         "seeds_asked_again": 0, "wish_checks": 0, "wish_checks_failed": 0, "charts_kept": 0, "charts_kept_expired": 0, "charts_kept_over": 0,
                          "hold_loads": 0, "hold_empty": 0, "hold_errors": 0, "hold_let_go": 0}
 
     def attach(self, server) -> None:
@@ -418,7 +671,7 @@ class IngestRuntime:
 
     def on_delta(self, delta: fp.ChannelDelta) -> None:
         union = self.server.union
-        chans = union.channels()
+        chans = union.held()
         # 1) additions first, so a symbol moving from one hold to another is never
         #    dropped (and its finality reset) in between
         for sym in sorted(delta.subscribe):
@@ -427,7 +680,6 @@ class IngestRuntime:
                 self._interest.add(sym)
                 self.bc.add_interest([sym])
         new_syms = set()
-        keyed_before = {s for s, _ in self._keys}
         for sym, key in sorted(delta.keys_added):
             if (sym, key) in self._keys:
                 continue
@@ -437,7 +689,8 @@ class IngestRuntime:
             tf, sess = fp.KEY_SPEC[key]
             self.bc.subscribe_sink(sym, tf, self.sink, sess)
             self._keys.add((sym, key))
-            if sym not in keyed_before:
+            n = self._charted[sym] = self._charted.get(sym, 0) + 1
+            if n == 1:                               # its first chart
                 new_syms.add(sym)
         # 2) removals
         for sym, key in sorted(delta.keys_removed):
@@ -445,7 +698,10 @@ class IngestRuntime:
                 continue
             tf, sess = fp.KEY_SPEC[key]
             self._keys.discard((sym, key))
-            self._wm_forget(lambda c, s, k: s == sym and k == key)
+            n = self._charted.pop(sym, 1) - 1
+            if n > 0:
+                self._charted[sym] = n
+            self._wm_drop((cid, sym, key) for cid in self._routes)
             self.bc.unsubscribe(sym, tf, self.sink, sess)
         for sym in sorted(delta.unsubscribe):
             self._upstream(sym, chans.get(sym))
@@ -462,9 +718,12 @@ class IngestRuntime:
         #    and the seed generation moves on so a seed still in flight from before T stopped
         #    can neither release this hold nor end it early (its fetch predates the restart).
         t_started = {s for s, ch in delta.subscribe.items() if "T" in ch}
-        charted = {s for s, _ in self._keys}
+        charted = self._charted.keys()
+        now = self._now()
+        self._t_left.update((s, now) for s, ch in delta.unsubscribe.items() if "T" in ch)
         for sym in sorted(t_started):
-            self._restart_coverage(sym, forget_failure=False)
+            left = self._t_left.pop(sym, None)
+            self._restart_coverage(sym, forget_failure=False, again=left is not None and now - left < T_AGAIN_S)
             if sym in charted and self.seeding:
                 self._seed_hold[sym] = self._now()     # a fresh hold, not an older seed's
         for sym in sorted(new_syms | (t_started & charted)):
@@ -578,14 +837,14 @@ class IngestRuntime:
     def _symbol_cleared(self, sym: str) -> None:
         """BarBroadcaster dropped `sym` (minute map + hwm): finality starts over."""
         self.counters["forgets"] += 1
-        self._wm_forget(lambda c, s, k: s == sym)
+        self._wm_drop((cid, sym, key) for cid in self._routes for key in fp.KEY_SPEC)
         self._seed_attempts.pop(sym, None)
         self._tape_attempts.pop(sym, None)
         self._flow_events.pop(sym, None)
         for client in list(self._routes.values()):
             client.buffer.forget(sym)
-        for k in [k for k in self._price_sent if k[1] == sym]:
-            del self._price_sent[k]
+        for cid in self._routes:
+            self._price_sent.pop((cid, sym), None)
 
     # ── control plane: one client's own set changed (or it just connected) ────
 
@@ -621,12 +880,15 @@ class IngestRuntime:
         self._client_view[cid] = (keys, syms)
         gone_keys = old_keys - keys
         if gone_keys:
-            self._wm_forget(lambda c, s, k: c == cid and (s, k) in gone_keys)
+            self._wm_drop((cid, s, k) for s, k in gone_keys)
             for sk in gone_keys:
                 self._added_ref.pop((cid,) + tuple(sk), None)
         for sym in old_syms - syms:
             self._price_sent.pop((cid, sym), None)
-        self._reindex()
+        if fresh or not union.by_change:
+            self._reindex()
+        else:
+            self._reroute(keys ^ old_keys, syms ^ old_syms)
         self.side.sync(union)
         self.side.client_updated(client, union, fresh)
         buf = client.buffer
@@ -690,6 +952,51 @@ class IngestRuntime:
             for s in syms:
                 sr.setdefault(s, []).append(client)
         self._key_routes, self._sym_routes = kr, sr
+
+    def _reroute(self, keys, syms) -> None:
+        """`_reindex` for these alone: what one connected client's change can have changed."""
+        views = [(client, *self._client_view.get(cid, (frozenset(), frozenset()))) for cid, client in self._routes.items()]
+        for k in keys:
+            to = [client for client, ks, _ in views if k in ks]
+            if to:
+                self._key_routes[k] = to
+            else:
+                self._key_routes.pop(k, None)
+        for s in syms:
+            to = [client for client, _, ss in views if s in ss]
+            if to:
+                self._sym_routes[s] = to
+            else:
+                self._sym_routes.pop(s, None)
+
+    def _check_wishes(self) -> None:
+        """THE PROOF WHILE IT RUNS (feed_protocol.DesiredUnion `by_change`): once a minute, in its second half, what is kept from
+        change to change (the union, the routes, the charted tickers) is worked out in full and compared. It never differs. If it
+        ever did, a ticker could be without its live price: the full answer is taken at once, the log says so, and from then on
+        every change is worked out in full, as before."""
+        now = self._now()
+        if self.server is None or not self.server.union.by_change or now < self._check_next:
+            return
+        if self.bc._clock_ms() % 60_000 < 30_000:
+            return
+        self._check_next = now + 45.0
+        self.counters["wish_checks"] += 1
+        union, off, want = self.server.union, self.server.union.off_by(), self.server.union.keys()
+        kr, sr, charted = self._key_routes, self._sym_routes, {}
+        for s, _ in self._keys:
+            charted[s] = charted.get(s, 0) + 1
+        self._reindex()
+        if not off and want == self._keys and kr == self._key_routes and sr == self._sym_routes and charted == self._charted:
+            return
+        self.counters["wish_checks_failed"] += 1
+        log.error("[stream-ingest] the wish lists kept by change are not what the whole lists say (%d tickers' channels, %d charts, "
+                  "%d key and %d ticker routes, counts %s): put right, and whole lists from now on: %s", len(off), len(want ^ self._keys),
+                  sum(1 for k in kr.keys() | self._key_routes.keys() if kr.get(k) != self._key_routes.get(k)),
+                  sum(1 for k in sr.keys() | self._sym_routes.keys() if sr.get(k) != self._sym_routes.get(k)),
+                  "the same" if charted == self._charted else "differ", sorted(off)[:10])
+        self._charted = charted
+        self.server._apply(dataclasses.replace(union.by_whole_lists(), keys_added=frozenset(want - self._keys),
+                                               keys_removed=frozenset(self._keys - want)))
 
     # ── data plane ────────────────────────────────────────────────────────────
 
@@ -766,9 +1073,22 @@ class IngestRuntime:
                 self.counters["bars_superseded"] += 1
             # STALLED: the server closes that client 1013 at its next flush
 
+    def _in_steps(self) -> bool:
+        """BURST_STEP_MS: is it too soon to tell what changed? Candles go by the same step; one that ended waits for none."""
+        wait_ms = min(BURST_STEP_MS, bar_stream.behind_s() * 1000.0)
+        self.bc.emit_no_sooner_than(wait_ms)
+        now_ms = time.monotonic() * 1000.0
+        if now_ms - self._told_ms < wait_ms:
+            return True
+        self._told_ms = now_ms
+        return False
+
     def before_flush(self) -> None:
         """Once per batch tick: the side feeds, then the changed quotes."""
+        if self._in_steps():
+            return
         self._keep_charts()
+        self._check_wishes()
         self.side.flush()
         if not self._price_dirty:
             return
@@ -790,6 +1110,13 @@ class IngestRuntime:
         for k in gone:
             del self._wm_since[k]
         self.wm_counters["dropped"] += len(gone)
+
+    def _wm_drop(self, stamps) -> None:
+        """`_wm_forget` for stamps known by name (a stamp's client is always a connected one: `watermark_ext`, `client_gone`)."""
+        if self._wm_since:
+            for k in stamps:
+                if self._wm_since.pop(k, None) is not None:
+                    self.wm_counters["dropped"] += 1
 
     def _wm_vendor_carries(self, sym: str, epoch, now_ms: int) -> bool:
         """(review B1) PROOF THE VENDOR CARRIES `sym` ON THIS STREAM, beyond its spelling. Never for a name the bars
@@ -905,7 +1232,8 @@ class IngestRuntime:
         n = int(getattr(client, "desired_n", 0))
         if not force and last is not None and last[1] == n and now_mono - last[0] < WM_EVERY_S:
             return None
-        now_ms = int(self.bc._clock_ms())
+        # ⛔ (2026-12-31) not the wall clock: a bar that arrived may still wait to be worked off (bar_stream, READ FIRST)
+        now_ms = int(self.bc._clock_ms() - bar_stream.behind_s() * 1000)
         m = wm_through_ms(wm_ms, now_ms)
         if m is None:
             return None
@@ -1044,17 +1372,17 @@ class IngestRuntime:
         Returns (bars, trades, fetched_at, tape_from, reaches); fetched_at is taken BEFORE any
         request, so a slow answer can never pass a partial minute off as settled. Raises on any
         vendor error."""
-        fetched_at = self.bc._clock_ms()
-        bars = self._fetch(sym) or []
-        if gap is None:
-            return bars, None, fetched_at, None, True
-        m0, b0 = gap
-        prev = m0 - 60_000
-        has_prev = any(int(b.get("t", -1)) // 60_000 * 60_000 == prev for b in bars)
-        tape_from = m0 if has_prev else prev
-        reaches = bool(self._tape_probe(sym, b0))     # probed first: the tape then holds it all
-        trades = list(self._fetch_trades(sym, tape_from, b0 + 1) or [])
-        return bars, trades, fetched_at, tape_from, reaches
+        return fetch_seed(self._fetch, self._tape_probe, self._fetch_trades, sym, gap, self.bc._clock_ms())
+
+    async def _ask_vendor(self, sym: str, gap) -> tuple:
+        """`_fetch_seed`'s answer, from the child when one can be asked, else from this process's threads."""
+        child = self._seeds_child
+        if child is not None and child.ready():
+            try:
+                return await child.ask(sym, gap, self.bc._clock_ms())
+            except SeedChildLost:
+                self.counters["seeds_asked_again"] += 1
+        return await asyncio.get_running_loop().run_in_executor(self._pool, self._fetch_seed, sym, gap)
 
     async def _seed(self, sym: str, gen: int) -> None:
         coverage = not self.bc.covered(sym)
@@ -1072,11 +1400,10 @@ class IngestRuntime:
             gap = self.bc.gap_window(sym) if coverage else None
             fetched = True
             try:
-                bars, trades, fetched_at, tape_from, reaches = await asyncio.get_running_loop().run_in_executor(
-                    self._pool, self._fetch_seed, sym, gap)
+                bars, trades, fetched_at, tape_from, reaches = await self._ask_vendor(sym, gap)
             except Exception as e:  # noqa: BLE001
                 self.counters["seed_errors"] += 1
-                log.warning("[stream-ingest] seed(%s) failed: %s", sym, type(e).__name__)
+                log.warning("[stream-ingest] seed(%s) failed: %s", sym, getattr(e, "kind", None) or type(e).__name__)
                 bars, trades, fetched, fetched_at, tape_from, reaches = [], None, False, None, None, False
             # back on the loop: the apply (and the frames it emits) is ordered with the reader
             if gen != self._seed_gen.get(sym, 0):
@@ -1233,7 +1560,7 @@ class IngestRuntime:
             self._restart_coverage(sym, forget_failure=True)
             self._schedule_seed(sym)
 
-    def _restart_coverage(self, sym: str, forget_failure: bool) -> None:
+    def _restart_coverage(self, sym: str, forget_failure: bool, again: bool = False) -> None:
         """T (re)started for `sym` (a new subscription or a vendor reconnect): the minute map
         lacks every trade before now. Forget the seed, move the seed generation on (a fetch
         already in flight predates this and is dropped) and tell the broadcaster, which then
@@ -1243,7 +1570,7 @@ class IngestRuntime:
         self._seed_attempts.pop(sym, None)
         self._tape_attempts.pop(sym, None)
         if self.seeding:      # no seeding = nothing could ever fill the gap: keep the old behavior
-            self.bc.trades_started(sym)
+            self.bc.trades_started(sym, again=again)
 
     # ── the Massive reader ──────────────────────────────────────────────────
 
@@ -1265,15 +1592,22 @@ class IngestRuntime:
             threading.Thread(target=bar_stream._stall_watch, daemon=True,
                              name="ingest-stallwatch").start()
         self._grace_until = loop.time() + grace
+        if self._seeds_child is not None and self.seeding:
+            self._seeds_child.ready()                # started now, up before the first ticker needs it
 
         async def read() -> None:
             if grace > 0:
                 log.info("[stream-ingest] first Massive connect in %.0fs (deploy handoff grace)", grace)
                 await asyncio.sleep(grace)
             # HOT STANDBY (INGEST_HOT_STANDBY=1): a second socket with the same subscriptions, its own
-            # reconnect ladder; its connects never re-seed (bar_stream: only a gap does).
+            # reconnect ladder. Only a gap re-seeds (bar_stream: `notify`), and WHICHEVER OF THE TWO IS BACK
+            # FIRST ends it, so this one is listened to as well. (2026-12-31, review of #7062) Nobody did: at
+            # 14:30:07Z it was the first one back, no chart started over, and every running candle lacked the
+            # trades of the break until its minute bar came.
             self.standby_policy = (massive_reconnect.MaxConnLadder()
                                    if bar_stream._hot_standby_enabled() else None)
+            if self.standby_policy is not None:
+                self.standby_policy.on_connected = self._on_vendor_connected
             # ONE socket-opening call (test_the_one_vendor_socket_path_is_behind_every_gate); the
             # standby argument rides along only when the standby is on.
             standby = {"standby_policy": self.standby_policy} if self.standby_policy is not None else {}
@@ -1289,6 +1623,8 @@ class IngestRuntime:
         the close frame), BEFORE the clients get their final batch."""
         task, self._reader = self._reader, None
         if task is None:
+            if self._seeds_child is not None:
+                self._seeds_child.end()
             return
         task.cancel()
         try:
@@ -1299,6 +1635,8 @@ class IngestRuntime:
             log.warning("[stream-ingest] reader ended with %s", type(e).__name__)
         for t in list(self._seed_tasks):
             t.cancel()
+        if self._seeds_child is not None:
+            self._seeds_child.end()
         if self._pool is not None:
             self._pool.shutdown(wait=False, cancel_futures=True)
 
