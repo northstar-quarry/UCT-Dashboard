@@ -63,7 +63,6 @@ import { applyErOverlay } from "./optionsFlow/flowSearchProduct";
 import FlowIcon from "./optionsFlow/FlowIcon";
 // PACKET-AA CP2 (2026-09-25): the one mount for the AI print explainer. Additive only --
 // a new import, a new <th>, a new <td>; no existing element or inline style is touched.
-import FlowExplainButton from "./optionsFlow/FlowExplainButton";
 // TERM-029 (2026-09-26): the GEX dealer-positioning assumption, at the number.
 // Additive only -- this import and two <GexAssumptionNote/> mounts; every string,
 // style and ruling lives in optionsFlow/GexAssumptionNote.jsx + gexAssumption.js.
@@ -3497,6 +3496,20 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
     const px = getPrice(sym, cp, K, exp);
     const curOI = px ? px.oi : 0;
     const curPrice = px ? (px.mark || px.last || px.mid || 0) : 0;
+    // IV at the FILL when the tape carries it, else the contract's live IV, dimmed.
+    // flow.db wrote ImpliedVolatility='0' for every Massive-era row until the write-time
+    // solve (PR #7118) ships on flow-worker, so without the fallback this column would be
+    // a wall of dashes -- which is the clutter this panel is being cleaned of.
+    // Units differ by source: flow.db stores a FRACTION (0.45), Schwab a PERCENT (45.2).
+    // >3 means it is already a percent; nobody trades a 300%+ contract often enough to
+    // make that ambiguous, and a wrong guess here reads as 4500% and is obvious on sight.
+    const _liveIV = px?.iv || 0;
+    const ivCell = v => {
+      const n = v > 0 ? v : _liveIV;
+      if (!(n > 0)) return "\u2014";
+      return String(Math.round(n > 3 ? n : n * 100));
+    };
+    const _dte = Math.max(0, _explainComputeDTE(_explainParseExpiry(exp)));
     // Auto-fetch live price if not in cache yet
     if (!px) {
       fetch("/api/schwab/options-quotes", {
@@ -3590,6 +3603,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
             <span style={{ fontSize:16, fontWeight:900, color:P.wh }}>{sym}</span>
             <span style={{ fontSize:14, fontWeight:800, color:c }}>${K}{cp}</span>
             <span style={{ fontSize:13, fontWeight:700, color:P.wh }}>{exp}</span>
+            <span style={{ fontSize:10, fontWeight:700, color:P.dm }}>{_dte}d</span>
             <Tag c={c}>{dir}</Tag>
             {allTrades.length > 0 && <span style={{ fontSize:11, fontWeight:900, color:P.ac, background:P.ac+"18", padding:"2px 8px", borderRadius:4 }}>{fmt(totalPrem)}</span>}
             {allTrades.length > 0 && <span style={{ fontSize:10, color:P.dm }}>{allTrades.length} trades</span>}
@@ -3706,10 +3720,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
               <div style={{ maxHeight:180, overflowY:"auto" }}>
                 <table style={{ width:"100%", borderCollapse:"collapse", fontSize:10 }}>
                   <thead><tr style={{ borderBottom:"1px solid "+P.bd, position:"sticky", top:0, background:P.cd }}>
-                    {["Day","Time","Type","Side","Color","Vol","OI","Premium","Price"].map(h=>(
-                      <th key={h} style={{ padding:"3px 6px", textAlign:h==="Premium"||h==="Price"||h==="Vol"||h==="OI"?"right":"left", color:P.mt, fontSize:10, fontWeight:600 }}>{h}</th>
+                    {["Day","Time","Type","Side","Vol","OI","IV","Premium","Price"].map(h=>(
+                      <th key={h} style={{ padding:"3px 6px", textAlign:h==="Premium"||h==="Price"||h==="Vol"||h==="OI"||h==="IV"?"right":"left", color:P.mt, fontSize:10, fontWeight:600 }}>{h}</th>
                     ))}
-                    <th key="explain" className="of-explain" style={{ padding:"3px 6px", textAlign:"right", color:P.mt, fontSize:10, fontWeight:600 }}>Explain</th>
                   </tr></thead>
                   <tbody>
                     {strikeTrades.map((tr,i)=>(
@@ -3719,12 +3732,11 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                         <td style={{ padding:"3px 6px", color:P.dm, fontSize:10 }}>{tr.time||"—"}</td>
                         <td style={{ padding:"3px 6px" }}><Tag c={tc(tr.Ty)}>{tr.Ty}</Tag></td>
                         <td style={{ padding:"3px 6px" }}>{tr.Si==="AA"?<Tag c={P.ac}>AA</Tag>:tr.Si==="BB"?<Tag c={P.be}>BB</Tag>:tr.Si==="B"?<Tag c={P.sw}>BID</Tag>:<Tag c={P.mt}>A</Tag>}</td>
-                        <td style={{ padding:"3px 6px" }}><Tag c={tr.Co==="YELLOW"?P.ye:tr.Co==="MAGENTA"?P.ma:P.uc}>{tr.Co}</Tag></td>
                         <td style={{ padding:"3px 6px", textAlign:"right", color:P.dm }}>{fK(tr.V)}</td>
                         <td style={{ padding:"3px 6px", textAlign:"right", color:P.dm }}>{tr.OI>0?tr.OI.toLocaleString():"—"}</td>
+                        <td style={{ padding:"3px 6px", textAlign:"right", color:(tr.IV>0?P.dm:P.mt) }}>{ivCell(tr.IV)}</td>
                         <td style={{ padding:"3px 6px", textAlign:"right", fontWeight:700, color:premC(tr.P) }}>{fmt(tr.P)}</td>
                         <td style={{ padding:"3px 6px", textAlign:"right", fontWeight:600, color:P.ac }}>{tr.price>0?"$"+tr.price.toFixed(2):"—"}</td>
-                        <td className="of-explain" style={{ padding:"3px 6px", textAlign:"right" }}>{(px?.spot||0)>0 && <FlowExplainButton size={11} print={{ ticker:sym, cp, strike:parseFloat(K), exp:expToISO(exp), dte:Math.max(0, _explainComputeDTE(_explainParseExpiry(exp))), premium:tr.P||0, volume:Math.round(tr.V||0), oi:Math.round(tr.OI||0), side:tr.Si==="AA"?"ABOVE ASK":tr.Si==="BB"?"BELOW BID":tr.Si==="B"?"BID":tr.Si==="A"?"ASK":"", spot:px?.spot||0, order_type:tr.Ty||"", color:tr.Co||"" }} />}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -3739,16 +3751,18 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
           if (!tk) return null;
           // Other clusters for this ticker (exclude current contract)
           const otherClusters = (tk.c||[]).filter(c => !(c.CP===cp && Math.abs(c.K-K)<0.01 && c.E===exp));
-          // Top trades for this ticker (exclude current contract)
-          const otherTrades = (tk.t||[]).filter(t => !(t.CP===cp && Math.abs(t.K-K)<0.01 && t.E===exp)).slice(0,6);
-          if (otherClusters.length===0 && otherTrades.length===0) return null;
+          // The per-print expansion of other flow was removed (owner, 2027-01-01: the cards
+          // are wanted, the table under them was clutter). The guard went with it: it used to
+          // also admit otherTrades, which after the removal could render a header over
+          // nothing whenever a ticker had loose prints but no other graded cluster.
+          if (otherClusters.length===0) return null;
           return (
             <div style={{ borderTop:"1px solid "+P.bd, padding:"10px 16px" }}>
               <div style={{ fontSize:10, fontWeight:700, color:P.mt, letterSpacing:1.5, textTransform:"uppercase", marginBottom:8 }}>
                 Other Flow for {sym}
               </div>
               {otherClusters.length>0 && (
-                <div style={{ display:"flex", flexWrap:"wrap", gap:6, marginBottom:otherTrades.length>0?10:0 }}>
+                <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
                   {otherClusters.map((cl,i)=>{
                     const clC = cl.D==="BULL"?P.bu:cl.D==="BEAR"?P.be:P.dm;
                     const gc = GRADE_COLORS[cl.grade]||P.mt;
@@ -3772,35 +3786,6 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     );
                   })}
                 </div>
-              )}
-              {otherTrades.length>0 && (
-                <table style={{ width:"100%", borderCollapse:"collapse", fontSize:10 }}>
-                  <thead><tr style={{ borderBottom:"1px solid "+P.bd }}>
-                    {["Exp","Strike","C/P","Type","Side","Color","Vol","Premium"].map(h=>(
-                      <th key={h} style={{ padding:"3px 6px", textAlign:"left", color:P.mt, fontSize:10, fontWeight:600 }}>{h}</th>
-                    ))}
-                  </tr></thead>
-                  <tbody>
-                    {otherTrades.map((tr,i)=>{
-                      const trC = tr.CP==="C"?P.bu:P.be;
-                      return (
-                        <tr key={i} onClick={e=>{e.stopPropagation(); fetchContractHistory(tr.S,tr.CP,tr.K,tr.E); setSelectedItem({sym:tr.S,cp:tr.CP,K:tr.K,exp:tr.E}); if(onClose) onClose();}}
-                          style={{ borderBottom:"1px solid "+P.bd+"10", textAlign:"center", cursor:"pointer" }}
-                          onMouseEnter={e=>e.currentTarget.style.background=P.ac+"08"}
-                          onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
-                          <td style={{ padding:"3px 6px", fontWeight:800, color:P.wh }}>${tr.K}</td>
-                          <td style={{ padding:"3px 6px" }}><Tag c={trC}>{tr.CP}</Tag></td>
-                          <td style={{ padding:"3px 6px", fontWeight:700, color:P.wh }}>{tr.E}</td>
-                          <td style={{ padding:"3px 6px" }}><Tag c={tc(tr.Ty)}>{tr.Ty}</Tag></td>
-                          <td style={{ padding:"3px 6px" }}>{tr.Si==="AA"?<Tag c={P.ac}>AA</Tag>:tr.Si==="BB"?<Tag c={P.be}>BB</Tag>:tr.Si==="B"?<Tag c={P.sw}>BID</Tag>:<Tag c={P.mt}>A</Tag>}</td>
-                          <td style={{ padding:"3px 6px" }}><Tag c={tr.Co==="YELLOW"?P.ye:tr.Co==="MAGENTA"?P.ma:P.uc}>{tr.Co}</Tag></td>
-                          <td style={{ padding:"3px 6px", color:P.dm }}>{fK(tr.V)}</td>
-                          <td style={{ padding:"3px 6px", fontWeight:700, color:premC(tr.P) }}>{fmt(tr.P)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
               )}
             </div>
           );
