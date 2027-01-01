@@ -984,6 +984,7 @@ def test_c11_a_company_that_was_renamed_this_month_is_rated_by_its_years(pod, mo
     assert len(rs.default_bars_reader("SLTE", 270, d[-1])) == 15
     go(charts)
     assert days_and_closes(rs.default_bars_reader("SLTE", 270, d[-1])) == days_and_closes(chart[-270:])
+    assert days_and_closes(rs.default_bars_reader("SLTE", 270, d[300])) == days_and_closes(chart[31:301])      # and nothing of later
 
 
 def test_c11_a_stock_that_does_not_differ_is_read_as_it_was(pod, monkeypatch):
