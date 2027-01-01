@@ -127,6 +127,51 @@
    "to": "if (plumbing(s, at)) continue",
    "rail": "cd app && npx vitest run src/components/chart/builder/authoring/panelNumbersNames.test.js --maxWorkers=2",
    "expectRed": "weeks into days"
+  },
+  {
+   "id": "UC-16",
+   "mutant": "a year that began before the chart is summed from its first bar (the shipped defect)",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (t === 0 && !rth && beganEarlier(anchor)) s.late",
+   "to": "if (false) s.late",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePeriodBack.test.js",
+   "expectRed": "without them the line is blank"
+  },
+  {
+   "id": "UC-18",
+   "mutant": "a holiday before the first trading day reads as a missed day",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "&& day.slice(5) !== \"01-01\") missed++",
+   "to": "&& true) missed += 2",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePeriodBack.test.js",
+   "expectRed": "a holiday before it included"
+  },
+  {
+   "id": "UC-19",
+   "mutant": "the day the chart is on is summed twice",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (d >= day) break;\n      if (__PERIOD_KEYS[unit](d)",
+   "to": "if (d > day) break;\n      if (__PERIOD_KEYS[unit](d)",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePeriodBack.test.js",
+   "expectRed": "THE CASE"
+  },
+  {
+   "id": "UC-20",
+   "mutant": "the extreme of a window ignores where the window starts",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "if (m.s[mid] < lo) p = mid + 1; else q = mid;",
+   "to": "if (m.s[mid] < 0) p = mid + 1; else q = mid;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneExtremeAny.test.js",
+   "expectRed": "equals the walk"
+  },
+  {
+   "id": "UC-17",
+   "mutant": "the days before the chart are summed although the period's start is not held",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "return before ? r : null;",
+   "to": "return r;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLanePeriodBack.test.js",
+   "expectRed": "half a year is not the year"
   }
  ]
 }

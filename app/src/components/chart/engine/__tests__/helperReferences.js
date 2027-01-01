@@ -164,6 +164,14 @@ const monday = (day) => { const d = new Date(day); d.setUTCDate(d.getUTCDate() -
 const KEY = { D: (d) => d, W: monday, M: (d) => d.slice(0, 7), Q: (d) => `${d.slice(0, 4)}Q${Math.ceil(+d.slice(5, 7) / 3)}`, Y: (d) => d.slice(0, 4) }
 const periods = (S, unit) => S.session.map((s) => KEY[unit](s.day))
 const newPeriod = (S, unit) => { const k = periods(S, unit); return k.map((x, i) => i === 0 || x !== k[i - 1]) }
+// (2027-01-01) a VWAP from a month's, quarter's or year's start, on bars inside a day: the first bar starts one only when the
+// weekday before it is in another period (no program here declares the daily bars, so what came before the chart is not known)
+const sumPeriod = (S, unit) => newPeriod(S, unit).map((on, i) => {
+  if (i > 0 || unit === 'W' || S.session.length < 2 || S.session[0].day !== S.session[1].day) return on
+  let d = Date.parse(S.session[0].day) - 86400000
+  while ([0, 6].includes(new Date(d).getUTCDay())) d -= 86400000
+  return KEY[unit](new Date(d).toISOString().slice(0, 10)) !== KEY[unit](S.session[0].day)
+})
 
 // ── volume-weighted averages, since an event, levels
 function anchored(S, a, on) {                                                             // summed again from the restart on every bar
@@ -584,7 +592,7 @@ export const RECURSIVE = [
 
 const devAbs = (S) => 1e-7 * S.big                                                       // a deviation out of a difference of squares: half a double's digits
 export const EVENTS = [
-  asked('vwap', { '': (S) => vwap(S, S.hlc3, newPeriod(S, 'D')), ...Object.fromEntries(['W', 'M', 'Q', 'Y'].map((u) => [`'close', '${u}'`, (S) => vwap(S, S.close, newPeriod(S, u))])), "'x', 'ev'": (S) => vwap(S, S.x, fired(S.ev)), "'hlc3', 'never'": (S) => S.close.map(() => null) }),
+  asked('vwap', { '': (S) => vwap(S, S.hlc3, newPeriod(S, 'D')), ...Object.fromEntries(['W', 'M', 'Q', 'Y'].map((u) => [`'close', '${u}'`, (S) => vwap(S, S.close, sumPeriod(S, u))])), "'x', 'ev'": (S) => vwap(S, S.x, fired(S.ev)), "'hlc3', 'never'": (S) => S.close.map(() => null) }),
   asked('vwapBands', Object.fromEntries([["'hlc3', 'W', 2", 'hlc3', 'W', 2], ["'close', 'ev'", 'close', null, 1]].map(([k, s, u, m]) => [k, (S) => { const on = u ? newPeriod(S, u) : fired(S.ev), v = vwap(S, S[s], on), hi = vwapBand(S, S[s], on, m), lo = vwapBand(S, S[s], on, -m); return v.map((x, i) => ({ vwap: x, upper: hi[i], lower: lo[i] })) }])), devAbs),
   asked('avwap', { 0: (S) => vwap(S, S.hlc3, S.close.map((_, i) => i === 0)), "10, 'close'": (S) => vwap(S, S.close, S.close.map((_, i) => i === 10)) }),
   asked('cum', { "'volume'": (S) => since(S.close.map((_, i) => i === 0), S.volume, add), "'x'": (S) => since(S.close.map((_, i) => i === 0), S.x, add) }),

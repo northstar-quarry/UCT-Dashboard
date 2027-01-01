@@ -181,3 +181,66 @@ describe('bar.ta.seasonality on a weekly chart', () => {
     expect(Math.abs(last(read(src('[]'), ['jan', 'n'], weekly, 'W', DAILY, []), 'jan') - want)).toBeGreaterThan(0.1)
   })
 })
+
+describe('a VWAP from the start of a year, quarter or month the intraday chart does not hold', () => {
+  // (2027-01-01, multi_part-013) the same 15 sessions: 21 May to 10 June 2020, so June begins on the chart; May, the quarter and the year do not
+  const SESSIONS = DAYS.slice(-15), at = (t, hhmm) => Date.parse(`${t}T${hhmm}:00-04:00`) / 1000
+  const INTRA = SESSIONS.flatMap((t, j) => ['10:00', '13:00', '15:55'].map((h, q) => { const c = 100 + j + q / 10; return { t: at(t, h), o: c, h: c + 1, l: c - 2, c, v: 10 + q } }))
+  const day = (i) => SESSIONS[Math.floor(i / 3)], KEYS = ['m', 'q', 'y', 'w', 'up']
+  const src = (tfs) => `indicator({ timeframes: ${tfs}, outputs: { m: {}, q: {}, y: {}, w: {}, up: {} }, compute(bar) { const b = bar.ta.vwapBands('hlc3', 'Y', 1)
+    return { m: bar.ta.vwap('hlc3', 'M'), q: bar.ta.vwap('close', 'Q'), y: bar.ta.vwap('hlc3', 'Y'), w: bar.ta.vwap('hlc3', 'W'), up: b.upper } } })`
+  const go = (timeframes, bars = INTRA) => {
+    resetScriptColumns()
+    const d = def(src(JSON.stringify(timeframes)), KEYS, timeframes)
+    const c = computeFor(d, bars, {}, { tf: '5', sym: 'AAPL', symbol: { ticker: 'AAPL', exchange: 'NASDAQ' }, newestBarIsForming: false, exchangeOf: () => null,
+      extended: true, ...(timeframes.length ? { dailyFrame: dailyReadSupplyFor(d, FRAMES(DAILY), 'AAPL', '5', {}).frame } : {}) })
+    expect(columnErrors(c)).toEqual({})
+    return Object.fromEntries(KEYS.map((k) => [k, vals(c[k])]))
+  }
+  // BY HAND: the period's daily bars before the chart's first whole day, then the chart's own bars
+  const byHandVwap = (unit, price, i) => {
+    const key = KEY[unit](day(i)), onChart = KEY[unit](SESSIONS[0]) !== key
+    if (!onChart && day(i) === SESSIONS[0]) return null
+    const own = INTRA.slice(0, i + 1).filter((_, j) => KEY[unit](day(j)) === key && (onChart || day(j) !== SESSIONS[0]))
+    const all = [...(onChart ? [] : DAILY.filter((b) => KEY[unit](b.t) === key && b.t <= SESSIONS[0])), ...own]
+    return all.reduce((n, b) => n + price(b) * b.v, 0) / all.reduce((n, b) => n + b.v, 0)
+  }
+  const hlc3 = (b) => (b.h + b.l + b.c) / 3
+  it('⭐⭐ THE CASE: with the daily bars declared, every bar is the sum from the period\'s own first day, by hand', () => {
+    const r = go(['D'])
+    INTRA.forEach((_, i) => {
+      for (const [k, unit, price] of [['m', 'M', hlc3], ['q', 'Q', (b) => b.c], ['y', 'Y', hlc3]]) {
+        const want = byHandVwap(unit, price, i)
+        if (want === null) expect(r[k][i], `${i} ${k}`).toBeNull()
+        else expect(r[k][i], `${i} ${k}`).toBeCloseTo(want, 6)
+      }
+    })
+    expect(r.y.filter((v) => v !== null)).toHaveLength(INTRA.length - 3)
+    expect(r.up[INTRA.length - 1]).toBeGreaterThan(r.y[INTRA.length - 1])
+  })
+  it('⛔ without them the line is blank until a period begins on the chart, never summed from the first bar', () => {
+    const r = go([]), june = INTRA.findIndex((_, i) => day(i) >= '2020-06')
+    expect(june).toBeGreaterThan(3)
+    expect(r.y.every((v) => v === null) && r.q.every((v) => v === null) && r.up.every((v) => v === null)).toBe(true)
+    expect(r.m.slice(0, june).every((v) => v === null)).toBe(true)
+    expect(r.m[INTRA.length - 1]).toBeCloseTo(byHandVwap('M', hlc3, INTRA.length - 1), 6)
+    expect(r.w[0]).not.toBeNull()                       // a week is answered as it was
+  })
+  it('daily bars that do not reach back to the period\'s start leave it blank: half a year is not the year', () => {
+    const keys = ['y', 'm'], d = { ...def(src("['D']"), KEYS, ['D']) }, short = DAILY.filter((b) => b.t >= '2020-04-20')
+    const c = computeFor(d, INTRA, {}, { tf: '5', sym: 'AAPL', symbol: { ticker: 'AAPL', exchange: 'NASDAQ' }, newestBarIsForming: false, exchangeOf: () => null,
+      extended: true, dailyFrame: dailyReadSupplyFor(d, FRAMES(short), 'AAPL', '5', {}).frame })
+    expect(vals(c[keys[0]]).every((v) => v === null)).toBe(true)
+    expect(vals(c[keys[1]])[INTRA.length - 1]).toBeCloseTo(byHandVwap('M', hlc3, INTRA.length - 1), 6)
+    expect(vals(c[keys[1]])[4]).toBeCloseTo(byHandVwap('M', hlc3, 4), 6)
+  })
+  it('a chart that begins on the period\'s first trading day is whole, a holiday before it included', () => {
+    const jan = ['2020-01-02', '2020-01-03'].flatMap((t, j) => ['10:00', '13:00', '15:55'].map((h) => ({ t: Date.parse(`${t}T${h}:00-05:00`) / 1000, o: 5, h: 6, l: 4, c: 5 + j, v: 10 })))
+    const r = go([], jan)
+    expect(r.y[0]).toBe(5); expect(r.q[0]).toBe(5); expect(r.m.every((v) => v !== null)).toBe(true)
+  })
+  it('no bar reads ahead: a shorter chart gives the same values', () => {
+    const whole = go(['D']), part = go(['D'], INTRA.slice(0, 20))
+    for (const k of KEYS) expect(part[k]).toEqual(whole[k].slice(0, 20))
+  })
+})

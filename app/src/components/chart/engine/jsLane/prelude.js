@@ -3373,6 +3373,41 @@ var __lib = (function () {
     var s = __sessionAt ? __sessionAt(t) : null;
     return s && (s.regular || s.opens) ? s.day : null;
   }
+  // ⭐⭐ (2027-01-01, multi_part-013) A YEAR, QUARTER OR MONTH THAT BEGAN BEFORE AN INTRADAY CHART'S FIRST BAR. ⚰️ A 5 minute chart
+  // holds some weeks, and "VWAP from the start of the year" was summed from its first bar: a wrong number under a true name (the
+  // same one as the VWAP from the chart's high, so the two lines stood on each other). Now the days before the chart are
+  // summed from the daily bars where the program declares 'D' (each day's own price times its volume), from the chart's first
+  // whole day on; without them the line has no value until a period begins on the chart. A ported program keeps its own.
+  function beganEarlier(unit) {
+    if (unit === "D" || unit === "W" || UNITS.indexOf(unit) < 0 || __portedAnswers() || !__dvResolution().isintraday) return false;
+    var s = __sessionAt ? __sessionAt(0) : null;
+    if (!s) return false;
+    var key = periodOf(unit, 0), missed = 0;
+    for (var ms = Date.parse(s.day + "T00:00:00Z") - 86400000; ; ms -= 86400000) {
+      var day = new Date(ms).toISOString().slice(0, 10), wd = new Date(ms).getUTCDay();
+      if (__PERIOD_KEYS[unit](day) !== key) break;
+      if (wd !== 0 && wd !== 6 && day.slice(5) !== "01-01") missed++;
+    }
+    return missed > 1 || (missed === 1 && s.afterHoliday !== true);
+  }
+  // the period's daily bars before 'day', summed; null where they are not held back to its start
+  function daysBefore(src, unit, day) {
+    if (__readsSupplied === null || __tfs.indexOf("D") < 0 || ["open", "high", "low", "close", "hl2", "hlc3", "ohlc4"].indexOf(src) < 0) return null;
+    var of = function (f) { return __readCol("", "D", f, "raw"); };
+    var tm = of("time"), O = of("open"), H = of("high"), L = of("low"), C = of("close"), V = of("volume");
+    var key = __PERIOD_KEYS[unit](day), r = { pv: 0, v: 0, ppv: 0 }, before = false;
+    for (var k = 0; k < tm.length; k++) {
+      var d = __isoDay(tm[k]);
+      if (d === null) continue;
+      if (d >= day) break;
+      if (__PERIOD_KEYS[unit](d) !== key) { before = true; continue; }
+      var p = src === "open" ? O[k] : src === "high" ? H[k] : src === "low" ? L[k] : src === "close" ? C[k] : src === "hl2" ? (H[k] + L[k]) / 2
+        : src === "hlc3" ? (H[k] + L[k] + C[k]) / 3 : (O[k] + H[k] + L[k] + C[k]) / 4;
+      if (!fin(p) || !fin(V[k])) return null;
+      r.pv += p * V[k]; r.v += V[k]; r.ppv += V[k] * p * p;
+    }
+    return before ? r : null;
+  }
   // ── TradingView's anchored ta.vwap, summed from each restart: null before the first restart, and a bar with no price
   // or volume leaves no value until the next restart (Pine's na + x). The deviation is the volume-weighted one its bands use
   function vwapAt(src, anchor, j) {
@@ -3381,7 +3416,13 @@ var __lib = (function () {
       if (rth && day === null) return null;
       var p = __at(src, t), vol = __at("volume", t);
       var pv = p === null || vol === null ? NaN : p * vol, ppv = p === null || vol === null ? NaN : vol * (p * p), vv = vol === null ? NaN : vol;
-      if (rth ? day !== regularDay(t - 1) : fires(anchor, t)) { s.pv = pv; s.v = vv; s.ppv = ppv; } else { s.pv += pv; s.v += vv; s.ppv += ppv; }
+      if (t === 0 && !rth && beganEarlier(anchor)) s.late = __sessionAt(0).day;
+      if (s.late && (t === 0 || !fires(anchor, t))) {
+        var now = __sessionAt(t), held = now && now.day !== s.late ? daysBefore(src, anchor, now.day) : null;
+        if (now && now.day !== s.late) s.late = null;              // the chart's first whole day: from here on it runs as any other
+        if (held === null) return null;
+        s.pv = held.pv + pv; s.v = held.v + vv; s.ppv = held.ppv + ppv;
+      } else if (rth ? day !== regularDay(t - 1) : fires(anchor, t)) { s.late = null; s.pv = pv; s.v = vv; s.ppv = ppv; } else { s.pv += pv; s.v += vv; s.ppv += ppv; }
       if (!(s.v > 0) || !fin(s.pv)) return null;
       var w = s.pv / s.v, varc = s.ppv / s.v - w * w;
       return { vwap: w, dev: Math.sqrt(varc < 0 ? 0 : varc) };
