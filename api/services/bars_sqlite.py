@@ -5104,18 +5104,21 @@ _check_ctx = threading.local()
 
 class provider_check:
     """`with provider_check(checked_at):` — every `put_bars` on this thread inside the
-    block persists a provider answer taken at `checked_at`."""
+    block persists a provider answer taken at `checked_at`. `read`: a READ asked for it
+    (`bars_fetch._provider_write`), not a repair, which judges its rows itself (`_without_thinner`);
+    `through`: how far the provider had published for the market then (None: not known)."""
 
-    def __init__(self, checked_at: float):
-        self.checked_at = float(checked_at)
+    def __init__(self, checked_at: float, read: bool = False, through: "float | None" = None):
+        self.checked_at, self.read, self.through = float(checked_at), bool(read), through
 
     def __enter__(self):
-        self._prev = getattr(_check_ctx, "at", None)
-        _check_ctx.at = self.checked_at
+        c = _check_ctx
+        self._prev = getattr(c, "at", None), getattr(c, "read", None), getattr(c, "through", None)
+        _check_ctx.at, _check_ctx.read, _check_ctx.through = self.checked_at, self.read, self.through
         return self
 
     def __exit__(self, *exc):
-        _check_ctx.at = self._prev
+        _check_ctx.at, _check_ctx.read, _check_ctx.through = self._prev
         return False
 
 
@@ -5418,6 +5421,55 @@ def _without_late_wicks(c, ticker: str, tf: str, rows: list, recorded: "list | N
         return rows
 
 
+# ── A REQUEST'S ANSWER NEVER TAKES A MINUTE AWAY (2027-01-01) ────────────────────
+# ⛔ After a new connection or a restart the vendor is asked for every ticker: by the live tier's repair, and by each chart
+# opened before that repair got there. The vendor has a minute 2 to 5 s after its end as a rule, 7 to 42 s at the open, so
+# the chart's answer may lack the last one. It lands a moment later. By then the repair may have finished the candle, from
+# the stream's own minutes: the shorter answer replaced it, nobody asks for a covered ticker again, and the candle stayed
+# short until the night's settle. The same over a candle that a process before this one had written whole.
+# THE RULE: a candle on which the answer is not the vendor's last word yet is not replaced by it where it holds LESS volume:
+# every trade adds to a candle, so the one with less lacks some. The last word is an answer asked for `bar_contract.SEAL_LAG_S`
+# after the candle's end or later, where the vendor had published that far for the market. It counts whatever it holds (a
+# correction may take volume away again), and so does any answer FRESH_S after the end, where that is not known. With as much
+# volume or more the answer's is written, as before; so is everything on a server without the live tier, which has nothing but
+# earlier answers.
+# Not a repair (`provider_check` without `read`): it has its own rule (`bars_live_store._backfill_one`). Off: BARS_KEEP_FULLER=0.
+FRESH_S = 300
+
+
+def _last_word_until() -> "float | None":
+    """For a request's answer under the rule above: the instant up to which it is the vendor's last word on a candle that had
+    ended. None: any other write, or switched off. Asked before the write lock is taken. Never raises. (`at` is None for a
+    derivation inside a request: `bars_fetch._no_provider_check`.)"""
+    at, through = getattr(_check_ctx, "at", None), getattr(_check_ctx, "through", None)
+    if at is None or not getattr(_check_ctx, "read", False) or os.environ.get("BARS_KEEP_FULLER", "1") == "0":
+        return None
+    try:
+        from api.services import bar_contract, bars_live_store
+        if not bars_live_store.enabled():
+            return None
+        latest = at - FRESH_S
+        return latest if through is None else max(latest, min(at - bar_contract.SEAL_LAG_S, float(through)))
+    except Exception:  # noqa: BLE001 - the write goes ahead as asked
+        return None
+
+
+def _without_thinner(c, ticker: str, tf: str, rows: list, until: float) -> list:
+    """`rows` (a request's replacing intraday write of one series) without the candles that ended after `until`
+    (`_last_word_until`) and that the store holds with more volume, read on `c` inside the write's transaction: nothing can
+    land in between."""
+    fresh = {r[2]: r[7] for r in rows if r[2] + int(tf) * 60 > until}
+    if not fresh:
+        return rows
+    stay = {t for t, v in c.execute("SELECT ts, v FROM ohlcv WHERE ticker=? AND tf=? AND ts>=? AND ts<=?",
+                                    (ticker, tf, min(fresh), max(fresh))) if t in fresh and (v or 0) > fresh[t]}
+    if not stay:
+        return rows
+    _logger.info("[sqlite] %s tf=%s: %d fresh candle(s) kept: a request's answer held less volume (%s)",
+                 ticker, tf, len(stay), sorted(stay))
+    return [r for r in rows if r[2] not in stay]
+
+
 #: (BARS_DERIVE_FROM_BASE, 2026-12-14) the timeframes whose write rebuilds the derived buckets above it
 _DERIVE_BASE_TFS = ("5", "15")
 
@@ -5546,6 +5598,7 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
     _verb = "INSERT OR IGNORE" if on_conflict == "ignore" else "INSERT OR REPLACE"
     last_lock_err: sqlite3.OperationalError | None = None
     prime_clock()                                        # the clock's one-time seed read, never under the lock
+    _until = _last_word_until() if checked_at is None and tf in _WICK_TFS else None
     for attempt in range(3):
         c, began = None, False
         try:
@@ -5574,6 +5627,8 @@ def put_bars(ticker: str, tf: str, bars: list[dict], date_tf: bool = False,
                             _rolled_back(c)
                         return 0
                 _kept = len(rows)
+                if _until is not None and rows:
+                    rows = _without_thinner(c, ticker, tf, rows, _until)
                 _recorded: list = []                     # kept wicks recorded in this transaction (commit them)
                 if not date_tf and on_conflict != "ignore" and tf in _WICK_TFS and checked_at is None and _ck is not None:
                     # the derived-bar rule's own bars (`_provider_under_rule`) are not a provider's late print: its

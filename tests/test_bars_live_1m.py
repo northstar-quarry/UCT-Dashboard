@@ -268,12 +268,13 @@ def test_a_failed_repair_never_covers_and_is_not_retried_at_once(written, monkey
     assert bls._repairing1 == set()
 
 
-def test_a_stored_tail_is_refetched_from_itself(written, monkeypatch):
+def test_a_stored_tail_is_refetched_from_the_minute_before_it(written, monkeypatch):
+    """(2027-01-01) A chart's answer may have stored the newest one while it ran, and the one before it in part."""
     written.tails[("AAA", "1")] = M(9, 58)
     _push(m1=[], wm=M(10, 4) * 1000)
     calls = _fake_fetch(monkeypatch, one=[_bar(M(9, 58))])
     assert bls._repair1_one("AAA", E1) is True
-    assert calls[0]["frm"] == str(M(9, 58) * 1000)
+    assert calls[0]["frm"] == str(M(9, 57) * 1000)
     assert bls.history_complete("AAA", "1") is False          # a tail is not a full history
 
 
@@ -284,7 +285,9 @@ def test_a_new_epoch_uncovers_and_repairs_from_where_the_feed_stopped(written, m
     _push(m1=[], epoch=E2, ffb=M(10, 10))                     # a new socket
     assert bls._covered1 == set() and bls.covered("AAA", "1") is False
     assert bls._gap1_from == {"AAA": M(10, 5)}                # the 5m bucket of the 10:06 watermark
-    assert bls._recover1 == ["AAA"] and bls._recent1 == {}
+    assert bls._recover1 == ["AAA"]
+    # the old socket's minutes stay (2027-01-01): each is whole, and the vendor may not have the newest one yet
+    assert {m: sorted(slot) for m, slot in bls._recent1.items()} == {M(10, 6): ["AAA"]}
     calls = _fake_fetch(monkeypatch, one=[_bar(M(10, 5)), _bar(M(10, 6))])
     assert bls._m1_pass() == 1
     assert calls[0]["frm"] == str(M(10, 5) * 1000)            # one small refetch, not the depth
