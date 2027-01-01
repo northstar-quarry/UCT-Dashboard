@@ -282,9 +282,9 @@ def test_a_new_epoch_uncovers_and_repairs_from_where_the_feed_stopped(written, m
     bls._covered1.add("AAA")
     _push(m1=[_row("AAA", M(10, 6))], wm=M(10, 6) * 1000, seq=2)
     _push(m1=[], epoch=E2, ffb=M(10, 10))                     # a new socket
-    assert bls._covered1 == set() and bls.covered("AAA", "1") is False
+    assert bls._covered1 == set() and bls._recover1 == ["AAA"] and bls._recent1 == {}
     assert bls._gap1_from == {"AAA": M(10, 5)}                # the 5m bucket of the 10:06 watermark
-    assert bls._recover1 == ["AAA"] and bls._recent1 == {}
+    assert bls.covered("AAA", "1") is False and (bls._recover1, bls._urgent1) == ([], ["AAA"])      # somebody opens it: it goes first
     calls = _fake_fetch(monkeypatch, one=[_bar(M(10, 5)), _bar(M(10, 6))])
     assert bls._m1_pass() == 1
     assert calls[0]["frm"] == str(M(10, 5) * 1000)            # one small refetch, not the depth
