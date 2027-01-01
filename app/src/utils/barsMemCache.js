@@ -99,13 +99,18 @@ export function memPut(sym, tf, bars, { savedAt, meta } = {}) {
  *  entry held NOW so a background writer can never move it backwards or shallower. */
 // `startedAt`: when the incoming request BEGAN — a held set written after that is newer on
 // an equal tail (see mergeMonotonic `curIsNewer`).
+// ⛔ (2026-12-31, review of #7054) A RECORD OF ANOTHER HISTORY IS NO BASE EITHER, as on the disk (barsIDB `_stampKey`): its deeper rows were
+// kept below a shorter answer of the new history, under the new history's stamp, and the ticker's next visit read them back as good ones (and
+// saved them). Intraday only: a daily series is always read whole again. A side without an envelope says nothing: exactly as before.
+const _historyOf = (m) => `${m.cacheKey ?? ''}|${m.historyRev ?? ''}|${m.adjBasis ?? ''}`
+const _otherHistory = (tf, a, b) => !isDailyTf(tf) && !!a && !!b && _historyOf(a) !== _historyOf(b)
 export function memPutMonotonic(sym, tf, bars, { savedAt, delta = false, startedAt = null, meta = null } = {}) {
   if (!sym || !tf || !bars?.length) return null
   const held = _map.get(_key(sym, tf))
   // (2026-12-22) a record written under another series-start statement, or under none, is not a base for this write
   // (barsMerge `seriesStartStamp`, barsIDB's stamp rule): it is replaced, never merged, so the rows a reused ticker's
   // entry dropped do not stay in memory under the new write. Two writes with no statement: exactly as before.
-  const cur = held && seriesStartStamp(held.meta) !== seriesStartStamp(meta) ? null : held
+  const cur = held && (seriesStartStamp(held.meta) !== seriesStartStamp(meta) || _otherHistory(tf, held.meta, meta)) ? null : held
   const curIsNewer = Number.isFinite(startedAt) && Number.isFinite(cur?.savedAt) && cur.savedAt > startedAt
   const next = mergeMonotonic(cur?.bars ?? null, bars, { delta, curIsNewer })
   if (next && next === cur?.bars && meta) cur.meta = keepServerStamp(meta, cur.meta)   // same rows, newer provenance (its savedAt: the held one's)
