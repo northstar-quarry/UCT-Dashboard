@@ -129,7 +129,11 @@ def _gather_sources(question: str, ticker: str = "", x_posts: bool = True) -> di
     def _news(t):
         try:
             from api.services.engine import get_news
-            items = get_news(t) or []
+            # engine.get_news() takes NO argument: it answers the market's whole list, each item
+            # with its `tickers`. This called `get_news(t)`, a TypeError the `except` below
+            # swallowed, so the news part of every answer was lost. Keep this ticker's items.
+            items = [n for n in (get_news() or []) if isinstance(n, dict)
+                     and t in [str(s).upper() for s in (n.get("tickers") or [])]]
             return items[:5]
         except Exception:
             return None
