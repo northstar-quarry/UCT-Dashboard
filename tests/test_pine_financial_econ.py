@@ -337,6 +337,26 @@ def test_the_earlier_releases_come_first_and_ucts_own_stand():
     assert pe.with_earlier_releases(OWN, None) == OWN and pe.with_earlier_releases(None, None) is None
 
 
+def test_a_release_uct_missed_or_captured_late_is_the_agencys_copy_on_its_own_day():
+    own = [["2026-09-20", "2026-09-26", et(2026, 10, 1, 8, 31), 210.0, "V", 1],
+           ["2026-09-27", "2026-10-03", et(2026, 10, 20, 13), 205.0, "V", 2],       # captured twelve days late
+           ["2026-10-11", "2026-10-17", et(2026, 10, 22, 8, 31), 207.0, "V", 3]]
+    fred = [["2026-09-20", "2026-09-26", et(2026, 10, 1, 23, 59), 210.0, "V", 9],
+            ["2026-09-27", "2026-10-03", et(2026, 10, 8, 23, 59), 205.0, "V", 9],
+            ["2026-10-04", "2026-10-10", et(2026, 10, 15, 23, 59), 206.0, "V", 9],  # missed in between
+            ["2026-10-11", "2026-10-17", et(2026, 10, 22, 23, 59), 207.0, "V", 9],
+            ["2026-10-11", "2026-10-17", et(2026, 10, 29, 23, 59), 208.0, "V", 9],  # the revision beside the next release
+            ["2026-10-18", "2026-10-24", et(2026, 10, 29, 23, 59), 209.0, "V", 9]]  # missed at the end
+    pts = pe.econ_points("initial_claims", pe.with_earlier_releases(own, fred))
+    assert [(p["knownFrom"], p["v"]) for p in pts] == [("2026-10-01", 210.0), ("2026-10-09", 205.0), ("2026-10-16", 206.0),
+                                                       ("2026-10-22", 207.0), ("2026-10-30", 209.0)]
+
+
+def test_a_weekend_rate_is_not_a_release():
+    fri, sat = ["2026-10-02", "2026-10-02", et(2026, 10, 5, 23, 59), 4.1, "V", 1], ["2026-10-03", "2026-10-03", et(2026, 10, 5, 23, 59), 4.1, "V", 1]
+    assert pe.with_earlier_releases([], [fri, sat]) == [fri]
+
+
 def test_the_reader_joins_the_two_and_a_record_it_lacks_costs_nothing(monkeypatch):
     from api.services import fred_series as fs
     monkeypatch.setattr(pe, "read_release", lambda sym: OWN)

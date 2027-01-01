@@ -64,7 +64,9 @@ ECON = {
 #: ⭐⭐ (2026-12-31) THE RELEASES FROM BEFORE UCT CAPTURED ITS OWN: series -> the FRED id of the SAME figure, whose record of each
 #: release as first published (ALFRED vintages, class ``V``; `fred_series.read_doc`) UCT already holds from 2006. The jobless rate
 #: began on 2026-10-02 with three months in it, so a Sahm rule (15 months) had a year to wait while the figures were here.
-#: ⛔ Never past UCT's own first captured release, and never the latest-revised backfill.
+#: The same record stands in for a release UCT did not capture, or captured late (the Labor Department's page stopped answering
+#: UCT's server in December, and claims stood still for three weeks). ⛔ Never over a release UCT held by then, and never the
+#: latest-revised backfill.
 FRED_BEFORE = {"unemployment_rate": "UNRATE", "initial_claims": "ICSA", "fed_funds": "DFF"}
 
 #: The vintages a formula may read: captured as published, or an unrevised agency history (`econ.model.PIT_SAFE`).
@@ -187,26 +189,30 @@ def read_release(symbol: str) -> Optional[list]:
 
 
 def with_earlier_releases(own: Optional[list], earlier: Optional[list]) -> Optional[list]:
-    """UCT's own vintages with the ones FRED's record holds from before the first of them a formula may read: the newest
-    period of each instant (one instant can carry a whole history), and no period UCT captured itself."""
+    """UCT's own vintages with the releases FRED's record holds that UCT had not captured by then: the ones from before its
+    first, and any it missed. The newest period of each instant (one instant can carry a whole history), on weekdays (FRED
+    repeats a daily rate over the weekend)."""
     u = _uct()
     read = [r for r in own or [] if isinstance(r, (list, tuple)) and len(r) >= 6 and r[4] in PIT_SAFE and r[3] is not None]
-    first_t = min((u._num(r[2]) for r in read if u._num(r[2]) is not None), default=None)
-    first_ps = min((str(r[0])[:10] for r in read), default=None)
+    held: dict = {}                                  # period -> when UCT first held it
+    for r in read:
+        if u._num(r[2]) is not None:
+            held[str(r[0])[:10]] = min(u._num(r[2]), held.get(str(r[0])[:10], float("inf")))
     newest: dict = {}
     for r in earlier or []:
         if not isinstance(r, (list, tuple)) or len(r) < 6 or r[4] not in PIT_SAFE:
             continue
         t, ps = u._num(r[2]), str(r[0])[:10]
-        if t is None or (first_t is not None and (t >= first_t or ps >= first_ps)):
+        if t is None or (r[0] == r[1] and u._day(r[0]).weekday() > 4):
             continue
         if t not in newest or (ps, u._num(r[5]) or 0.0) > (str(newest[t][0])[:10], u._num(newest[t][5]) or 0.0):
             newest[t] = r
-    return [*newest.values(), *(own or [])] or own
+    missed = [r for t, r in newest.items() if t < held.get(str(r[0])[:10], float("inf"))]
+    return [*missed, *(own or [])] or own
 
 
 def read_series(series: str, symbol: str) -> Optional[list]:
-    """`read_release`, with the earlier releases in front (`FRED_BEFORE`). A record UCT does not hold is asked for and costs
+    """`read_release`, with the releases UCT did not capture (`FRED_BEFORE`). A record UCT does not hold is asked for and costs
     nothing now."""
     own = read_release(symbol)
     fred = FRED_BEFORE.get(series)

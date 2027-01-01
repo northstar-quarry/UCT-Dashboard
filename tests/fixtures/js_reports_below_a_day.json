@@ -1,0 +1,16 @@
+{
+ "about": "bar.earnings() on 30 minute bars, New York time, extended hours shown. Three sessions: Mon 2026-02-02, Tue 2026-02-03 (a report became known: dated Mon after the close), Wed 2026-02-04 (another, dated Wed before the open). Read by jsLaneEarningsBelowADay.test.js and tests/test_js_reports_below_a_day.py.",
+ "known": ["2025-10-31", "2026-02-03", "2026-02-04"],
+ "on": ["2025-10-30", "2026-02-02", "2026-02-04"],
+ "bars": [
+  {"t": "2026-02-02T09:00", "o": 99, "c": 99.5}, {"t": "2026-02-02T09:30", "o": 100, "c": 101}, {"t": "2026-02-02T15:30", "o": 101, "c": 102},
+  {"t": "2026-02-02T16:30", "o": 110, "c": 112},
+  {"t": "2026-02-03T08:00", "o": 111, "c": 108}, {"t": "2026-02-03T09:30", "o": 107.1, "c": 106}, {"t": "2026-02-03T15:30", "o": 105, "c": 104},
+  {"t": "2026-02-03T17:00", "o": 104, "c": 103},
+  {"t": "2026-02-04T08:00", "o": 98, "c": 97}, {"t": "2026-02-04T09:30", "o": 98.8, "c": 99}, {"t": "2026-02-04T10:00", "o": 99, "c": 100}
+ ],
+ "reported": [0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0],
+ "barsSince": [null, null, null, null, null, 0, 1, 2, 3, 0, 1],
+ "gap": [null, null, null, null, null, 5, 5, 5, 5, -5, -5],
+ "daysSince": [null, 95, 95, 95, 96, 1, 1, 1, 2, 0, 0]
+}
