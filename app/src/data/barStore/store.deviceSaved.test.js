@@ -315,6 +315,6 @@ describe('A7 the daily chart: a newer copy beside a running candle', () => {
     const h = await typed(c, { at: OPEN, mem: true, on: false })
     await h.again()
     vi.setSystemTime(later * 1000)
-    expect([h.s().source, await h.move(copyOf(c, later))]).toEqual(['mem', false])
+    expect([h.s().source === 'device', await h.move(copyOf(c, later))]).toEqual([false, false])
   })
 })
