@@ -177,7 +177,6 @@ from api.routers import sector_strength as sector_strength_router
 from api.services import cot_service as _cot_service
 from api.top_flow_router import router as top_flow_router
 from api.flow_scoreboard import router as flow_scoreboard_router
-from api.flow_explain import router as flow_explain_router
 from api import top_flow_tracker as _top_flow_tracker
 from api.schwab_router import router as schwab_router
 from api.routers import insider as insider_router
@@ -13483,7 +13482,10 @@ except Exception as _e:  # noqa: BLE001
 
 app.include_router(top_flow_router)
 app.include_router(flow_scoreboard_router, dependencies=_OPEN_READS)
-app.include_router(flow_explain_router)
+# RETIRED 2027-01-01 (Ravi: "Retire it, we don't use that feature"). The
+# "explain this print" UI was deleted from OptionsFlow.jsx in the same commit, so
+# POST /api/flow-explain had no caller. The MODULE is deliberately still on disk --
+# see its header: account-deletion erasure imports it. Do not delete api/flow_explain.py.
 app.include_router(schwab_router, dependencies=_OPEN_READS)
 app.include_router(calendar_router.router, dependencies=_OPEN_READS)
 from api.routers import member as member_router      # S6 CP4: GET /api/member/interest

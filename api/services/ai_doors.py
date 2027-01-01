@@ -195,10 +195,15 @@ DOORS: dict[str, Door] = {
         "member", "background work from POST /api/voice/session/end",
         "60/min per IP; input capped at 60 turns", gap="no counter exists to meter"),
     # ── Options flow / research / terminal ───────────────────────────────────
+    # ⚰ RETIRED 2027-01-01: the route is UNMOUNTED (api/main.py), so this door
+    # spends nothing and admits nobody. Kept listed, annotated rather than deleted,
+    # because the module and flow_explain.db survive for account-deletion erasure and
+    # a reader comparing this registry against the tree must not read its absence as
+    # "that file has no AI door" -- it has one, and it is closed.
     "api/flow_explain.py": Door(
-        "member", "POST /api/flow-explain (require_paid)",
-        "50/member/ET day in flow_explain.db (in-memory fallback) + $5/day global",
-        meter="flow_explain", gap="not wired to the population cap in this ticket"),
+        "member", "RETIRED — POST /api/flow-explain is unmounted (was require_paid)",
+        "was 50/member/ET day in flow_explain.db + $5/day global; spends nothing now",
+        meter="flow_explain", gap="none: the door is closed"),
     "api/services/ticker_explain.py": Door(
         "member", "POST /api/research/explain/{sym} (get_current_user)",
         "narrative_cost_guard $10/day global, durable", gap="no per-member counter exists"),
