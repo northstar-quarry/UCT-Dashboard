@@ -27,6 +27,21 @@ export function valueWord(def, value) {
   return offeredWord(def, value) ?? codeWords(value)
 }
 
+// How a column says a set answer. Stored is a code (`full-bull`), or several of them between commas
+// (`,advancing-structure,green-line-breakout,`); said are the filter's own words, the ones a scan asks for
+// (`asked`) first: a column is narrow, and those are why the stock is listed. A column with words of its own
+// (BMO) keeps them, and a code nothing names is still said.
+export const CODE_LIST = /^,.*,$/
+export const answerSayer = (def, own, asked = []) => (value, row) => {
+  const stored = String(value ?? '')
+  if (!CODE_LIST.test(stored)) {
+    const words = own(value, row)
+    return words === stored ? valueWord(def, stored) : words
+  }
+  const codes = stored.split(',').filter(Boolean).map(c => `,${c},`)
+  return [...codes.filter(c => asked.includes(c)), ...codes.filter(c => !asked.includes(c))].map(c => valueWord(def, c)).join(', ') || '—'
+}
+
 // Human-readable label for an active filter spec, for the removable chips row.
 export function chipLabel(def, spec) {
   if (!def || !spec) return ''
