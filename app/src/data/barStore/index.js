@@ -29,7 +29,7 @@ import { createLiveFeed } from './liveFeed'
 import { appMinuteFeed } from './minuteFeedSwitch'
 import { STATUS } from './types'
 import { onDeskHiddenChange } from '../../lib/deskVisibility'
-import { serverNow, serverStampNow, steadyNow } from '../../lib/serverClock'
+import { serverNow, serverSkewMs, serverStampNow, steadyNow } from '../../lib/serverClock'
 import { barBudget, registerBarHolder } from '../../lib/barBudget'
 import { keptTickerIpo } from '../../hooks/tickerIpoKept'
 
@@ -115,7 +115,7 @@ export function createBarStore(o = {}) {
   const live = o.liveFeed ?? createLiveFeed({
     // (`lost`: the connection was lost, not rebuilt for a press: it asks at its own moment, network RECONNECT_SPREAD_MS)
     // a final's `since` (reducer applyPush REPLAY_LAG_SEC) is a stamp: the raw estimate, never the hold (review of #4834)
-    registry, now, stampNow: stamp, onReconnect: (key, _lastBarT, lost) => network.kick(key, { again: true, spread: lost === true }), onReanchor: (key) => network.kick(key), onScreen: (key) => network.onScreen?.(key) !== false,
+    registry, now, stampNow: stamp, clockSure: () => !!o.timers?.now || serverSkewMs() != null, onReconnect: (key, _lastBarT, lost) => network.kick(key, { again: true, spread: lost === true }), onReanchor: (key) => network.kick(key), onScreen: (key) => network.onScreen?.(key) !== false,
     ...(o.stream ? { stream: o.stream } : {}), ...(o.candle !== undefined ? { candle: o.candle } : {}),
     ...(o.prices !== undefined ? { prices: o.prices } : {}),
     ...(o.pushEnabled ? { pushEnabled: o.pushEnabled } : {}),

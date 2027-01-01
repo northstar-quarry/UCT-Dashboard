@@ -3275,6 +3275,17 @@
       ]
     },
     {
+      "key": "uct.dayLive",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "The day's running candle kept up with its day, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
+      ]
+    },
+    {
       "key": "uct.dayOpens",
       "store": "localStorage",
       "scope": "device-local",

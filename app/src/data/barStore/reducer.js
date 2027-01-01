@@ -62,7 +62,7 @@ import { serverPrice } from '../deviceStore/price'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { extBandEnd, sharedSessionKey } from './extBand'
 import { seriesStart, seriesStartWord, sameSeriesStart } from './seriesStart'
-import { shortProofOn } from './liveSoonSwitch'
+import { dayLiveOn, shortProofOn } from './liveSoonSwitch'
 
 // ── source ranks (tie-break among equal revs) ────────────────────────────────
 const RANK = Object.freeze({ local: 0, tick: 1, push: 2, final: 3, rest: 4 })
@@ -916,6 +916,17 @@ function finalize(prev, next, ctx) {
 function _answerBehind(state, ans, live, through) {
   return through != null && isIntradayTf(state.tf) && ans.v < live.v && Math.max(revOf(live.rev), revOf(live.tradeTs)) >= _sureTo(state, through) * 1000
 }
+/**
+ * ⛔ (2027-01-01, `uct.dayLive`) AND A DAY, WEEK OR MONTH? An answer's running candle `ans` there is the vendor's own count of the period a few
+ * seconds ago, the stream's `live` a base and the minutes since, written milliseconds ago: by `rev` every later answer was the older one,
+ * and refused. The volume stayed as short as it was after the first answer for as long as the chart stood. (A daily chart opened a minute after
+ * the open, worked out on the minutes of eight busy names, 2026-12-31: 9 to 20 % too low a quarter of an hour later, 4 to 9 % after an hour.)
+ * Such an answer widens the range and brings the larger volume; the price, the rev and the word of the stream stand. The fold goes on from there
+ * (liveFeed).
+ */
+function _olderDay(state, ans, live) {
+  return isDateTf(state.tf) && live.src === DEV_SRC.PUSH && !live.ticked && !live.provisional && revOf(ans.rev) <= revOf(live.rev) && dayLiveOn()
+}
 /** The moment (unix s) an answer proven to `through` is sure to hold every trade of. A 1m row is its own proof. A longer timeframe's
  *  takes the newest minute written for the WHOLE MARKET (server bars_live_store.proven_through_s), and for 1-4 s after a minute's
  *  end that is a minute this name's own candle may still lack. */
@@ -1635,14 +1646,15 @@ function applyRest(state, action, ctx, kind) {
         // Writer D's rule (no revs to order by): server open, H/L union, live close stands.
         const r = reconcileWithServerTail(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) })
         dev = fromChartDev(r.bar, dev.rev, dev.src === DEV_SRC.TICK || dev.src === DEV_SRC.LOCAL ? DEV_SRC.SERVER : dev.src)
-      } else if (dev.provisional || dev.ticked || revOf(devIn.rev) > revOf(dev.rev)) {
+      } else if (dev.provisional || dev.ticked || revOf(devIn.rev) > revOf(dev.rev) || _olderDay(state, devIn, dev)) {
         // ⛔ (2026-11-28, review of #2956, F2) AN ANSWER OLDER THAN THE LAST TICK NEVER MOVES THE CLOSE BACK. The edge
         // caches the tail for seconds, so a re-read mid-stream can carry the bar as it was before the newest tick; with no
         // time it was merged as newer and its close replaced the live one until the next tick. The answer's as-of time
         // (`_asOfMs`, utils/prefetchBars _chartLaneFetch) orders it against the bar's last trade (mergePushBar `older`).
         const asOf = numOrNull(p._asOfMs)
         // (one that is behind the stream's candle widens its range at most: price, volume, rev and the word of the stream stand)
-        const behind = dev.src === DEV_SRC.PUSH && !dev.provisional && _answerBehind(state, devIn, dev, numOrNull(p.verified_through))
+        const behind = dev.src === DEV_SRC.PUSH && !dev.provisional
+          && (_olderDay(state, devIn, dev) || _answerBehind(state, devIn, dev, numOrNull(p.verified_through)))
         const m = mergePushBar(toChartBar(dev, state.sym), toChartBar(behind ? { ...devIn, c: dev.c } : devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym), ...(asOf != null && finite(dev.tradeTs) ? { tradeTs: asOf } : {}) })
         // (review of #2967) `asOf` is serverNow() at the send, an ESTIMATE that can run ahead of the trade clock: it ORDERS
         // the answer and is never kept as the bar's trade time. Left on the bar, a real tick traded between the send and

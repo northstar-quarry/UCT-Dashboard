@@ -30,6 +30,16 @@
 // The folded bar goes to the reducer as a `push-bar` for the period (rev-gated, I1–I3).
 // ⭐ (2027-01-01) ONLY THE SERVER OPENS A DAY. A minute of a day (week, month) the chart has no candle of is never folded; it moves the
 // chart's next question forward (`_oweDay`), which else comes up to five minutes later.
+//
+// ⭐ (2027-01-01, `uct.dayLive`, off by default) THE RUNNING DAY KEEPS UP. Two things held its candle back:
+//   * COMING BACK. Left and opened again within seconds, a chart holds the newest candle the stream made; the server's answer was written
+//     before it and is refused as the older one. Then nothing was the base, and the candle stood still until the next answer. Now the candle
+//     the store holds of the running period is the base, whoever wrote it last.
+//   * WHAT THE SERVER SAYS LATER. An answer's candle is seconds old, a liquid name's on the page milliseconds: every later answer was refused
+//     too, and the volume stayed as short as it was after the first one (up to two minutes of it, see above). Now the reducer takes the wider
+//     range and the larger volume (`_olderDay`), and the fold goes on from that.
+//   Volume is still never counted twice, and less of it is lost: a frame that says when its newest trade was needs no whole minute of margin
+//   (`_heldOf`). ⛔ Only where the page knows the server's clock: a PC a minute slow would count a minute the base has.
 
 import * as barsStream from '../../lib/barsStreamManager'
 import * as candleFeed from '../../lib/realtimeCandle'
@@ -40,7 +50,7 @@ import { isTradingDay } from '../../lib/marketClock/sessionCalendar'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { ACTION, parseKey, isDateTf, isIntradayTf, DEV_SRC, dateLabelToUnix } from './types'
 import { bucketOf, bucketEnd, liveGapStart, provenTo, tickAdmission } from './reducer'
-import { dayOpensOn, liveSoonOn, shortProofOn, wholeFirstOn } from './liveSoonSwitch'
+import { dayLiveOn, dayOpensOn, liveSoonOn, shortProofOn, wholeFirstOn } from './liveSoonSwitch'
 
 /** Client↔exchange clock margin for the fold's volume anchor (one minute). */
 export const FOLD_SKEW_MARGIN_S = 60
@@ -49,6 +59,9 @@ export const FOLD_SKEW_MARGIN_S = 60
 export function foldAnchor(arrivedMs) {
   return Math.floor(arrivedMs / 60000) * 60 + 60 + FOLD_SKEW_MARGIN_S
 }
+
+/** A trade this much later than the base's arrival is surely not in it (the margin: the page's estimate of the server's time). */
+export const FOLD_CUT_MARGIN_MS = 5_000
 
 /**
  * The waits before a chart's questions for a day it has no candle of (`_oweDay`): [at least, and at random up to this much more] ms. The
@@ -156,10 +169,27 @@ function etDay(ms) { return computeBarTime('D', Math.floor(ms / 1000)) }
 function periodOf(tf, sec) { return dateLabelToUnix(computeBarTime(tf, sec)) }
 
 /**
- * Pure D/W/M fold step. `st` = {base, anchor, minutes: Map<t, {h,l,c,v}>, rev}; `anchor` =
- * foldAnchor(arrival of the base). Returns the frame to dispatch (or null); mutates `st`.
+ * How much of minute `m`'s volume may the base hold already? That much of it is never added.
+ *   * a minute that starts after the arrival minute and the skew margin: nothing.
+ *   * `st.cut` (ms, `uct.dayLive`): every trade after it is later than the base. A minute that starts after it: nothing. One that was
+ *     running: what its FIRST frame from after it holds; all it grows by from there is new. ⛔ Not what its last frame from before it held: a
+ *     feed that stood still in between brings trades the base has.
+ *   * any other minute, or a frame that does not say when its newest trade was: all of it.
+ */
+function _heldOf(st, m, anchor) {
+  if (m.t >= anchor) return 0
+  const was = st.minutes.get(m.t)?.held ?? Infinity
+  if (!finite(st.cut) || !finite(m.ts)) return was
+  if (m.t * 1000 >= st.cut) return 0
+  return m.ts > st.cut ? Math.min(was, m.v) : was
+}
+
+/**
+ * Pure D/W/M fold step. `st` = {base, anchor, cut, minutes: Map<t, {h,l,c,v,held}>, rev}; `anchor` =
+ * foldAnchor(arrival of the base), `cut` = its arrival + FOLD_CUT_MARGIN_MS (null: the anchor alone). Returns the frame to
+ * dispatch (or null); mutates `st`.
  * @param {object} st
- * @param {{t:number,o:number,h:number,l:number,c:number,v:number}} m   a 1m bar (unix s)
+ * @param {{t:number,o:number,h:number,l:number,c:number,v:number,ts?:number|null}} m   a 1m bar (unix s); `ts`: its newest trade (ms)
  * @param {string} tf
  */
 export function foldMinute(st, m, tf, rev) {
@@ -170,12 +200,12 @@ export function foldMinute(st, m, tf, rev) {
   // A minute that ended before the base arrived adds nothing the base lacks except, at
   // most, an extreme the cache missed — H/L only; its close is older than the base's.
   const closeFrom = anchor - 60 - FOLD_SKEW_MARGIN_S
-  st.minutes.set(m.t, { h: m.h, l: m.l, c: m.c, v: m.v, counted: m.t >= anchor, closes: m.t >= closeFrom })
+  st.minutes.set(m.t, { h: m.h, l: m.l, c: m.c, v: m.v, held: _heldOf(st, m, anchor), closes: m.t >= closeFrom })
   let h = st.base.h, l = st.base.l, v = st.base.v, c = st.base.c, lastT = -Infinity
   for (const [t, x] of st.minutes) {
     if (finite(x.h)) h = Math.max(h, x.h)
     if (finite(x.l)) l = Math.min(l, x.l)
-    if (x.counted && finite(x.v)) v += x.v
+    if (x.v > x.held) v += x.v - x.held
     if (x.closes && t > lastT) { lastT = t; c = x.c }
   }
   st.rev = Math.max(st.rev ?? -Infinity, finite(rev) ? rev : -Infinity)
@@ -247,6 +277,7 @@ export function anchorTick(st, { dayVol, day, def, heldV }) {
  *   RAW estimate (lib/serverClock serverStampNow), never serverNow's never-backwards hold, which runs up to the member
  *   clock's error AHEAD in a page's first seconds and would date a subscription late (a bucket's own close then read as
  *   a replay)
+ * @param {() => boolean} [o.clockSure]  is `stampNow` the server's time, or the member's PC's own (nothing heard of the server's yet)?
  * @param {(key:string, cb:() => void) => (() => void)} [o.onAnswered]  `cb` at each answer of the key's own request, its rows
  *   already in the store (network.subscribeAnswered); returns its unsubscribe. None: no chart waits (`_answerFirst`)
  * @param {() => boolean} [o.pushEnabled]  the push feed build gate (lib/realtimeBarsGate, the
@@ -255,7 +286,7 @@ export function anchorTick(st, { dayVol, day, def, heldV }) {
  */
 export function createLiveFeed({
   registry, stream = barsStream, candle = candleFeed, prices = priceStream,
-  onReconnect = null, onReanchor = null, onAnswered = null, onScreen = () => true, now = () => Date.now(), stampNow = now, pushEnabled = realtimeBarsEnabled,
+  onReconnect = null, onReanchor = null, onAnswered = null, onScreen = () => true, now = () => Date.now(), stampNow = now, clockSure = () => true, pushEnabled = realtimeBarsEnabled,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h),
 } = {}) {
   // key → { refs, charts (those of a chart: the others are early asks'), off: Function[], fold?, take?, and what may wait
@@ -461,19 +492,25 @@ export function createLiveFeed({
     // fallback's volume): the SERVER's developing period bar; anchor = its arrival (P3-S2b: tracked
     // whether or not push is on, so the tick fallback folds the same period bar).
     if (isDateTf(p.tf)) {
-      a.fold = { base: null, anchor: null, minutes: new Map(), rev: null, dayVol0: null, hwm: null, day0: null, def0: null, vBase: null }
+      const keepsUp = dayLiveOn()
+      a.fold = { base: null, anchor: null, cut: null, minutes: new Map(), rev: null, dayVol0: null, hwm: null, day0: null, def0: null, vBase: null,
+        own: false, left: null }   // (its own frame is landing; the candle as that left it)
+      // a candle the fold goes on from: the server's own, or (`keepsUp`) what the stream has made of it since
+      const stands = (d) => !!d && !d.ticked && (d.src === DEV_SRC.SERVER || (keepsUp && d.src === DEV_SRC.PUSH))
       const rebase = (d) => {
         a.fold.base = d; a.fold.anchor = foldAnchor(now()); a.fold.minutes = new Map()
+        a.fold.cut = keepsUp && clockSure() ? stampNow() + FOLD_CUT_MARGIN_MS : null
         a.fold.dayVol0 = _dayVol(p.sym); a.fold.hwm = a.fold.dayVol0; a.fold.day0 = etDay(now()); a.fold.def0 = _feedDef(p.sym, now()); a.fold.vBase = null
       }
       off.push(registry.subscribe(key, (s) => {
         const d = s.developing
+        if (a.fold.own) return
         // (a bar the tick fallback touched is still `src: server` but no longer the server's values)
-        if (d && d.src === DEV_SRC.SERVER && !d.ticked && d !== a.fold.base) rebase(d)
+        if (stands(d) && d !== a.fold.base && d !== a.fold.left) rebase(d)
         else if (!d) { a.fold.base = null; a.fold.minutes = new Map() }
       }))
       const d0 = registry.getSnapshot(key).developing
-      if (d0 && d0.src === DEV_SRC.SERVER) rebase(d0)
+      if (keepsUp ? stands(d0) : d0 && d0.src === DEV_SRC.SERVER) rebase(d0)
     }
     // Must a candle that stands so to the copy (`_place`) wait? (`_answerFirst`)
     const waits = (at) => (a.strict ? at !== 'older' && at !== 'same'
@@ -500,9 +537,10 @@ export function createLiveFeed({
           const land = () => {
             if (!day) { _dispatchFrame(key, data, a.since); return }
             if (!b) return
-            const frame = foldMinute(a.fold, { t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }, p.tf, data.rev)
-            if (frame) registry.dispatch(key, { type: ACTION.PUSH_BAR, key, event: { sym: p.sym, ...frame } })
-            else _oweDay(key, a, p, t)
+            const f = a.fold, frame = foldMinute(f, { t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, ts: _ms(_num(b.trade_ts)) }, p.tf, data.rev)
+            if (!frame) { _oweDay(key, a, p, t); return }
+            f.own = true
+            try { f.left = registry.dispatch(key, { type: ACTION.PUSH_BAR, key, event: { sym: p.sym, ...frame } })?.developing ?? null } finally { f.own = false }
           }
           a.take({ t, final: data?.final === true || b?.final === true, land })
         },
