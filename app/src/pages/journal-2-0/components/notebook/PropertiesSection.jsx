@@ -300,6 +300,7 @@ export default function PropertiesSection({ noteId, updateNote, ticker, autofill
       setSuggestState('ready')
     } catch (e) {
       if (e?.name === 'AbortError') return
+      if (e?.notNow) { setSuggestState('idle'); return }
       setSuggestError(plainReason(e, AUTOFILL_FAILED_SENTENCE))
       setSuggestState('error')
     }

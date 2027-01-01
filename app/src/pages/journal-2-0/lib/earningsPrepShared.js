@@ -305,8 +305,8 @@ function tradesList(cell) {
 function positionLine(pos) {
   const parts = [`${pos.side || 'Long'} ${isNum(pos.shares) ? pos.shares.toLocaleString('en-US') : MISSING_DASH} shares`]
   if (isNum(pos.entryPrice)) parts.push(`at ${fmtPrice(pos.entryPrice)}`)
-  // A broker import stores the entry as its stop placeholder: never show that as a stop.
-  if (isNum(pos.stopPrice) && pos.stopPrice !== pos.entryPrice) parts.push(`stop ${fmtPrice(pos.stopPrice)}`)
+  // A broker import stores the entry as its stop placeholder: never show that as a stop. One the member moved to the entry is one.
+  if (isNum(pos.stopPrice) && (pos.stopMoved || pos.stopPrice !== pos.entryPrice)) parts.push(`stop ${fmtPrice(pos.stopPrice)}`)
   if (pos.entryDate) parts.push(`since ${fmtShortDay(pos.entryDate)}`)
   return parts.join(', ')
 }

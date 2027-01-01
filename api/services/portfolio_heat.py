@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import logging
-from api.services.placeholder_stop import is_placeholder_stop
+from api.services.placeholder_stop import is_placeholder_stop, lost_at, stop_now
 
 _log = logging.getLogger("portfolio_heat")
 
@@ -186,12 +186,15 @@ def portfolio_heat(user_id, account_id=None, account_size=None, *,
         # A null / missing / non-numeric stop is a PLACEHOLDER (no real stop) —
         # surface it, never silently drop it (dropping it under-reports heat and
         # would let a confident over-cap add escape the no-GO guard).
+        # (2026-12-31: the stop it has today. One the member raised to breakeven or into
+        # profit is a real one and loses nothing: the first one was counted for good.)
+        first, moved = stop_now(p.get("stopPrice"), p.get("raiseToBreakeven"), p.get("breakevenStop"))
         try:
-            stop = float(p.get("stopPrice"))
-            is_placeholder = _is_placeholder_stop(stop, entry)
+            stop = float(first)
+            is_placeholder = not moved and _is_placeholder_stop(stop, entry)
         except (TypeError, ValueError):
             stop, is_placeholder = entry, True
-        risk = shares * abs(entry - stop)
+        risk = shares * lost_at(stop, entry, p.get("side"))
         notional += shares * entry
         rec = {"symbol": sym, "side": p.get("side") or "long",
                "dist_to_stop_pct": round(abs(entry - stop) / entry * 100, 2) if entry else None,

@@ -153,7 +153,7 @@ function Goals({ account, progress = null, named = false, children = null }) {
           return (
             <GoalRow
               key={d.key} name={d.now} done={done}
-              amount={<>{pnl == null ? '—' : <b data-private className={made > 0 ? r.pos : made < 0 ? r.neg : ''}>{fmtSignedDollar(made, dp)}</b>} of <span data-private>{fmtSignedDollar(target, dp).slice(1)}</span></>}
+              amount={<>{pnl == null ? '—' : <b data-private="short" className={made > 0 ? r.pos : made < 0 ? r.neg : ''}>{fmtSignedDollar(made, dp)}</b>} of <span data-private>{fmtSignedDollar(target, dp).slice(1)}</span></>}
               end={pnl == null ? '' : done >= 1 ? 'Reached' : `${Math.max(0, Math.floor(done * 100))}%`}
             >
               <button type="button" className={s.edit} data-edit={d.key} aria-label={`Edit the goal for ${d.now.toLowerCase()}${named ? `, ${account.name}` : ''}`} title="Edit this goal"

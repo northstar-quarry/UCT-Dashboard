@@ -21,8 +21,12 @@ describe('the Journal settings window\'s choices', () => {
     expect(stored('drill', true)).toEqual(['noDrill', undefined])
     expect(isCustom({ range: 'ytd', side: 'Long' })).toBe(false)
     expect(isCustom({ palette: 'blue' })).toBe(true)
+    expect(isCustom({ lookFrom: 'own' })).toBe(true)
+    expect(isCustom({ noDrill: true })).toBe(true)
+    // a choice of another tab, and values nothing reads, are nothing to restore
+    expect(isCustom({ openOn: 'first', lookFrom: 'mine', palette: 'green', noDrill: 'yes' })).toBe(false)
   })
-  it('every choice survives the board model\'s own cleaning, and the filter bar\'s settings are left alone', () => {
+  it('every choice survives the board model\'s own cleaning, and Restore leaves the other tab\'s and the filter bar\'s alone', () => {
     let state = model.setSetting(model.setSetting(model.emptyState ? model.emptyState() : { boards: [], settings: {} }, 'range', 'ytd'), 'side', 'Long')
     for (const [k, v] of [['lookFrom', 'own'], ['openOn', 'first'], ['drill', false]]) {
       const [key, value] = stored(k, v)
@@ -31,6 +35,6 @@ describe('the Journal settings window\'s choices', () => {
     expect(lookOf(state.settings)).toEqual({ lookFrom: 'own', openOn: 'first', drill: false })
     state = model.setSetting(state, 'palette', 'blue')
     for (const k of LOOK_KEYS) state = model.setSetting(state, k, undefined)
-    expect(state.settings).toEqual({ range: 'ytd', side: 'Long' })
+    expect(state.settings).toEqual({ range: 'ytd', side: 'Long', openOn: 'first' })
   })
 })

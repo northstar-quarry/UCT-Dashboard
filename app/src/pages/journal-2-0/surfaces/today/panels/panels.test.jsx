@@ -8,7 +8,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { AuthContext } from '../../../../../context/AuthContext'
 import { todayET } from '../../../lib/calendar'
@@ -383,6 +383,43 @@ describe('TodayNotePanel on a board', () => {
     await waitFor(() => expect(calls.length).toBeGreaterThan(0))
     expect(screen.getByRole('button', { name: "Open today's note" })).toBeInTheDocument()
     expect(screen.queryByText('Nothing written today yet.')).toBeNull()
+  })
+  // Until 2026-12-31 a member who had written on the day's page in the calendar read "Nothing written today yet." here.
+  it.each([
+    ['nothing in the note', { note: null }, "Start today's note"],
+    ['words in both', { note: { id: 'n1', lines: [{ text: 'NVDA over 140', kind: 'text' }] } }, "Open today's note"],
+  ])('words on the day\'s page are one line that opens it: %s', async (_what, note, button) => {
+    stubFetch([[DAILY, json(note)], [(u) => u.startsWith(DAY_URL), json(DAY)]])
+    const Where = () => { const at = useLocation(); return <output>{at.pathname} {at.state?.from}</output> }
+    mount(<><BoardPartContext.Provider value><TodayNotePanel /></BoardPartContext.Provider><Where /></>)
+    const link = await screen.findByRole('link', { name: 'In the calendar: Watch the open for a reclaim of yesterday\'s high.' })
+    expect(await screen.findByRole('button', { name: button })).toBeInTheDocument()
+    expect(screen.queryByText('NVDA over 140') !== null).toBe(note.note !== null)
+    expect(screen.queryByText('Nothing written today yet.')).toBeNull()
+    fireEvent.click(link)
+    expect(screen.getByRole('status')).toHaveTextContent(`/journal-2-0/calendar/${TODAY} /`)      // and the way back to the board
+  })
+  it('takes the first box with words in it, by its first line', async () => {
+    const notes = { prepNotes: ' \n', midDayNotes: '', recapNotes: '\nWent well\nSized small', notes: 'Patient' }
+    stubFetch([[DAILY, json({ note: null })], [(u) => u.startsWith(DAY_URL), json({ ...DAY, notes })]])
+    onBoard()
+    expect(await screen.findByRole('link', { name: 'In the calendar: Went well' })).toBeInTheDocument()
+  })
+  it.each([
+    ['is on its way', () => new Promise(() => {})],
+    ['could not be read', () => json({}, 500)],
+  ])('while the day\'s page %s it does not say that nothing was written', async (_what, answer) => {
+    stubFetch([[DAILY, json({ note: null })], [(u) => u.startsWith(DAY_URL), answer]])
+    onBoard()
+    expect(await screen.findByRole('button', { name: "Start today's note" })).toBeInTheDocument()
+    await waitFor(() => expect(calls.some((c) => c.url.startsWith(DAY_URL))).toBe(true))
+    expect(screen.queryByText('Nothing written today yet.')).toBeNull()
+  })
+  it('a checklist and pictures alone are no words', async () => {
+    stubFetch([[DAILY, json({ note: null })], [(u) => u.startsWith(DAY_URL), json({ ...DAY, notes: { ...DAY.notes, notes: '', prepNotes: '', midDayNotes: '', recapNotes: '' } })]])
+    onBoard()
+    expect(await screen.findByText('Nothing written today yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).toBeNull()
   })
   it('CONTROL: off a board it asks for nothing', () => {
     stubFetch([])

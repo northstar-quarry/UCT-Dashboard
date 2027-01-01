@@ -6,6 +6,7 @@
 import { Children, Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import UIcon from '../../../../components/ui/UIcon'
 import { WORDING } from '../../lib/sampleSize'
 import { watchSize } from '../../lib/watchers'
 import { inside, sentence, tooFew, toneOf } from './partWords'
@@ -110,15 +111,17 @@ function useNarrow(box, columns) {
 const SHORT = 26   // a name up to this long stays on one line where the columns stand side by side
 
 /**
- * Rows that compare. `columns`: `{ key, label, cell(row), main?, bar?(row), sign?(row), money?, extra?, blank?, text? }`. The first
- * column is the row's name; `main` is its result (it stays beside the name on a narrow card); `bar` gives the number its bar
+ * Rows that compare. `columns`: `{ key, label, cell(row), main?, bar?(row), sign?(row), money?, extra?, blank?, text?, said?, title? }`. The
+ * first column is the row's name; `main` is its result (it stays beside the name on a narrow card); `bar` gives the number its bar
  * shows, on the scale of all rows, or of `scale` where two lists must compare; `extra` is left out on a phone, where the row
- * has another way to it; `blank` keeps the column's name for a screen reader; `text`: words, which begin at the left.
+ * has another way to it; `blank` keeps the column's name for a screen reader; `text`: words, which begin at the left; `said`: a main
+ * figure that is no total (an average) keeps its name before it on a narrow card, where no heading says it; `title` explains a heading.
  * `noteOf(row)`: quiet words under the name; `lineOf(row)`: a longer remark, on a line of its own under the row.
- * `countOf(row)`: how many trades the row stands on; too few is said under its name, and its figures (not its result, which
- * is a fact) go quiet.
+ * `countOf(row)`: how many trades the row stands on (`Infinity` where there is nothing to judge); its figures (not its result, which is a
+ * fact) go quiet where they are too few, which is said under its name, or once under the table where it is so for every row.
+ * `titled`: the first heading stays on a narrow card, as a small line over the rows, where nothing else says what they are.
  */
-export function StatTable({ label, columns, rows, keyOf, noteOf, lineOf, countOf, scale = null }) {
+export function StatTable({ label, columns, rows, keyOf, noteOf, lineOf, countOf, scale = null, titled = false }) {
   const box = useRef(null)
   const narrow = useNarrow(box, columns)
   const barOf = columns.find((c) => c.bar)?.bar
@@ -126,11 +129,13 @@ export function StatTable({ label, columns, rows, keyOf, noteOf, lineOf, countOf
     const all = scale || (barOf ? rows.map(barOf).filter(Number.isFinite) : [])
     return [Math.min(0, ...all), Math.max(0, ...all)]
   }, [rows, barOf, scale])
+  const counts = countOf ? rows.map(countOf).filter(Number.isFinite) : []
+  const allFew = counts.length > 0 && counts.every(tooFew)
   return (
     <div ref={box} className={s.tableBox}>
-      <table className={s.table} aria-label={label} data-narrow={narrow || undefined} data-many={columns.length > 5 || undefined}>
+      <table className={s.table} aria-label={label} data-narrow={narrow || undefined} data-many={columns.length > 5 || undefined} data-said={columns.some((c) => c.said) || undefined} data-titled={titled || undefined}>
         <thead>
-          <tr>{columns.map((c) => <th key={c.key} scope="col" data-text={c.text || undefined}>{c.blank ? <span className="sr-only">{c.label}</span> : c.label}</th>)}</tr>
+          <tr>{columns.map((c) => <th key={c.key} scope="col" title={c.title} data-text={c.text || undefined}>{c.blank ? <span className="sr-only">{c.label}</span> : c.label}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((r) => {
@@ -147,14 +152,14 @@ export function StatTable({ label, columns, rows, keyOf, noteOf, lineOf, countOf
                         <th key={c.key} scope="row" className={s.rowName} data-short={(typeof name === 'string' && name.length <= SHORT) || undefined}>
                           {name}
                           {note && <span className={s.rowNote}>{note}</span>}
-                          {few && <span className={s.rowNote}>{TOO_FEW}</span>}
+                          {few && !allFew && <span className={s.rowNote}>{TOO_FEW}</span>}
                         </th>
                       )
                     }
                     const said = c.cell(r)
                     const value = <span className={s.value} data-tone={toneOf(c.sign?.(r))} data-private={c.money || undefined}>{said}</span>
                     return (
-                      <td key={c.key} data-unknown={(!c.main && said === '—') || undefined} data-label={c.blank ? undefined : c.label} data-text={c.text || undefined} data-main={c.main || undefined} data-bar={c.bar ? '' : undefined} data-extra={c.extra || undefined}>
+                      <td key={c.key} data-unknown={(!c.main && said === '—') || undefined} data-label={c.blank ? undefined : c.label} data-text={c.text || undefined} data-main={c.main || undefined} data-said={c.said || undefined} data-bar={c.bar ? '' : undefined} data-extra={c.extra || undefined}>
                         {c.bar ? <span className={s.barCell}><Bar value={c.bar(r)} low={low} high={high} />{value}</span> : value}
                       </td>
                     )
@@ -166,7 +171,19 @@ export function StatTable({ label, columns, rows, keyOf, noteOf, lineOf, countOf
           })}
         </tbody>
       </table>
+      {allFew && <p className={s.foot}>{counts.length > 1 ? 'Too few trades in each to judge yet.' : 'Too few trades to judge yet.'}</p>}
     </div>
+  )
+}
+
+/** A row's number of trades, as the door to them in the journal, or plain where there is none (`onClick`: useTradesDoor.js). `of`: whose they
+ *  are, "View 8 NVDA trades in the journal". */
+export function TradesButton({ n, of, onClick }) {
+  if (!onClick) return n
+  return (
+    <button type="button" className={s.trades} aria-label={`View ${n} ${of} ${n === 1 ? 'trade' : 'trades'} in the journal`} onClick={onClick}>
+      {n}<UIcon name="chevronRight" size={11} gold={false} />
+    </button>
   )
 }
 

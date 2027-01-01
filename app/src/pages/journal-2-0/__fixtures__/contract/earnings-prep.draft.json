@@ -39,6 +39,7 @@
           "id": "ep-pos",
           "shares": 100.0,
           "side": "Long",
+          "stopMoved": false,
           "stopPrice": 170.0,
           "symbol": "EPNV"
         }

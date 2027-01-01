@@ -44,13 +44,13 @@ export { shadowWhole, reportWindow }
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed, memberViewSpan, rowsLeftOfDate } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap, setFlipFreshen } from './flipReady'
-import { pressFreshenOn } from './pressSwitch'
+import { pressTfShortOn, pressFreshenOn } from './pressSwitch'
 import { samePictureRefusal } from './samePicture'
 import { swapLayerDom, LAYER_REST_ATTR } from './boardLayer'
 import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, dateViewParity, rowsAtDate, ANCHOR_PRESENT, tfViewParity, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteSwapLines, noteRetarget,
+  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, dateViewParity, rowsAtDate, ANCHOR_PRESENT, tfViewParity, tfAtPin, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteSwapLines, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed, doubleBufferStats } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
@@ -503,6 +503,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     const report = okSlot && holdsAt(s) ? reportsRef.current[s] : null
     let detail = null
     let rowsToDate = 0   // (a date press) the rows the hidden chart holds at or before its date
+    let tfShort = false   // (`uct.press.tfShort`) a timeframe press, refused as short alone, the hidden chart at the switch's own pin
     const view = () => {
       const p = panesNowRef.current ? panesNowRef.current() : []
       const fm = p[f]?.getDateMeta?.(), sm = p[s]?.getDateMeta?.()
@@ -512,6 +513,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       // (diagnostics, 2026-11-28) a view refusal logs what it compared (doubleBufferStats().log[].view): a symbol press
       // (#3025) and a timeframe press alike, each against the timeframe it was framed at
       if (v !== 'ok') { try { detail = viewDetail(fm, sm, { tf: vtf }) } catch { detail = null } }
+      if (tfPress && v === 'view-short') tfShort = pressTfShortOn() && tfAtPin(fm, sm)
       return v
     }
     let nowSeen = null   // the bars the decision read as current (byContent on the view-short path below)
@@ -523,15 +525,16 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // zoomed lock: the normal switch frames the same lock on the same rows (from = lastIdx - anchorFrac x width, before
     // the first bar) and draws exactly what the hidden chart shows. Only when (1) its history is PROVED whole (the
     // store's historyComplete: a sealed deep join or a lake load that took every older piece; or, 2026-12-29, the normal
-    // switch's proofs that no join is needed, ./shadowWhole wholeWithoutJoin; never a partial, failed or pending read), (2) shortness was the ONLY difference (same locks, at the lock's frame, nothing overriding it), and (3) no date or replay frames the press (nor a timeframe press, once #3033 brings them back).
+    // switch's proofs that no join is needed, ./shadowWhole wholeWithoutJoin; never a partial, failed or pending read), (2) shortness was the ONLY difference (same locks, at the lock's frame, nothing overriding it), and (3) no date or replay frames the press.
     // (2) needs no second check: viewParity answers its FIRST difference and 'view-short' is its LAST check on the
     // unanchored path (blocked views, locks, the lock's frame or the zoom are all decided before it), so a 'view-short'
     // there means every other part matched (doubleBuffer.test.js pins that order).
-    // ⛔ (#3033) never for a timeframe press: a timeframe press is framed by its own rules (tfViewParity), and a hidden
-    // chart short of its frame at another timeframe is not what the switch would draw (useDoubleBuffer.tfFlip T5e)
+    // ⭐ (2027-01-01, `uct.press.tfShort`; until then never for a timeframe press, #3033, which was not measured) A TIMEFRAME PRESS TOO: the
+    // ordinary switch keeps the width and pins the newest bar however few rows there are (StockChart, the `tfChanged` arm), and there the hidden
+    // chart stands (tfAtPin; the real chart: StockChart.tfFlipLockedParity R10). 34 of 256 such presses on the slow PC met this, all 34 late.
     // (2027-01-01, `uct.press.dateSwap`) ...and a date press of a D/W/M chart: it reads the same rows at a date as at the present, so
     // the same proofs speak for it, and dateViewParity answers 'view-short' last too. Intraday reads a window there: refused.
-    if (!d.flip && d.why === 'view-short' && report && !tfPress && (!anch || (datePress && /^[DWM]$/.test(String(report.tf)))) && !cut && BARSTORE) {
+    if (!d.flip && d.why === 'view-short' && report && (!tfPress || tfShort) && (!anch || (datePress && /^[DWM]$/.test(String(report.tf)))) && !cut && BARSTORE) {
       try {
         if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext }) || wholeWithoutJoin(datePress ? { ...report, anchor: null } : report)) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
       } catch { /* the refusal stands */ }

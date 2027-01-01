@@ -260,6 +260,12 @@ describe('the list of boards', () => {
     expect(m.setSetting(s, 'minSample', undefined).settings).toEqual(fresh().settings)
     expect(m.setSetting(s, 'deep', { a: 1 })).toBe(s)
   })
+  it('sets several of them at once, as one change, and takes away the ones that are undefined', () => {
+    const s = m.setSettings(fresh(), { side: 'Long', setups: ['VCP'] })
+    expect(s.settings).toEqual({ ...fresh().settings, side: 'Long', setups: ['VCP'] })
+    expect(m.setSettings(s, { side: undefined, setups: ['Flag'], 'no such name!': 1 }).settings).toEqual({ ...fresh().settings, setups: ['Flag'] })
+    expect(m.setSettings(s, { side: 'Long', symbol: undefined })).toBe(s)
+  })
 })
 
 describe('a board that fills the screen', () => {

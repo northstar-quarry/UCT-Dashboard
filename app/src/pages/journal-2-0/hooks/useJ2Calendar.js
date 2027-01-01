@@ -25,20 +25,22 @@ function addressOf(period, { accountId, basis, scopeParams }) {
 }
 
 /** A week's days out of the months it is in, and their sums. On the account's balance `days` are the days that have one; a trade closed
- *  on another day is in `closedDays`, and counts as it does in the month's own totals. */
+ *  on another day is in `closedDays`, and counts as it does in the month's own totals. A day whose trades had no R sends null: the week
+ *  is the R of the others, and null too when there are none. */
 function weekOut(months, dates) {
   const within = (list) => list.filter((d) => dates.includes(d.date))
   const days = within(months.flatMap((m) => m.days || []))
   const closed = within(months.flatMap((m) => m.closedDays || m.days || []))
   const sum = (k, list = closed) => list.reduce((n, d) => n + (Number(d[k]) || 0), 0)
   const [winners, losers] = [sum('winners'), sum('losers')]
+  const noR = sum('tradeCount') > 0 && !closed.some((d) => d.tradeCount > 0 && d.rSum != null)
   return {
     basis: months[0].basis,
     days,
     notedDays: months.flatMap((m) => m.notedDays || []).filter((d) => dates.includes(d)),
     totals: {
       netPnlDollar: sum('pnlDollar', days), tradeCount: sum('tradeCount'), winners, losers,
-      winRate: winners + losers > 0 ? winners / (winners + losers) : null, rSum: sum('rSum'),
+      winRate: winners + losers > 0 ? winners / (winners + losers) : null, rSum: noR ? null : sum('rSum'),
     },
   }
 }

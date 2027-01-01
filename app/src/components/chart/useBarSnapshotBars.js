@@ -54,6 +54,7 @@ import { resolveDailyTodaySeed, useCompareBars } from './useLegacyChartBars'
 import { resample, resampleForSpec } from '../../utils/resampleBars'
 import { deriveCustomTf, deriveWmFromDaily } from './customTfRows'
 import { dailyCachePaintVerdict, isDailyTodayBarStaleForPaint, expectedFormingBar, expectedLatestCompletedBar, classifyIntradayTail } from '../../utils/marketSession'
+import { sessionFor } from '../../utils/symbolSession'
 import { isRthBar, rthRowCount } from './barTime'
 import { createTailPollState, TAIL_CATCHUP_MAX_TRIES } from '../../utils/intradayTailPoll'
 import { timingMark } from '../../utils/intradayTiming'
@@ -697,9 +698,11 @@ export function useBarSnapshotBars({
   // ⭐ (B3, 2026-11-28) EVERY timeframe press of one symbol, not only D / W / M -> intraday: intraday -> D on a cold D
   // key, intraday -> W / M, and a CUSTOM timeframe (`_customBars` is null until its native base key loads) handed the
   // chart nothing too, and the empty arm cleared it (StockChart.tfSwitchFromDaily C4-C7).
+  // (2026-12-31) ...and while the entry holds an error: it is this chart's only once its own request was answered (`_snapError`)
+  const _wakeAnswered = _isTfSwitch || _fromOtherTf || !!snap?.error
   const _answered = useSyncExternalStore(
-    useCallback((cb) => (key && (_isTfSwitch || _fromOtherTf) ? store.network.subscribeAnswered(key, cb) : () => {}),
-      [store, key, _isTfSwitch, _fromOtherTf]),
+    useCallback((cb) => (key && _wakeAnswered ? store.network.subscribeAnswered(key, cb) : () => {}),
+      [store, key, _wakeAnswered]),
     () => (key ? store.network.answered(key) : false),
     () => false,
   )
@@ -722,7 +725,7 @@ export function useBarSnapshotBars({
   // session only the server's proof through the last close settles a copy, answered or local (edgeSettled 'closed').
   const _offHoursUnproven = isIntraday && !!snap && !!key && snap.deviceRows !== true
     // eslint-disable-next-line react-hooks/purity
-    && expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' }) == null
+    && expectedFormingBar(resolvedTf, serverNow(), { session: sessionFor(sym, showExtended) }) == null
     && edgeSettled(key, { showExtended }) !== 'closed'
   const _edgeProvisional = !!snap && ((_localLayer ? !_localTailComplete
     : (chosen == null || (snap.restSeen && status !== STATUS.CURRENT && status !== STATUS.CONTEXT))) || _offHoursUnproven)
@@ -836,7 +839,7 @@ export function useBarSnapshotBars({
   )
   const _behindHeld = _fromOtherTf && isIntraday && !_isCustomTf && !!snap && (() => {
     const tail = snap.developing?.t ?? (snap.bars.length ? snap.bars[snap.bars.length - 1].t : null)
-    const f = expectedFormingBar(resolvedTf, serverNow(), { session: showExtended ? 'extended' : 'rth' })
+    const f = expectedFormingBar(resolvedTf, serverNow(), { session: sessionFor(sym, showExtended) })
     return keptCopyHeldOnPress({ tail, forming: f, step: PERIOD_SEC[String(resolvedTf)], answered: _answeredRows,
       answeredAt: _answeredAt == null ? null : (store.network.answeredTime?.(key) ?? _answeredAt), unanswered: () => _behindUnanswered(snap, tail, f) })
       // ⭐ (2026-12-14) ...UNLESS A TAIL ASKED AHEAD ALREADY PROVED IT (prefetch.tailWarmed: the server answered the key since
@@ -1297,14 +1300,21 @@ export function useBarSnapshotBars({
       ...(newestBarUnconfirmedOf(snap) ? { newest_bar_unconfirmed: true } : {}),
     }
   }, [snap, _emptyWindowNote, _foreignVerdict, _viewDrawsNone, _replayPastEnd])  // eslint-disable-line react-hooks/exhaustive-deps
+  // ⛔ (2026-12-31) AN ERROR FROM BEFORE THIS CHART ASKED IS NOT ITS OWN. A warm of the next name that failed while the chart server was
+  // restarting left its error on the entry, and so did a chart shown then and left: opened minutes later, the chart said "Failed to
+  // load chart for TSLA" until its own answer came. The error the entry held when this chart came to it is not said before that.
+  const _foundErrorRef = useRef(null)
+  if (_foundErrorRef.current?.key !== key) _foundErrorRef.current = { key, error: snap?.error ?? null }
+  const _foundError = _foundErrorRef.current.error
   const _snapError = useMemo(() => {
     const e = snap?.error
     if (!e || e === 'no_data') return undefined
+    if (!_answered && _foundError === e) return undefined
     const err = new Error(String(e))
     err.warming = e === 'warming'
     err.status = /^\d{3}$/.test(String(e)) ? Number(e) : null
     return err
-  }, [snap?.error])
+  }, [snap?.error, _answered, _foundError])
   const error = useMemo(() => {
     if (!_cutGaveUp) return _snapError
     const err = new Error('history_short')
@@ -1399,7 +1409,11 @@ export function useBarSnapshotBars({
     return day?.ageMs != null && t - day.ageMs > at ? { ...dev, h: Math.max(dev.h, day.h), l: Math.min(dev.l, day.l), c: day.c } : dev
   }
 
-  const _devHeldRef = useRef({ key: null, devRev: -1 })
+  // ⛔ (2026-12-31, the live page after hours: NVDA 60m stood at an older price for 0.8 s after a click, the newer one here 7 ms before it)
+  // WHAT A RENDER READ IS NOT YET DRAWN: `drawn`. A render notes the candle it read, an effect draws it, and React also runs renders it
+  // throws away with their effects (a state set to what it was) or puts aside for a press. Read by such a one, the candle was taken for
+  // drawn: the swap and the channel left it out until the next price came, seconds later for a quiet name.
+  const _devHeldRef = useRef({ key: null, devRev: -1, drawn: -1 })
   const _baseSnapRef = useRef(null)
   _baseSnapRef.current = snap
   if (_storeDevRef) {
@@ -1411,7 +1425,7 @@ export function useBarSnapshotBars({
     const src = (live && snap && live.key === snap.key && live.baseRev === snap.baseRev && live.devRev >= snap.devRev) ? live : snap
     const h = _devHeldRef.current
     if (h.key !== key || !src || src.devRev >= h.devRev) {
-      _devHeldRef.current = { key, devRev: src?.devRev ?? -1 }
+      _devHeldRef.current = { ...h, key, devRev: src?.devRev ?? -1 }
       _storeDevRef.current = _withDay(viewDevelopingOf(src, snap, _devViewRef.current))
     }
   }
@@ -1429,8 +1443,8 @@ export function useBarSnapshotBars({
       if (devFlushTakes(base, s, key, store)) swap = null   // (spent: no old rows are kept for it)
       else if (!swapFlushTakes(swap, base, s, key, store)) return
       const h = _devHeldRef.current
-      if (h.key === key && s.devRev <= h.devRev) return
-      _devHeldRef.current = { key, devRev: s.devRev }
+      if (h.key === key && s.devRev <= h.devRev && s.devRev <= h.drawn) return
+      _devHeldRef.current = { key, devRev: s.devRev, drawn: s.devRev }
       // (a made-up timeframe's candle is put together from closed rows: the store's, one of which the answer may have corrected)
       _storeDevRef.current = viewDevelopingOf(s, swap ? swap.nb : base, _devViewRef.current)
       try { _storeDevPaintRef?.current?.() } catch { /* a paint failure never breaks the feed */ }
@@ -1439,7 +1453,9 @@ export function useBarSnapshotBars({
     // painted in that call, before the first frame. ⛔ Asked of the store: an answer that brought the newer price itself flushed nothing
     const offSwap = _layerBoard?.subscribe(() => {
       swap = _layerBoard.showsCurrent && liveSoonOn() ? { base: _baseSnapRef.current, nb: store.getBaseSnapshot(key) } : null
-      if (swap) onDev(store.getSnapshot(key))
+      if (!swap) return
+      store.takeLiveNow?.(key)   // (a candle that waits for the page's pace came ~50 ms behind the picture: 3 of 96 clicks on a slow machine)
+      onDev(store.getSnapshot(key))
     })
     // (Lane G) a KEPT current board paints its developing bar in an idle task about once a second
     const f = forwardWhileShown(_layerBoard, onDev, () => { const s = store.getSnapshot(key); if (s) onDev(s) }, { idle: true })
@@ -1456,6 +1472,7 @@ export function useBarSnapshotBars({
   // (the paint refuses a stale / foreign series and an older frame by itself).
   useEffect(() => {
     if (!_storeDevRef || !key) return
+    _devHeldRef.current.drawn = _devHeldRef.current.devRev
     try { _storeDevPaintRef?.current?.() } catch { /* a paint failure never breaks the render */ }
   }, [key, _heldDevRev, _devFrozen])  // eslint-disable-line react-hooks/exhaustive-deps
 

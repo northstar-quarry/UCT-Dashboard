@@ -2,10 +2,11 @@
 // never hides a tag, no at-mark text over the last 10 bars (v9; was 5) or under the tag column, yields_to follows the switches, log
 // mode hides trend, phone shows price-only tags, hover cards carry the engine's words, widths stay 1-1.5 px, and no
 // plan/odds words reach the DOM. The payload is SYNTHETIC (__fixtures__/syntheticV6.json).
-import { describe, it, expect, vi, beforeAll } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import FIX from './__fixtures__/syntheticV6.json'
-import ChartIqOverlay, { layoutTags, layoutLabels, monotonePath, textWidth, TAG_GAP, arcPath, clipToPane, frameRange } from './ChartIqOverlay'
+import ChartIqOverlay, { layoutTags, layoutLabels, monotonePath, textWidth, TAG_GAP, arcPath, clipToPane } from './ChartIqOverlay'
+import { __setChartIqFrameOnPressForTests, askChartIqFrame, carriedView, frameRange, pressFrame } from './chartIqFrame'
 import { buildPlan, defaultAreas, AREAS, STYLE, EDGE_BARS, PROJ_MAX_BARS } from './chartIqPlan'
 
 beforeAll(() => {
@@ -18,6 +19,7 @@ const ALL = Object.fromEntries(AREAS.map((a) => [a.id, true]))
 const SPACING = 8
 const X = (t) => { const k = TIMES.indexOf(t); return k < 0 ? null : 10 + k * SPACING }
 const PANE_H = 300
+afterEach(() => __setChartIqFrameOnPressForTests(null))
 const SCALE_W = 60
 
 function mount({ areas = defaultAreas(), width = 800, log = false, price = (p) => (130 - p) * 6, payload = FIX } = {}) {
@@ -284,7 +286,8 @@ describe('v9 display round (judge 12/08 defects 3-5): shapes, projections, frami
       expect(Math.max(...xs)).toBeLessThanOrEqual(X(TIMES[TIMES.length - 1]) + PROJ_MAX_BARS * SPACING + 1e-6)
     }
   })
-  it('the chart opens on the plan\'s default frame once per payload, then leaves the user\'s pan / zoom alone', () => {
+  it('with its key off the chart opens on the plan\'s default frame once per payload, then leaves the user\'s pan / zoom alone', () => {
+    __setChartIqFrameOnPressForTests(false)
     expect(frameRange(1260, 126)).toEqual({ from: 1260 - 126 - 0.5, to: 1259 + 3 })
     expect(frameRange(60, 126)).toEqual({ from: -0.5, to: 62 })           // fewer bars than the frame: all of them
     expect(frameRange(0, 126)).toBeNull()
@@ -293,6 +296,43 @@ describe('v9 display round (judge 12/08 defects 3-5): shapes, projections, frami
     expect(setVisibleLogicalRange.mock.calls[0][0]).toEqual(frameRange(TIMES.length, plan.viewBars))
     rerender(<ChartIqOverlay chart={chart} series={series} containerRef={{ current: el }} plan={plan} candles={CANDLES} />)
     expect(setVisibleLogicalRange).toHaveBeenCalledTimes(1)
+  })
+  it('a stock opened moves nothing; only a press on the button asks for the frame, and never for fewer candles (chartIqFrame.js)', () => {
+    expect(mount().setVisibleLogicalRange).not.toHaveBeenCalled()
+    // 829 days, the newest at 828: about six months in view with room at the right
+    const view = { from: 706.93, to: 834.43, last: 828 }
+    expect(pressFrame(view, 126)).toBeNull()                                              // in view already
+    expect(pressFrame(view, 12)).toBeNull()                                               // an answer of 12 days
+    expect(pressFrame(view, 200)).toEqual({ from: 628.5, to: 834.43 })                    // a pattern that began before it
+    expect(pressFrame({ from: 700, to: 828.2, last: 828 }, 200)).toEqual({ from: 628.5, to: 831 })
+    expect(pressFrame({ from: 300, to: 500, last: 828 }, 12)).toEqual({ from: 631, to: 831 })   // looking at the past: to the newest, as wide as it was
+    expect(pressFrame({ from: -70, to: 55, last: 48 }, 126)).toBeNull()                   // a young stock: all of it is in view
+    expect(pressFrame(null, 126)).toBeNull()
+  })
+  it('a view Chart IQ set is carried to the next stock at the width the member had, whatever the axis did since; a zoom of the member\'s own is kept', () => {
+    let range = { from: 700, to: 828.5 }, px = 900
+    const ts = { getVisibleLogicalRange: () => range, setVisibleLogicalRange: (r) => { range = r }, width: () => px, timeToIndex: () => 822, timeToCoordinate: X, options: () => ({}),
+      subscribeVisibleTimeRangeChange() {}, subscribeVisibleLogicalRangeChange() {}, unsubscribeVisibleTimeRangeChange() {}, unsubscribeVisibleLogicalRangeChange() {} }
+    const chart = { timeScale: () => ts, priceScale: () => ({ width: () => SCALE_W }) }
+    const series = { dataByIndex: () => ({ time: TIMES.at(-1), open: 1 }), priceToCoordinate: () => 1, coordinateToPrice: () => 1, getPane: () => ({ getHeight: () => PANE_H, paneIndex: () => 0 }),
+      priceScale: () => ({ options: () => ({ mode: 0 }), applyOptions() {} }) }
+    const el = document.createElement('div')
+    const show = (plan) => render(<ChartIqOverlay chart={chart} series={series} containerRef={{ current: el }} plan={plan} candles={CANDLES} />)
+    askChartIqFrame(chart, series, FIX.ticker)
+    const plan = { ...buildPlan(FIX, TIMES, defaultAreas()), viewBars: 200 }
+    // (the answer ends on another day than the chart: nothing yet)
+    const early = show({ ...plan, lastT: '2020-01-02' })
+    expect(range).toEqual({ from: 700, to: 828.5 })
+    early.unmount()
+    show(plan)
+    expect(range).toEqual({ from: 622.5, to: 828.5 })
+    expect(carriedView(chart, range)).toEqual({ from: 700, to: 828.5 })
+    px = 891                                                                              // the price labels grew: 1% fewer candles, on every chart
+    const seen = { from: 828.5 - 206 * 0.99, to: 828.5 }
+    expect(carriedView(chart, seen).from).toBeCloseTo(828.5 - 128.5 * 0.99, 6)
+    const zoomed = { from: 700, to: 828.5 }
+    expect(carriedView(chart, zoomed)).toBe(zoomed)
+    expect(carriedView({}, seen)).toBe(seen)
   })
   it('a pattern chip never covers a candle (layoutLabels `avoid`)', () => {
     const candle = { x0: 0, x1: 100, y0: 0, y1: 40 }
@@ -467,7 +507,7 @@ describe("the chart's levels (item 2, owner ruling D1)", () => {
 // ---- the click-to-pin mark card (roadmap items 8, 9; 12/08): why, numbers, "Set alert" through the drawing-alert path with
 // the geometry frozen, "This is wrong" with the mark id. fetch is stubbed; nothing leaves the test.
 import { waitFor } from '@testing-library/react'
-import { afterEach, beforeEach } from 'vitest'
+import { beforeEach } from 'vitest'
 
 describe('the click-to-pin mark card', () => {
   let calls

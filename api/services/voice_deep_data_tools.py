@@ -223,6 +223,11 @@ def _coerce_trade_id(value: Any) -> str | None:
     return s or None
 
 
+def _both_ends(note: str, most: int = 300) -> str:
+    """A long note by its beginning and its end: what a trade was opened with stands first, the words it was closed with last."""
+    return note if len(note) <= 2 * most else f"{note[:most]} ... {note[-most:]}"
+
+
 def get_trade_detail(*, trade_id: str | int | None = None,
                      symbol: str | None = None,
                      user: dict | None = None) -> dict:
@@ -339,7 +344,7 @@ def get_trade_detail(*, trade_id: str | int | None = None,
         "result": result,
         "mistake_tags": mistakes,
         "emotion_tags": emotions,
-        "notes": (target.get("notes") or "")[:300],
+        "notes": _both_ends(target.get("notes") or ""),
         "account_id": target.get("accountId"),
     }
 

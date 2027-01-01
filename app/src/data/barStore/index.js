@@ -29,7 +29,7 @@ import { createLiveFeed } from './liveFeed'
 import { appMinuteFeed } from './minuteFeedSwitch'
 import { STATUS } from './types'
 import { onDeskHiddenChange } from '../../lib/deskVisibility'
-import { serverNow, serverStampNow, steadyNow } from '../../lib/serverClock'
+import { serverNow, serverSkewMs, serverStampNow, steadyNow } from '../../lib/serverClock'
 import { barBudget, registerBarHolder } from '../../lib/barBudget'
 import { keptTickerIpo } from '../../hooks/tickerIpoKept'
 
@@ -110,11 +110,12 @@ export function createBarStore(o = {}) {
     // device's be read beside it)
     shown: (key) => (active.get(key)?.shown ?? 0) > 0,
     answerPending: (key) => (network.inflight?.(key) ?? 0) > 0,
+    lakeFrom: (key) => history?.lakeFrom?.(key) ?? null,   // (persist heldFromListing)
     ...(o.device !== undefined ? { device: o.device } : {}) })
   const live = o.liveFeed ?? createLiveFeed({
     // (`lost`: the connection was lost, not rebuilt for a press: it asks at its own moment, network RECONNECT_SPREAD_MS)
     // a final's `since` (reducer applyPush REPLAY_LAG_SEC) is a stamp: the raw estimate, never the hold (review of #4834)
-    registry, now, stampNow: stamp, onReconnect: (key, _lastBarT, lost) => network.kick(key, { again: true, spread: lost === true }), onReanchor: (key) => network.kick(key),
+    registry, now, stampNow: stamp, clockSure: () => !!o.timers?.now || serverSkewMs() != null, onReconnect: (key, _lastBarT, lost) => network.kick(key, { again: true, spread: lost === true }), onReanchor: (key) => network.kick(key), onScreen: (key) => network.onScreen?.(key) !== false,
     ...(o.stream ? { stream: o.stream } : {}), ...(o.candle !== undefined ? { candle: o.candle } : {}),
     ...(o.prices !== undefined ? { prices: o.prices } : {}),
     ...(o.pushEnabled ? { pushEnabled: o.pushEnabled } : {}),
@@ -398,6 +399,8 @@ export function createBarStore(o = {}) {
     /** Does a read of window `key` (a chart at a past date) ask the history lake first (network.lakeCarriesWindow)? */
     lakeCarriesWindow: (key) => !!network.lakeCarriesWindow?.(key),
     applyLive: (key, frame) => live.applyFrame(key, frame),
+    /** (2026-12-31) `key`'s chart is shown in this very task: `getSnapshot` holds the newest candle its stream has brought. */
+    takeLiveNow: (key) => { live.takeNow?.(key) },
     NEIGHBOR_LIVE_MAX_KEYS,
     /**
      * ⭐ A ROW AHEAD OF THE MEMBER ON THE PUSH STREAM (2026-11-25, prefetch.createNeighborHold `live`). The key is held in

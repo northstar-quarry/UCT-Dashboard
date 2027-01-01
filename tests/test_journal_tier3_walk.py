@@ -83,9 +83,14 @@ def test_a_run_refuses_to_start_near_et_midnight_and_not_otherwise():
     assert t3.near_et_midnight(datetime(2026, 10, 18, 0, 5, tzinfo=et)) is False       # just after: a fresh day
 
 
-def test_the_expected_values_are_derived_from_the_seed():
+def test_the_expected_values_are_derived_from_the_seed(monkeypatch):
+    from datetime import date
+
     import journal_tier3_walk as t3
 
+    # The day is fixed: the seed's 16 newest trades are of the eight weeks before today, and in January some of those are last year's too.
+    monkeypatch.setattr(t3, "TODAY_ET", date(2026, 12, 15))
+    monkeypatch.setattr(t3, "LAST_YEAR", 2025)
     s = t3.expected_suggestion()
     assert s == {"share": "On 20 of your 20 best trades · on 2 of 10 other trades", "evidence": 20}
     y = t3.expected_year()

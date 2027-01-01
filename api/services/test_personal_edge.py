@@ -61,12 +61,16 @@ def _temp_db(monkeypatch, tmp_path):
 
 
 def _member_with_flag_trade(monkeypatch, tmp_path, user_id="u9", days_ago=3):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, time, timedelta, timezone
+    from zoneinfo import ZoneInfo
     auth_db = _temp_db(monkeypatch, tmp_path)
     from api.services.journal_two import accounts
     acc = accounts.get_or_migrate_default_account(user_id)      # setup only: this helper writes
     acc_id = acc["id"] if isinstance(acc, dict) else acc
-    when = (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat()
+    # Noon of the New York day so many days ago. (Eight times 24 hours are only seven New York days late in the evening of the week after
+    # the clocks go back.)
+    ny = ZoneInfo("America/New_York")
+    when = datetime.combine(datetime.now(ny).date() - timedelta(days=days_ago), time(12), ny).astimezone(timezone.utc).isoformat()
     c = auth_db.get_connection()
     try:
         c.execute(

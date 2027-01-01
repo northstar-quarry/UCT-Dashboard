@@ -5,7 +5,7 @@
 .head { margin: 0; font-size: 13px; }
 .fold {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 14px 0 10px; border: 0; border-radius: 7px;
-  background: none; color: var(--set-text); font: 600 13px var(--font-sans, inherit); text-align: left; cursor: pointer;
+  background: none; color: var(--set-text); font: 600 13px var(--font-sans, inherit); text-align: left; text-decoration: none; cursor: pointer;
 }
 .fold svg { flex: none; color: var(--set-dim); transition: transform 0.12s ease; }
 .fold[aria-expanded='true'] svg { transform: rotate(90deg); }

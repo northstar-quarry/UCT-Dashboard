@@ -79,7 +79,7 @@ describe('StockContext', () => {
     expect(sec.textContent).toContain('On the UCT 20')
     expect(sec.textContent).toContain("In today's Morning Wire")
     expect(sec.textContent).toContain('Scanner: Remount')
-    expect(sec.textContent).toContain('Earnings Feb 25, 2027, after the close')
+    expect(sec.textContent).toMatch(/Earnings Feb 25(, 2027)?, after the close/)     // (the year: only while it is not this one)
     expect(sec.textContent).toContain('RS 97')
     expect(sec.textContent).not.toContain('$100.00')          // AMD's alert
     expect(sec.textContent).not.toContain('$150.00')          // a fired one

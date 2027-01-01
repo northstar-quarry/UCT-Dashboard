@@ -90,7 +90,7 @@ describe('dates', () => {
 
 describe('⭐ a phone in another zone reads the same text', () => {
   const sample = () => [
-    etTime('2026-12-22T14:32:00Z'), etTime('2026-03-08T07:00:00Z'), etDate('2026-12-23T02:30:00Z'),
+    etTime('2026-12-22T14:32:00Z'), etTime('2026-03-08T07:00:00Z'), etDate('2026-12-23T02:30:00Z', { now: new Date('2026-12-23T03:00:00Z') }),
     etDateTime('2026-07-15T13:32:00Z', { now: new Date('2026-07-16T00:00:00Z') }),
     etDayLabel('2026-12-23T02:30:00Z', '2026-12-23T03:00:00Z'), etDayKey('2026-07-01T03:59:00Z'),
     calendarDate('2027-02-25', { now: new Date('2026-12-22T15:00:00Z') }), etHour('2026-12-22T05:00:00Z'),

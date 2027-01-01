@@ -219,6 +219,60 @@ describe('SaveTranscriptPassage', () => {
     expect(calls.find((c) => c.method === 'POST').body.noteId).toBe('n-new')
   })
 
+  // Until 2026-12-31 the new note was forgotten when the passage did not save: each try made another one, and the window said "Your note is unchanged".
+  it('a passage that could not be saved is tried again into the new note that was made for it, and the window says so', async () => {
+    const save = [/\/save$/, 'POST', [500, {}]]
+    const calls = installFetch([[/\/quarters$/, 'GET', [200, QUARTERS]], [/\/2026Q2$/, 'GET', [200, TRANSCRIPT]], save])
+    wrap(<SaveTranscriptButton symbol="NVDA" notes={[]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Quote from turn 2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't save that passage. The new note is made, and the next try saves into it.")
+    save[2] = [200, { ...SAVED, note: { id: 'n-new', updatedAt: 'x' } }]
+    fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
+    expect(await screen.findByText('Saved to “NVDA FY2026 Q2 call”, cited to turn 2.')).toBeInTheDocument()
+    expect(createNoteViaApi).toHaveBeenCalledTimes(1)
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body.noteId)).toEqual(['n-new', 'n-new'])
+    // Its passage is in it: the next one asked for a new note gets one of its own, as before.
+    fireEvent.click(screen.getByRole('button', { name: 'Quote from turn 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
+    await waitFor(() => expect(createNoteViaApi).toHaveBeenCalledTimes(2))
+  })
+
+  it('a fault while saving into a note the member has: in words, without its number', async () => {
+    installFetch([[/\/quarters$/, 'GET', [200, QUARTERS]], [/\/2026Q2$/, 'GET', [200, TRANSCRIPT]], [/\/save$/, 'POST', [500, {}]]])
+    wrap(<SaveTranscriptButton symbol="NVDA" notes={NOTES} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Quote from turn 2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
+    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't save that passage. Your note is unchanged.")
+  })
+
+  it('a new note that could not be made is said, without the number of the fault', async () => {
+    createNoteViaApi.mockRejectedValueOnce(Object.assign(new Error('Could not create note (500)'), { status: 500 }))
+    const calls = installFetch([[/\/quarters$/, 'GET', [200, QUARTERS]], [/\/2026Q2$/, 'GET', [200, TRANSCRIPT]]])
+    wrap(<SaveTranscriptButton symbol="NVDA" notes={[]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Quote from turn 2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save passage' }))
+    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't make the new note, so nothing was saved. Try again.")
+    expect(calls.some((c) => c.method === 'POST')).toBe(false)
+  })
+
+  it('notes that could not be read are not "no notes": it says so, and asks again', async () => {
+    const list = [/\/api\/j2\/notes\?ticker=NVDA/, 'GET', [500, {}]]
+    installFetch([list, [/\/quarters$/, 'GET', [200, QUARTERS]], [/\/2026Q2$/, 'GET', [200, TRANSCRIPT]]])
+    wrap(<SaveTranscriptButton symbol="NVDA" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Quote from turn 2' }))
+    expect(await screen.findByText("Couldn't load your NVDA notes.")).toBeInTheDocument()
+    expect(chosen('Save into')).toBe('A new NVDA note')
+    list[2] = [200, { notes: [{ id: 'n9', title: 'NVDA call notes' }] }]
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(chosen('Save into')).toBe('NVDA call notes'))
+    expect(screen.queryByText("Couldn't load your NVDA notes.")).toBeNull()
+  })
+
   it('a door handed no notes (the calendar panel) asks for the member\'s notes on the ticker and opens on the quarter it was given', async () => {
     const calls = installFetch([
       [/\/api\/j2\/notes\?ticker=NVDA&limit=50$/, 'GET', [200, { notes: [{ id: 'n9', title: 'NVDA call notes' }] }]],

@@ -156,6 +156,7 @@ import ChartIqOverlay from './chart/chartIq/ChartIqOverlay'
 import ChartIqPanel from './chart/chartIq/ChartIqPanel'
 import { buildPlan as buildChartIqPlan, defaultLayers as chartIqDefaultLayers, CHART_IQ_TFS, levelsOnly as chartIqLevelsOnly } from './chart/chartIq/chartIqPlan'
 import { useChartIqAllowed } from './chart/chartIq/chartIqGate'
+import { askChartIqFrame, carriedView, leaveView } from './chart/chartIq/chartIqFrame'
 import { useChartIq } from '../hooks/useChartIq'
 import PatternSidePanel from './chart/PatternSidePanel'
 import ChartToolbar, { CHART_TOOLBAR_FOOTPRINT_PX, TOOLS as DESKTOP_TOOLS } from './chart/ChartToolbar'
@@ -9388,9 +9389,10 @@ function StockChartBody({
   const [showChartIq, setShowChartIq] = useWidgetChoice('chartIq', persistedShowChartIq)
   useStoredMoved(persistedShowChartIq, setShowChartIq)
   const handleToggleChartIq = useCallback((next) => {
+    askChartIqFrame(chartRef.current, candleSeriesRef.current, next && CHART_IQ_TFS.includes(resolvedTf) ? sym : null)   // its frame answers this press, never a stock opened
     setShowChartIq(next)
     handleUpdateChartSettings({ ...cs, showChartIq: next, preset: 'custom' })
-  }, [cs, handleUpdateChartSettings, setShowChartIq])
+  }, [cs, handleUpdateChartSettings, setShowChartIq, sym, resolvedTf])
   const chartIqOn = showChartIq && chartIqAllowed && !disablePatterns
   const chartIqActive = chartIqOn && CHART_IQ_TFS.includes(resolvedTf)   // daily, or weekly (the daily read's price levels)
   const { data: chartIqData, error: chartIqError, isLoading: chartIqLoading } = useChartIq(sym, resolvedTf, chartIqActive)
@@ -13452,7 +13454,7 @@ function StockChartBody({
     // is still the view the member last saw; a chart recreate resets lastBarCountRef → no read.
     if (prevPaintBarsRef.current && lastBarCountRef.current > 0) {
       try {
-        const _r = chartRef.current?.timeScale().getVisibleLogicalRange()
+        const _r = carriedView(chartRef.current, chartRef.current?.timeScale().getVisibleLogicalRange())   // (a view Chart IQ set is not carried)
         if (_r && _r.to > _r.from) {
           // `_r` is a LOGICAL range → measure against the newest candle's LOGICAL index.
           const _ni = newestLogicalIndex(chartRef.current, candleSeriesRef.current, lastBarCountRef.current)
@@ -16494,6 +16496,7 @@ function StockChartBody({
       && replayStepSeenRef.current !== _shownNow && !entryDate && !exactDateRange)
     replayStepSeenRef.current = _shownNow
     if (zoomKeyRef.current !== zoomKey) {
+      oldRange = leaveView(chart, oldRange)   // a view Chart IQ set was the last stock's alone (chartIqFrame.js)
       const isFirstLoad = zoomKeyRef.current === null
       const tfChanged = lastTfRef.current !== null && lastTfRef.current !== resolvedTf
 
@@ -19026,10 +19029,8 @@ function StockChartBody({
     const id = {}
     let raf = 0
     let iv = 0
-    const measure = () => {
-      raf = 0
-      try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ }
-    }
+    const say = () => { try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ } }
+    const measure = () => { raf = 0; say() }
     const soon = () => { if (!raf) raf = requestAnimationFrame(measure) }
     // (a frame asked for BEFORE the column was set reads the old width: asked again, behind the library's own)
     const watch = () => {
@@ -19043,7 +19044,9 @@ function StockChartBody({
       axisShareWRef.current = w
       try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
       try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
-      if (again) watch()
+      // ('now': nobody sees the grid and no frame comes, so the library is made to draw, and measure, here)
+      if (again === 'now') { try { chart.takeScreenshot() } catch { /* nothing drawn yet */ } say() }
+      else if (again) watch()
     }
     applyW(axisShare.get())
     const off = axisShare.subscribe(applyW)
@@ -23212,7 +23215,8 @@ function StockChartBody({
         // What a range button replaces, for restoreView: the window counted from the newest bar (a range that loads deep
         // history prepends bars, so plain logical indexes would point elsewhere) and the view lock it overwrites.
         const lastIdx = bars.length - 1
-        frame = { fromRight: lastIdx - cur.from, toRight: lastIdx - cur.to, activeRange,
+        // (as the next stock takes it over: a view Chart IQ set is not carried)
+        frame = { fromRight: lastIdx - carriedView(chartRef.current, cur).from, toRight: lastIdx - cur.to, activeRange,
           locked: !!userViewLockedRef.current, lock: userLockedViewRef.current ? { ...userLockedViewRef.current } : null }
       }
     } catch { /* noop */ }

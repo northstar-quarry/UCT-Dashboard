@@ -269,12 +269,12 @@ describe('buildDraftBlocks — leaks: the reveal, and the dollars', () => {
     const unplanned = toggles.find((t) => flattenText(t).join('').includes('Unplanned trades'))
     expect(unplanned).toBeTruthy()
     expect(unplanned.attrs.open).toBe(true)
-    expect(flattenText(unplanned).join('')).toContain('thin sample (n=16)')
+    expect(flattenText(unplanned).join('')).toContain('thin sample (16 trades)')
     // ...and the SAME finding in the week, with three trades, stays behind the reveal
     const weekly = buildDraftBlocks(WEEKLY()).filter((b) => b.type === 'toggle')
       .find((t) => flattenText(t).join('').includes('Unplanned trades'))
     expect(weekly.attrs.open).toBe(false)
-    expect(flattenText(weekly).join('')).toContain('too few to judge (n=3)')
+    expect(flattenText(weekly).join('')).toContain('too few to judge (3 trades)')
   })
 
   it('a finding’s rendered trade list sums to its own stated dollar figure', () => {

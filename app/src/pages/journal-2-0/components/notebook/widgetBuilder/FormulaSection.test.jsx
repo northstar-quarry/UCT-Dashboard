@@ -14,6 +14,7 @@ import {
 import { indexCatalog } from './builderCatalog'
 import { choicesOf, choose } from '../../../tabs/__tests__/menuDoors'
 import p from '../library/parts.module.css'
+import { applyPrivacy } from '../../../../../lib/privacyMode'
 
 const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 
@@ -26,6 +27,7 @@ beforeEach(() => {
   ;({ spy: fetchSpy, routes } = installFetch([['GET', (u) => u.endsWith('/vocabulary'), () => answer(FORMULA_CATALOG)]]))
 })
 afterEach(() => {
+  applyPrivacy(document.documentElement, false)
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -374,6 +376,20 @@ describe('FormulaSection', () => {
     // The line belongs to the formula the preview ran: once the box changes, it waits for the next preview.
     fireEvent.change(boxOf(g), { target: { value: '[Net P&L] / [Risk $] / 2' } })
     expect(within(g).queryByText('First trade: 0.42')).toBeNull()
+  })
+
+  it('an amount it tries out is hidden with the member\'s other amounts', async () => {
+    route('POST', (u) => u.endsWith('/preview'), (u, init) => {
+      const plan = JSON.parse(init.body).plan
+      return answer(payload(plan.formulas ? { probe: [{ id: 'f1', first: -12.5, skipped: 0, notice: null }] } : {}))
+    })
+    await openBuilder()
+    const g = await addField('Per share', '[Net P&L] / [Shares]')
+    choose('Format', FORMULA_CATALOG.formats.find((x) => x.key === 'money').label, within(g))
+    await settle()
+    expect(within(g).getByText('First trade: -$12.50')).toBeInTheDocument()
+    await act(async () => { applyPrivacy(document.documentElement, true) })
+    expect(within(g).getByText('First trade: ••••')).toBeInTheDocument()
   })
 
   it('row_number_formula_offers_four_aggs', async () => {

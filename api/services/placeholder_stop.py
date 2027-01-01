@@ -1,4 +1,4 @@
-"""THE placeholder-stop detector. One definition, three call sites.
+"""THE placeholder-stop detector. One definition, three call sites. (And `stop_now`: which of its two stops a position has today.)
 
 ⛔ APPROVED SCOPE (owner, 2026-09-13, H14), verbatim: *"one detector in
 awareness/engine.py (or wherever the strictest currently lives), tolerance = the
@@ -123,6 +123,33 @@ def is_placeholder_stop(stop, entry) -> bool:
         return True
     return (abs(stop_v - entry_v)
             <= max(PLACEHOLDER_STOP_ABS_TOL, abs(entry_v) * PLACEHOLDER_STOP_REL_TOL))
+
+
+def stop_now(first, raised, moved_to) -> tuple:
+    """Where the stop of an OPEN position is today: `(stop, moved)`.
+
+    A stop raised to breakeven or into profit stands beside the first one (`j2_positions.raise_to_breakeven`, `breakeven_stop`), and
+    `stop_price` keeps the first one for good: the R of the trade is reckoned from it. So whatever asks about today (has the price
+    reached it, what is lost there) asks here first. The page's rule is `activeStop` (app/src/lib/journal-2-0/stops.js); both
+    are held to app/src/lib/journal-2-0/stopNow.json.
+
+    `moved`: the member put it there. Such a stop is never the broker's placeholder, not even exactly at the entry, which is what
+    breakeven means: do not ask `is_placeholder_stop` about it.
+
+    Until 2026-12-31 only the page knew. The alert "at or through its stop" went on watching the first stop, so the price went through
+    one at breakeven without a word, and the risk of the position was reckoned as if it had never been moved.
+    """
+    try:
+        there = float(moved_to) if raised else 0.0
+    except (TypeError, ValueError):
+        there = 0.0
+    return (there, True) if 0 < there < math.inf else (first, False)      # NaN is not
+
+
+def lost_at(stop, entry, side) -> float:
+    """What one share loses from its entry when the stop is reached: nothing when the stop is at the entry or in profit."""
+    down = float(entry) - float(stop)
+    return max(0.0, -down if str(side or "").lower() == "short" else down)
 
 
 def had_no_stop(stop, entry) -> bool:

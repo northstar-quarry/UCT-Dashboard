@@ -791,6 +791,76 @@ def test_a_days_trades_add_up_to_its_total(db_conn):
     assert sum(t["pnlDollarNet"] for t in day["trades"]) == pytest.approx(day["metrics"]["netPnlDollar"])
 
 
+# ─── The R of a day and of a period ───────────────────────────────────────────
+
+
+def _add_option_trade(conn, user_id, day, r):
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT INTO j2_option_strategies (id, user_id, underlying, strategy_type, direction, net_entry, entry_date, status, closed_at, "
+        "pnl_dollar, r_multiple, result, trading_day_et, created_at, updated_at) "
+        "VALUES (?, ?, 'NVDA', 'long_call', 'bullish', 500, ?, 'closed', ?, 300, ?, 'Win', ?, ?, ?)",
+        (str(uuid.uuid4()), user_id, day, f"{day}T18:00:00Z", r, day, now, now),
+    )
+    conn.commit()
+
+
+@pytest.mark.parametrize("shares,options,said", [
+    ([None], [], None),               # its only trade had no stop
+    ([None, None], [None], None),
+    ([], [None], None),               # a member who trades options alone
+    ([None, 1.5], [], 1.5),           # what is known of the day
+    ([1.5, None], [], 1.5),
+    ([None], [-1.0], -1.0),
+    ([2.0], [None], 2.0),
+    ([1.0, -1.0], [], 0.0),           # known, and it came out even
+])
+def test_a_day_has_an_r_only_when_one_of_its_trades_had_one(db_conn, shares, options, said):
+    """Until 2026-12-31 a winning day without a stop said 0 here ("0R" on the calendar) and a dash in the trade log."""
+    from api.services.journal_two.calendar import get_calendar, get_day_detail
+    _add_user(db_conn, "u1", "u1@x.com")
+    _add_settings(db_conn, "u1")
+    for r in shares:
+        _add_trade(db_conn, "u1", exit_date_iso="2026-04-08T18:00:00Z", r=r)
+    for r in options:
+        _add_option_trade(db_conn, "u1", "2026-04-08", r)
+
+    for period in ({"view": "month", "month": 4}, {"view": "week", "week": 15}, {"view": "year"}):
+        got = get_calendar("u1", year=2026, conn=db_conn, **period)
+        assert [d["date"] for d in got["days"]] == ["2026-04-08"]
+        assert (got["days"][0]["rSum"], got["totals"]["rSum"]) == (said, said), period
+        assert got["totals"]["tradeCount"] == len(shares) + len(options)
+    assert get_day_detail("u1", "2026-04-08", conn=db_conn)["metrics"]["rSum"] == said
+
+
+def test_a_period_adds_the_r_of_the_days_that_have_one_and_says_0_only_without_a_trade(db_conn):
+    from api.services.journal_two.calendar import get_calendar
+    _add_user(db_conn, "u1", "u1@x.com")
+    _add_settings(db_conn, "u1")
+    for day, r in (("2026-04-08", None), ("2026-04-09", 1.5), ("2026-04-10", -0.5)):
+        _add_trade(db_conn, "u1", exit_date_iso=f"{day}T18:00:00Z", r=r)
+    april = get_calendar("u1", view="month", year=2026, month=4, conn=db_conn)
+    assert [d["rSum"] for d in april["days"]] == [None, 1.5, -0.5]
+    assert april["totals"]["rSum"] == 1.0
+    assert get_calendar("u1", view="month", year=2026, month=5, conn=db_conn)["totals"]["rSum"] == 0
+
+
+def test_on_the_accounts_balance_an_r_nobody_knows_is_none_too(db_conn, monkeypatch):
+    import api.services.journal_two.calendar as cal
+    _add_user(db_conn, "u-r", "r@example.com")
+    acct_id = _add_broker_account(db_conn, "u-r")
+    tid = _add_trade(db_conn, "u-r", exit_date_iso="2026-06-02T18:00:00Z", r=None)
+    db_conn.execute("UPDATE j2_trades SET account_id = ? WHERE id = ?", (acct_id, tid))
+    db_conn.commit()
+    monkeypatch.setattr(cal, "_load_equity_series", lambda u, a, conn=None: [
+        {"date": f"2026-06-0{n}", "equity": 100000.0 + n} for n in (1, 2, 3)])
+    out = cal.get_calendar("u-r", view="month", year=2026, month=6, account_id=acct_id, basis="account", conn=db_conn)
+    assert out["basis"] == "account"
+    assert [(d["date"], d["tradeCount"], d["rSum"]) for d in out["days"]] == [("2026-06-02", 1, None), ("2026-06-03", 0, 0.0)]
+    assert [d["rSum"] for d in out["closedDays"]] == [None]
+    assert out["totals"]["rSum"] is None
+
+
 # ─── Tilt glyph (Task A10 — per-day tilt signal on the calendar) ──────────────
 
 

@@ -20,6 +20,8 @@
 // ⛔ It is not a live region (the block owns the ONE live region); it makes no write and calls no `setParams`.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { vsPnl } from '../../../lib/blocks/toolsApi'
+import { hideDollars } from '../../../../../lib/privacyMode'
+import usePrivacyOn from '../../../../../components/a11y/usePrivacyOn'
 import styles from './Blocks.module.css'
 import own from './VsPnlPanel.module.css'
 
@@ -82,6 +84,7 @@ function viewOf(kind, data) {
 }
 
 export default function VsPnlPanel({ kind, id, refreshKey = '', hidden = false }) {
+  usePrivacyOn()      // its sentences are averages of the member's days in dollars
   const key = `${kind}|${id}`
   const want = `${key}|${refreshKey}`
   const [shown, setShown] = useState(null)      // { key, view } | { key, failed: true }: the last answer for this tool
@@ -137,12 +140,12 @@ export default function VsPnlPanel({ kind, id, refreshKey = '', hidden = false }
     const { lead, groups, rate, rateSmall } = cur.view
     body = (
       <>
-        {lead && !groups.length && <p className={own.line} data-pnl-sentence="">{lead}</p>}
+        {lead && !groups.length && <p className={own.line} data-pnl-sentence="">{hideDollars(lead)}</p>}
         {groups.length > 0 && (
           <ul className={own.groups}>
             {groups.map((g) => (
               <li key={g.label} className={own.group} data-pnl-group="">
-                <span>{`${g.label}: ${g.text}`}</span>
+                <span>{hideDollars(`${g.label}: ${g.text}`)}</span>
                 {g.small && <span className={own.small} data-pnl-small="">{SMALL_SAMPLE}</span>}
               </li>
             ))}

@@ -30,7 +30,7 @@
   },
   "sample_label": {
    "text": "Sample data",
-   "source": "app/src/pages/journal-2-0/components/notebook/widgetBuilder/PreviewPane.jsx:41",
+   "source": "app/src/pages/journal-2-0/components/notebook/widgetBuilder/PreviewPane.jsx:42",
    "fragment": "SAMPLE_LABEL = 'Sample data'"
   },
   "empty_widgets": {
@@ -51,7 +51,7 @@
   },
   "unavailable": {
    "text": "Not available right now.",
-   "source": "app/src/pages/journal-2-0/components/notebook/widgets/BuiltWidgetEmbed.jsx:59",
+   "source": "app/src/pages/journal-2-0/components/notebook/widgets/BuiltWidgetEmbed.jsx:60",
    "fragment": "UNAVAILABLE_SENTENCE = 'Not available right now.'"
   },
   "tool_unavailable": {

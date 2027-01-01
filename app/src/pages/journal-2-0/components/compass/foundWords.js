@@ -10,7 +10,7 @@ const NAMES = {
   avg_gain_pct: 'Average win', avg_loss_pct: 'Average loss', original_stop: 'First stop', entry_price: 'Entry', exit_price: 'Exit', stop_price: 'Stop', current_price: 'Price',
   unrealized_r: 'R so far', risk_pct: 'Risk', entry_date: 'Opened', exit_date: 'Closed', detected_at: 'Found', started_at: 'Started', hold_days: 'Days held',
   avg_days: 'Average days held', median_days: 'Median days held', days: 'Days looked at', checked_days: 'Days looked at', range: 'Dates', account_name: 'Account',
-  paid_dollar: 'Paid', received_dollar: 'Received', mistake_tags: 'Mistakes', emotion_tags: 'Emotions', role: 'Who', sym: 'Symbol', ticker: 'Symbol', pattern_name: 'Pattern', tf: 'Timeframe', band: 'Risk per trade',
+  paid_dollar: 'Paid', received_dollar: 'Received', mistake_tags: 'Mistakes', emotion_tags: 'Feelings', role: 'Who', sym: 'Symbol', ticker: 'Symbol', pattern_name: 'Pattern', tf: 'Timeframe', band: 'Risk per trade',
   day_or_week: 'For', open_count: 'Open positions', hint: 'What it shows', actual_avg: 'What you risked', claimed: 'Your max', n_trades: 'Trades', risk_heat_pct: 'Heat', notional_exposure_pct: 'Invested',
   categories_covered: 'Talked about', categories_remaining: 'Still to come',
   // As they are called in Account settings.

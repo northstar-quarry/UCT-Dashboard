@@ -1,5 +1,5 @@
 // What a board knows about a read that failed: whether an answer came at all, and whether it said why.
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 
@@ -10,6 +10,22 @@ import useBoardData from './useBoardData'
 const WIDGETS = [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }]
 const VIEW = { range: 'last_90d', accountId: 'acc-1', scope: null }
 const wrapper = ({ children }) => <SWRConfig value={{ provider: () => new Map() }}>{children}</SWRConfig>
+
+afterEach(() => { vi.useRealTimers() })
+// The last day of "From Dec 1" is the day it is, and was the one the tab was opened on: the figures stood still beside a log that went on.
+it('a board on dates without a last day asks the next morning for the days up to that one, in a tab that stayed open', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2027-01-04T21:00:00Z'))
+  run.mockReset()
+  run.mockResolvedValue({ ok: true, data: { cards: [] } })
+  const asked = () => run.mock.calls.map(([cards]) => cards[0].settings.range)
+  const view = { ...VIEW, range: '2026-12-01..' }
+  const { rerender } = renderHook(() => useBoardData(WIDGETS, view), { wrapper })
+  await waitFor(() => expect(asked()).toEqual([{ from: '2026-12-01', to: '2027-01-04' }]))
+  vi.setSystemTime(new Date('2027-01-05T15:00:00Z'))
+  rerender()
+  await waitFor(() => expect(asked().at(-1)).toEqual({ from: '2026-12-01', to: '2027-01-05' }))
+})
 
 describe('a board whose one request failed', () => {
   it.each([

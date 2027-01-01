@@ -46,7 +46,7 @@ describe('alertKinds', () => {
   })
 
   it('the words: tags and a move', () => {
-    expect(optionTags({ repeat: 1, expires_at: '2026-12-29T12:00:00Z' })).toBe(' · every time · until Dec 29')
+    expect(optionTags({ repeat: 1, expires_at: '2026-12-29T12:00:00Z' })).toMatch(/^ · every time · until Dec 29(, 2026)?$/)   // (the year: once it is not this one)
     expect(optionTags({})).toBe('')
     expect(moveText({ target_price: 5, direction: 'above' })).toBe('+5% on the day')
     expect(moveText({ target_price: 2.5, direction: 'below' })).toBe('−2.5% on the day')

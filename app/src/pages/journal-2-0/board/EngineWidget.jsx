@@ -26,7 +26,7 @@ import Waiting from './Waiting'
 import { lookOf, shapeRows, kindOf } from './widgetLook'
 import { setUntaggedAside } from './untagged'
 import { boardFormats, boardNotes, boardSentence, setThinAside } from './boardPayload'
-import { LOG_TRADE_HREF, progressNoticeOf, withoutMoney, wholeDollars } from '../components/notebook/widgets/builtViews/builtModel'
+import { DRAWN, LOG_TRADE_HREF, progressNoticeOf, withoutMoney, wholeDollars } from '../components/notebook/widgets/builtViews/builtModel'
 import { keepSide, KEPT_NONE } from './keepSide'
 import { isTradeList, tradeOfRow } from './oneTrade'
 import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
@@ -43,8 +43,6 @@ const VIEWS = {
 }
 // What stands in for each view while its figures are on their way (Waiting.jsx has the shapes).
 const WAITS = { compare: 'number', progress: 'number', line: 'chart', scatter: 'chart', heat: 'chart' }
-// Views that are a picture of the figures: their shape says as much as their words.
-const DRAWN = new Set(['bar', 'line', 'scatter', 'heat'])
 // Views that are one or a few figures: each says its own count, so they have no foot line.
 const FIGURES = new Set(['number', 'compare', 'progress'])
 // Views that are told how tall their frame is: a chart fills it, rows share it.

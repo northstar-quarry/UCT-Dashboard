@@ -548,7 +548,7 @@ def _tag_trade_preview(*, user_id, account_id, args, conn=None) -> dict:
     if named is None:
         return {"error": "trade not found"}
     pieces = [f"the {kind}{'s' if len(tags) > 1 else ''} {coach_words.quoted(map(coach_words.tag, tags))}"
-              for kind, tags in (("mistake", args.get("mistake_tags") or []), ("emotion", args.get("emotion_tags") or [])) if tags]
+              for kind, tags in (("mistake", args.get("mistake_tags") or []), ("feeling", args.get("emotion_tags") or [])) if tags]
     if not pieces:
         return {"error": "no tags were given"}
     return _asks(f"Add to your {named}: {' and '.join(pieces)}.", "Add to the trade")

@@ -139,6 +139,42 @@ def test_time_intel_hour_weekday_holds():
     assert mon["trades"] == 2
     same_day = next(b for b in t["holdBuckets"] if b["bucket"] == "same day")
     assert same_day["trades"] == 2
+    assert t["holdUnknown"] == 0
+
+
+def test_time_intel_counts_the_trades_nobody_knows_how_long_were_held():
+    """They are in no group of "Time held": without the count the groups came to fewer trades and another total, and the page did not say why."""
+    conn = _conn()
+    _trade(conn, "t1", day="2026-03-02", pnl=100, result="Win", hold=0)
+    for sid, ext in (("known", None), ("seen", "bkoptpos:7")):       # the second was only ever seen in the broker's list of holdings
+        conn.execute(
+            """INSERT INTO j2_option_strategies (id, user_id, account_id, underlying, strategy_type, direction, net_entry, entry_date, status,
+                   closed_at, pnl_dollar, result, created_at, updated_at, trading_day_et, external_id)
+               VALUES (?, 'u1', 'a1', 'NVDA', 'long_call', 'bullish', 100, '2026-03-02T15:00:00Z', 'closed', '2026-03-04T19:00:00Z',
+                       -445.2, 'Loss', '2026-03-04', '2026-03-04', '2026-03-04', ?)""", (sid, ext))
+    conn.commit()
+    t = _out(conn, ["time_intel"])["metrics"]["time_intel"]
+    assert t["holdUnknown"] == 1
+    assert sum(b["trades"] for b in t["holdBuckets"]) + t["holdUnknown"] == 3
+
+
+def test_every_win_rate_comes_with_the_wins_and_the_losses_it_is_made_of(monkeypatch):
+    """Under ten trades the page writes "1 of 2" and no percent. A breakeven is in neither count, as it is not in the rate."""
+    from api.services.journal_two import metrics_registry
+
+    class Clock(metrics_registry.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 3, 20, 11, 30, tzinfo=tz)
+    monkeypatch.setattr(metrics_registry, "datetime", Clock)
+    conn = _conn()
+    for i, (pnl, result) in enumerate([(100, "Win"), (-50, "Loss"), (0, "BE"), (30, "Win")]):      # one Monday, one hour
+        _trade(conn, f"t{i}", day="2026-03-02", pnl=pnl, result=result, hour=9, entry=100.0 * (i + 1))
+    m = _out(conn, ["time_intel", "period_compare", "size_buckets"])["metrics"]
+    counts = lambda b: (b["winCount"], b["lossCount"], b["trades"])  # noqa: E731
+    assert counts(m["time_intel"]["byHour"][0]) == counts(m["time_intel"]["byWeekday"][0]) == counts(m["period_compare"]["thisMonth"]) == (2, 1, 4)
+    assert counts(m["period_compare"]["lastMonth"]) == (0, 0, 0)
+    assert [counts(b) for b in m["size_buckets"]["buckets"]] == [(1, 0, 1), (0, 1, 1), (0, 0, 1), (1, 0, 1)]
 
 
 # ── risk_per_trade ───────────────────────────────────────────────────────────

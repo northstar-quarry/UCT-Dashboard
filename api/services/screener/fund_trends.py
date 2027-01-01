@@ -46,7 +46,8 @@ THE DEFINITIONS (pure functions below, tested on invented quarter series in test
                        not dilution) against the cover-page count closest to 365 days earlier within
                        `SHARES_YEAR_DAYS`, in percent: negative is a net reduction (buybacks), positive dilution.
 
-Every value is None (an absent key, so the row's column stays NULL) when it cannot be computed; never 0.
+Every value is None (an absent key, so the row's column stays NULL) when it cannot be computed; never 0. The three
+worked out from sales are None too for a company whose filings name only a part of its sales (`a_part_only`).
 
 WHEN AND HOW (the evening job, `run_evening`): only in the quiet span `scan_period` keeps whole-universe work to
 (weekends, and weekdays before 07:00 or from 20:15 New York time), only for an evening not yet stored, at most
@@ -89,6 +90,9 @@ ACCEL_MAX = 4                    # rev_accel_q counts at most this many rises
 EPS_STREAK_THRESHOLD = 25.0      # percent; the EPS Growth filter's "Over 25%" preset, the app's existing default
 EPS_STREAK_MAX = 8               # eps_streak_25 counts at most this many quarters (two years)
 EPS_MIN_WINDOWS = (2, 3, 4)      # eps_growth_min_{n}q
+PART_OF = 3.0                    # the list's sales of the year this many times the store's: the store has a part of them only
+SAME_PROFIT = 0.25               # ... while the two have the same profit, within this
+RULES = 2                        # an evening worked out by other rules is worked out once more (2: `a_part_only`)
 
 # ── the evening job's bounds ──
 REBUILD_AT_ET = (20, 15)         # a trading day's evening begins here (scan_period's quiet span)
@@ -114,6 +118,8 @@ SERIES = {
     "shares_chg_1y": "shares_outstanding",
 }
 COLUMNS = tuple(SERIES)
+#: the series the store works out from its sales
+OF_SALES = ("revenue_growth_yoy_q", "net_margin_ttm", "gross_margin_ttm")
 INT_COLUMNS = ("rev_accel_q", "eps_streak_25")
 SERIES_NEEDED = tuple(sorted(set(SERIES.values())))
 
@@ -300,6 +306,19 @@ def stock_trends(metrics: dict, ref_ts: float, ref_day: date) -> dict:
     return {k: v for k, v in out.items() if v is not None}
 
 
+def a_part_only(metrics: dict, listed: Optional[tuple], ref_ts: float, ref_day: date) -> bool:
+    """Whether the store's sales of the last four quarters are a part of the company's only: the Screener's list has
+    (`listed`: sales, profit) `PART_OF` times them and more with the same profit. In another currency the profit differs as well.
+
+    ⚰️ 2027-01-01: a bank's filing names the fees it earns from contracts, and the store took those for its sales. Camden
+    Property's net margin "rose by 4,567 points", Western Alliance's "fell by 530"."""
+    sales, profit = ((quarters_as_known(metrics.get(s), ref_ts, ref_day) or [(None, None)])[0][1]
+                     for s in ("revenue_ttm", "net_income_ttm"))
+    if not listed or not sales or sales < 0 or profit is None:
+        return False
+    return listed[0] >= PART_OF * sales and abs(profit - listed[1]) <= SAME_PROFIT * abs(listed[1])
+
+
 # ── the clock ───────────────────────────────────────────────────────────────────────────────────
 
 def now_et() -> datetime:
@@ -409,22 +428,36 @@ def artifact_reader() -> tuple:
     return read, close, source.tag()
 
 
+def listed_sales() -> dict:
+    """{SYMBOL: (sales, profit)} of the last four quarters, as the Screener's list has them now: its market cap over its P/S,
+    and its net margin of that. Empty when there is no list: nothing is checked then."""
+    try:
+        with closing(_connect()) as conn:
+            row = conn.execute("SELECT json_group_object(ticker, json_array(market_cap / ps, net_margin)) FROM screener_rows "
+                               "WHERE ps > 0 AND market_cap > 0 AND net_margin IS NOT NULL").fetchone()
+        return {t.upper(): (v[0], v[0] * v[1] / 100.0) for t, v in json.loads(row[0]).items()}
+    except Exception as e:  # noqa: BLE001 -- the evening goes on without the check
+        log.warning("%s the list's sales could not be read: %s: %s", LOG_PREFIX, type(e).__name__, e)
+        return {}
+
+
 # ── the evening build ───────────────────────────────────────────────────────────────────────────
 
 def build(evening: str, *, symbols: Optional[list] = None, read: Optional[Callable] = None,
           pause: Callable[[float], None] = time.sleep, yield_s: Optional[float] = None,
-          source_tag: Optional[str] = None) -> tuple:
+          source_tag: Optional[str] = None, listed: Optional[dict] = None) -> tuple:
     """`(rows, receipt)`: `rows` is {SYMBOL: {column: value}} for every company with at least one value. Runs on
     the calling (scheduler) thread. `read(symbol) -> (artifact | None, found)`."""
     started, cpu0 = time.time(), time.process_time()
     ref_day, ref_ts = reference(evening)
     yield_s = YIELD_S if yield_s is None else yield_s
     symbols = [str(s).upper() for s in (symbols if symbols is not None else _universe())][:MAX_SYMBOLS]
+    listed = listed_sales() if listed is None else listed
     close_reader: Callable[[], None] = lambda: None
     if read is None:
         read, close_reader, source_tag = artifact_reader()
     counts = {"targets": len(symbols), "covered": 0, "read": 0, "no_artifact": 0, "read_failed": 0,
-              "split_withheld": 0, "with_values": 0}
+              "split_withheld": 0, "sales_a_part": 0, "with_values": 0}
     filled = {c: 0 for c in COLUMNS}
     rows: dict = {}
     t_read = t_calc = 0.0
@@ -451,6 +484,9 @@ def build(evening: str, *, symbols: Optional[list] = None, read: Optional[Callab
             if art.get("withheld_split_sensitive"):
                 counts["split_withheld"] += 1
             keep = {s: metrics.get(s) for s in SERIES_NEEDED if metrics.get(s)}
+            if a_part_only(metrics, listed.get(sym), ref_ts, ref_day):
+                counts["sales_a_part"] += 1
+                keep = {s: points for s, points in keep.items() if s not in OF_SALES}
             del art, metrics
             t1 = time.process_time()
             vals = stock_trends(keep, ref_ts, ref_day)
@@ -465,7 +501,7 @@ def build(evening: str, *, symbols: Optional[list] = None, read: Optional[Callab
     finally:
         close_reader()
     receipt = {"evening": evening, "reference_close": datetime.fromtimestamp(ref_ts, ET).isoformat(),
-               "source": source_tag, **counts, "filled": filled,
+               "source": source_tag, "rules": RULES, **counts, "filled": filled,
                "seconds": round(time.time() - started, 2), "cpu_seconds": round(time.process_time() - cpu0, 3),
                "cpu_read_seconds": round(t_read, 3), "cpu_calc_seconds": round(t_calc, 3)}
     return rows, receipt
@@ -561,7 +597,8 @@ def run_evening(now: Optional[datetime] = None, **build_kw) -> dict:
     if not quiet(now):
         return {"skipped": "not_quiet"}
     evening = evening_key(now)
-    if stored_evening() == evening:
+    held = last_run() or {}
+    if stored_evening() == evening and held.get("stored") and held.get("rules") == RULES:
         return {"skipped": "stored", "evening": evening}
     if _tries.get(evening, 0) >= TRIES_PER_EVENING:
         return {"skipped": "tries_spent", "evening": evening}
@@ -598,6 +635,7 @@ def log_text(receipt: dict) -> str:
     return (f"evening={receipt.get('evening')} source={receipt.get('source')} targets={receipt.get('targets')} "
             f"covered={receipt.get('covered')} read={receipt.get('read')} failed={receipt.get('read_failed')} "
             f"no_artifact={receipt.get('no_artifact')} split_withheld={receipt.get('split_withheld')} "
+            f"sales_a_part={receipt.get('sales_a_part')} "
             f"rows={receipt.get('rows')} stored={stored} | "
             + " ".join(f"{c}={filled.get(c, 0)}" for c in COLUMNS)
             + f" | seconds={receipt.get('seconds')} cpu={receipt.get('cpu_seconds')}")

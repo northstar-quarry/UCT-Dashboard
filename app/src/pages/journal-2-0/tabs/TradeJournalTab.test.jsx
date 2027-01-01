@@ -160,6 +160,16 @@ describe('which trades', () => {
     await userEvent.setup().click(screen.getByRole('link', { name: 'AAPL' }))
     expect(new URLSearchParams(at().split('?')[1]).get('sc_from')).toBe('2026-06-05')
   })
+  it('on a board that address has the board\'s symbol, whole', async () => {
+    log({ view: { range: 'last_90d', scope: { symbol: 'AAPL' } } })
+    await loaded()
+    expect(screen.getByRole('link', { name: 'AAPL' })).toHaveAttribute('href', '/journal-2-0/trade/t1?sc_sym=AAPL&sc_exact=1&sc_v=1')
+  })
+  it('and one of every trade says nothing', async () => {
+    log({ view: { range: 'all' } })
+    await loaded()
+    expect(screen.getByRole('link', { name: 'AAPL' })).toHaveAttribute('href', '/journal-2-0/trade/t1')
+  })
   it('a share trade opens on its own page, carrying the filter it was found under', async () => {
     log({ route: '/journal/trades?seg=closed&sc_sym=AA' })
     await loaded()
@@ -173,7 +183,7 @@ it('the figures are of the trades listed, after fees; under ten there is no perc
   strategies = [option('o1', 'TSLA', '2026-06-03', { pnlDollar: 1200 })]
   log()
   await loaded()
-  expect([figure('Trades'), figure('Won'), figure('Average R')]).toEqual(['3', '2 of 3', '+1.0Rof 1'])
+  expect([figure('Trades'), figure('Win rate'), figure('Average R')]).toEqual(['3', '2 of 3', '+1.0Rof 1'])
   expect(screen.getByText('+$1,260')).toHaveAttribute('data-private')
 })
 

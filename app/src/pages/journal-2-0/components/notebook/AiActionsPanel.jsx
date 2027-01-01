@@ -85,7 +85,7 @@ export function AiActionsPanel({ blockedNoteIds = null }) {
       const cs = await planAiChanges(request.trim())
       set({ changeSet: cs, checked: new Set((cs.changes || []).map((c) => c.id)), phase: 'review' })
     } catch (err) {
-      set({ error: plainReason(err, "Couldn't plan that. Nothing was changed. Try again."), phase: 'idle' })
+      set({ error: err?.notNow ? '' : plainReason(err, "Couldn't plan that. Nothing was changed. Try again."), phase: 'idle' })
     }
   }
 

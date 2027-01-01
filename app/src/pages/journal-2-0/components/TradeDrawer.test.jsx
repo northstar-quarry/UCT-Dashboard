@@ -151,6 +151,18 @@ describe('Save to Notebook', () => {
     // The row's own id and its kind: never `tradeRef`, which is the broker import's name for it.
     expect(opts).toMatchObject({ target: 'inbox', tradeRef: 'strat_7', tradeRefType: 'option_strategy' })
   })
+  // Until 2026-12-31 the answer was drawn on the page behind the window, where nobody saw it, and was gone after two seconds.
+  it('the answer is said over the window', async () => {
+    const { container } = open()
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Notebook' }))
+    fireEvent.click(await screen.findByText('Notebook inbox'))
+    const said = await screen.findByText('NVDA sent to “Tuesday”')
+    expect(container).not.toContainElement(said)
+    expect(said.closest('[role="status"]').parentElement).toBe(document.body)      // fixed and over every window: Toast.module.css
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByText('NVDA sent to “Tuesday”')).toBeNull()
+    expect(win()).toBeInTheDocument()
+  })
 })
 
 describe('Research', () => {

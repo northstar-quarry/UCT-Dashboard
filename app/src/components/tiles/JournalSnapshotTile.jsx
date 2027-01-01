@@ -683,7 +683,7 @@ function EquityRow({ row }) {
           {p.side === 'Short' ? 'S' : 'L'}
         </span>
         <span className={styles.rowMeta}>
-          <span data-private>{p.shares}</span> @ {price == null ? '—' : /* privacy: price; the share count is marked */ money(price)}
+          <span data-private="short">{p.shares}</span> @ {price == null ? '—' : /* privacy: price; the share count is marked */ money(price)}
           {/* 🔴 "Where are my stops" — the single most-quoted need from the
               trader analysis. A broker placeholder (stop == entry) is NOT a
               stop and must never render as one; it reads "no stop". */}

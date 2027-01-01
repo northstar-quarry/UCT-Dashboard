@@ -377,7 +377,7 @@ describe('Show as table', () => {
     for (const b of FIX.risk_capped.payload.accounts) {
       const head = screen.getAllByRole('heading', { name: b.name }).find((h) => h.closest('[data-testid="risk-block"]'))
       const block = head.closest('[data-testid="risk-block"]')
-      for (const line of b.lines) expect(within(block).getByText(line)).toBeInTheDocument()
+      expect([...block.querySelectorAll('li')].map((li) => li.textContent)).toEqual(b.lines)      // an amount stands in its own element (privacy)
     }
   })
 

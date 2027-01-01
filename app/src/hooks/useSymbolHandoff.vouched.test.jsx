@@ -6,15 +6,19 @@
 //   VR4 a switch that was left, and a daily chart: nobody is asked
 //   VR5 the witness is asked for the view on screen, and only for a word that ends a wait (`ending`)
 //   VR6 its word is no pass for a copy shorter than the view: that one waits for its rows, as before (never a short first paint)
+//   VR7 (2027-01-01, `uct.press.listingDay`) a short copy shown because it begins on the listing day (prefetch.byListingDay): `hold`
+//       'listing-day', behind a witness's word and a `prep:`, asked for the view's own rows; not on a daily chart nor for a ticker left
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { disp: true, who: null, prepared: 'ready', rows: 5000, whole: true }
+const st = { disp: true, who: null, listed: false, prepared: 'ready', rows: 5000, whole: true }
 const vouchedBy = vi.fn(() => st.who)
+const byListingDay = vi.fn(() => st.listed)
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: () => st.disp,
   vouchedBy: (...a) => vouchedBy(...a),
+  byListingDay: (...a) => byListingDay(...a),
   lakePending: () => false,
   lakeUnavailable: () => false,
   deepPending: () => false,
@@ -57,7 +61,7 @@ const switchTo = (tf, to, opts) => {
 const settle = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(0) }) }
 const rec = () => window.__uctDeviceDiag.log()[0]
 
-beforeEach(() => { Object.assign(st, { disp: true, who: null, prepared: 'ready', rows: 5000, whole: true }); vouchedBy.mockClear(); vi.useFakeTimers() })
+beforeEach(() => { Object.assign(st, { disp: true, who: null, listed: false, prepared: 'ready', rows: 5000, whole: true }); vouchedBy.mockClear(); byListingDay.mockClear(); vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers(); localStorage.removeItem('uct.deviceStore.diag') })
 
 describe('the switch\'s record names the witness', () => {
@@ -131,5 +135,32 @@ describe('the switch\'s record names the witness', () => {
       expect([rows, whole, h.result.current]).toEqual([rows, whole, now])
       h.unmount()
     }
+  })
+
+  it('VR7 (red first) a copy shown because it begins on the listing day says so', async () => {
+    st.listed = true
+    for (const [disp, who, hold] of [[true, null, 'listing-day'], [true, 'device', 'vouched:device|listing-day'], [false, null, 'prep:behind:stale|listing-day'], [false, 'server', 'prep:behind:stale|vouched:server|listing-day']]) {
+      Object.assign(st, { disp, who })
+      await load()
+      const h = switchTo('5', 'B')
+      await settle()
+      expect(rec()).toMatchObject({ sym: 'B', hold, vouched: who })
+      h.unmount()
+    }
+    expect(byListingDay).toHaveBeenCalledWith('B', '5', expect.objectContaining({ need: 600 }))
+    Object.assign(st, { disp: false, who: null, prepared: null })
+    await load()
+    const gone = switchTo('5', 'B')
+    await settle()
+    act(() => { gone.rerender({ s: 'C' }) })
+    await settle()
+    expect(rec(), 'a ticker left before it was shown').toMatchObject({ sym: 'B', outcome: 'left', hold: 'prep:behind:stale' })
+    gone.unmount()
+    byListingDay.mockClear()
+    Object.assign(st, { disp: true, prepared: 'ready' })
+    await load()
+    switchTo('D', 'B')
+    await settle()
+    expect([byListingDay.mock.calls.length, rec().hold]).toEqual([0, null])
   })
 })

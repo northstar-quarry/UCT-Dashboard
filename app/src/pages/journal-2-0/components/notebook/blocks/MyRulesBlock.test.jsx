@@ -3,7 +3,8 @@
 // writes RULES through lib/blocks/rulesApi, never the note. Every case asserts what is on screen after
 // the action settles (R-RC-2).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { applyPrivacy } from '../../../../../lib/privacyMode'
 
 const mutate = vi.fn()
 let RULES
@@ -28,7 +29,7 @@ beforeEach(() => {
   mutate.mockClear()
   globalThis.fetch = answer(200, { ...WAIT })
 })
-afterEach(() => { globalThis.fetch = realFetch })
+afterEach(() => { globalThis.fetch = realFetch; applyPrivacy(document.documentElement, false) })
 
 const putBody = () => JSON.parse(globalThis.fetch.mock.calls[0][1].body)
 
@@ -37,6 +38,13 @@ describe('MyRulesBlock', () => {
     render(<MyRulesBlock params={{}} setParams={vi.fn()} editable />)
     expect(screen.getByText('Wait 15 minutes')).toBeTruthy()
     expect(screen.getByText('v2 · changed Oct 2')).toBeTruthy()
+  })
+  it('what a rule was made from is said without its amounts while the member hides theirs', async () => {
+    RULES = [{ ...WAIT, evidence: 'Sold too early: 4 trades, -$1,270.30 in all' }]
+    render(<MyRulesBlock params={{}} setParams={vi.fn()} editable />)
+    expect(screen.getByText('Sold too early: 4 trades, -$1,270.30 in all')).toBeTruthy()
+    await act(async () => { applyPrivacy(document.documentElement, true) })
+    expect(screen.getByText('Sold too early: 4 trades, •••• in all')).toBeTruthy()
   })
   it('the before-entry tick saves the rule, never the note', async () => {
     const setParams = vi.fn()

@@ -86,8 +86,7 @@ export default function usePortfolio(pickedIds) {
   return {
     credit: listCreditSource(symbols, prices),   // a coin's price is CoinGecko's, and the widget says so
     accounts, every, picked, book, prices, today, refresh, sync, busy,
-    status: links.length ? brokersState(links) : null,
-    lastSync: links.map((a) => a.lastSyncAt).filter(Boolean).sort().at(0) || null,
+    status: links.length ? brokersState(links) : null,   // the Journal's own sentence: "Trades checked 4 minutes ago", "Up to date, 2 hours ago"
     loading: accountsLoading || (!positionsRead.data && !positionsRead.error) || (!tradesRead.data && !tradesRead.error) || (brokers.length > 0 && !perfRead.data && !perfRead.error),
     failed: failed || (!!positionsRead.error && !positionsRead.data) || (!!tradesRead.error && !tradesRead.data) || (!!perfRead.error && !perfRead.data),
   }

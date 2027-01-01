@@ -14,11 +14,19 @@
 //   3. its line says why it needs no mark: a `privacy:` comment with a reason (a market price, a string rendered
 //      inside a marked element further away, a label switched by usePrivacyOn, a chart blurred by its card).
 //
+// A formatter handed on by its NAME is a figure too: `whole(money, x)`, `numCell(x, fmtMoneySigned, why)`. (Until 2026-12-31 only calls were
+// looked for, and every widget of a note showed its amounts in privacy mode.)
+//
 // Rail: components/a11y/privacyCensus.test.jsx. Heuristic by design (a source scan, not a render), with a control
 // that proves it flags an unmarked figure.
 
 /** The member-money formatters (lib/journal-2-0/format.js, pages/journal-2-0/lib/*), and `$${` templates. */
 export const MONEY_CALL = /(?<![\w.$])(?:money|moneySigned|fmtSignedDollar|fmtDollar|fmtMoney|fmtUsd|formatMoney|usd|fmtCompactDollar|fmtSignedMoney|fmtMoneySigned)\(|\$\$\{(?!sym\b|symbol\b|ticker\b)/g
+
+/** The same formatters as an argument of a call. */
+const HANDED_ON = new RegExp(`(?<=[(,]\\s*)${MONEY_CALL.source.slice(0, MONEY_CALL.source.indexOf('\\(|'))}(?=\\s*[,)])`, 'g')
+/** `numCell` (a note's widgets, SnapshotFrame.jsx) marks a signed amount itself; the rail checks that it does. */
+const MARKS_ITSELF = /\bnumCell\([^()]*$/
 
 // `money` is the bare boolean prop the first privacy PR gave Stat/Metric/StatBlock (`<Stat ... money />`)
 const PRIVATE_ATTR = /\bdata-private(?:-chart)?\b|\bisPrivate\b|\bprivateCols\b|(?:^|\s)money(?=\s|\/?>|$)/
@@ -93,7 +101,8 @@ function formatters(lines) {
 
 /** Every uncovered member-money call in a source file, as "line: text". */
 export function uncovered(src) {
-  const lines = src.split(/\r?\n/)
+  // an import list may run over several lines: its names are not figures
+  const lines = src.replace(/^import\b[^'"]*?from\s*'[^']*'/gm, (m) => m.replace(/[^\r\n]/g, ' ')).split(/\r?\n/)
   const { names, defLines } = formatters(lines)
   const calls = names.size
     ? new RegExp(`${MONEY_CALL.source}|(?<![\\w.$])(?:${[...names].join('|')})\\(`, 'g')
@@ -105,7 +114,9 @@ export function uncovered(src) {
     if (inBlockComment) { if (code.includes('*/')) inBlockComment = false; return }
     if (code.startsWith('/*') && !code.includes('*/')) { inBlockComment = true; return }
     if (code.startsWith('//') || code.startsWith('*') || code.startsWith('import ') || defLines.has(n)) return
-    for (const m of line.matchAll(calls)) {
+    const handedOn = /\bfunction\b/.test(line) ? []      // a definition's own parameters
+      : [...line.matchAll(HANDED_ON)].filter((m) => !(m[0] === 'fmtMoneySigned' && MARKS_ITSELF.test(line.slice(0, m.index))))
+    for (const m of [...line.matchAll(calls), ...handedOn]) {
       if (!covered(lines.slice(Math.max(0, n - WINDOW), n), line, m.index, lines.slice(n + 1, n + 1 + WINDOW))) { out.push(`${n + 1}: ${code}`); break }
     }
   })

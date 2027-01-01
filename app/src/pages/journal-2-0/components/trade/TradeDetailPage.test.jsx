@@ -1,10 +1,11 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Outlet, Routes, Route, Link, useLocation } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import TradeDetailPage from './TradeDetailPage'
 import { MQ } from '../../../../styles/breakpoints'
 import { optionHref } from '../../lib/tradeLinks'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
+import { applyPrivacy } from '../../../../lib/privacyMode'
 import { preloadLazyChunks } from '../../../../testing/lazyChunks'
 
 // ⛔ The lazily loaded code these tests wait on is loaded first, with its own allowance (src/testing/lazyChunks.js):
@@ -259,7 +260,7 @@ describe('TradeDetailPage', () => {
 
   it.each([
     ['no emotions, but mistakes', { emotionTags: [] }, 'No tags yet. Add some'],
-    ['neither', { emotionTags: [], mistakeTags: [] }, 'You have no mistake or emotion tags yet. Add some'],
+    ['neither', { emotionTags: [], mistakeTags: [] }, 'You have no mistake or feeling tags yet. Add some'],
   ])('a member\'s empty list of tags leads to where they are added: %s', (_, empty, words) => {
     const was = { ...lists }, openSettings = vi.fn()
     Object.assign(lists, empty)
@@ -327,6 +328,45 @@ describe('TradeDetailPage', () => {
     renderPage('gone')
     expect(screen.getByText(/isn’t available/)).toBeInTheDocument()
     expect(screen.queryByText(/could not be loaded/)).toBeNull()
+  })
+})
+
+describe('the space beside the page', () => {
+  const at = (frame, id) => render(
+    <MemoryRouter initialEntries={[`/journal-2-0/trade/${id}`]}>
+      <Routes><Route element={frame}><Route path="/journal-2-0/trade/:id" element={<TradeDetailPage />} /></Route></Routes>
+    </MemoryRouter>,
+  ).container.firstChild
+  it.each(['t1', 'missing'])('is the frame\'s in the Journal, and its own where nothing stands around it: %s', (id) => {
+    expect(at(<Outlet context={{ openSettings: vi.fn() }} />, id)).toHaveAttribute('data-framed')
+    cleanup()
+    expect(at(<Outlet />, id)).not.toHaveAttribute('data-framed')
+  })
+})
+
+// How many shares it was, next to a price, is what the trade was worth: the log and the open book mask it as well.
+describe('TradeDetailPage — the number of shares while figures are hidden', () => {
+  afterEach(() => { cleanup(); applyPrivacy(document.documentElement, false) })
+  const counts = () => { fireEvent.click(screen.getByRole('button', { name: 'Executions' })); return screen.getAllByRole('row').slice(1).map((r) => r.children[1]) }
+
+  it.each([
+    ['the trade\'s own two fills', []],
+    ['what the broker reported', [{ id: 'b1', activityType: 'BUY', units: 100, price: 50, occurredAt: '2026-05-01' }]],
+  ])('in the executions, it is under the mask: %s', (_, brokerActivities) => {
+    const was = swrData['/api/j2/trades/t1']
+    swrData['/api/j2/trades/t1'] = { ...was, brokerActivities }
+    try {
+      renderPage()
+      const cells = counts()
+      expect(cells.length).toBeGreaterThan(0)
+      for (const cell of cells) expect(cell.querySelector('[data-private]').textContent).toBe('100')
+    } finally { swrData['/api/j2/trades/t1'] = was }
+  })
+
+  it('the arrow on the chart, which no mask reaches, does not say it', async () => {
+    applyPrivacy(document.documentElement, true)
+    renderPage('tstored')
+    expect(await screen.findByTestId('chart', {}, { timeout: 8000 })).toHaveAttribute('data-markers', 'BUY@2026-05-01|SELL Win@2026-05-04')
   })
 })
 

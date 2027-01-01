@@ -367,6 +367,13 @@ export function tfMirrorFrameFor(front, shadow, ctx = {}) {
   if (sameLocks(front, shadow) && atFrame(shadow, want)) return null
   return { fromRight: want.fromRight, toRight: want.toRight, activeRange: null, locked: true, lock: { ...lockOf(front) }, replayLock: null }
 }
+/** (2027-01-01, `uct.press.tfShort`) Does the hidden chart of a TIMEFRAME press stand at the pin the ordinary switch gives it (tfPinFrameFor, and the
+ *  slot kept for a day, week or month still developing)? Asked of one whose rows are fewer than the view (useDoubleBuffer `decide`): with no view
+ *  lock tfViewParity compares the widths alone. False when the pin is not known. */
+export function tfAtPin(front, shadow) {
+  const want = tfPinFrameFor(front, shadow)
+  return !!want && near(shadow.frame.toRight, want.toRight - Math.max(0, shadow.pinReserve))
+}
 
 // ─── the flip rule ──────────────────────────────────────────────────────────────────────────────────────────────
 /**

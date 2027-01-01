@@ -99,7 +99,7 @@ function BestSetups({ rows, year }) {
         columns={[
           { key: 'setup', label: 'Setup', cell: (r) => r.setup },
           { key: 'trades', label: 'Trades', cell: (r) => r.tradeCount },
-          { key: 'r', label: 'Average result', main: true, cell: (r) => <Judged word={wordStat({ band: r.sample, n: r.sampleN })} few={TOO_FEW_TO_RANK}>{fmtR(r.expectancyR)}</Judged> },
+          { key: 'r', label: 'Average R', main: true, cell: (r) => <Judged word={wordStat({ band: r.sample, n: r.sampleN })} few={TOO_FEW_TO_RANK}>{fmtR(r.expectancyR)}</Judged> },
         ]}
       />
     </div>

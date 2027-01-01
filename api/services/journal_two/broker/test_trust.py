@@ -259,6 +259,7 @@ def test_trust_summary_health_counts_and_token_state(env):
     assert a["syncEnabled"] is True
     assert a["warming"] is False
     assert "lastSyncAt" in a and "lastError" in a
+    assert a["fillsCheckedAt"] is None      # nobody has asked for new trades between two syncs yet
     # Counts.
     assert a["importedActivityCount"] == 3
     assert a["tradeCount"] == 2
