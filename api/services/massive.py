@@ -142,10 +142,11 @@ _client = None
 # (`_get` handed httpx `timeout=None`, which means "never"), so one that the vendor never answered kept its thread, its
 # ticker's lock and whatever waited for it until the next restart. The limits written here in that time (3 / 25 / 5 /
 # 10 s) were never in force: taken over as they stood, a busy minute's slow handshake or a wait for a free connection
-# would turn into empty answers and blank charts. So they are wide.
+# would turn into empty answers and blank charts. So they are wide, and `connect` + `read` still end before whoever waits in
+# another process gives up (ingest_runtime.SEED_CHILD_LIMIT_S), so that a helper reports the silence and is not ended for it.
 _http = httpx.Client(
     # 60 connections: with 30 they ran out when a browser loaded several charts in several timeframes at once.
-    timeout=httpx.Timeout(connect=15.0, read=60.0, write=15.0, pool=60.0),
+    timeout=httpx.Timeout(connect=15.0, read=40.0, write=15.0, pool=60.0),
     limits=httpx.Limits(max_keepalive_connections=30, max_connections=60),
     headers={"Accept": "application/json"},
 )

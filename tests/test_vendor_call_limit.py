@@ -141,11 +141,37 @@ def test_a_charts_fetch_ends_and_says_so(client, server, monkeypatch):
         _ended(lambda: bars_fetch._fetch_intraday_range("ZZLIM", "5", "2026-12-28", "2026-12-28", raise_errors=True))
 
 
+def test_a_charts_first_fetch_does_not_take_the_silence_for_no_such_ticker(client, server, monkeypatch):
+    """The first look at a ticker swallows the error and asks the next source. When those have nothing either, the answer
+    is "not known", never "no source has this ticker", which would be remembered and shown as an empty chart."""
+    from api.services import bars_fetch, provider_fault_scope
+    _short(monkeypatch, 0.5)
+    monkeypatch.setattr(bars_fetch, "_REST_BASE", server(_silent))
+
+    def first_fetch():
+        with provider_fault_scope.scope() as faults:
+            return bars_fetch._fetch_intraday_massive("ZZLIM", "5", 50), faults.clean
+    assert _ended(first_fetch) == ([], False)
+    for other in ("_fetch_intraday_fmp", "_fetch_intraday_yfinance"):
+        monkeypatch.setattr(bars_fetch, other, lambda *a, **k: [])
+    _ended(lambda: bars_fetch._do_cold_fetch("ZZLIM", "5", 50, False), within=60.0)
+    assert not bars_fetch.cold_negative("ZZLIM", "5")
+
+
 def test_the_clients_limits_are_wide():
     """They were written as 3 / 25 / 5 / 10 s while none was in force. A busy minute's handshake or a wait for a free
     connection must not become an empty answer: only a dead connection may reach them."""
     t = massive._http.timeout
-    assert t.connect >= 10 and t.write >= 10 and t.read >= 45 and t.pool >= 45
+    assert t.connect >= 10 and t.write >= 10 and t.read >= 40 and t.pool >= 45
+
+
+def test_a_silent_request_ends_before_the_process_that_asked_is_ended_for_it():
+    """The price server asks for a ticker's first minutes in a process of its own and ends that process when one of them
+    stays unanswered for SEED_CHILD_LIMIT_S; three times in a day, and every first look of the day is made in the price
+    server itself again. The silence has to be reported before that."""
+    from api.services import ingest_runtime
+    t = massive._http.timeout
+    assert t.connect + t.read < ingest_runtime.SEED_CHILD_LIMIT_S
 
 
 def test_every_call_of_the_shared_connections_goes_through_the_limit():
