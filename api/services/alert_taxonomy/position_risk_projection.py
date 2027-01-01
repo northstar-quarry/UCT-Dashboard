@@ -73,6 +73,7 @@ from api.services import rollout as _rollout
 from api.services.alert_taxonomy import position_risk as _pr
 from api.services.alert_taxonomy import position_risk_compare as _cmp
 from api.services.alert_taxonomy import receipts as _receipts
+from api.services.placeholder_stop import stop_now
 
 _ET = ZoneInfo("America/New_York")
 
@@ -123,7 +124,7 @@ def project_cohort_positions() -> dict[str, list[dict[str, Any]]]:
     try:
         placeholders = ",".join("?" * len(cohort))
         rows = conn.execute(
-            "SELECT user_id, symbol, side, entry_price, stop_price, source "
+            "SELECT user_id, symbol, side, entry_price, stop_price, breakeven_stop, raise_to_breakeven, source "
             f"FROM j2_positions WHERE closed_at IS NULL AND user_id IN ({placeholders})",
             tuple(sorted(cohort)),
         ).fetchall()
@@ -136,11 +137,13 @@ def project_cohort_positions() -> dict[str, list[dict[str, Any]]]:
         sym = (row.get("symbol") or "").upper()
         if not sym:
             continue          # `engine.py` skips it too; mirrored, not improved
+        stop, moved = stop_now(row.get("stop_price"), row.get("raise_to_breakeven"), row.get("breakeven_stop"))
         by_user.setdefault(row["user_id"], []).append({
             "symbol": sym,
             "side": row.get("side"),
             "entry_price": row.get("entry_price"),
-            "stop_price": row.get("stop_price") or None,
+            "stop_price": stop or None,
+            "stop_moved": moved,
             "source": row.get("source"),
         })
     return by_user

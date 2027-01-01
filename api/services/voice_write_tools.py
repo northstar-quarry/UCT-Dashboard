@@ -17,6 +17,7 @@ Each confirm function:
 
 import logging
 
+from api.services.placeholder_stop import had_no_stop
 from api.services.voice_action_signer import sign_action
 
 _log = logging.getLogger(__name__)
@@ -260,6 +261,18 @@ def preview_update_position(*, user_id: str, symbol: str, field: str, value) -> 
     return {"action_id": action_id, "narration": narration, "tool": "update_position"}
 
 
+def _where_the_stop_is(pos: dict, stop: float) -> dict:
+    """What "move my stop there" changes: where the stop is TODAY. The first one stays, because the trade's R is reckoned from it. For a
+    position that never had one this is the first, unless it stands at the entry or in profit. (The page: "I've moved my stop"; the
+    joystick: `stopPatchFor`.) Until 2026-12-31 the first one was changed: the R of the trade went with it, a stop that had been raised
+    before did not move at all, and one at breakeven was refused."""
+    entry = float(pos.get("entryPrice") or 0)
+    in_profit = entry > 0 and (stop <= entry if pos.get("side") == "Short" else stop >= entry)
+    if pos.get("raiseToBreakeven") or in_profit or not had_no_stop(pos.get("stopPrice"), entry):
+        return {"raiseToBreakeven": True, "breakevenStop": stop}
+    return {"stopPrice": stop}
+
+
 def confirm_update_position(payload_args: dict) -> dict:
     try:
         from api.services.journal_two import positions as j2_positions
@@ -272,15 +285,12 @@ def confirm_update_position(payload_args: dict) -> dict:
     if not pos:
         return {"ok": False, "error": f"no open position found for {sym}"}
 
-    # Map snake_case field → camelCase payload key for j2_positions.update_position
-    field_map = {"stop_price": "stopPrice", "notes": "notes"}
-    field_camel = field_map.get(payload_args["field"], payload_args["field"])
-
+    field, value = payload_args["field"], payload_args["value"]
     try:
         saved = j2_positions.update_position(
             user_id=user_id,
             position_id=pos["id"],
-            patch={field_camel: payload_args["value"]},
+            patch=_where_the_stop_is(pos, float(value)) if field == "stop_price" else {field: value},
         )
         if saved is None:      # closed since it was looked for
             return {"ok": False, "error": f"no open position found for {sym}"}
