@@ -451,6 +451,7 @@ export function createLiveFeed({
       unsub = stream.subscribe(p.sym, sTf, {
         session: sSess,
         soon: liveSoonOn(),   // (2026-12-29) a chart's candle: its pair never waits for the other charts' changes to settle
+        keeps: true,
         ...(early ? { early: true } : {}),
         onBar: (data) => {
           const b = data?.bar
@@ -529,6 +530,7 @@ export function createLiveFeed({
       off.push(stream.subscribe(p.sym, streamTf(p), {
         session: streamSession(p, session),
         ahead: true,
+        keeps: true,
         onBar: (data) => {
           const a = attached.get(key)
           if (a) { b.joined = a.joined; b.left = a.later?.at(-1).t ?? null; return }   // (the chart's own subscription lands it)

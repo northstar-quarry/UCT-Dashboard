@@ -4,7 +4,8 @@
 // click 3.8 s after the mouse had passed showed the older price for 75 ms).
 //   L1 (red first) an early ask that leaves inside the gap: the store holds the newest candle, and a chart's first look has it
 //   L2 (red first) the same for a chart that leaves, intraday and daily (its 1m pair is folded)
-//   L3 CONTROL another chart still reads the pair: nothing is told ahead of the gap's end
+//   L3 (red first) somebody else still reads the pair (on a 1m chart the header's price, or another chart): the one that leaves has the
+//      newest candle, the other keeps the page's pace
 //   L4 CONTROL what waited is put in by the store's own rule: not behind a gap in the rows, and never a closed candle made to run again
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
@@ -61,13 +62,14 @@ async function chart(store, key = K(), session = 'rth') {
 /** A busy page (long tasks): the gap between two candles of a pair is at its cap, 250 ms, and the last one is past. */
 async function busy() { await run(300); for (let i = 0; i < 6; i++) stream._noteLongTask(200) }
 
-describe('what waits for the page\'s pace when a pair\'s last reader leaves', () => {
-  it('L1 (red first) the mouse passes a row: its newest candle is in the store, and in the first look of the chart that opens later', async () => {
+describe('what waits for the page\'s pace when the store leaves a pair', () => {
+  it.each([['the mouse passes it', { early: true }], ['it was made ready ahead', { pushOnly: true }]])('L1 (red first) a row, %s: its newest candle is in the store, and in the first look of the chart that opens later', async (_name, how) => {
     const store = newStore()
     ;(await chart(store))()                                    // the row's copy: its chart was open a while ago
     await run(3000)
-    const passed = store.live.attach(K(), { session: 'rth', early: true })
+    const passed = store.live.attach(K(), { session: 'rth', ...how })
     await run(600)
+    if (how.pushOnly) { stream._flushRebuild(); await run(600) }
     await busy()
     say('QQQ:5', 11.1); say('QQQ:5', 11.2)
     expect(close(store), 'the second one waits for the gap').toBe(11.1)
@@ -91,13 +93,27 @@ describe('what waits for the page\'s pace when a pair\'s last reader leaves', ()
     expect(close(store, K(tf))).toBe(11.2)
   })
 
-  it('L3 CONTROL another chart reads the same pair: it keeps the page\'s pace, and has the candle at the gap\'s end', async () => {
+  it('L3 (red first) a 1m chart leaves while the header still reads the ticker\'s price from the same pair', async () => {
+    const store = newStore(), head = []
+    const offHead = stream.subscribe('QQQ', '1', { onBar: (d) => head.push(d.bar.c) })
+    const off = await chart(store, K('1'))
+    await busy()
+    say('QQQ:1', 11.1); say('QQQ:1', 11.2)
+    expect([close(store, K('1')), head.at(-1)]).toEqual([11.1, 11.1])
+    off()
+    expect([close(store, K('1')), head.at(-1)], 'the header keeps the page\'s pace').toEqual([11.2, 11.1])
+    await run(260)
+    expect(head.at(-1)).toBe(11.2)
+    offHead()
+  })
+
+  it('L3 (red first) a daily chart leaves and a 1m chart of the ticker stays: each has the newest one in its own time', async () => {
     const store = newStore(), minute = await chart(store, K('1')), day = await chart(store, K('D'))
     await busy()
     say('QQQ:1', 11.1); say('QQQ:1', 11.2)
     expect([close(store, K('1')), close(store, K('D'))]).toEqual([11.1, 11.1])
     day()
-    expect(close(store, K('1'))).toBe(11.1)
+    expect([close(store, K('1')), close(store, K('D'))]).toEqual([11.1, 11.2])
     await run(260)
     expect(close(store, K('1'))).toBe(11.2)
     minute()
