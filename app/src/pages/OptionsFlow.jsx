@@ -5047,10 +5047,10 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   if (pinSetup) {
                     if (cwStrike === pwStrike) {
                       if (sp > cwStrike + cwStrike * 0.003) {
-                        verdictText = "Price above the $" + cwStrike + " pin — " + fmtGex(cwGex + pwGex) + " is now support below. Pullbacks toward $" + cwStrike + " are buying opportunities.";
+                        verdictText = "Price above the $" + cwStrike + " pin — " + fmtGex(cwGex + pwGex) + " is now support below. Pullbacks toward $" + cwStrike + " tend to find buyers.";
                         verdictIcon = "↗"; verdictBg = P.bu+"22"; verdictColor = P.bu;
                       } else if (sp < cwStrike - cwStrike * 0.003) {
-                        verdictText = fmtGex(cwGex + pwGex) + " at $" + cwStrike + " pulling price back up. Expect recovery toward $" + cwStrike + (isIntraday?".":" this week.");
+                        verdictText = fmtGex(cwGex + pwGex) + " at $" + cwStrike + " pulling price back up. Recovery toward $" + cwStrike + " is likely" + (isIntraday?".":" this week.");
                         verdictIcon = "⇡"; verdictBg = P.bu+"22"; verdictColor = P.bu;
                       } else {
                         verdictText = "Ceiling and floor at the same price ($" + cwStrike + ") — " + fmtGex(cwGex + pwGex) + " combined. Price is stuck here. Every push up or down gets pulled back.";
@@ -5062,7 +5062,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     }
                   } else if (squeezeSetup) {
                     const lo = Math.min(cwStrike,pwStrike), hi = Math.max(cwStrike,pwStrike);
-                    verdictText = "Price squeezed between $" + lo + " floor and $" + hi + " ceiling. " + fmtGex(cwGex + pwGex) + " combined traps price in a $" + wallSpread + " range." + (isIntraday?" Fade the edges.":" Swing the edges this week.");
+                    verdictText = "Price squeezed between $" + lo + " floor and $" + hi + " ceiling. " + fmtGex(cwGex + pwGex) + " combined traps price in a $" + wallSpread + " range." + (isIntraday?" Moves to the edges tend to reverse.":" Moves to the edges tend to reverse this week.");
                     verdictIcon = "↔"; verdictBg = P.ac+"22"; verdictColor = P.ac;
                   } else if (cwDominant && cwAboveSpot) {
                     // ⛔ THE REGIME IS NOT OPTIONAL HERE (2026-12-27, caught on SPY).
@@ -5075,27 +5075,27 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     // squeeze-gate regression #6612 closed, in the branch that fix
                     // did not reach — so the colour moves off bull blue too, or the
                     // card still READS bullish under a red badge.
-                    verdictText = (isIntraday ? "Strong ceiling at $" + cwStrike + " — price drifts up but gets rejected there. Buy dips near support, don't chase into the ceiling." : "Strong ceiling at $" + cwStrike + " this week. Buy weekly pullbacks toward support, take profits near the ceiling.")
-                      + (isPositive ? "" : (isIntraday ? " No safety net — moves can snowball, so size down." : " No safety net though — size down and use wider stops."));
+                    verdictText = (isIntraday ? "Strong ceiling at $" + cwStrike + " — price drifts up but gets rejected there. Dips near support tend to hold; pushes into the ceiling tend to stall." : "Strong ceiling at $" + cwStrike + " this week. Weekly pullbacks toward support tend to hold, and rallies tend to stall near the ceiling.")
+                      + (isPositive ? "" : (isIntraday ? " No safety net — moves can snowball, so risk is higher." : " No safety net though — swings are wider and risk is higher."));
                     verdictIcon = "↗"; verdictBg = (isPositive?P.bu:P.ac)+"22"; verdictColor = isPositive?P.bu:P.ac;
                   } else if (cwDominant && !cwAboveSpot) {
                     const cwProxVerdict = (sp - cwStrike) / sp;
                     if (cwProxVerdict < 0.02) {
-                      verdictText = isIntraday ? "Decision point at $" + cwStrike + " — " + fmtGex(cwGex) + " below. Hold above = wall absorbed, next target $" + (firstResAbove ? firstResAbove.strike : cwStrike + Math.round(sp*0.005)) + ". Lose it = quick slide." : "Decision point at $" + cwStrike + " this week. A close above absorbs the wall" + (firstResAbove ? " — target $" + firstResAbove.strike : "") + ". A close below confirms the pull.";
+                      verdictText = isIntraday ? "Decision point at $" + cwStrike + " — " + fmtGex(cwGex) + " below. Holding above means the wall is absorbed, with the next level at $" + (firstResAbove ? firstResAbove.strike : cwStrike + Math.round(sp*0.005)) + ". Losing it opens a quick slide." : "Decision point at $" + cwStrike + " this week. A close above absorbs the wall" + (firstResAbove ? " — next level $" + firstResAbove.strike : "") + ". A close below confirms the pull.";
                       verdictIcon = <FlowIcon name="bolt"/>; verdictBg = P.ac+"22"; verdictColor = P.ac;
                     } else {
                       // Price well above the call wall — wall is acting as major support
-                      verdictText = isIntraday ? "$" + cwStrike + " (" + fmtGex(cwGex) + ") cleared and acting as support below. " + (firstResAbove ? "Next target $" + firstResAbove.strike + "." : "Room to run above.") : "$" + cwStrike + " (" + fmtGex(cwGex) + ") is now major support — price cleared the wall with room above. " + (firstResAbove ? "Swing target $" + firstResAbove.strike + "." : "Buy dips toward $" + cwStrike + ".");
+                      verdictText = isIntraday ? "$" + cwStrike + " (" + fmtGex(cwGex) + ") cleared and acting as support below. " + (firstResAbove ? "Next level $" + firstResAbove.strike + "." : "Room to run above.") : "$" + cwStrike + " (" + fmtGex(cwGex) + ") is now major support — price cleared the wall with room above. " + (firstResAbove ? "Next level above is $" + firstResAbove.strike + "." : "Dips toward $" + cwStrike + " tend to find support.");
                       verdictIcon = "↗"; verdictBg = P.bu+"22"; verdictColor = P.bu;
                     }
                   } else if (pwDominant && pwBelowSpot) {
-                    verdictText = isIntraday ? "Strong floor at $" + pwStrike + " with a weak ceiling above — price wants to go up. Breakout potential." : "Strong weekly floor at $" + pwStrike + ". Buy dips toward it — breakout potential above $" + cwStrike + ".";
+                    verdictText = isIntraday ? "Strong floor at $" + pwStrike + " with a weak ceiling above — price wants to go up. Breakout potential." : "Strong weekly floor at $" + pwStrike + ". Dips toward it tend to find support — breakout potential above $" + cwStrike + ".";
                     verdictIcon = "↗"; verdictBg = P.bu+"22"; verdictColor = P.bu;
                   } else if (pwDominant && !pwBelowSpot) {
                     verdictText = isIntraday ? "Gravity pulling price UP toward $" + pwStrike + " — " + fmtGex(pwGex) + " lifting price. Bullish pull." : "$" + pwStrike + " pulling price UP this week — " + fmtGex(pwGex) + " wants price higher. Bullish weekly bias.";
                     verdictIcon = "⇡"; verdictBg = P.bu+"22"; verdictColor = P.bu;
                   } else {
-                    verdictText = isIntraday ? "Price bouncing between floor ($" + Math.min(pwStrike,cwStrike) + ") and ceiling ($" + Math.max(pwStrike,cwStrike) + "). Expect choppy back-and-forth." : "Choppy week between $" + Math.min(pwStrike,cwStrike) + " and $" + Math.max(pwStrike,cwStrike) + ". Swing the range — sell premium or fade the edges.";
+                    verdictText = isIntraday ? "Price bouncing between floor ($" + Math.min(pwStrike,cwStrike) + ") and ceiling ($" + Math.max(pwStrike,cwStrike) + "). Choppy back-and-forth is likely." : "Choppy week between $" + Math.min(pwStrike,cwStrike) + " and $" + Math.max(pwStrike,cwStrike) + ". Range conditions — premium-selling structures and fades at the edges tend to work in this regime.";
                     verdictIcon = "↔"; verdictBg = P.ac+"22"; verdictColor = P.ac;
                   }
 
@@ -5180,45 +5180,45 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     if (cwStrike === pwStrike) {
                       if (spotAbovePin) {
                         setupTitle = "What to expect — $" + cwStrike + " is support";
-                        setupText = "Price pushed above the $" + cwStrike + " pin (" + fmtGex(cwGex+pwGex) + "). It's now support below — pullbacks toward $" + cwStrike + " are buying opportunities." + (isIntraday?"":((firstResAbovePin ? " If it holds, swing target $" + firstResAbovePin.strike + "." : "") + " " + (isPositive?"Safety net active — dips are cushioned.":"No safety net — be quick on exits if $"+cwStrike+" breaks.")));
+                        setupText = "Price pushed above the $" + cwStrike + " pin (" + fmtGex(cwGex+pwGex) + "). It's now support below — pullbacks toward $" + cwStrike + " tend to find buyers." + (isIntraday?"":((firstResAbovePin ? " If it holds, the next level above is $" + firstResAbovePin.strike + "." : "") + " " + (isPositive?"Safety net active — dips are cushioned.":"No safety net — a break of $"+cwStrike+" can move fast.")));
                       } else if (spotBelowPin) {
                         setupTitle = "What to expect — recovering toward $" + cwStrike;
-                        setupText = fmtGex(cwGex+pwGex) + " of support at $" + cwStrike + " catches pullbacks." + (isIntraday?" Expect a bounce back to the pin.":" Expect price to recover toward $" + cwStrike + " this week.") + (isPositive?" Safety net active — dips are limited.":" No safety net — recovery may be choppy.") + (firstResAbovePin && !isIntraday ? " If price reclaims $" + cwStrike + ", it becomes support — swing target $" + firstResAbovePin.strike + "." : "");
+                        setupText = fmtGex(cwGex+pwGex) + " of support at $" + cwStrike + " catches pullbacks." + (isIntraday?" A bounce back to the pin is likely.":" Price is likely to recover toward $" + cwStrike + " this week.") + (isPositive?" Safety net active — dips are limited.":" No safety net — recovery may be choppy.") + (firstResAbovePin && !isIntraday ? " If price reclaims $" + cwStrike + ", it becomes support — next level above $" + firstResAbovePin.strike + "." : "");
                       } else {
                         setupTitle = "What to expect — price stuck at $" + cwStrike;
-                        setupText = "Ceiling and floor sit at the same price ($" + cwStrike + ") with " + fmtGex(cwGex+pwGex) + " behind it. Price wants to stay here — every move away gets pulled back. " + (isPositive?(isIntraday?"Dips bounce, rallies fade.":"Expect price to orbit $"+cwStrike+" this week. Dips bounce, rallies fade."):"Moves can be sharp but snap back to $" + cwStrike + ".");
+                        setupText = "Ceiling and floor sit at the same price ($" + cwStrike + ") with " + fmtGex(cwGex+pwGex) + " behind it. Price wants to stay here — every move away gets pulled back. " + (isPositive?(isIntraday?"Dips bounce, rallies fade.":"Price is likely to orbit $"+cwStrike+" this week. Dips bounce, rallies fade."):"Moves can be sharp but snap back to $" + cwStrike + ".");
                       }
                     } else {
                       const lo = Math.min(cwStrike,pwStrike), hi = Math.max(cwStrike,pwStrike);
                       setupTitle = "What to expect — price pinned at $" + lo + "–$" + hi;
-                      setupText = "Ceiling at $" + hi + " caps rallies, floor at $" + lo + " cushions dips. " + fmtGex(cwGex+pwGex) + " combined gamma pins price in a tight $" + wallSpread + " range." + (isIntraday?" Dealers fight every move in both directions.":" This range should hold for the week — trade the edges.");
+                      setupText = "Ceiling at $" + hi + " caps rallies, floor at $" + lo + " cushions dips. " + fmtGex(cwGex+pwGex) + " combined gamma pins price in a tight $" + wallSpread + " range." + (isIntraday?" Dealers fight every move in both directions.":" This range should hold for the week — reversals tend to come at the edges.");
                     }
                   } else if (squeezeSetup) {
                     const lo = Math.min(cwStrike,pwStrike), hi = Math.max(cwStrike,pwStrike);
                     setupTitle = "What to expect — price stuck at $" + lo + "–$" + hi;
-                    setupText = "Price is caught between two key levels. The ceiling above at $" + hi + " caps rallies, the floor below at $" + lo + " cushions dips. " + fmtGex(cwGex+pwGex) + " total is squeezing price into a tight $" + wallSpread + " range." + (isIntraday?"":" Use daily closes outside this range as your signal — anything inside is noise.");
+                    setupText = "Price is caught between two key levels. The ceiling above at $" + hi + " caps rallies, the floor below at $" + lo + " cushions dips. " + fmtGex(cwGex+pwGex) + " total is squeezing price into a tight $" + wallSpread + " range." + (isIntraday?"":" Daily closes outside this range are the signal — anything inside is noise.");
                   } else if (cwDominant && cwAboveSpot) {
                     setupTitle = "What to expect — grinding up toward $" + cwStrike;
-                    setupText = "Price at $" + sp.toFixed(0) + " heading toward the $" + cwStrike + " ceiling (" + fmtGex(cwGex) + "). " + (isPositive?(isIntraday?"Safety net is ON — dips tend to bounce back. Orderly grind higher.":"Safety net is ON — weekly pullbacks should find buyers. Buy dips, target $"+cwStrike+"."):(isIntraday?"Safety net is OFF — expect bigger swings both ways. Be careful with size.":"Safety net is OFF — wider swings this week. Size down and use daily closes for entries."));
+                    setupText = "Price at $" + sp.toFixed(0) + " heading toward the $" + cwStrike + " ceiling (" + fmtGex(cwGex) + "). " + (isPositive?(isIntraday?"Safety net is ON — dips tend to bounce back. Orderly grind higher.":"Safety net is ON — weekly pullbacks should find buyers, with $"+cwStrike+" the level above."):(isIntraday?"Safety net is OFF — bigger swings both ways are likely, so risk is higher.":"Safety net is OFF — wider swings this week, so risk is higher. Daily closes are the cleaner signal."));
                   } else if (cwDominant && !cwAboveSpot) {
                     const cwProxSetup = (sp - cwStrike) / sp;
                     if (cwProxSetup < 0.02 && firstResAbove) {
                       setupTitle = "What to expect — decision point at $" + cwStrike;
-                      setupText = "Price sitting just above the $" + cwStrike + " support zone (" + fmtGex(cwGex) + "). Two outcomes: " + (isIntraday?"hold above $"+cwStrike+" and the wall gets absorbed — next target $"+firstResAbove.strike+". Lose $"+cwStrike+" and support breaks — expect a drop.":"a daily close above $"+cwStrike+" absorbs the wall — swing target $"+firstResAbove.strike+". A close below means support is lost.");
+                      setupText = "Price sitting just above the $" + cwStrike + " support zone (" + fmtGex(cwGex) + "). Two outcomes: " + (isIntraday?"a hold above $"+cwStrike+" absorbs the wall — next level $"+firstResAbove.strike+". A loss of $"+cwStrike+" breaks support — a drop is likely.":"a daily close above $"+cwStrike+" absorbs the wall — next level above $"+firstResAbove.strike+". A close below means support is lost.");
                     } else {
                       // Price well above the wall — wall is support below
                       setupTitle = "What to expect — $" + cwStrike + " is support";
-                      setupText = "Price cleared the $" + cwStrike + " wall (" + fmtGex(cwGex) + ") and has room above. " + fmtGex(cwGex) + " now acts as major support — pullbacks toward $" + cwStrike + " are buying opportunities." + (firstResAbove ? (isIntraday?" Next target $" + firstResAbove.strike + ".":" Swing target $" + firstResAbove.strike + ".") : "") + " " + (isPositive?(isIntraday?"Safety net is ON — dips tend to hold.":"Safety net ON — weekly dips find buyers."):(isIntraday?"Safety net OFF — be quick if $"+cwStrike+" breaks.":"Safety net OFF — tight stops below $"+cwStrike+"."));
+                      setupText = "Price cleared the $" + cwStrike + " wall (" + fmtGex(cwGex) + ") and has room above. " + fmtGex(cwGex) + " now acts as major support — pullbacks toward $" + cwStrike + " tend to find buyers." + (firstResAbove ? (isIntraday?" Next level $" + firstResAbove.strike + ".":" Next level above $" + firstResAbove.strike + ".") : "") + " " + (isPositive?(isIntraday?"Safety net is ON — dips tend to hold.":"Safety net ON — weekly dips find buyers."):(isIntraday?"Safety net OFF — a break of $"+cwStrike+" can move fast.":"Safety net OFF — little cushion below $"+cwStrike+"."));
                     }
                   } else if (pwDominant && pwBelowSpot) {
                     setupTitle = "What to expect — strong bounce zone at $" + pwStrike;
-                    setupText = "Very strong floor at $" + pwStrike + " — " + (pwGex/cwGex).toFixed(1) + "x stronger than the ceiling." + (isIntraday?" Price has a big safety net below and room to run above $"+cwStrike+".":" Weekly dips toward $"+pwStrike+" are buying opportunities. Swing target above $"+cwStrike+".");
+                    setupText = "Very strong floor at $" + pwStrike + " — " + (pwGex/cwGex).toFixed(1) + "x stronger than the ceiling." + (isIntraday?" Price has a big safety net below and room to run above $"+cwStrike+".":" Weekly dips toward $"+pwStrike+" tend to find buyers, with room above $"+cwStrike+".");
                   } else if (pwDominant && !pwBelowSpot) {
                     setupTitle = "What to expect — resistance at $" + pwStrike;
-                    setupText = "The biggest support level ($" + pwStrike + ") is above current price — it's pulling price UP. " + fmtGex(pwGex) + (isIntraday?" wants price higher than where it is now.":" wants price higher. Look for swing entries on dips — bullish weekly bias.");
+                    setupText = "The biggest support level ($" + pwStrike + ") is above current price — it's pulling price UP. " + fmtGex(pwGex) + (isIntraday?" wants price higher than where it is now.":" wants price higher. Dips tend to get bought — bullish weekly bias.");
                   } else {
                     setupTitle = "What to expect — choppy between $" + Math.min(pwStrike,cwStrike) + "–$" + Math.max(pwStrike,cwStrike);
-                    setupText = "Floor and ceiling are about the same strength. Price will bounce between them. " + (isPositive?(isIntraday?"Safety net is ON — moves are contained.":"Safety net is ON — weekly range likely holds. Sell premium or swing the edges."):(isIntraday?"Safety net is OFF — swings can be sharp.":"Safety net is OFF — wider weekly swings. Tighter stops, smaller size."));
+                    setupText = "Floor and ceiling are about the same strength. Price will bounce between them. " + (isPositive?(isIntraday?"Safety net is ON — moves are contained.":"Safety net is ON — weekly range likely holds. Premium-selling structures and fades at the edges tend to work in this regime."):(isIntraday?"Safety net is OFF — swings can be sharp.":"Safety net is OFF — wider weekly swings, so risk is higher."));
                   }
 
                   // Pattern-based trade ideas
@@ -5252,38 +5252,38 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     const pinBelowSpot = pinStrike < sp;
                     if (isIntraday) {
                       trades.push(isPositive
-                        ? { i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Price wants to stay at $"+pinStrike+" — sell premium here (iron fly). Profit if price stays between $"+(pinStrike-pinRange*2)+"–$"+(pinStrike+pinRange*2)+"." }
-                        : { i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:"$"+pinStrike+" is the pin, but the safety net is OFF — below the flip dealers amplify instead of absorbing, so the pin can break hard. Do not sell premium against it." });
+                        ? { i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Price wants to stay at $"+pinStrike+" — premium-selling structures (such as an iron fly) tend to work in this regime. They profit if price stays between $"+(pinStrike-pinRange*2)+"–$"+(pinStrike+pinRange*2)+"." }
+                        : { i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:"$"+pinStrike+" is the pin, but the safety net is OFF — below the flip dealers amplify instead of absorbing, so the pin can break hard. Premium-selling structures against it carry high risk here." });
                       if (pinAboveSpot) {
-                        trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Buy dips near $"+sp.toFixed(0)+" — support at $"+pinStrike+" catches pullbacks. Target $"+pinStrike+"." });
+                        trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Dips near $"+sp.toFixed(0)+" tend to find buyers — support at $"+pinStrike+" catches pullbacks. Price tends to be drawn to $"+pinStrike+"." });
                       }
                       if (pinBelowSpot && firstResAbovePin) {
-                        trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price holds above $"+pinStrike+", pin becomes support. Next target $"+firstResAbovePin.strike+"." });
+                        trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price holds above $"+pinStrike+", pin becomes support. Next level above is $"+firstResAbovePin.strike+"." });
                       }
                       if (pinBelowSpot) {
-                        trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+pinStrike+" is support below. Buy dips toward it — "+fmtGex(cwGex+pwGex)+" catches any pullback." });
+                        trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+pinStrike+" is support below. Dips toward it tend to find buyers — "+fmtGex(cwGex+pwGex)+" catches any pullback." });
                       }
-                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Price keeps snapping back to $"+pinStrike+". Sell rallies into $"+fadeHi+(_belowIsFlip?".":" and buy dips into $"+fadeLo+".") });
-                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin air above the pin — if price breaks above $"+fadeHi+", it can run fast. Join the breakout, don't fade it." });
-                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin air below — if $"+fadeLo+" breaks, price can slice through quickly. Protect downside." });
+                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Price keeps snapping back to $"+pinStrike+". Rallies into $"+fadeHi+" tend to fade"+(_belowIsFlip?".":" and dips into $"+fadeLo+" tend to bounce.") });
+                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin air above the pin — if price breaks above $"+fadeHi+", it can run fast. Breakouts tend to follow through here; fading them tends to fail." });
+                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin air below — if $"+fadeLo+" breaks, price can slice through quickly. Downside risk is elevated." });
                     } else {
                       trades.push(isPositive
-                        ? { i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+pinStrike+" is the pin strike this week — sell weekly premium around it. Iron fly or short straddle with defined risk." }
-                        : { i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:"$"+pinStrike+" is the pin, but the safety net is OFF — below the flip dealers amplify instead of absorbing, so the pin can break hard. Do not sell weekly premium against it." });
+                        ? { i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+pinStrike+" is the pin strike this week — weekly premium-selling structures around it (such as an iron fly or a defined-risk short straddle) tend to work in this regime." }
+                        : { i:<FlowIcon name="warning"/>, bg:P.be+"33", c:P.be, t:"$"+pinStrike+" is the pin, but the safety net is OFF — below the flip dealers amplify instead of absorbing, so the pin can break hard. Weekly premium-selling structures against it carry high risk here." });
                       if (pinAboveSpot) {
-                        trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Price below the $"+pinStrike+" pin — support catches pullbacks. Buy dips this week targeting $"+pinStrike+". "+fmtGex(cwGex+pwGex)+" wants price there." });
+                        trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Price below the $"+pinStrike+" pin — support catches pullbacks. Dips this week tend to be drawn back toward $"+pinStrike+". "+fmtGex(cwGex+pwGex)+" wants price there." });
                       }
                       if (pinBelowSpot && firstResAbovePin) {
-                        trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price closes above $"+pinStrike+" for 2+ days, the pin becomes support. Swing long toward $"+firstResAbovePin.strike+"." });
+                        trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price closes above $"+pinStrike+" for 2+ days, the pin becomes support. The next level above is $"+firstResAbovePin.strike+"." });
                       }
                       if (pinBelowSpot) {
-                        trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+pinStrike+" is weekly support below — "+fmtGex(cwGex+pwGex)+" catches pullbacks. Buy dips toward it." });
+                        trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+pinStrike+" is weekly support below — "+fmtGex(cwGex+pwGex)+" catches pullbacks. Dips toward it tend to find buyers." });
                       }
                       trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:(_belowIsFlip
-                        ? "Fade daily closes above $"+fadeHi+" back toward $"+pinStrike+". Below the pin the next level is the $"+_fadeBelowLv.strike+" flip, so there is nothing to fade against down there."
-                        : "Use $"+fadeHi+" and $"+fadeLo+" as swing fade levels. Enter on daily closes outside them, target a snap back to $"+pinStrike+".") });
-                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above the pin — a daily close above $"+fadeHi+" can run fast. Join the breakout." });
-                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin support below — a daily close below $"+fadeLo+" means fast downside. Cut longs." });
+                        ? "Daily closes above $"+fadeHi+" tend to snap back toward $"+pinStrike+". Below the pin the next level is the $"+_fadeBelowLv.strike+" flip, so there is no such level on the downside."
+                        : "$"+fadeHi+" and $"+fadeLo+" are the swing reversal levels. Daily closes outside them tend to snap back to $"+pinStrike+".") });
+                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above the pin — a daily close above $"+fadeHi+" can run fast. Breakouts tend to follow through here." });
+                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin support below — a daily close below $"+fadeLo+" means fast downside. Long exposure carries more risk below it." });
                     }
                   } else if (squeezeSetup) {
                     // Squeeze setup trades
@@ -5300,31 +5300,31 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     const mid = _atWallStrike;
                     const band = "$"+lo+"–$"+hi;
                     if (isIntraday) {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:(mid != null ? "Price wants to stay at $"+mid+" — sell premium here (iron fly)." : "Price is boxed into "+band+" — sell premium against the range (iron condor).")+" Profit if price stays between $"+(lo-Math.round(wallSpread))+"–$"+(hi+Math.round(wallSpread))+"." });
-                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:(mid != null ? "Price keeps snapping back to $"+mid+"." : "Price keeps getting pulled back into "+band+".")+" Sell rallies above $"+(hi+Math.round(wallSpread*0.5))+" and buy dips below $"+(lo-Math.round(wallSpread*0.5))+"." });
-                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin air above $"+hi+" — if price breaks the ceiling, it can run fast. Don't fade a breakout above $"+(hi+Math.round(wallSpread))+"." });
-                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin air below $"+lo+" — if the floor breaks, price can slice through quickly. Tighten stops." });
+                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:(mid != null ? "Price wants to stay at $"+mid+" — premium-selling structures (such as an iron fly) tend to work in this regime." : "Price is boxed into "+band+" — premium-selling structures against the range (such as an iron condor) tend to work in this regime.")+" They profit if price stays between $"+(lo-Math.round(wallSpread))+"–$"+(hi+Math.round(wallSpread))+"." });
+                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:(mid != null ? "Price keeps snapping back to $"+mid+"." : "Price keeps getting pulled back into "+band+".")+" Rallies above $"+(hi+Math.round(wallSpread*0.5))+" tend to fade and dips below $"+(lo-Math.round(wallSpread*0.5))+" tend to bounce." });
+                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin air above $"+hi+" — if price breaks the ceiling, it can run fast. Fading a breakout above $"+(hi+Math.round(wallSpread))+" tends to fail." });
+                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin air below $"+lo+" — if the floor breaks, price can slice through quickly. Downside risk is elevated." });
                     } else {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+lo+"–$"+hi+" is the weekly range. Sell weekly premium — iron condor with wings outside $"+(lo-Math.round(wallSpread))+" and $"+(hi+Math.round(wallSpread))+"." });
-                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Swing entries: buy daily closes near $"+lo+", take profits near $"+hi+". Fade a daily close above $"+hi+" that fails back into "+band+"." });
-                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above $"+hi+" — a daily close above it can run fast. Don't fade, join the move." });
-                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin support below $"+lo+" — a daily close below it means fast downside. Cut longs." });
+                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"$"+lo+"–$"+hi+" is the weekly range. Weekly premium-selling structures (such as an iron condor with wings outside $"+(lo-Math.round(wallSpread))+" and $"+(hi+Math.round(wallSpread))+") tend to work in this regime." });
+                      trades.push({ i:"F", bg:P.ac+"33", c:P.ac, t:"Swing behavior in this range: daily closes near $"+lo+" tend to bounce, and moves tend to stall near $"+hi+". A daily close above $"+hi+" that fails back into "+band+" tends to reverse." });
+                      if (thinAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above $"+hi+" — a daily close above it can run fast. Breakouts tend to follow through here; fading them tends to fail." });
+                      if (thinBelow) trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Thin support below $"+lo+" — a daily close below it means fast downside. Long exposure carries more risk below it." });
                     }
                   } else {
                     // Directional trades
                     if (cwAboveSpot) {
                       const cwDistPct = (cwStrike - sp) / sp;
                       if (isIntraday) {
-                        trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Buy dips toward $"+(sp-(sp-(pwBelowSpot?pwStrike:sp*0.97))*0.3).toFixed(0)+". "+(isPositive?fmtGex(tg)+" safety net active — dips tend to bounce.":"No safety net — use smaller size and wider stops.")+" Stop below $"+(pwBelowSpot?pwStrike:(sp*0.97).toFixed(0))+"." });
-                        trades.push({ i:"T", bg:P.ac+"33", c:P.ac, t:"Target $"+cwStrike+" ("+fmtGex(cwGex)+" ceiling)."+(firstResAbove && firstResAbove.strike < cwStrike ? " First test at $"+firstResAbove.strike+"." : "") });
+                        trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Dips toward $"+(sp-(sp-(pwBelowSpot?pwStrike:sp*0.97))*0.3).toFixed(0)+" tend to find buyers. "+(isPositive?fmtGex(tg)+" safety net active — dips tend to bounce.":"No safety net — swings are wider and risk is higher.")+" A break below $"+(pwBelowSpot?pwStrike:(sp*0.97).toFixed(0))+" invalidates the read." });
+                        trades.push({ i:"T", bg:P.ac+"33", c:P.ac, t:"The level above is $"+cwStrike+" ("+fmtGex(cwGex)+" ceiling)."+(firstResAbove && firstResAbove.strike < cwStrike ? " First test at $"+firstResAbove.strike+"." : "") });
                         if (cwDistPct < 0.005 && firstResAbovePin) {
-                          trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price pushes above $"+cwStrike+" and holds, "+fmtGex(cwGex)+" becomes support. Next target $"+firstResAbovePin.strike+"." });
+                          trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price pushes above $"+cwStrike+" and holds, "+fmtGex(cwGex)+" becomes support. Next level above is $"+firstResAbovePin.strike+"." });
                         }
                       } else {
-                        trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"Swing long entry on a daily close above $"+sp.toFixed(0)+" or a dip toward $"+(pwBelowSpot?pwStrike:(sp*0.97).toFixed(0))+". "+(isPositive?"Safety net is on — weekly dips tend to find buyers.":"No safety net — size down and use wider stops.")+" Stop on a daily close below $"+(pwBelowSpot?pwStrike:(sp*0.97).toFixed(0))+"." });
-                        trades.push({ i:"T", bg:P.ac+"33", c:P.ac, t:"Swing target $"+cwStrike+" ("+fmtGex(cwGex)+" ceiling)."+(firstResAbove && firstResAbove.strike < cwStrike ? " Watch for resistance at $"+firstResAbove.strike+" first." : "")+" Take partial profits there." });
+                        trades.push({ i:"B", bg:P.bu+"33", c:P.bu, t:"A daily close above $"+sp.toFixed(0)+" or a dip toward $"+(pwBelowSpot?pwStrike:(sp*0.97).toFixed(0))+" fits the bullish swing read. "+(isPositive?"Safety net is on — weekly dips tend to find buyers.":"No safety net — swings are wider and risk is higher.")+" A daily close below $"+(pwBelowSpot?pwStrike:(sp*0.97).toFixed(0))+" invalidates the read." });
+                        trades.push({ i:"T", bg:P.ac+"33", c:P.ac, t:"The swing level above is $"+cwStrike+" ("+fmtGex(cwGex)+" ceiling)."+(firstResAbove && firstResAbove.strike < cwStrike ? " Resistance at $"+firstResAbove.strike+" comes first." : "")+" Rallies tend to stall there." });
                         if (cwDistPct < 0.01 && firstResAbovePin) {
-                          trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price closes above $"+cwStrike+", "+fmtGex(cwGex)+" becomes support below. Swing target $"+firstResAbovePin.strike+"." });
+                          trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price closes above $"+cwStrike+", "+fmtGex(cwGex)+" becomes support below. The next level above is $"+firstResAbovePin.strike+"." });
                         }
                       }
                     } else {
@@ -5333,22 +5333,22 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       if (cwProximity < 0.02) {
                         // Close to wall — decision point: lead with bullish (price IS above), then risk
                         if (isIntraday) {
-                          if (firstResAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price holds above $"+cwStrike+" and consolidates, the wall gets absorbed — next target $"+firstResAbove.strike+"." });
-                          trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+cwStrike+" ("+fmtGex(cwGex)+") is support while price holds above. Buy dips toward it." });
-                          trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Risk: a break below $"+cwStrike+" flips this level to resistance. Don't hold longs below it." });
+                          if (firstResAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price holds above $"+cwStrike+" and consolidates, the wall gets absorbed — next level $"+firstResAbove.strike+"." });
+                          trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+cwStrike+" ("+fmtGex(cwGex)+") is support while price holds above. Dips toward it tend to find buyers." });
+                          trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Risk: a break below $"+cwStrike+" flips this level to resistance. Long exposure carries more risk below it." });
                         } else {
-                          if (firstResAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price closes above $"+cwStrike+" for 2+ days, the wall is absorbed. Swing long toward $"+firstResAbove.strike+"." });
-                          trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+cwStrike+" ("+fmtGex(cwGex)+") is support while price holds above. Buy dips toward it this week." });
-                          trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Risk: a daily close below $"+cwStrike+" confirms the break. Avoid longs below it — level flips to resistance." });
+                          if (firstResAbove) trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"If price closes above $"+cwStrike+" for 2+ days, the wall is absorbed. The next level above is $"+firstResAbove.strike+"." });
+                          trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+cwStrike+" ("+fmtGex(cwGex)+") is support while price holds above. Dips toward it tend to find buyers this week." });
+                          trades.push({ i:"!", bg:P.be+"33", c:P.be, t:"Risk: a daily close below $"+cwStrike+" confirms the break. Long exposure carries more risk below it — level flips to resistance." });
                         }
                       } else {
                         // Price cleared the wall — now acts as support
                         if (isIntraday) {
-                          trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+cwStrike+" ("+fmtGex(cwGex)+") is now major support below — pullbacks toward it are buying opportunities." });
-                          if (firstResAbove) trades.push({ i:"T", bg:P.ac+"33", c:P.ac, t:"Next target $"+firstResAbove.strike+". Ride the breakout, protect below $"+cwStrike+"." });
+                          trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+cwStrike+" ("+fmtGex(cwGex)+") is now major support below — pullbacks toward it tend to find buyers." });
+                          if (firstResAbove) trades.push({ i:"T", bg:P.ac+"33", c:P.ac, t:"Next level above is $"+firstResAbove.strike+". The breakout holds while price stays above $"+cwStrike+"." });
                         } else {
-                          trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+cwStrike+" ("+fmtGex(cwGex)+") is now weekly support — buy dips toward it. "+fmtGex(cwGex)+" catches pullbacks." });
-                          if (firstResAbove) trades.push({ i:"T", bg:P.ac+"33", c:P.ac, t:"Swing target $"+firstResAbove.strike+". Take partial profits there. Stop on a daily close below $"+cwStrike+"." });
+                          trades.push({ i:"●", bg:P.bu+"33", c:P.bu, t:"$"+cwStrike+" ("+fmtGex(cwGex)+") is now weekly support — dips toward it tend to find buyers. "+fmtGex(cwGex)+" catches pullbacks." });
+                          if (firstResAbove) trades.push({ i:"T", bg:P.ac+"33", c:P.ac, t:"The swing level above is $"+firstResAbove.strike+", where rallies tend to stall. A daily close below $"+cwStrike+" invalidates the read." });
                         }
                       }
                     }
@@ -5359,9 +5359,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
 
                   // Zero gamma proximity warning
                   if (zgNearSpot) {
-                    trades.push({ i:<FlowIcon name="bolt"/>, bg:P.ac+"33", c:P.ac, t:"Danger line right here — price at $"+sp.toFixed(0)+", danger line at $"+zg.toFixed(0)+". "+(sp > zg ? "Below $"+zg.toFixed(0)+" the safety net breaks and drops get faster." : "Above $"+zg.toFixed(0)+" the safety net turns back on.")+(isIntraday?"":" Watch for a daily close below — that confirms the regime flip.")+" Smaller positions." });
+                    trades.push({ i:<FlowIcon name="bolt"/>, bg:P.ac+"33", c:P.ac, t:"Danger line right here — price at $"+sp.toFixed(0)+", danger line at $"+zg.toFixed(0)+". "+(sp > zg ? "Below $"+zg.toFixed(0)+" the safety net breaks and drops get faster." : "Above $"+zg.toFixed(0)+" the safety net turns back on.")+(isIntraday?"":" A daily close below confirms the regime flip.")+" Risk is higher here." });
                   } else if (zgBelowClose) {
-                    trades.push({ i:<FlowIcon name="bolt"/>, bg:P.ac+"33", c:P.ac, t:"Danger line at $"+zg.toFixed(0)+" is only "+(Math.abs((sp-zg)/sp)*100).toFixed(1)+"% away. "+(isIntraday?"One bad move and the safety net breaks — drops would get faster after that.":"A daily close below $"+zg.toFixed(0)+" flips the regime — expect faster drops and wider swings after that.") });
+                    trades.push({ i:<FlowIcon name="bolt"/>, bg:P.ac+"33", c:P.ac, t:"Danger line at $"+zg.toFixed(0)+" is only "+(Math.abs((sp-zg)/sp)*100).toFixed(1)+"% away. "+(isIntraday?"One bad move and the safety net breaks — drops would get faster after that.":"A daily close below $"+zg.toFixed(0)+" flips the regime — faster drops and wider swings are likely after that.") });
                   }
 
                   // Blocked path — the inverse of clear air. Named explicitly so
@@ -5371,7 +5371,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   // range already states what is overhead, and ungated these two
                   // appended a THIRD, contradicting read to the same list.
                   if (!clearAirAbove && cwAboveSpot && firstBlockerAbove && blockerGexAbove > 0 && !pinSetup && !squeezeSetup) {
-                    trades.push({ i:"↗", bg:P.dm+"33", c:P.mt, t:"Path up is blocked — "+fmtGex(blockerGexAbove)+" sits between $"+sp.toFixed(0)+" and the $"+cwStrike+" ceiling, first at $"+firstBlockerAbove.strike+". Expect it to slow there, not run clean." });
+                    trades.push({ i:"↗", bg:P.dm+"33", c:P.mt, t:"Path up is blocked — "+fmtGex(blockerGexAbove)+" sits between $"+sp.toFixed(0)+" and the $"+cwStrike+" ceiling, first at $"+firstBlockerAbove.strike+". Price tends to slow there, not run clean." });
                   }
                   // Clear air / breakout potential
                   if (clearAirAbove && cwAboveSpot && !pinSetup && !squeezeSetup) {
@@ -5379,16 +5379,16 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     if (isIntraday) {
                       trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Not much blocking price above $"+sp.toFixed(0)+""+(intermediateRes ? " — if $"+intermediateRes.strike+" breaks" : "")+", could run quickly toward $"+cwStrike+"." });
                     } else {
-                      trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above $"+sp.toFixed(0)+""+(intermediateRes ? " — a daily close above $"+intermediateRes.strike+" opens the path" : "")+". Swing target $"+cwStrike+" this week." });
+                      trades.push({ i:"↗", bg:P.bu+"33", c:P.bu, t:"Thin resistance above $"+sp.toFixed(0)+""+(intermediateRes ? " — a daily close above $"+intermediateRes.strike+" opens the path" : "")+". The level above is $"+cwStrike+" this week." });
                     }
                   }
 
                   // Premium selling on positive GEX
                   if (isPositive && !pinSetup && !squeezeSetup) {
                     if (isIntraday) {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Sell puts below $"+(pwBelowSpot?pwStrike:(sp*0.96).toFixed(0))+" — the "+fmtGex(tg)+" safety net means big drops are unlikely. High probability they expire worthless." });
+                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Put-selling structures below $"+(pwBelowSpot?pwStrike:(sp*0.96).toFixed(0))+" tend to work in this regime — the "+fmtGex(tg)+" safety net means big drops are unlikely, so those puts have a high probability of expiring worthless." });
                     } else {
-                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Sell weekly puts below $"+(pwBelowSpot?pwStrike:(sp*0.96).toFixed(0))+" — "+fmtGex(tg)+" safety net makes big weekly drops unlikely. Let time decay work for you." });
+                      trades.push({ i:"S", bg:"#00BCD433", c:"#00BCD4", t:"Weekly put-selling structures below $"+(pwBelowSpot?pwStrike:(sp*0.96).toFixed(0))+" tend to work in this regime — "+fmtGex(tg)+" safety net makes big weekly drops unlikely, and time decay favors the seller." });
                     }
                   }
 
@@ -5437,34 +5437,34 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       const pwStr = "$"+pwStrike;
                       const dist = Math.abs(sp - cwStrike);
                       const distPw = Math.abs(sp - (pwBelowSpot ? pwStrike : 0));
-                      const safetyStr = isPositive ? (isIntraday ? fmtGex(tg)+" safety net means dips bounce." : fmtGex(tg)+" safety net supports weekly dips.") : (isIntraday ? "No safety net — moves can snowball." : "No safety net — expect wider weekly swings.");
+                      const safetyStr = isPositive ? (isIntraday ? fmtGex(tg)+" safety net means dips bounce." : fmtGex(tg)+" safety net supports weekly dips.") : (isIntraday ? "No safety net — moves can snowball." : "No safety net — wider weekly swings are likely.");
 
                       if (pinSetup) {
                         if (Math.abs(sp - cwStrike) <= sp * 0.003) {
                           parts.push("Price sitting right at the "+cwStr+" pin ("+fmtGex(cwGex+pwGex)+" combined). Everything pulls back to this strike.");
-                          parts.push(isPositive ? (isIntraday ? "Dips bounce, rallies fade. Classic pin action." : "This week expect price to orbit "+cwStr+". Dips bounce, rallies fade.") : "Pin is active but no safety net — expect sharp whipsaws around "+cwStr+".");
-                          if (firstResAbovePin && !isIntraday) parts.push("If price breaks and holds above "+cwStr+", it becomes support — swing target $"+firstResAbovePin.strike+".");
+                          parts.push(isPositive ? (isIntraday ? "Dips bounce, rallies fade. Classic pin action." : "This week price is likely to orbit "+cwStr+". Dips bounce, rallies fade.") : "Pin is active but no safety net — sharp whipsaws around "+cwStr+" are likely.");
+                          if (firstResAbovePin && !isIntraday) parts.push("If price breaks and holds above "+cwStr+", it becomes support — next level above $"+firstResAbovePin.strike+".");
                         } else if (sp > cwStrike) {
                           parts.push("Price pushed above the "+cwStr+" pin ("+fmtGex(cwGex+pwGex)+" combined) — "+cwStr+" is now support below.");
                           if (isIntraday) {
                             parts.push(fmtGex(cwGex+pwGex)+" catches any pullback to "+cwStr+". "+safetyStr+(firstResAbovePin ? " Next resistance at $"+firstResAbovePin.strike+"." : ""));
                           } else {
-                            parts.push("Buy dips toward "+cwStr+" this week — "+fmtGex(cwGex+pwGex)+" acts as a floor."+(firstResAbovePin ? " If it holds, swing target $"+firstResAbovePin.strike+"." : "")+" "+safetyStr);
+                            parts.push("Dips toward "+cwStr+" tend to find buyers this week — "+fmtGex(cwGex+pwGex)+" acts as a floor."+(firstResAbovePin ? " If it holds, the next level above is $"+firstResAbovePin.strike+"." : "")+" "+safetyStr);
                           }
                         } else {
                           parts.push("Price dipped below the "+cwStr+" pin ("+fmtGex(cwGex+pwGex)+" combined) and is $"+dist.toFixed(0)+" below.");
                           if (isIntraday) {
-                            parts.push("Gravity pulling up toward "+cwStr+". "+(isPositive ? "Safety net active — expect a bounce back to the pin." : "No safety net — could break further before snapping back."));
+                            parts.push("Gravity pulling up toward "+cwStr+". "+(isPositive ? "Safety net active — a bounce back to the pin is likely." : "No safety net — could break further before snapping back."));
                           } else {
-                            parts.push("Gravity pulling up toward "+cwStr+". "+(isPositive ? "Safety net active — expect price to recover toward the pin this week." : "No safety net — could break further before snapping back."));
-                            parts.push("If price reclaims "+cwStr+", it becomes support"+(firstResAbovePin ? " — swing target $"+firstResAbovePin.strike+"." : "."));
+                            parts.push("Gravity pulling up toward "+cwStr+". "+(isPositive ? "Safety net active — price is likely to recover toward the pin this week." : "No safety net — could break further before snapping back."));
+                            parts.push("If price reclaims "+cwStr+", it becomes support"+(firstResAbovePin ? " — next level above $"+firstResAbovePin.strike+"." : "."));
                           }
                         }
                       } else if (squeezeSetup) {
                         const lo = Math.min(cwStrike,pwStrike), hi = Math.max(cwStrike,pwStrike);
                         const midpoint = Math.round((lo + hi) / 2);
                         parts.push("Price squeezed between $"+lo+" floor and $"+hi+" ceiling — "+fmtGex(cwGex+pwGex)+" combined traps price in a $"+wallSpread+" range.");
-                        parts.push(isIntraday ? "Fade rallies near $"+hi+", buy dips near $"+lo+". "+safetyStr : "This week's range: $"+lo+"–$"+hi+". Swing entries near the edges, take profits in the middle. "+safetyStr);
+                        parts.push(isIntraday ? "Rallies near $"+hi+" tend to fade and dips near $"+lo+" tend to bounce. "+safetyStr : "This week's range: $"+lo+"–$"+hi+". Reversals tend to come at the edges, with moves fading toward the middle. "+safetyStr);
                       } else if (cwAboveSpot && pwBelowSpot) {
                         // Normal: CW above, PW below
                         const cwDist = ((cwStrike - sp) / sp * 100).toFixed(1);
@@ -5479,10 +5479,10 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                           parts.push(safetyStr);
                         } else if (pwDominant) {
                           parts.push("Strong floor at "+pwStr+" ("+fmtGex(pwGex)+") with a weak ceiling above at "+cwStr+".");
-                          parts.push(isIntraday ? "Price has room to run. "+safetyStr : "Room to run this week — buy pullbacks toward "+pwStr+". "+safetyStr);
+                          parts.push(isIntraday ? "Price has room to run. "+safetyStr : "Room to run this week — pullbacks toward "+pwStr+" tend to find buyers. "+safetyStr);
                         } else {
                           parts.push("Price at "+spStr+" bouncing between the "+cwStr+" ceiling and "+pwStr+" floor.");
-                          parts.push(isIntraday ? "Both about the same strength — choppy range. "+safetyStr : "Expect a choppy week in this range. Swing the edges. "+safetyStr);
+                          parts.push(isIntraday ? "Both about the same strength — choppy range. "+safetyStr : "A choppy week in this range is likely, with reversals at the edges. "+safetyStr);
                         }
                       } else if (!cwAboveSpot) {
                         // CW below = support
@@ -5490,19 +5490,19 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                         if (cwProxQR < 0.02) {
                           parts.push("Spot just above the massive "+cwStr+" level ("+fmtGex(cwGex)+") — now acting as support below.");
                           if (isIntraday) {
-                            parts.push(firstResAbove ? "If "+cwStr+" holds as support, next target is $"+firstResAbove.strike+". If it breaks below, expect a quick slide." : "Watch if "+cwStr+" holds — break below opens the downside.");
+                            parts.push(firstResAbove ? "If "+cwStr+" holds as support, the next level is $"+firstResAbove.strike+". If it breaks below, a quick slide is likely." : "Whether "+cwStr+" holds is the key — a break below opens the downside.");
                           } else {
-                            parts.push(firstResAbove ? "A daily close above "+cwStr+" this week absorbs the wall — swing target $"+firstResAbove.strike+". A close below confirms the pull." : "Watch for daily closes relative to "+cwStr+" — that's the decision point this week.");
+                            parts.push(firstResAbove ? "A daily close above "+cwStr+" this week absorbs the wall — next level above $"+firstResAbove.strike+". A close below confirms the pull." : "Daily closes relative to "+cwStr+" are the decision point this week.");
                           }
                         } else {
                           // Price well above — wall is support
                           parts.push(cwStr+" ("+fmtGex(cwGex)+") is now major support below — price cleared the wall and has room above.");
-                          parts.push((firstResAbove ? "Next resistance at $"+firstResAbove.strike+"." : "Room to run higher.")+" "+(isPositive ? (isIntraday?"Pullbacks toward "+cwStr+" are buying opportunities.":"Buy dips toward "+cwStr+" this week — safety net supports.") : "Safety net off — protect below "+cwStr+"."));
+                          parts.push((firstResAbove ? "Next resistance at $"+firstResAbove.strike+"." : "Room to run higher.")+" "+(isPositive ? (isIntraday?"Pullbacks toward "+cwStr+" tend to find buyers.":"Dips toward "+cwStr+" tend to find buyers this week — safety net supports.") : "Safety net off — risk is higher below "+cwStr+"."));
                         }
                       } else if (!pwBelowSpot) {
                         // PW above = resistance
                         parts.push("Floor at "+pwStr+" is above current price — pulling price UP.");
-                        parts.push(fmtGex(pwGex)+" wants price at "+pwStr+"."+(isIntraday?" Bullish pull.":" Bullish weekly bias — look for entries on dips."));
+                        parts.push(fmtGex(pwGex)+" wants price at "+pwStr+"."+(isIntraday?" Bullish pull.":" Bullish weekly bias — dips tend to get bought."));
                       }
 
                       // Danger line proximity add-on
@@ -5592,7 +5592,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     <div style={{ fontSize:13, fontWeight:800, color:P.wh, textTransform:"uppercase", letterSpacing:1.5, marginBottom:5 }}>Game Plan</div>
                     {gexData.adjusted && (gexData.coveragePct||0) < 0.3 && (
                       <div style={{ fontSize:11, color:P.ac, background:P.ac+"18", borderRadius:4, padding:"5px 9px", marginBottom:6, lineHeight:1.4 }}>
-                        Positioning unconfirmed (low flow coverage) — treat these as levels of interest, not directional calls.
+                        Positioning unconfirmed (low flow coverage) — these are levels of interest, not directional calls.
                       </div>
                     )}
                     {trades.map((t,ti) => (
