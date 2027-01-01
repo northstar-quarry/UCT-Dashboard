@@ -58,6 +58,9 @@
 //     (chart/samePicture, asked by doubleBuffer flipDecision). ⭐ ON FOR EVERYONE since 2026-12-30, with the early fit's ways back:
 //     a stored '0' for one browser, VITE_PRESS_SAME_PICTURE=0 for every browser that has stored nothing, and the server's
 //     kill (lib/chartSpeed) for all, over a member's own '1'.
+//   ...AND FROM VOLUMES A SHARE OR TWO APART   localStorage 'uct.press.softVolume'   no build variable
+//     (2027-01-01) In the rule above a volume may differ by a few shares in a bar that is off screen and that no study and no drawing reads.
+//     On for everyone; '0' turns it off in this browser, and the server's kill in every one.
 //   A DAILY CHART OF A TICKER THAT HAS NOT TRADED TODAY   localStorage 'uct.press.quietDaily'   build VITE_PRESS_QUIET_DAILY
 //     (the dates lane) The device's daily copy is shown at the press, without a candle of today, when the device says the server
 //     holds none and a second witness agrees (data/barStore/quietDaily.js). '1' = that rule; 'word' = the device's word alone.
@@ -319,6 +322,23 @@ export function pressTurnOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressTurnForTests(v) { _turn = v === null || v === undefined ? null : !!v }
+
+export const PRESS_SOFT_VOLUME_KEY = 'uct.press.softVolume'
+
+function _storedSoftVolume() {
+  try { return globalThis.localStorage?.getItem(PRESS_SOFT_VOLUME_KEY) ?? null } catch { return null }
+}
+
+let _softVolume = null
+/** May a volume differ by a few shares in a row that is off screen and read by nothing (chart/samePicture)? Yes, unless the browser
+ *  turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
+export function pressSoftVolumeOn() {
+  if (chartSpeedKilled()) return false
+  if (_softVolume === null) _softVolume = resolvePressSwitchOn({ stored: _storedSoftVolume() })
+  return _softVolume
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressSoftVolumeForTests(v) { _softVolume = v === null || v === undefined ? null : !!v }
 
 export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
 

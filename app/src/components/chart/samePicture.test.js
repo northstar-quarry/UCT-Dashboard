@@ -16,12 +16,17 @@
 //   SP10 the counts per press: let through, refused and why, and a press another rule refused afterwards ('after')
 //   SP12 a volume is exact, as a price is: the smallest restatement of a closed bar is refused
 //   SP13 a drawing that starts before the equal rows: refused, by its name; on them, or with every drawn row equal: not
+//   SP17 a volume a share or two apart, in a row that is off screen and read by no study and no drawing: not refused. One row nearer, one
+//       share more, or a price beside it: refused. Never in the extended view, and not with its switch off
+//   SP18 ...and the gold bar is the same one on both sides
+//   SP19 THE ORACLE of SP17: on random volumes, a yes means the same bars on screen, the same volume highs and averages there, and
+//       the same gold bar wherever it is on screen
 //   SP11 the cost, printed: 1,500 and 45,000 rows, as a press asks (its view alone) and the whole arrays
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { flipDecision, noteDecision, doubleBufferStats, barsCurrentFor, barsCurrentButTail, __resetDoubleBufferStatsForTests } from './doubleBuffer'
 import { samePictureRefusal, samePictureWalk, samePictureStats, samePictureWhy, SAME_PICTURE_MAX, DRAWING_ROWS } from './samePicture'
-import { __setPressSamePictureForTests, __setPressSamePictureWideForTests } from './pressSwitch'
-import { sessionBarsOf } from './chartDerived'
+import { __setPressSamePictureForTests, __setPressSamePictureWideForTests, __setPressSoftVolumeForTests } from './pressSwitch'
+import { sessionBarsOf, computeHVC, highestVolumeBar } from './chartDerived'
 import { isRthBar } from './barTime'
 import { etUnix } from '../../data/barStore/__fixtures__/seededSeries'
 
@@ -57,7 +62,7 @@ const ok = () => 'ok'
 const at = (rows, i, x) => { const r = [...rows]; const k = i < 0 ? r.length + i : i; r[k] = Object.freeze({ ...r[k], ...x }); return Object.freeze(r) }
 
 beforeEach(() => { __setPressSamePictureForTests(true); __setPressSamePictureWideForTests(false); __resetDoubleBufferStatsForTests() })
-afterEach(() => { __setPressSamePictureForTests(null); __setPressSamePictureWideForTests(null) })
+afterEach(() => { __setPressSamePictureForTests(null); __setPressSamePictureWideForTests(null); __setPressSoftVolumeForTests(null) })
 
 describe('the same picture from other rows', () => {
   it('SP1 the whole day joined a copy of its regular hours: the flip, caught up after the paint', () => {
@@ -330,6 +335,76 @@ describe('the same picture from other rows', () => {
     }
     expect(flipDecision(want, rep(DRAWN, { panesStand: () => false }), () => NOW, ok)).toMatchObject({ flip: false, why: 'stale', same: 'panes' })
     expect(samePictureRefusal(rep(at(DRAWN, -5, { c: 1 }), { panesStand: () => false }), NOW, 600), 'asked last').toBe('price')
+  })
+
+  // the `k`-th drawn row back of the newest, changed on the store's side
+  const back = (k, rows = NOW) => rows.findIndex((b) => b.t === DRAWN[DRAWN.length - 1 - k].t)
+  const plus = (k, x, rows = NOW) => at(rows, back(k, rows), { v: rows[back(k, rows)].v + x })
+  // (the view 200 bars wide, its edge 4, the studies 200: rows 0 to 403 are on screen or read)
+  const FREE = 404
+
+  it('SP17 a few shares in a row nobody sees and nothing reads', () => {
+    const no = (now, x = {}, need = 600) => samePictureRefusal(rep(DRAWN, x), now, need)
+    for (const x of [1, 2, -1, -2]) {
+      expect(no(plus(FREE, x)), `${x} shares`).toBe(null)
+      expect(no(plus(FREE - 1, x)), `${x} shares, one row nearer`).toBe('volume')
+      expect(no(plus(0, x)), `${x} shares, the newest row`).toBe('volume')
+    }
+    for (const x of [3, -3]) expect(no(plus(FREE, x)), `${x} shares`).toBe('volume')
+    for (const v of [0, null, undefined, NaN]) expect(no(at(NOW, back(FREE), { v })), String(v)).toBe('volume')
+    expect(no(at(at(NOW, back(500), { v: 1 }), back(FREE), { v: 1 }), {}), 'another bar altogether').toBe('volume')
+    expect(no(at(plus(FREE, 1), back(FREE), { h: 60.01 })), 'a price beside it').toBe('price')
+    expect(no(Object.freeze(DRAWN.map((b, i) => (i < DRAWN.length - FREE ? { ...b, v: b.v + 1 } : b)))), 'every row older than that').toBe(null)
+    // what is read or seen reaches further: so does the strict part
+    expect([no(plus(FREE, 1), { rowsBack: 201 }), no(plus(FREE + 1, 1), { rowsBack: 201 })], 'a longer study').toEqual(['volume', null])
+    expect([no(plus(FREE + 99, 1), {}, 700), no(plus(FREE + 100, 1), {}, 700)], 'a view 300 bars wide').toEqual(['volume', null])
+    // a drawing: its own bar and everything newer are read
+    const on = (k) => ({ drawingsFrom: () => DRAWN[DRAWN.length - 1 - k].t })
+    expect([no(plus(449, 1), on(450)), no(plus(450, 1), on(450)), no(plus(451, 1), on(450))], 'a drawing on row 450').toEqual(['volume', 'volume', null])
+    expect(no(plus(FREE, 1), { drawingsFrom: undefined }), 'a chart that does not say').toBe('volume')
+    __setPressSamePictureWideForTests(true)
+    expect(no(plus(450, 1, DRAWN), { ext: true }), 'the extended view').toBe('volume')
+    __setPressSoftVolumeForTests(false)
+    expect(no(plus(FREE, 1)), 'its switch off').toBe('volume')
+    expect(no(NOW)).toBe(null)
+    expect(flipDecision(want, rep(DRAWN), () => plus(FREE, 1), ok)).toEqual({ flip: false, why: 'stale', same: 'volume' })
+    __setPressSoftVolumeForTests(true)
+    expect(flipDecision(want, rep(DRAWN), () => plus(FREE, 1), ok)).toEqual({ flip: true, why: 'flip', byContent: true, tail: true, same: true })
+  })
+
+  it('SP18 the gold bar is the same one on both sides', () => {
+    const put = (rows, set) => Object.entries(set).reduce((r, [k, v]) => at(r, r.findIndex((b) => b.t === DRAWN[DRAWN.length - 1 - k].t), { v }), rows)
+    const no = (now, drawn) => samePictureRefusal(rep(put(DRAWN, drawn)), put(NOW, now), 600)
+    expect(no({ 450: 7e6 + 2 }, { 450: 7e6 }), 'the same bar').toBe(null)
+    expect(no({ 10: 7e6, 450: 7e6 - 1 }, { 10: 7e6, 450: 7e6 + 1 }), 'on screen here, far back there').toBe('gold')
+    expect(no({ 10: 7e6, 450: 7e6 }, { 10: 7e6, 450: 7e6 - 1 }), 'as loud, and earlier').toBe('gold')
+    expect(no({ 450: 7e6 + 2, 460: 7e6 + 1 }, { 450: 7e6, 460: 7e6 + 1 }), 'another bar').toBe('gold')
+    expect(no({ 10: 7e6, 450: 7e6 - 1, 700: 8e6 }, { 10: 7e6, 450: 7e6 + 1, 700: 8e6 }), 'older and louder on both').toBe(null)
+    expect(no({ 10: 7e6, 700: 7e6 }, { 10: 7e6, 700: 7e6 - 1 }), 'past the rows compared').toBe('gold')
+  })
+
+  it('SP19 the oracle: what is on screen', () => {
+    let seed = 20270101
+    const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return (seed >> 8) % n }
+    const P = { intradayLike: true, isIntraday: true, showExtended: false, tf: '5' }
+    const mean = (rows, i, n) => { let s = 0; for (let k = i - n + 1; k <= i; k++) s += rows[k].v; return s / n }
+    const seen = { yes: 0, no: 0, soft: 0 }
+    for (let r = 0; r < 300; r++) {
+      const loud = rnd(3) ? null : rnd(600)   // (a third of the rounds: two loud bars, near each other in volume)
+      let now = NOW, drawn = DRAWN
+      if (loud !== null) for (const k of [loud, rnd(1200)]) { const t = DRAWN[DRAWN.length - 1 - k].t; now = at(now, now.findIndex((b) => b.t === t), { v: 7e6 + rnd(3) }); drawn = at(drawn, drawn.findIndex((b) => b.t === t), { v: 7e6 + rnd(3) }) }
+      for (let e = rnd(4); e > 0; e--) now = plus(rnd(4) ? 440 + rnd(700) : rnd(1200), rnd(5) - 2, now)
+      const no = samePictureRefusal(rep(drawn, { rowsBack: 252 }), now, 600)
+      if (no !== null) { seen.no += 1; continue }
+      seen.yes += 1
+      const A = sessionBarsOf(now, P), B = sessionBarsOf(drawn, P), from = A.length - 204
+      if (A.slice(-600).some((b, i) => b.v !== B[B.length - 600 + i].v)) seen.soft += 1
+      const ha = computeHVC(A), hb = computeHVC(B), ga = highestVolumeBar(A).t, gb = highestVolumeBar(B).t
+      const shown = (rows, hvc, gold) => rows.slice(from).map((b, k) => [b.t, b.o, b.h, b.l, b.c, b.v, hvc.has(b.t), b.t === gold, mean(rows, from + k, 50), mean(rows, from + k, 252)])
+      expect(shown(B, hb, gb), `round ${r}`).toEqual(shown(A, ha, ga))
+    }
+    expect(seen.soft, 'NON-VACUITY: yes over volumes that differ').toBeGreaterThan(50)
+    expect(seen.no, 'NON-VACUITY').toBeGreaterThan(50)
   })
 
   it('SP11 the cost of one walk, printed (never a gate: a shared runner)', () => {
