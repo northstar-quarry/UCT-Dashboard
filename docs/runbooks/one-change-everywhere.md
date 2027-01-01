@@ -130,6 +130,8 @@ policy):
   permission, a new binary and review. The server holds the same rule for the answers a model writes (UCT Agent,
   AI Search, Compass): `x_posts_allowed(request)`, `api/services/x_posts.py`, read from the `UCTApp/ios|android`
   marker in the `User-Agent` header and nothing else (`tests/test_x_posts_server.py`, `tests/test_x_posts_compass.py`).
+  The routes that carry the posts themselves (`/api/tweets/*`, the post rows of `/api/company-news/*` and
+  `/api/news-catalysts/*`) answer a phone app in their normal shape, empty of posts (`tests/test_x_posts_routes.py`).
 
 A deploy during App Review is fine: the shell shows "Updating UCT, back in under 2 minutes" and retries.
 

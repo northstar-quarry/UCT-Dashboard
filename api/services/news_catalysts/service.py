@@ -11,6 +11,13 @@ per-view LLM call:
 
 Unified event: {date, type:'catalyst'|'earnings'|'breaking', direction:'up'|'down'
 |'neutral', title, description, move_pct?, source, url?, ts}.
+
+⛔ The `breaking` events ARE posts from X (source 3, the posts store), and posts from X
+never go to the iPhone, iPad or Android app (api/services/x_posts.py, a plain rule: no
+switch). The route asks the rule once and passes `x_posts=False` down for a phone app:
+`feed` then leaves that layer out and the posts store is not read. The catalysts and the
+earnings are untouched. A caller that is not told (a browser, a scheduled warm) gets the
+feed as before.
 """
 from __future__ import annotations
 from api.services import llm_models
@@ -938,10 +945,12 @@ def _recent_layer(sym, refresh: bool = True):
     return stale
 
 
-def _combined(sym: str, refresh: bool = True) -> list:
+def _combined(sym: str, refresh: bool = True, x_posts: bool = True) -> list:
+    """`x_posts=False` (the read is for a phone app, api/services/x_posts.py): the breaking layer, which is
+    posts from X, is left out and the posts store is not read. Nothing else differs."""
     events = list(_hist_and_earnings(sym))
     events += _recent_layer(sym, refresh=refresh)
-    if _breaking_enabled():
+    if x_posts and _breaking_enabled():
         live = cache.get(f"news_live_{sym}")
         if live is None:
             live = _breaking_events(sym)
@@ -1098,9 +1107,14 @@ def needs_catalysts(sym: str) -> bool:
         error_retry_after=_ERROR_RETRY_AFTER, upgrade_after=_UPGRADE_AFTER)
 
 
-def feed(sym: str, generate: bool = True) -> dict:
+def feed(sym: str, generate: bool = True, x_posts: bool = True) -> dict:
     """The endpoint payload: merged events now + a status telling the client whether
     historical catalysts are still generating.
+
+    `x_posts`: the route's answer to x_posts.x_posts_allowed(request), passed as a plain
+    argument. False = the read is for the iPhone, iPad or Android app: no `breaking` event
+    (they are posts from X) and no read of the posts store. `status` is about the catalysts
+    and is the same either way.
 
     `generate=False` is a PEEK: what is already written, and never a generation. A
     surface that reads the feed for every row a member steps past (the screener's
@@ -1109,10 +1123,12 @@ def feed(sym: str, generate: bool = True) -> dict:
     sym = (sym or "").upper()
     if not sym:
         return {"symbol": sym, "status": "ready", "events": [], "generated_at": int(time.time())}
+    posts_kw = {} if x_posts else {"x_posts": False}      # a browser's read: the very call it was
     if not generate:
         has = _combined_has_rows(sym)
         return {"symbol": sym, "status": "ready" if has else "none",
-                "events": _combined(sym, refresh=False) if has else [], "generated_at": int(time.time())}
+                "events": _combined(sym, refresh=False, **posts_kw) if has else [],
+                "generated_at": int(time.time())}
     status = "ready"
     if needs_catalysts(sym):
         _gen_async(sym)
@@ -1120,4 +1136,5 @@ def feed(sym: str, generate: bool = True) -> dict:
         # the client "generating" would replace a readable feed with a spinner.
         # Only an empty one is genuinely still being written.
         status = "generating" if not _combined_has_rows(sym) else "ready"
-    return {"symbol": sym, "status": status, "events": _combined(sym), "generated_at": int(time.time())}
+    return {"symbol": sym, "status": status, "events": _combined(sym, **posts_kw),
+            "generated_at": int(time.time())}

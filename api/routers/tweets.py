@@ -2,14 +2,23 @@
 
 Auth: requires login (matches the project's auth pattern used by other
 read endpoints). Uses api.middleware.auth_middleware.get_current_user.
+
+⛔ Posts from X never go to the iPhone, iPad or Android app (api/services/x_posts.py, a plain rule:
+no switch). The page never asks from inside the app (`showXPosts()`, app/src/lib/xPosts.js); this is
+the server's half. Every route here holds the request, asks the rule once and, for a phone app,
+answers EMPTY in its own shape, without opening the posts store or the paid search: a list route
+sends an empty list, `/popular` the search's own "off" answer, `/has-tweets-batch` a zero for each
+ticker asked. Never an error: an app that does ask draws nothing. A browser and the desktop app are
+answered exactly as before. tests/test_x_posts_routes.py holds each route, both ways.
 """
 import html
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from api.middleware.auth_middleware import get_current_user
 from api.services.ticker_resolver import sym_path
 from api.services import tweet_store
+from api.services.x_posts import x_posts_allowed
 
 router = APIRouter(prefix="/api/tweets", tags=["tweets"])
 
@@ -54,17 +63,23 @@ def _current_mover_symbols() -> set[str]:
 @router.get("/ticker/{sym}")
 def tweets_for_ticker(sym: str = Depends(sym_path),
                       hours: int = Query(24, ge=1, le=168),
+                      request: Request = None,
                       user=Depends(get_current_user)):
     # `sym_path` is the one route spelling: the store holds cashtags in the HYPHEN
     # form (`ticker_resolver.canonical`), and the old `isalpha()` check refused
     # every dual-class name -- BRK.B and BRK-B alike -- with a 400.
+    if not x_posts_allowed(request):
+        return []
     return [_public(r) for r in tweet_store.tweets_for_ticker(sym, hours=hours)]
 
 
 @router.get("/popular/{sym}")
-def popular_posts(sym: str = Depends(sym_path), user=Depends(get_current_user)):
+def popular_posts(sym: str = Depends(sym_path), request: Request = None, user=Depends(get_current_user)):
     """Popular posts from all of X about one stock (last 24 hours), beyond the accounts we follow. Paid, cached 90
     minutes and capped per day: `state` says whether an empty list means "nobody posted"."""
+    if not x_posts_allowed(request):
+        # the search's own answer for "not offered" (`social_search.popular`), and the paid search is not asked
+        return {"state": "off", "posts": []}
     from api.services.catalyst import social_search
     out = social_search.popular(sym)
     return {**out, "posts": [_public(p) for p in out.get("posts") or []]}
@@ -73,7 +88,10 @@ def popular_posts(sym: str = Depends(sym_path), user=Depends(get_current_user)):
 @router.get("/tape")
 def tape(hours: int = Query(12, ge=1, le=72),
          limit: int = Query(15, ge=1, le=100),
+         request: Request = None,
          user=Depends(get_current_user)):
+    if not x_posts_allowed(request):
+        return []
     # Over-fetch so we have enough rows left after filtering out movers
     rows = tweet_store.tape(hours=hours, limit=limit * 3)
     movers = _current_mover_symbols()
@@ -85,6 +103,7 @@ def tape(hours: int = Query(12, ge=1, le=72),
 def feed(hours: int = Query(12, ge=1, le=168),
          limit: int = Query(50, ge=1, le=200),
          official: bool = Query(False),
+         request: Request = None,
          user=Depends(get_current_user)):
     """Chronological live tweet feed (newest first) from the curated accounts.
 
@@ -93,16 +112,21 @@ def feed(hours: int = Query(12, ge=1, le=168),
     When ``official=1`` restricts to the firm's official UCT accounts (The Desk
     → Posts section).
     """
+    if not x_posts_allowed(request):
+        return []           # our own accounts' posts reach us the same way: not in the phone apps either
     return [_public(r) for r in tweet_store.feed(hours=hours, limit=limit, official_only=official)]
 
 
 @router.get("/has-tweets-batch")
 def has_tweets_batch(tickers: str = Query(..., description="comma-separated tickers"),
                      hours: int = Query(24, ge=1, le=168),
+                     request: Request = None,
                      user=Depends(get_current_user)):
     tlist = [t.strip().upper() for t in tickers.split(",") if t.strip()]
     if not tlist:
         return {}
     if len(tlist) > 200:
         raise HTTPException(400, "max 200 tickers per batch")
+    if not x_posts_allowed(request):
+        return {t: 0 for t in tlist}        # `batch_counts`' own shape for "no posts", and nothing is counted
     return tweet_store.batch_counts(tlist, hours=hours)
