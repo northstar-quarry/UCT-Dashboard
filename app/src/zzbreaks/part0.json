@@ -1,0 +1,1 @@
+[{"name": "without-the-crosshair", "file": "app/src/components/StockChart.jsx", "old": "chart.takeScreenshot(false, true)", "new": "chart.takeScreenshot()", "tests": ["src/components/StockChart.keptAxis.test.jsx"], "expect": ["K12"]}]
