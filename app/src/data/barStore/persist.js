@@ -51,12 +51,12 @@ import {
 } from '../../utils/barsIDB'
 import { TAIL_ENTRY_MAX_BARS, HIST_PERSIST_MAX_BARS, historyLagsTail } from '../../utils/historyPrepend'
 import { ACTION, DEV_SRC, parseKey, isDateTf, isIntradayTf, unixToDateLabel, keyOf } from './types'
-import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince, copiesDisagree, unaskedFrom } from './reducer'
+import { isSealedRow, bucketEnd, normT, answerFrame, localCopyAddsNothing, namesNoAnswer, ownSpanOf, withoutFileAlone, preIngestLocal, dropPreIngested, PRE_INGEST_CHUNK, initialState, deviceBuiltSince, copiesDisagree, unaskedFrom } from './reducer'
 import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, deviceCopyOfLastNight, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { pressDayMarkOn, pressDeviceWordOn, pressLeftWorkOn, pressListingDayOn, pressPriceDisputeOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
+import { pressDayMarkOn, pressDeviceSpanOn, pressDeviceWordOn, pressLeftWorkOn, pressListingDayOn, pressPriceDisputeOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -662,6 +662,12 @@ export function createPersist({
       while (i >= 0 && before.bars[i].t > last && !isRthBar(before.bars[i].t)) i--
       if (i < 0 || before.bars[i].t <= last) tail = i < 0 ? -Infinity : before.bars[i].t
     }
+    // (2027-01-02, `uct.press.deviceSpan`) ...nor is a candle that only the nightly file has, after the name's last trade but in the copy's span
+    if (tail > last && got.eth === true && !before.developing && isIntradayTf(p.tf) && pressDeviceSpanOn()) {
+      const span = namesNoAnswer(before) ? ownSpanOf(normT(got.rows[0].t, p.tf), got.through, got.builtAt) : null
+      const held = span ? withoutFileAlone(before.bars, got.rows, span, before) : before.bars
+      tail = held.length ? held[held.length - 1].t : -Infinity
+    }
     // ⭐ (2026-12-05) ...OR AS NEW AND NO DEEPER. A ticker opened earlier the same evening leaves a saved answer that ends on
     // the device copy's own last row and holds the answer's first page only (measured on a returning profile: 16, 77, 104
     // and 144 rows on keys whose device copy held 616 to 1,138). It took the key, was short of the view, and the switch
@@ -1024,7 +1030,7 @@ export function createPersist({
     // `whole_from` (2026-12-09): the server's stated oldest row of the series (the pack's `series_from`, deviceStore/source.js):
     // the reducer's one rule for it (applyLocal `wholeFrom`), held there to a seed or a join its shared rows prove
     const wholeFrom = Number.isSafeInteger(got.seriesFrom) ? { whole_from: got.seriesFrom } : null
-    const eth = got.eth === true ? { eth: true, ...(pressDeviceWordOn() ? { gaps_known: true } : null) } : null   // (2026-12-10) both sessions' rows (reducer `deviceExt`; `gaps_known`: 2027-01-01)
+    const eth = got.eth === true ? { eth: true, ...(pressDeviceWordOn() ? { gaps_known: true } : null), ...(pressDeviceSpanOn() ? { own_span: true } : null) } : null   // (2026-12-10) both sessions' rows (reducer `deviceExt`; `gaps_known`: 2027-01-01; `own_span`: 2027-01-02)
     // `built_at` (2026-12-13): when the copy's pack was built (epoch ms, deviceStore/source.js `builtAt`): the reducer's
     // `_deviceOverSaved` 'built' rule (a saved copy of an older history gives the device its shared bars)
     // (2026-12-23) ...and `built_after_save`: a W / M pack built after the saved copy the entry holds was WRITTEN (`_builtAfterSave`)
