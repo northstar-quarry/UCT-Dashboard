@@ -443,6 +443,20 @@ def test_a_base_measure_of_the_programs_own_is_not_the_pattern_detectors():
     assert "bases" in gated_tools("mark the current base\n" + on_screen.replace("Base depth", "RSI"))
 
 
+def test_a_threshold_is_seen_on_the_columns_it_cuts():
+    """(2027-01-01, volatility_regime-007) a grey dashed 0.7 line over grey columns was there and could not be seen."""
+    from api.services.script_js_conversation import guides_over_columns
+    lost = ("indicator({ name: 'R', pane: 'own', outputs: { r: { type: 'histogram', color: '#9ca3af' }, "
+            "t: { type: 'hline', price: 'level', color: '#787b86', style: 'dashed' } }, compute(bar) { return { r: 1 } } })")
+    seen = lost.replace("#787b86", "#facc15")
+    assert guides_over_columns(lost) == seen and guides_over_columns(seen) == seen
+    amber = lost.replace("#9ca3af", "#eab308").replace("#787b86", "#d9a520")                       # yellow columns: not a yellow line
+    assert "#f8fafc" in guides_over_columns(amber)
+    for kept in (lost.replace("price: 'level'", "price: 0"), lost.replace("'histogram'", "'line'"), lost.replace("#9ca3af", "#ef5350"),
+                 lost.replace("type: 'hline'", "type: 'hline', pane: 'own2'"), "not a program", None):
+        assert guides_over_columns(kept) == kept
+
+
 def test_rules_kept_in_a_list_are_never_counted_as_the_ands_beside_them():
     """(2027-01-01, edit_followup-009) "the first day all seven rules pass" was cut from the reply of a program that lists seven."""
     from api.services.script_js_conversation import reply_fidelity_problems

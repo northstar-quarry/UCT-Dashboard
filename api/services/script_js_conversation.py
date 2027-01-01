@@ -1249,6 +1249,46 @@ def solid_marks(source: Any) -> Any:
         return source
 
 
+_LITERAL_COLOUR = re.compile(r"""\bcolor\s*:\s*(['"])(#[0-9a-fA-F]{6})\1""")
+#: what a guide line over columns is drawn in when its own colour is lost on them, the first that is not
+_GUIDE_INKS = ("#facc15", "#f8fafc", "#22d3ee")
+_LOST_ON = 90.0             # the distance between two colours (0 to 441) under which a 1 px dashed line over columns is not seen
+
+
+def _colour_gap(a: str, b: str) -> float:
+    return sum((int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) ** 2 for i in (1, 3, 5)) ** 0.5
+
+
+def guides_over_columns(source: Any) -> Any:
+    """⭐⭐ (2027-01-01, volatility_regime-007 of a fresh run) A THRESHOLD IS SEEN ON THE COLUMNS IT CUTS. A grey dashed line at 0.7 was
+    drawn over grey columns: there, and invisible. A level (never the zero line, which the columns stand on) whose colour is that
+    close to a histogram's in its own pane is drawn in one that is not. Never raises."""
+    try:
+        at = _OUTPUTS_AT.search(source) if isinstance(source, str) else None
+        if not at:
+            return source
+        body, rows, i = _block(source, at.end() - 1), [], 0
+        for e in re.finditer(r"([A-Za-z_$][\w$]*)\s*:\s*\{", body):
+            if e.start() < i:
+                continue
+            inner = _block(body, e.end() - 1)
+            i = e.end() + len(inner)
+            kind, pane, ink = (re.search(r"""\btype\s*:\s*['"](\w+)['"]""", inner), _PANE_OF.search(inner), _LITERAL_COLOUR.search(inner))
+            if kind and ink:
+                rows.append((kind.group(1), pane.group(2) if pane else "", ink.group(2).lower(), at.end() + e.end() + ink.start(2), inner))
+        out = source
+        for kind, pane, ink, start, inner in reversed(rows):
+            columns = [c for k, p, c, _, _ in rows if k in ("histogram", "columns") and p == pane]
+            if kind != "hline" or re.search(r"\bprice\s*:\s*-?0(?:\.0+)?\s*(?:[,}]|$)", inner) or not any(_colour_gap(ink, c) < _LOST_ON for c in columns):
+                continue
+            seen = next((g for g in _GUIDE_INKS if all(_colour_gap(g, c) >= _LOST_ON for c in columns)), None)
+            if seen:
+                out = out[:start] + seen + out[start + len(ink):]
+        return out
+    except Exception:                                   # noqa: BLE001 -- the script as written
+        return source
+
+
 _PANE_OF = re.compile(r"""\bpane\s*:\s*(['"])(price|own[234]?|under)\1""")
 _DRAWS_BY_CALL = re.compile(r"\bbar\s*\.\s*(?:box|line|label|table|rows|polyline|fill|profile|shape|rect|hline)\w*\s*\(")
 
@@ -3261,6 +3301,11 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if solid != source:
                 trace["js"]["solid_marks"] = True
                 source = answer["source"] = solid
+            # (a new build whose request names no colour: one the member chose, now or earlier, is theirs)
+            seen = guides_over_columns(source) if not prior and not reply_voice._NAMES_A_COLOUR.search(message or "") else source
+            if seen != source:
+                trace["js"]["guide_seen"] = True
+                source = answer["source"] = seen
             # ⭐⭐ (2026-12-21, rig set m M032 / M024: "a small green triangle" kept the house teal) a green the member GAVE
             # to something, standing as the house teal, is written as the authority's green here, with no call
             greened = asked_colours.mended(source, message)

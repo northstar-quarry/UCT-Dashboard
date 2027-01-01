@@ -60,8 +60,8 @@
       "id": "CM-7",
       "mutant": "the days-since reads are not the catalogue's daysSince fields",
       "file": "api/services/definition_conversation.py",
-      "from": "isinstance(spec, Mapping) and spec.get(\"derive\") == \"daysSince\")",
-      "to": "isinstance(spec, Mapping) and spec.get(\"derive\") == \"gap\")",
+      "from": "isinstance(spec, Mapping) and spec.get(\"derive\") == \"daysSince\"\n                     and spec",
+      "to": "isinstance(spec, Mapping) and spec.get(\"derive\") == \"gap\"\n                     and spec",
       "rail": "python -m pytest tests/test_door_claims_match_build_dec4.py -q -p no:cacheprovider -k \"test_THE_RULE_F024\"",
       "expectRed": "test_THE_RULE_F024"
     },

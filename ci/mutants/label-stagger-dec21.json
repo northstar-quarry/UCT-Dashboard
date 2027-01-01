@@ -105,8 +105,8 @@
       "id": "MT-2",
       "mutant": "a text near another, not on it, is moved",
       "file": "app/src/components/chart/engine/markerTextRows.js",
-      "from": "p.y0 < b.y1 && p.y1 > b.y0)",
-      "to": "p.y0 < b.y1 + 40 && p.y1 + 40 > b.y0)",
+      "from": "p.y0 < b.y1 && p.y1 > b.y0\n",
+      "to": "p.y0 < b.y1 + 40 && p.y1 + 40 > b.y0\n",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerTextRows.test.js",
       "expectRed": "at bars of different heights"
     },
@@ -132,8 +132,8 @@
       "id": "MT-5",
       "mutant": "a text moves toward its bar",
       "file": "app/src/components/chart/engine/markerTextRows.js",
-      "from": "return rows ? (under ? 1 : -1) * rows * TEXT_ROW_PX : 0",
-      "to": "return rows ? (under ? -1 : 1) * rows * TEXT_ROW_PX : 0",
+      "from": "return rows ? (under ? 1 : -1) * rows * row : 0",
+      "to": "return rows ? (under ? -1 : 1) * rows * row : 0",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/markerTextRows.test.js",
       "expectRed": "and under the bars, a row lower"
     },

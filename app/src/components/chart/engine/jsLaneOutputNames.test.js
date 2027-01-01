@@ -30,6 +30,10 @@ describe('an unnamed output gets a name a member reads', () => {
     expect(got).toContainEqual(['F1', 'Shaded zone 1'])
     expect(got).toContainEqual(['F2', 'Shaded zone 2'])
   })
+  it('(2027-01-01, relative_strength-031, volume-014) a level at zero is the zero line; any other is its number', () => {
+    const got = labels({ z: { type: 'hline', price: 0 }, ob: { type: 'hline', price: 70 } })
+    expect(got.map((g) => g[1])).toEqual(['Zero line', 'Level 70'])
+  })
   it('CONTROL: keys that are words still name the fill', () => {
     const got = labels({ upper: { type: 'line' }, lower: { type: 'line' }, band: { type: 'fill', between: ['upper', 'lower'] } })
     expect(got).toContainEqual(['band', 'Upper to lower fill'])

@@ -148,6 +148,7 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     if (o.type === 'hline') {
       const inp = typeof o.price === 'string' && meta.inputs && meta.inputs[o.price]
       if (inp && typeof inp.label === 'string' && inp.label.trim()) return inp.label.trim()
+      if (o.price === 0) return 'Zero line'
       if (typeof o.price === 'number') return `Level ${o.price}`
     }
     // ⭐ (2026-12-15, failure map class 8: fill rows 'Fu1', 'Fl2', 'Zt' in settings) a fill is named by the two edges it
