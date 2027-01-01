@@ -1,0 +1,113 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "BR-1",
+      "mutant": "a declared small dot goes back to the library",
+      "file": "app/src/components/chart/engine/markerPrimitive.js",
+      "from": " && sizedSide(m) === null && LWC",
+      "to": " && LWC",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/sizedMarks.test.js",
+      "expectRed": "is the chart's own glyph"
+    },
+    {
+      "id": "BR-2",
+      "mutant": "a declared size is not marked as the author's",
+      "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+      "from": "...(Number.isFinite(o.px) ? {} : { sized: true })",
+      "to": "",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/sizedMarks.test.js",
+      "expectRed": "marks a size the author declared"
+    },
+    {
+      "id": "BR-3",
+      "mutant": "a small dot is painted at the normal side",
+      "file": "app/src/components/chart/engine/markerPrimitive.js",
+      "from": "const s = small ?? markSide(mk)",
+      "to": "const s = markSide(mk)",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/sizedMarks.test.js",
+      "expectRed": "paints the small dot at its own side"
+    },
+    {
+      "id": "BR-4",
+      "mutant": "an edge symbol is pushed out of its row",
+      "file": "app/src/components/chart/engine/pineMarks.js",
+      "from": "const strip = !!mk.edge && symbolOf(mk.char)",
+      "to": "const strip = false",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/markerTextRows.test.js",
+      "expectRed": "edge"
+    },
+    {
+      "id": "BR-5",
+      "mutant": "one missing market refuses the whole ask again",
+      "file": "api/services/definition_conversation.py",
+      "from": "if not markets or data_catalogue.market_part(message):",
+      "to": "if not markets:",
+      "rail": "python -m pytest -q tests/test_one_part_never_refuses_the_rest.py",
+      "expectRed": "does_not_refuse_the_panel"
+    },
+    {
+      "id": "BR-6",
+      "mutant": "the missing part is never named",
+      "file": "api/services/data_catalogue.py",
+      "from": "return asked + ([market] if market else [])",
+      "to": "return asked",
+      "rail": "python -m pytest -q tests/test_one_part_never_refuses_the_rest.py",
+      "expectRed": "always_says_the_missing_part"
+    },
+    {
+      "id": "BR-7",
+      "mutant": "hours the member leaves out are explained",
+      "file": "api/services/data_catalogue.py",
+      "from": "if not _all_left_out(rx[f[\"id\"]], s)",
+      "to": "if True",
+      "rail": "python -m pytest -q tests/test_notes_said_once_and_left_out_hours.py",
+      "expectRed": "left_out_are_not_explained"
+    },
+    {
+      "id": "BR-8",
+      "mutant": "a closing quote is stripped off a reply",
+      "file": "api/services/script_reply.py",
+      "from": "if len(out) > 1 and out[0] == out[-1] == '\"' and '\"' not in out[1:-1]:",
+      "to": "if len(out) > 1 and '\"' in (out[0], out[-1]):",
+      "rail": "python -m pytest -q tests/test_one_part_never_refuses_the_rest.py",
+      "expectRed": "loses_only_quotes"
+    },
+    {
+      "id": "BR-9",
+      "mutant": "the results table is not compared at the chart's depth",
+      "file": "api/services/door_chart_depth.py",
+      "from": "if (short.get(\"results\") or []) != (deep.get(\"results\") or []):",
+      "to": "if False:",
+      "rail": "python -m pytest -q tests/test_door_chart_depth.py",
+      "expectRed": "results_table_is_compared"
+    },
+    {
+      "id": "BR-10",
+      "mutant": "a far mark is sent for on every turn",
+      "file": "api/services/reply_says_once.py",
+      "from": "if any(m.group(1) in e for e in earlier)]",
+      "to": "if False]",
+      "rail": "python -m pytest -q tests/test_notes_said_once_and_left_out_hours.py",
+      "expectRed": "far_mark_is_sent_for_once"
+    },
+    {
+      "id": "BR-11",
+      "mutant": "the drawing cap is said on every turn",
+      "file": "api/services/reply_says_once.py",
+      "from": "if any(re.search(rf\"\\bnewest {m.group(1)}\\b\", e) for e in earlier)]",
+      "to": "if False]",
+      "rail": "python -m pytest -q tests/test_notes_said_once_and_left_out_hours.py",
+      "expectRed": "said_once_even_in_other_words"
+    },
+    {
+      "id": "BR-12",
+      "mutant": "a leading value named as its row leaves every value bare",
+      "file": "app/src/components/chart/legend/legendRows.js",
+      "from": "names.every((n, i) => Boolean(n) || (i === 0 && names.length > 1))",
+      "to": "names.every(Boolean)",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/legend/legendPlotNames.test.jsx",
+      "expectRed": "name"
+    }
+  ]
+}

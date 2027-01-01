@@ -840,6 +840,74 @@ def unreadable_indexes(choice: Any) -> List[Dict[str, str]]:
             if re.search(r"(?<![A-Za-z0-9])" + re.escape(sym.upper()) + r"(?![A-Za-z0-9])", s)]   # (as written: "add" is a word)
 
 
+#: futures roots listed before the one that carries the word ("ES and NQ futures", "ES, NQ & YM futures"). As written:
+#: a root is capitals, so "es" or "si" in a sentence is never one
+_ROOTS_BEFORE = re.compile(r"(?:(?<![A-Za-z0-9])" + _FUTURES_ROOTS + r"\s*(?:,\s*(?:and\s+)?|and\s+|or\s+|&\s*|/\s*))+$")
+
+#: the US-listed fund that follows the same market as a contract or a pair UCT serves no bars for: (words, fund, what it
+#: follows). Said as the nearest thing UCT reads, never as the market itself.
+_NEAREST_FUND = (
+    (r"\b/?(?:M?ES)(?:1!|=F)?(?![A-Za-z0-9])|s&p", "SPY", "the S&P 500"),
+    (r"\b/?(?:M?NQ|MNQ)(?:1!|=F)?(?![A-Za-z0-9])|nasdaq", "QQQ", "the Nasdaq-100"),
+    (r"\b/?(?:YM|MYM)(?:1!|=F)?(?![A-Za-z0-9])|\bdow\b", "DIA", "the Dow"),
+    (r"\b/?(?:RTY|M2K)(?:1!|=F)?(?![A-Za-z0-9])|russell", "IWM", "the Russell 2000"),
+    (r"\b/?GC(?:1!|=F)?(?![A-Za-z0-9])|gold", "GLD", "gold"), (r"\b/?SI(?:1!|=F)?(?![A-Za-z0-9])|silver", "SLV", "silver"),
+    (r"\b/?CL(?:1!|=F)?(?![A-Za-z0-9])|crude|\boil\b", "USO", "crude oil"),
+    (r"\b/?NG(?:1!|=F)?(?![A-Za-z0-9])|natural\s+gas", "UNG", "natural gas"),
+    (r"\b/?ZB(?:1!|=F)?(?![A-Za-z0-9])|\b(?:bond|treasury)\b", "TLT", "long Treasury bonds"),
+    (r"\bEURUSD\b", "FXE", "the euro in dollars"), (r"\bGBPUSD\b", "FXB", "the pound in dollars"),
+    (r"\b(?:USDJPY|JPYUSD)\b", "FXY", "the yen in dollars"),
+)
+
+
+def nearest_funds(markets: List[Mapping[str, str]]) -> List[Tuple[str, str]]:
+    """``[(fund, what it follows)]`` for the markets that have a US-listed fund on the same market, each once."""
+    out: List[Tuple[str, str]] = []
+    for m in markets:
+        for rx, fund, follows in _NEAREST_FUND:
+            if re.search(rx, str(m.get("what") or ""), re.I) and (fund, follows) not in out:
+                out.append((fund, follows))
+                break
+    return out
+
+
+#: a word that names nothing by itself: a piece of an ask holding only these is no part of its own
+_PIECE_STOP = frozenset("""the and for with its it's from that this then them they there here into onto over under when where
+what which while each every all any one two are was were has have had can could will would should want need like please show plot
+draw add put make give mark color colour line lines chart charts pane panel screen price""".split())
+
+
+def parts_beside_markets(text: Any) -> List[str]:
+    """⭐⭐ (2027-01-01, fresh blind set: a four-row pre-market panel was refused whole because one row asked where the
+    index futures are) THE OTHER THINGS AN ASK NAMES: its list pieces that name no market UCT lacks, each with two words
+    of its own or more. Two or more of them make the market one PART of the ask, so the rest is built and that part is
+    said by name; fewer, and the market is what the ask stands on (`unheld_market_turn` refuses it)."""
+    from api.services import output_budget
+    out: List[str] = []
+    for piece in output_budget._whole_pieces(str(text or "")):
+        said = output_budget._PART_SPLIT.sub(" ", piece).strip(" .:?!\n\t")
+        words = [w for w in re.findall(r"[a-z][a-z%'-]{2,}", said.lower()) if w not in _PIECE_STOP]
+        if len(words) >= 2 and not unheld_markets(piece) and not re.fullmatch(
+                r".*(?<![A-Za-z0-9])" + _FUTURES_ROOTS, said, re.S):      # ("how ES | and NQ futures trade")
+            out.append(said)
+    return out
+
+
+def market_part(text: Any) -> Optional[Dict[str, Any]]:
+    """The market UCT serves no bars for as ONE PART of a longer ask (`parts_beside_markets`), in the shape of an
+    `impossible_asked` family, or None when the ask names none or stands on it."""
+    markets = unheld_markets(text)
+    if not markets or len(parts_beside_markets(text)) < 2:
+        return None
+    named = ", ".join(m["what"] for m in markets[:4])
+    funds = nearest_funds(markets)
+    nearest = (", ".join(f"{fund} for {follows}" for fund, follows in funds)
+               + ": read that fund in its place, named as the fund in its label and in the reply, never as the market"
+               if funds else "none: leave that part out")
+    return {"id": "unheld_market", "real": f"the price of {named} (UCT serves US stocks and ETFs, not currency or futures prices)",
+            "stand_in": nearest + "; it is ONE part of this ask, so build every other part as asked and never refuse the whole"}
+
+
 def unheld_markets(text: Any) -> List[Dict[str, str]]:
     """``[{what, kind}]``: each market a request (or a question's choice) names whose PRICE UCT serves no bars for: a
     currency pair or a futures contract. A request about the futures' COT positioning names none (UCT holds it)."""
@@ -851,6 +919,10 @@ def unheld_markets(text: Any) -> List[Dict[str, str]]:
         if m.group(1).upper() != m.group(2).upper():
             out.append({"what": (m.group(1) + m.group(2)).upper(), "kind": "a currency pair"})
     for m in _FUTURES.finditer(s):
+        # (2027-01-01) "ES and NQ futures" names two contracts: the roots listed just before the word are futures too
+        listed = _ROOTS_BEFORE.search(s[:m.start()])
+        for root in re.findall(_FUTURES_ROOTS, listed.group(0)) if listed else []:
+            out.append({"what": f"{root} futures", "kind": "a futures contract"})
         out.append({"what": m.group(0).strip(), "kind": "a futures contract"})
     seen, kept = set(), []
     for o in out:
@@ -872,8 +944,11 @@ def market_refusal(markets: List[Mapping[str, str]], vocabulary: Optional[Mappin
     crypto = [t for t, r in vocabulary.items() if r.get("family") == "crypto" and unserved_now(t) is None]
     spot = (f" UCT does read Bitcoin's own daily price ({', '.join(sorted(crypto))}), not its futures." if crypto
             else "")
+    funds = nearest_funds(markets)
+    nearest = (" The nearest UCT reads is " + ", ".join(f"{fund}, the fund that follows {follows}" for fund, follows in funds)
+               + ": ask for it by name and it is built on that." if funds else "")
     return (f"UCT does not serve price bars for {named}: a formula reads US stocks and ETFs (and UCT's own data "
-            f"series), not currency or futures prices, so nothing was built.{held}{spot}")
+            f"series), not currency or futures prices, so nothing was built.{nearest}{held}{spot}")
 
 
 # ── a stand-in for data nobody holds (2026-12-01, capability sweep cluster 10: S265, S266, S273, S274) ──────────────
@@ -1011,10 +1086,12 @@ def impossible_asked(text: Any) -> List[Dict[str, Any]]:
     # (F044) words that ask for a SPREAD are the quote family's alone: order flow is read in what is left
     spread_rx = next(rx for fid, rx, _r, _s in IMPOSSIBLE_FAMILIES if fid == "quote_spread")
     rest = re.sub(spread_rx, " ", s, flags=re.I)
-    return [{"id": fid, "real": real, "stand_in": stand_in}
-            for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES
-            if (book_asked(s) if fid == "order_book"
-                else re.search(rx, rest if fid == "order_flow" else s, re.I))]
+    asked = [{"id": fid, "real": real, "stand_in": stand_in}
+             for fid, rx, real, stand_in in IMPOSSIBLE_FAMILIES
+             if (book_asked(s) if fid == "order_book"
+                 else re.search(rx, rest if fid == "order_flow" else s, re.I))]
+    market = market_part(text)                     # (2027-01-01) a market UCT lacks, named beside other parts
+    return asked + ([market] if market else [])
 
 
 def impossible_notes(text: Any) -> List[Dict[str, str]]:
@@ -1145,11 +1222,37 @@ def markets_not_served_notes(text: Any) -> Dict[str, Any]:
     return {"markets_not_served": {"markets": found, "rule": MARKETS_NOT_SERVED_RULE}} if found else {}
 
 
+#: (2027-01-01, a blind ask for a regular-hours study: "no premarket in it" was answered with where premarket levels draw)
+#: words that leave a thing OUT, just before its name, and after it
+_LEFT_OUT_BEFORE = re.compile(r"\b(?:no|not|without|ignor\w*|exclud\w*|skip\w*|never|leave\s+out|leaving\s+out|minus|except(?:\s+for)?|"
+                              r"don'?t\s+(?:count|use|include|want|need))\b[^.;,!?\n]{0,25}$", re.I)
+_LEFT_OUT_AFTER = re.compile(r"^[^.;,!?\n]{0,20}\b(?:left\s+out|excluded|ignored|out\s+of\s+it)\b", re.I)
+
+
+def _all_left_out(rx: str, s: str) -> bool:
+    """Does every mention ``rx`` finds in ``s`` ask for the thing to be left out?"""
+    hits = list(re.finditer(rx, s, re.I))
+    return bool(hits) and all(_LEFT_OUT_BEFORE.search(s[max(0, m.start() - 45):m.start()])
+                              or _LEFT_OUT_AFTER.match(s[m.end():m.end() + 45]) for m in hits)
+
+
 def served_where_asked(text: Any) -> List[Dict[str, str]]:
     """``[{id, served, real}]``: each kind of data UCT serves only on some charts that the member's words name."""
     s = str(text or "")
     return [{"id": fid, "served": served, "real": real}
             for fid, rx, served, real in CONDITIONAL_DATA if re.search(rx, s, re.I)]
+
+
+#: the assistant's own words for that limit ("shown only while the chart shows Extended Hours")
+_ONLY_EXTENDED = re.compile(r"\bonly\b[^.;]{0,60}\bextended[\s-]hours\b|\bextended[\s-]hours\b[^.;]{0,30}\bonly\b", re.I)
+
+
+def served_where_to_say(text: Any, reply: Any) -> List[Dict[str, str]]:
+    """The kinds of `served_where_asked` a built reply still owes the member a line on: not one every mention of which
+    asks for it to be LEFT OUT, and not one the reply states itself. (The lanes are told the fact all the same.)"""
+    s, rx = str(text or ""), {fid: rx for fid, rx, _served, _real in CONDITIONAL_DATA}
+    return [f for f in served_where_asked(text) if not _all_left_out(rx[f["id"]], s)
+            and not (f["id"] == "extended_hours" and _ONLY_EXTENDED.search(str(reply or "")))]
 
 
 def served_where_notes(text: Any) -> List[str]:

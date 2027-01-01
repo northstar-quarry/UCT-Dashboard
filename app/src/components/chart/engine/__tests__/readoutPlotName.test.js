@@ -21,7 +21,8 @@ describe('a script output names its own legend value', () => {
   it('each chip carries its output name beside the indicator name', () => {
     const out = chips(def('script'))
     expect(out.map((c) => c.label)).toEqual(['Keltner', 'Keltner', 'Keltner', 'Keltner'])
-    expect(out.map((c) => c.plotName)).toEqual(['Upper band', 'Middle', undefined, undefined])
+    expect(out.map((c) => c.plotName)).toEqual(['Upper band', 'Middle', 'Keltner', undefined])
+    // (2027-01-01) the one called what its indicator is called keeps its name: the row decides where it is printed (`leadName`)
   })
   it('⭐ (2026-12-30) a line named by its length is named at the length this copy is on', () => {
     const d = { ...def('script'), inputs: [{ key: 'len', type: 'int', default: 50 }] }

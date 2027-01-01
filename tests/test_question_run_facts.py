@@ -42,7 +42,7 @@ def test_no_working_program_no_question_about_it(prior):
 
 def test_the_facts_read_as_plain_lines():
     assert dsv.run_facts_text(FACTS) == (
-        "Checked on AAPL daily, 2,500 bars to 3 Dec 2026.\n"
+        "Checked on AAPL daily, 2,500 bars from 1 Dec 2016 to 3 Dec 2026.\n"
         "Last values: ADR % 3.21; ADR $ 6.88 (on 1 Dec 2026).\n"
         "Signals: Follow-through day 14 times, newest 24 Apr 2025 (412 bars back); Cancel has not fired.")
 
@@ -141,3 +141,10 @@ def test_the_turn_hands_the_prompt_the_run_on_a_question_only(monkeypatch):
     seen, trace = _turn(monkeypatch, QUESTION, PRIOR)
     assert "<run_facts>" not in seen["said"] and "run_facts" not in trace["js"]
     assert len(runs) == 1
+
+
+def test_a_total_is_always_told_with_the_bars_it_covers():
+    """(2027-01-01) "it closed 7 trades, all losers" stood beside the member's own table of 58."""
+    from api.services import script_js_conversation as sjs
+    assert "exactly the bars named on the first line" in sjs.RUN_FACTS_NOTE
+    assert "its totals can differ" in sjs.RUN_FACTS_NOTE

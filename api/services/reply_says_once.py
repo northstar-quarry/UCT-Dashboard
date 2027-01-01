@@ -119,9 +119,38 @@ def without_repeated_offer(said: Any, message: Any, turns: Any) -> Any:
         return said
 
 
+#: UCT's own notes that stay true from one turn to the next: where a far mark is, and how many drawings are kept
+_FAR_MARK = re.compile(r";\s+(the (?:newest|latest) [^;]*?is further back than the chart first shows: scroll back on the chart to see (?:it|them))")
+_KEPT_NEWEST = re.compile(r"It keeps only the newest (\d+) [^.]*?: older ones are removed as new ones are drawn, so history further "
+                          r"back is not marked\.")
+
+
+def without_known_notes(said: Any, turns: Any) -> Any:
+    """⭐ (2027-01-01, two blind conversations: the same two notes closed every follow-up) ``said`` without a note of UCT's an
+    earlier reply already gave: a far mark at the same date, word for word, or a cap on the drawings whose number an
+    earlier reply named. A changed date or number is news, and is said."""
+    try:
+        if not on() or not isinstance(said, str):
+            return said
+        earlier = [t["text"] for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "assistant"
+                   and isinstance(t.get("text"), str)]
+        if not earlier:
+            return said
+        drop = [(m.start(), m.end()) for m in _FAR_MARK.finditer(said) if any(m.group(1) in e for e in earlier)]
+        out = said
+        for a, b in reversed(drop):
+            out = out[:a] + out[b:]
+        kept = [(m.start(), m.end()) for m in _KEPT_NEWEST.finditer(out)
+                if any(re.search(rf"\bnewest {m.group(1)}\b", e) for e in earlier)]
+        out = _without(out, kept) if kept else out
+        return out if out.strip() else said
+    except Exception:                                   # noqa: BLE001
+        return said
+
+
 def once(said: Any, message: Any = None, turns: Any = None) -> Any:
-    """Both: no sentence twice in the reply, and no offer the member already left behind."""
-    return without_repeated_offer(without_twin_sentences(said), message, turns)
+    """All three: no sentence twice in the reply, no note an earlier reply gave, no offer the member already left behind."""
+    return without_repeated_offer(without_known_notes(without_twin_sentences(said), turns), message, turns)
 
 
 def unchanged_once(said: Any, line: str) -> Optional[str]:

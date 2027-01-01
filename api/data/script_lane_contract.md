@@ -56,6 +56,7 @@ Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear,
 at 20%. Write colours in hex; a pasted program's `rgba(r, g, b, a)` and colour names are read as their hex.
 A `fill` or `background` may return `{ color }` on a bar as well as the colour itself; a line's `dash: [on, off]` draws dotted (2 px or less) or dashed.
 A "light", "pale" or "soft" colour is a pale hue (`#93c5fd` light blue), `55` in fills: a strong hue at low opacity draws a dark wash. Never a fill below `1A` (10%), which disappears.
+CANDLES ARE READ THROUGH WHATEVER LIES OVER THEM: a `background` on the price chart is the full height of the pane, so it is `26` to `33` (a "light" one too: the pale hue at `33`), and a box drawn over candles has a solid `border` and a `bg` of `1F` to `2B`. Stronger only when the member asks for a strong one.
 
 More output types, each drawn by the chart:
 
@@ -86,6 +87,7 @@ More output types, each drawn by the chart:
 - How an output's number is shown in the legend: `decimals: 0` for a count or a score (it reads 3, not 3.00; 0 to 6, or 8), `format: 'volume'` for a large quantity (41.3M) and `format: 'percent'` for a percentage. With none it shows two decimals. A percent output holds 25 for 25%, never 0.25.
 - An output drawn only while a true/false setting is on (a line the member switches on): `showWhen: 'showSignal'` on a
   line, step, histogram, area or marker, naming a `bool` setting.
+- COLUMNS STACKED INTO A TOTAL (the parts of a score) are drawn as running tops, and a top is not a number to read: each stacked `histogram` says `legend: false, axisLabel: false`, and beside it a `value` output with `legend: true`, the same `label` and `color`, returns that part's OWN amount.
 - A state, a phase or a stage is read by its NAME, never as a number: `names: { 1: 'Accumulation', 2: 'Advance', 3: 'Distribution', 4: 'Decline' }` on an output (a `value` with `legend: true`, or a `line` / `step`) and the legend prints that name for that value. The script still returns the number.
 - A `histogram` whose values sit around a level (an oscillator centred on 50) declares `base: 50`: its bars grow from 50, not from zero (without it they draw as one solid block up from zero).
 - `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting, and `offset: '-<int input>'` is that setting's value BACK (`offset: '-right'` with `right` 2 draws 2 bars back). A line or step shifted AHEAD (`offset: 26`, or `offset: '<int input>'`) is drawn past the newest bar too: the chart carries its newest values into the space ahead of price, and a `fill` between two lines shifted alike with them (an Ichimoku cloud projected ahead). Never draw that part yourself with `bar.line` or `bar.polyline`.
