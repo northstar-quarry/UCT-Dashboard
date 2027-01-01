@@ -796,7 +796,11 @@ MISSING_DAY_RULE = (
     "ONE DAY NOT RECORDED NEVER BLANKS AN AVERAGE OF A MARKET SERIES: a daily market count (breadth, new highs, put/call) can miss "
     "a day. Keep the last N recorded values in `bar.state` (push only a value that is not null, drop the oldest past N), average "
     "those once there are N, and return that average on the missing day too. Never fill the missing day with 0.")
-ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE)
+#: ALERT LEVEL (alerts-016, lane_specific-020): a pane whose alert fires at 8 drew no line at 8
+ALERT_LEVEL_RULE = (
+    "AN ALERT OR A MARK AT A FIXED LEVEL DRAWS THAT LEVEL: in the indicator's own pane, a dashed `hline` at the number it waits "
+    "for, moved by the same setting, so the member sees how near it is.")
+ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE)
 
 
 def text(lane: str = "script") -> str:
@@ -841,6 +845,7 @@ JS_GATES = (
     (EDIT_LEAVES_RULE, _EDIT_LEAVES_WORDS),
     (BAR_EVENT_RULE, _BAR_EVENT_WORDS),
     (NICKNAME_RULE, r"\bthe [\w./%-]+ (one|thing)\b|\b[a-z]+ thing\b|\b(made|used|invented) by\b|'s (indicator|setup|tool|system|scan)\b"),
+    (ALERT_LEVEL_RULE, r"\b(alert|notify|tell me|ping|mark|flag|highlight)\w*\b.{0,80}\b(above|below|over|under|past|crosses|hits|reaches)\b.{0,20}\d"),
     (MISSING_DAY_RULE, r"breadth|advanc|declin|new (52.?week )?(high|low)s|put.?call|mcclellan|\bnh\b|\bnl\b|% ?(of stocks )?above|"
                        r"percent (of stocks )?above|high.?low index"),
     (SIGNED_COLUMNS_RULE, r"\bnet\b|difference|minus|\bspread\b|histogram|columns?\b|oscillator|\bless\b"),
