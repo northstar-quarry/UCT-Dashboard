@@ -19,6 +19,10 @@ hour. FMP's quote is asked every two seconds and is one second old.
   L11 the thread's turn: one call for five names, only in the session, slower after failures, and it survives them
   L12 `since` and `bars` cut the answer as before
   L13 the vendor call
+  L14 (its review, 2027-01-01) a pause of up to a minute takes nothing back: the running candle keeps its price, and nobody sees a piece of a
+      candle in front of later ones; the day's last close is Yahoo's as soon as it has it; a price every 15 seconds keeps the page asking
+  L15 yesterday's proof holds until the day's first finished candle
+  L16 what the log says of each index, and the file that takes them off the charts
 """
 import datetime as dt
 import functools
@@ -195,7 +199,10 @@ def test_L1_the_loop_that_keeps_the_store_warm_starts_it(monkeypatch):
     monkeypatch.setattr(index_live, "start", lambda: started.append("live"))
     monkeypatch.setattr(index_bars.threading, "Thread", lambda **k: SimpleNamespace(start=lambda: started.append(k["name"])))
     index_bars.start_index_warm()
-    assert started == ["deep", "live", "index-bars-warm"]
+    assert started == ["deep", "index-bars-warm", "live"]
+    monkeypatch.setattr(index_live, "start", lambda: 1 / 0)
+    index_bars.start_index_warm()
+    assert started[3:] == ["deep", "index-bars-warm"], "its fault costs nothing else"
 
 
 # ── L2 ───────────────────────────────────────────────────────────────────────
@@ -213,10 +220,10 @@ def test_L2_what_is_kept():
     assert index_live.held("^GSPC") == []
     assert keep(6900, t, t + 20) and keep(6900.129, t + 1) and not keep(6900.13, t + 1) and keep(6899, t + 1) and not keep(6905, t)
     minute = at(WED, "11:00")
-    assert index_live.held("^GSPC") == [[minute, 6900.0, 6900.13, 6899.0, 6899.0, 5, 6, 1.0]]
+    assert index_live.held("^GSPC") == [[minute, 6900.0, 6900.13, 6899.0, 6899.0, 5, 6]]
     assert keep(6901, t + 40) and keep(6902, minute + 60)
-    assert index_live.held("^GSPC") == [[minute, 6900.0, 6901.0, 6899.0, 6901.0, 5, 45, 39.0],
-                                        [minute + 60, 6902.0, 6902.0, 6902.0, 6902.0, 0, 0, 0.0]]
+    assert index_live.held("^GSPC") == [[minute, 6900.0, 6901.0, 6899.0, 6901.0, 5, 45],
+                                        [minute + 60, 6902.0, 6902.0, 6902.0, 6902.0, 0, 0]]
     assert keep(6900, at(WED, "09:30"), at(WED, "09:30")) is False, "never back in time"
 
 
@@ -277,7 +284,7 @@ def test_L5_a_pause_in_the_quotes(v, name):
     v.now = at(WED, "10:20", 40)
     answer = ask(v, name, "1")
     assert answer["bars"][-1]["t"] == at(WED, "10:20") and answer["live_as_of"] == at(WED, "10:20", 19)
-    assert ("live_poll_ms" in answer) == (name == "VIX"), "21 seconds: too old, but for the one worked out every 15"
+    assert "live_poll_ms" in answer, "21 seconds old: they may go on at any moment"
     v.now = at(WED, "10:22", 30)
     answer = ask(v, name, "1")
     assert answer["bars"][-1]["t"] == at(WED, "10:21" if name == "SPX" else "10:19"), "the minute they stop in is not whole"
@@ -287,7 +294,7 @@ def test_L5_a_pause_in_the_quotes(v, name):
     if name != "SPX":                                         # Yahoo is at 10:09
         for tf, last in (("1", "10:19"), ("5", "10:15"), ("15", "10:00"), ("30", "10:00"), ("60", "09:30")):
             answer = ask(v, name, tf)
-            assert answer["bars"][-1]["t"] == at(WED, last) and "live_poll_ms" not in answer, tf
+            assert answer["bars"][-1]["t"] == at(WED, last) and "live_poll_ms" not in answer, tf      # (a pause of 200 seconds)
             assert ("live_as_of" in answer) == (tf in ("1", "5", "15")), "no candle with a hole in it"
     fed = at(WED, "10:24", 22)
     for v.now in [at(WED, "10:26", 30)] * (name == "SPX") + [at(WED, "10:41", 30), at(WED, "10:46")]:
@@ -299,12 +306,14 @@ def test_L5_a_pause_in_the_quotes(v, name):
             judge(v, name, tf, ask(v, name, tf))
 
 
-def test_L5_a_pause_inside_one_minute(v):
-    feed(v, "^RUT", at(WED, "09:29"), at(WED, "10:20", 5))
-    feed(v, "^RUT", at(WED, "10:20", 45), at(WED, "10:22", 10))
+@pytest.mark.parametrize("stop, on, last", [(5, 45, "10:22"), (35, 75, "10:19"), (45, 65, "10:22")])
+def test_L5_a_pause_in_a_1m_chart(v, stop, on, last):
+    """Inside a minute it costs nothing; over the end of one it does where neither side is near enough to it."""
+    feed(v, "^RUT", at(WED, "09:29"), at(WED, "10:20", stop))
+    feed(v, "^RUT", at(WED, "10:20", on), at(WED, "10:22", 10))
     v.now = at(WED, "10:22", 10)
     answer = ask(v, "RUT", "1")
-    assert answer["bars"][-1]["t"] == at(WED, "10:19") and "live_poll_ms" not in answer
+    assert answer["bars"][-1]["t"] == at(WED, last) and ("live_poll_ms" in answer) == (last == "10:22")
 
 
 def test_L5_prices_that_stopped_before_yahoo_was_asked(v):
@@ -330,6 +339,9 @@ def test_L5_yahoo_sends_nothing_more(v, monkeypatch, tf):
     feed(v, "^GSPC", at(WED, "09:31"), at(WED, "10:24", 30))
     feed(v, "^GSPC", at(WED, "10:25", 16), v.now)
     assert ask(v, "SPX", tf) == without(v, monkeypatch, "SPX", tf), "nobody has the end of that candle"
+    v.now = at(WED, "10:26", 11)
+    cache.set(f"idxbars_SPX_{tf}", {**cache.get(f"idxbars_SPX_{tf}"), "saved_at": at(WED, "10:25", 10)}, ttl=300)
+    assert ask(v, "SPX", tf)["bars"][-1]["t"] < at(WED, "10:24" if tf == "1" else "10:20"), "nor in a copy asked for a moment after it"
 
 
 # ── L6 ───────────────────────────────────────────────────────────────────────
@@ -561,13 +573,17 @@ def test_L11_a_turn(v, monkeypatch, tmp_path, caplog):
     assert asked == [(("^GSPC", "^NDX", "^VIX", "^RUT", "^DJI"), 4), "check"]
     assert sorted(index_live._minutes) == sorted(r["symbol"] for r in rows[:4])
     assert sorted(json.loads((tmp_path / "_live.json").read_text())["minutes"]) == sorted(index_live._minutes)
-    assert "^GSPC 1 prices, 1.0 s old (oldest 1.0), longest pause 0 s, shown" in caplog.text and "^DJI" not in caplog.text
+    assert ("^GSPC 1 prices, 1.0 s old (oldest 1.0), longest pause 0 s (0 over 20), the day's first 5409 s after the open, the newest 1 s old, "
+            "shown; ") in caplog.text and "^DJI 0 prices, shown" in caplog.text
     sent["rows"] = []
     waits = []
     for sent["rows"] in ([], None, RuntimeError("no"), []):
         v.now += 2
         waits.append(index_live._turn(v.now))
-    assert waits == [4.0, 8.0, 10.0, 10.0]
+    assert waits == [1.0, 2.0, 4.0, 8.0]
+    v.now += 2
+    assert [index_live._turn(v.now), index_live._turn(v.now)] == [10.0, 10.0]
+    del asked[-2:]
     sent["rows"] = [{**r, "timestamp": int(v.now) - 1} for r in rows]
     assert index_live._turn(v.now) == 2.0 and index_live._state["failed"] == 0 and len(asked) == 7
     v.now += 61
@@ -619,3 +635,135 @@ def test_L13_one_call_names_them_all(monkeypatch):
     monkeypatch.setattr(fmp_client, "_get_raw", lambda *a, **k: [])
     with pytest.raises(Exception, match="no data"):
         fmp_client.get_index_quotes(index_live.ASKED)
+
+
+# ── L14 ──────────────────────────────────────────────────────────────────
+@pytest.fixture
+def rising(v, monkeypatch):
+    """From Wednesday 9:00 the index gains a cent a second: a lower price is an older one, and each tells its second."""
+    def path(sym, t):
+        return round(BASE[sym] + max(0, t - at(WED, "09:00")) / 100, 2)
+
+    monkeypatch.setitem(globals(), "price", path)
+    candle.cache_clear()
+    v.quote = path
+    yield path
+    candle.cache_clear()
+
+
+@pytest.mark.parametrize("tf", list(TFS))
+@pytest.mark.parametrize("name", ["RUT", "VIX"])
+def test_L14_no_piece_of_a_candle_in_front_of_later_ones(v, rising, name, tf):
+    """No price from 10:22:10 to 10:23:14. Yahoo is read again every half minute (on production: at any moment)."""
+    sym, divisor = index_bars.INDEX_MAP[name]
+    gap, pieces, fed = int(index_live.GAP_S.get(sym, index_live.MAX_AGE_S)), [], at(WED, "10:23", 14)
+    feed(v, sym, at(WED, "09:29"), at(WED, "10:22", 10))
+    for v.now in range(at(WED, "10:24"), at(WED, "10:56"), 30):
+        feed(v, sym, fed, v.now)
+        fed = v.now + 1
+        index_bars._refresh(name, tf)
+        for b in index_bars.fetch_index_bars(name, tf, 5000)["bars"][:-1]:
+            end = b["t"] + TFS[tf]
+            if b["t"] >= at(WED, "09:30") and b["c"] < rising(sym, end - 1 - gap) / divisor:
+                pieces.append((v.now - at(WED, "10:00"), b["t"] - at(WED, "10:00"), b["c"]))
+    assert not pieces, f"{len(pieces)} times; the first: {pieces[0]}"
+
+
+@pytest.mark.parametrize("stop, on", [(130, 170), (150, 196)])
+@pytest.mark.parametrize("name, tf", [("SPX", "60"), ("SPX", "15"), ("NDX", "30"), ("RUT", "60"), ("VIX", "30")])
+def test_L14_the_running_candle_never_goes_back(v, rising, name, tf, stop, on):
+    """No price from `stop` to `on` seconds after 10:20, inside a minute and over the end of one. A member sees what this compares: the page
+    takes the answer's row for its own (data/barStore/reducer.js, lib/liveBarMerge.js)."""
+    sym, before, fed = index_bars.INDEX_MAP[name][0], (0, 0.0), at(WED, "09:29")
+    for v.now in range(at(WED, "10:20", 4), at(WED, "10:29"), 4):
+        if not stop < v.now - at(WED, "10:20") < on:
+            feed(v, sym, fed, v.now)
+        fed = v.now + 1
+        last = ask(v, name, tf)["bars"][-1]
+        assert last["t"] != before[0] or last["c"] >= before[1], f"{v.now - at(WED, '10:20')} s after 10:20 it goes back from {before[1]} to {last['c']}"
+        before = last["t"], last["c"]
+
+
+@pytest.mark.parametrize("name, tf, after", [("SPX", "5", 70), ("XND", "60", 100), ("RUT", "1", 910)])
+def test_L14_the_last_close_of_the_day_is_yahoos(v, rising, name, tf, after):
+    """The last price is 13 seconds older than the bell. Yahoo is asked when it has the whole candle."""
+    sym, divisor = index_bars.INDEX_MAP[name]
+    close = closes(WED)
+    feed(v, sym, close - 3500, close - 12)
+    v.now = close + after
+    index_bars._refresh(name, tf)
+    final = pytest.approx(rising(sym, close - 1) / divisor, abs=1e-6)
+    assert cache.get(f"idxbars_{name}_{tf}")["series"][-1]["c"] == final, "the copy is whole"
+    assert index_bars.fetch_index_bars(name, tf, 5000)["bars"][-1]["c"] == final
+
+
+def test_L14_a_price_every_fifteen_seconds_keeps_the_page_asking(v, rising):
+    """(12-31: SPX's was 5 to 18 seconds old.) A page whose answer lacks `live_poll_ms` comes again after 30 seconds only."""
+    silent = []
+    for v.now in range(at(WED, "09:30", 10), at(WED, "10:05")):
+        if v.now % 2 == 0:
+            said = int(v.now - 5.3) // 15 * 15
+            index_live.record("^GSPC", rising("^GSPC", said), said, v.now)
+        if v.now >= at(WED, "10:00") and "live_poll_ms" not in ask(v, "SPX", "5"):
+            silent.append(v.now - at(WED, "10:00"))
+    assert not silent, f"{len(silent)} of 300 seconds: {silent}"
+
+
+# ── L15 ──────────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("sym", index_live.ASKED)
+def test_L15_a_feed_that_went_wrong_overnight(v, sym):
+    """Right all Tuesday afternoon; on Wednesday morning FMP says "now" and means a quarter of an hour ago."""
+    index_live._proven.clear()
+    assert prove(v, sym, at(TUE, "15:00"), at(TUE, "15:59"))[-1]
+    said = prove(v, sym, at(WED, "09:31"), at(WED, "10:31"), lambda s, t: price(s, t - 900))
+    gone = said.index(False)
+    assert gone <= 9 + 5 * (LATE.get(sym, 0) // 300) + 5 and not any(said[gone:]), f"shown for {gone} minutes"
+
+
+@pytest.mark.parametrize("sym", index_live.ASKED)
+def test_L15_a_feed_that_is_right_stays_over_the_night(v, sym):
+    index_live._proven.clear()
+    assert prove(v, sym, at(TUE, "15:00"), at(TUE, "15:59"))[-1]
+    assert all(prove(v, sym, at(WED, "09:31"), at(WED, "10:31"), lambda s, t: price(s, t - t % 15)))
+
+
+# ── L16 ──────────────────────────────────────────────────────────────────
+def test_L16_watch_says_what_it_refused(v, monkeypatch, caplog):
+    monkeypatch.setenv(index_live.SWITCH, "watch")
+    row = {"price": 1.0, "ago": 25}
+    monkeypatch.setattr(fmp_client, "get_index_quotes", lambda *a, **k: SimpleNamespace(
+        value=[{"symbol": s, "price": BASE[s] * row["price"], "timestamp": int(v.now) - row["ago"]} for s in index_live.ASKED]))
+    with caplog.at_level(logging.INFO, logger=index_live.__name__):
+        for s, row["price"], row["ago"] in ((0, 1.0, 25), (2, 1.0, 5), (4, 1.0, 7), (6, 1.0, 9), (8, 1.3, 5), (10, 1.0, -5), (34, 1.0, 1), (1804, 0, 1)):
+            v.now = at(WED, "11:00", s)
+            index_live._turn(v.now)
+    assert [m for m in caplog.messages if "prices" in m][-1].startswith(
+        "[index_live] ^GSPC 2 prices, 3.0 s old (oldest 5.0), longest pause 36 s (1 over 20), the day's first 5397 s after the open, said already 2, "
+        "far from the last 1, from the future 1, without a price or a time 1, the newest 1 s old, proven; ^NDX 2 prices"), caplog.text
+    assert "too old 1, the newest 25 s old, proven; ^NDX 0 prices, too old 1" in caplog.messages[0]
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=index_live.__name__):
+        for v.now in (closes(WED) - 3, closes(WED) - 1, closes(WED), closes(WED) + 60):
+            index_live._turn(v.now)
+    assert len([m for m in caplog.messages if "prices" in m]) == 2, "the day's last line is said once"
+
+
+def test_L16_the_file_that_takes_them_off(v, monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(fmp_client, "get_index_quotes", lambda *a, **k: SimpleNamespace(
+        value=[{"symbol": "^RUT", "price": price("^RUT", told(v.now)), "timestamp": told(v.now)}]))
+    feed(v, "^RUT", v.now - 2400, v.now)
+    shown = lambda: "live_as_of" in index_bars.fetch_index_bars("RUT", "5", 5000)        # noqa: E731
+    ask(v, "RUT", "5")
+    assert shown()
+    (tmp_path / "_live.off").write_text("")
+    for there in (True, False):
+        v.now += 2
+        with caplog.at_level(logging.WARNING, logger=index_live.__name__):
+            index_live._turn(v.now)
+        assert shown() is not there
+        index_live._state.update(asking=False, looked=0.0, read=None, off=not there)     # another process reads it in the file
+        assert shown() is not there
+        index_live._state["asking"] = True
+        if there:
+            (tmp_path / "_live.off").unlink()
+    assert caplog.text.count("off: the file") == caplog.text.count("on again") == 1 and "^RUT" in index_live._proven

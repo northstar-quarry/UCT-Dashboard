@@ -2125,7 +2125,7 @@ def fetch_index_bars(ticker: str, tf: str = "D", bars: int = 600,
             extra = {}
     else:
         extra = {}
-    if live:
+    if live and live["from"] is not None:
         extra = {**extra, "live_source": index_live.SOURCE, "live_as_of": live["at"], "provisional_from": live["from"],
                  **({"live_poll_ms": index_live.POLL_MS} if live["live"] else {})}
     return {"ticker": ticker, "tf": tf, "bars": out, **extra,
@@ -2467,6 +2467,9 @@ def start_index_warm(interval_seconds: int = 300, tfs=None) -> None:
             time.sleep(interval_seconds)
     # The deep settled history's backfill (FMP), on its OWN thread, after the boot settles (never this loop).
     start_deep_backfill()
-    from api.services import index_live       # the live price in the session, on its own thread too (off by default)
-    index_live.start()
     threading.Thread(target=_cpu_pin.bg(_loop), name="index-bars-warm", daemon=True).start()
+    try:
+        from api.services import index_live   # the live price in the session, on its own thread too (off by default)
+        index_live.start()
+    except Exception as e:  # noqa: BLE001 - never a server without its warm index charts for its live price
+        logger.warning(f"[index_bars] the live price did not start: {type(e).__name__}: {e}")
