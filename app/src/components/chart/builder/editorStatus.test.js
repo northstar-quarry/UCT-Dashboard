@@ -333,12 +333,11 @@ describe('runsOn', () => {
   const SRC = '//@version=5\nindicator("saved")\nplot(close > open ? 1 : 0, "Up")'
   const report = inspectSource(SRC, 'auto')
 
-  it('a runtime-lane document runs on the chart; the alert lane refuses it in its own words', () => {
+  it('a runtime-lane document runs on the chart and in alerts (2026-12-31: the server runs it, and decides at arm)', () => {
     const rows = runsOn({ ...pane, lane: 'runtime', definition: { plots: [{ key: 'value' }], compute: { kind: 'runtime' } } })
     const by = Object.fromEntries(rows.map((r) => [r.id, r]))
     expect(by.chart.ok).toBe(true)
-    expect(by.alerts.ok).toBe(false)
-    expect(by.alerts.why).toMatch(/admits only formulas/)
+    expect(by.alerts.ok).toBe(true)
   })
 
   it('screens answer from the report lane, whatever lane draws the chart', () => {

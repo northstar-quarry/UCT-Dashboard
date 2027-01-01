@@ -267,7 +267,7 @@ def test_one_failing_read_takes_no_other_down(monkeypatch):
     monkeypatch.setattr(pm, "read_dp", lambda sym: {"rows": []})           # D3-B: the dark pool per session
     monkeypatch.setattr(pm, "read_filed", lambda sym: None)                 # (2026-12-11) each report's 8-K session
     assert pm.read_all("SPY") == {"oi": None, "analyst": {"actions": []}, "13f": [], "timing": None,
-                                  "filed": None, "dp": {"rows": []}}
+                                  "filed": None, "dp": {"rows": []}, "late": ["oi"]}
 
 
 def test_build_fields_serves_the_families_from_one_store_read():

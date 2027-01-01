@@ -3,6 +3,7 @@
 // button. Under it, only when there is something to say, what the board is filtered to.
 import { useEffect, useRef, useState } from 'react'
 import { useLongPressBinder } from '../../../components/mobile/useLongPress'
+import useKeepOnScreen from '../../../hooks/useKeepOnScreen'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
 import UIcon from '../../../components/ui/UIcon'
 import WorkspaceShotButton from '../../charts/WorkspaceShotButton'
@@ -34,6 +35,7 @@ const rangeOptions = range => [
 // `onClose(id)`: it closes with the keyboard in it, which goes to that board's tab, or with '' to the open one's.
 function TabMenu({ menu, boards, api, onRename, onClose }) {
   const ref = useRef(null)
+  useKeepOnScreen(ref, true)
   useEffect(() => {
     ref.current?.querySelector('[role="menuitem"]:not([disabled])')?.focus()
     const away = (e) => { if (!ref.current?.contains(e.target)) onClose() }

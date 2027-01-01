@@ -32,6 +32,7 @@ import math
 import pathlib
 import re
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from zoneinfo import ZoneInfo
 
 from api.services import door_in_view   # (2026-12-22) where a check's drawings stand, and what it drew along the way
 from api.services import door_last_bar_drawing   # (2026-12-24) the ids left after a check's run
@@ -216,6 +217,122 @@ def read_back_max() -> int:
 #: (2026-12-13) ``bar.intrabars``: the lower codes and fields (``scriptReads.js::SCRIPT_INTRABAR_CODES`` / ``_FIELDS``)
 INTRABAR_CODES = ("D",)
 INTRABAR_FIELDS = ("open", "high", "low", "close", "volume", "time")
+_NEW_YORK = ZoneInfo("America/New_York")
+_INTRABAR_FIELD = re.compile(r"([a-z]+)\[(x?)\]")
+
+
+def intrabar_minutes() -> List[str]:
+    """⭐⭐ (2026-12-31) The minute timeframes read INSIDE each bar (``crossContext.json::scriptIntrabarMinutes``)."""
+    return [str(c) for c in _cross_context()["scriptIntrabarMinutes"]]
+
+
+def minute_source(code: str) -> str:
+    """The store timeframe a minute code is built from (``lowerTf.js::lowerTfSourceOf``)."""
+    return next(s for s in ("15", "5", "1") if int(code) % int(s) == 0)
+
+
+def _ny(t: Any) -> Optional[tuple]:
+    """``(yyyymmdd, minutes after midnight)`` in New York of a bar's time in seconds, or None."""
+    if isinstance(t, bool) or not isinstance(t, (int, float)):
+        return None
+    d = _dt.datetime.fromtimestamp(t, _NEW_YORK)
+    return d.year * 10000 + d.month * 100 + d.day, d.hour * 60 + d.minute
+
+
+def minute_series(rows: Sequence[Mapping[str, Any]], code: str, extended: bool = False) -> List[Dict[str, Any]]:
+    """The store's bars as bars of ``code`` minutes, counted from 09:30 to the session's close (from 04:00 to four hours past it
+    when ``extended``), each ``{t, o, h, l, c, v, day, minute}`` (``lowerTf.js::intrabarSeries``, the same rule: a minute nobody
+    traded has no bar, and a first bar the supply begins inside is left out)."""
+    from api.services.tradingview_session import SESSION_OPEN_MINUTE, tradingview_close_minute
+    start, step, src = (240 if extended else SESSION_OPEN_MINUTE), int(code), int(minute_source(code))
+    days: Dict[int, Dict[int, Dict[int, Any]]] = {}
+    closes: Dict[int, Any] = {}
+    for b in rows or []:
+        at = _ny(b.get("t"))
+        if at is None:
+            continue
+        ymd, m = at
+        if ymd not in closes:
+            closes[ymd] = tradingview_close_minute(ymd)
+        close = closes[ymd]
+        if close is None or m < start or m >= (close + 240 if extended else close):
+            continue
+        days.setdefault(ymd, {}).setdefault((m - start) // step, {}).setdefault(m, b)
+    out: List[Dict[str, Any]] = []
+    for n, ymd in enumerate(sorted(days)):
+        for k in sorted(days[ymd]):
+            held = days[ymd][k]
+            first, opens = min(held), start + k * step
+            if n == 0 and k == min(days[ymd]) and first - opens >= src:
+                continue
+            bars = [held[m] for m in sorted(held)]
+            out.append({"t": bars[0]["t"] - (first - opens) * 60, "o": bars[0].get("o"), "h": max(x["h"] for x in bars),
+                        "l": min(x["l"] for x in bars), "c": bars[-1].get("c"),
+                        "v": sum(x["v"] for x in bars if isinstance(x.get("v"), (int, float))), "day": ymd, "minute": opens})
+    return out
+
+
+def minute_intrabar_column(chart_rows: Sequence[Mapping[str, Any]], minute_rows: Sequence[Mapping[str, Any]], chart_tf: str,
+                           code: str, field: str, extended: bool = False, cut: Optional[Dict[Any, Any]] = None) -> Optional[List[Any]]:
+    """⭐⭐ (2026-12-31) per chart bar, ``field`` of every ``code``-minute bar inside it, oldest first: the browser's
+    ``scriptIntrabars.js::minuteIntrabarColumn``, one table of cases for both (``tests/fixtures/js_minute_intrabars.json``).
+    None where ``code`` is above the chart's timeframe."""
+    from api.services import ast_interpret as _lane
+    from api.services.tradingview_session import SESSION_OPEN_MINUTE, tradingview_close_minute
+    pick = {"open": "o", "high": "h", "low": "l", "close": "c", "volume": "v"}
+    chart_tf = str(chart_tf)
+
+    def series(ext: bool) -> List[Dict[str, Any]]:
+        if cut is None:
+            return minute_series(minute_rows, code, ext)
+        if (code, ext) not in cut:
+            cut[(code, ext)] = minute_series(minute_rows, code, ext)
+        return cut[(code, ext)]
+
+    def val(b: Mapping[str, Any]) -> Any:
+        if field == "time":
+            return _ms(b.get("t"))
+        if field == "minute":
+            at = _ny(b.get("t"))
+            return at[1] if at else None
+        x = b.get(pick[field])
+        return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
+    if chart_tf.isdigit():
+        own = int(chart_tf)
+        if int(code) > own:
+            return None
+        if int(code) == own:
+            return [[val(b)] for b in chart_rows]
+
+        def outside(b: Mapping[str, Any]) -> bool:
+            at = _ny(b.get("t"))
+            close = tradingview_close_minute(at[0]) if at else None
+            return close is not None and (at[1] < SESSION_OPEN_MINUTE or at[1] >= close)
+        inner = series(any(outside(b) for b in chart_rows))
+        out: List[Any] = []
+        j = 0
+        for i, b in enumerate(chart_rows):
+            since = b.get("t")
+            upto = since + own * 60
+            if i + 1 < len(chart_rows):
+                upto = min(upto, chart_rows[i + 1]["t"])
+            while j < len(inner) and inner[j]["t"] < since:
+                j += 1
+            k, got = j, []
+            while k < len(inner) and inner[k]["t"] < upto:
+                got.append(val(inner[k]))
+                k += 1
+            out.append(got)
+        return out
+    key_of = {"W": lambda iso: _lane._tf_bucket(iso, "W"), "M": lambda iso: iso[:7], "D": lambda iso: iso}.get(chart_tf)
+    if key_of is None:
+        return None
+    groups: Dict[str, List[Any]] = {}
+    for b in series(bool(extended)):
+        d = str(b["day"])
+        groups.setdefault(key_of(f"{d[:4]}-{d[4:6]}-{d[6:]}"), []).append(val(b))
+    isos = [_lane._iso_day(b.get("t")) for b in chart_rows]
+    return [list(groups.get(key_of(iso), [])) if iso else [] for iso in isos]
 
 
 def intrabar_column(chart_rows: Sequence[Mapping[str, Any]], day_rows: Sequence[Mapping[str, Any]], chart_tf: str,
@@ -289,9 +406,16 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
     if len(parts) not in (3, 4):
         return None
     sym, tf, field = parts[0], parts[1], parts[2]
-    m = re.fullmatch(r"([a-z]+)\[\]", field)
-    if field.endswith("[]"):
+    m = _INTRABAR_FIELD.fullmatch(field)
+    if field.endswith(("[]", "[x]")):
         if len(parts) != 3 or not m:
+            return None
+        if not sym and tf in intrabar_minutes():       # (2026-12-31) the minutes inside each bar, `[x]` the extended hours too
+            if m.group(1) not in INTRABAR_FIELDS + ("minute",):
+                return None
+            return {"base": f"|{tf}|close", "sym": "", "tf": tf, "field": m.group(1), "back": 0, "intrabars": True,
+                    **({"extended": True} if m.group(2) else {})}
+        if m.group(2):
             return None
         # (2026-12-13) the lower timeframe's bars inside each chart bar (``bar.intrabars``, ``scriptReads.js::parseReadKey``)
         if sym or tf not in INTRABAR_CODES or m.group(1) not in INTRABAR_FIELDS:

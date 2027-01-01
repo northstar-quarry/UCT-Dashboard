@@ -400,7 +400,8 @@ function alertAnswer(def, key, base) {
     return answer(base, { status: STATUS.SUPPORTED, authority: 'server', final: false,
       note: 'A shipped indicator alerts through the builtin alert catalog; the server decides what it offers.' })
   }
-  if (compute.kind === 'script') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)
+  // (2026-12-31) and a pasted script drawn bar by bar: the server runs it too (`alert_user_series._gate_server_lane`)
+  if (compute.kind === 'script' || compute.kind === 'runtime') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)
   if (compute.kind !== 'ast') {
     return answer(base, { status: STATUS.REFUSED, authority: 'server', final: true, gate: 'lane',
       guard: 'alert:lane', codes: [], reason: ALERT_SENTENCE.lane })
@@ -518,7 +519,8 @@ export function evaluability(savedDef, key, lane, ctx) {
         : 'This definition declares no such output.' })
   }
   if (lane === LANES.SCAN) {
-    if (def && def.compute && def.compute.kind === 'script') {
+    // (2026-12-31) `scan_runtime.runtime_scan_spec`: a pasted script drawn bar by bar is screened by its one output as well
+    if (def && def.compute && (def.compute.kind === 'script' || def.compute.kind === 'runtime')) {
       const own = scriptAnswer(def, key, base, SCRIPT_SCAN_NOTE)
       const many = (Array.isArray(def.plots) ? def.plots : []).filter((p) => isObj(p) && p.key && p.style !== 'hlines').length
       return own.status === STATUS.SUPPORTED && many !== 1

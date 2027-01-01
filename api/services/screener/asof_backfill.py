@@ -45,7 +45,7 @@ from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 
 import numpy as np
 
-from . import asof_archive, asof_columns, asof_mcap, asof_money, asof_scan, asof_traded
+from . import asof_archive, asof_columns, asof_dividends, asof_mcap, asof_money, asof_scan, asof_traded
 from .listed_share import NOTES
 
 log = logging.getLogger(__name__)
@@ -132,7 +132,7 @@ def _w_fund_metrics(tickers: list, filed_by: dict | None = None) -> dict:
     with FMP's statements spliced in BEFORE each series' first SEC point (fmp_history; SEC stays authoritative).
     `filed_by` is given {TICKER: cik}, the company whose statements they are."""
     from . import fmp_history, fund_trends
-    want = set(FUND_SERIES) | set(fund_trends.SERIES_NEEDED) | {fmp_history.BESIDE}
+    want = set(FUND_SERIES) | set(fund_trends.SERIES_NEEDED) | {fmp_history.BESIDE, fmp_history.PAID}
     out = {}
     try:
         read, close, _tag = fund_trends.artifact_reader()
@@ -432,13 +432,14 @@ def _charts(tickers: list, folder: str, part: int):
 
 
 def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_path, held: dict, folder: str, part: int,
-             traded: str, filings: dict) -> int:
+             traded: str, filings: dict, dividends: dict) -> int:
     """These names' rows on each session, left in the run's folder: the bar-derived rows plus the point-in-time fundamentals,
     then the levels converted to as-traded. `held`: {session: {TICKER: the price its stored row has}}; such a row stays, and
     gets what it lacks, while the chart has that price (`asof_scan._w_ticker_block`). Where the price is not the one traded
     (`traded`: `asof_traded.put_closes`) or the price store's, or the filings were put on today's shares by other splits
     (`filings`), new row or stored, what puts it right is left beside them; so is the price paid on a day the chart has not
-    (`bare`: another company had the ticker). Returns how many were built.
+    (`bare`: another company had the ticker), and what a share was paid in the year to the day (`given`, by the record of
+    `dividends`). Returns how many were built.
     ⚠️ ORDER: market cap / P/E / P/S are computed on the ADJUSTED price first —
     the SEC store's shares and EPS are on today's share basis too (fundamentals_pit/price_derived.py)."""
     now, more, built = {}, {}, 0
@@ -447,10 +448,11 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
         for t, price in by_t.items():
             f = split_factor(splits.get(t), s)
             now[s][t] = price / f if price and f else None
-    read, charted, (days, line, closes) = _charts(tickers, folder, part), {}, asof_traded.closes_of(traded)
+    read, charted, begins, (days, line, closes) = _charts(tickers, folder, part), {}, {}, asof_traded.closes_of(traded)
 
     def chart(t):
         bars = read(t)
+        begins[t] = bars[0]["t"] if bars else 99999999
         charted[t] = {b["t"]: b["c"] for b in bars if days[0] <= b["t"] <= days[-1]}
         return bars
     rows = asof_scan._w_ticker_block(tickers, sessions, statics, now, more, read=chart)
@@ -513,6 +515,7 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
                 sized.setdefault(s, {})[t] = money
     on = [(s, days.index(s)) for s in sessions if s in days]
     bare = {s: {t: float(closes[line[t], i]) for t in tickers if t in line and s not in charted.get(t, ()) and closes[line[t], i] > 0} for s, i in on}
+    given = _given({s: [*rows[s], *held.get(s, ())] for s in sessions}, statics, splits, begins, dividends, fund, read)
     for s, by_t in rows.items():
         for t, r in by_t.items():
             r.update(fund_columns(fund.get(t), r.get("price"), s, mcap=asof_mcap.value_at(mcaps.get(t), s)))
@@ -520,8 +523,42 @@ def _w_chunk(tickers: list, sessions: list, statics: dict, splits: dict, mcap_pa
             built += 1
         if by_t or more.get(s) or bare.get(s):
             _save(os.path.join(folder, str(s), str(part)), {"rows": by_t, "more": more.get(s) or {}, "paid": paid.get(s) or {}, "bare": bare.get(s) or {},
-                                                            "slips": slips.get(s) or {}, "sized": sized.get(s) or {}, "first": first.get(s) or {}})
+                                                            "slips": slips.get(s) or {}, "sized": sized.get(s) or {}, "first": first.get(s) or {},
+                                                            "given": given.get(s) or {}})
     return built
+
+
+def _given(there: dict, statics: dict, splits: dict, begins: dict, dividends: dict, fund: dict, read) -> dict:
+    """{session: {TICKER: `asof_dividends.put`'s (dollars a share, whether its earnings are for the listed share and in dollars)}} of the
+    companies `there` ({session: tickers}). `begins`: {TICKER: the first day of its chart}: before it another company had the ticker,
+    whose payments may be on record under the one it has now (Ingersoll-Rand's under Trane's): none there is not none."""
+    from . import fmp_history
+    out, payments = {s: {} for s in there}, {}
+    for s, tickers in there.items():
+        for t in tickers:
+            facts, first = statics.get(t) or {}, begins.get(t, 0)
+            if facts.get("is_etf"):
+                continue
+            its = facts.get("security_type") != "ADR" and facts.get(asof_money.SETTLED) in (None, "USD")
+            # no night has the country of some that were bought or changed their ticker since (AvalonBay, Nathan's)
+            american = facts.get("country") == "US" or its and not facts.get("country")
+            if t not in payments:
+                second = [r for r in asof_dividends.its_own(t, (fund.get(t) or {}).get(fmp_history.PAID), dividends, asof_dividends.SECOND)
+                          if first <= asof_dividends.WHOLE or r[0] >= first]
+                own, before = asof_dividends.whose(t, dividends, first, second)
+                filed = asof_dividends.by_filings(fund.get(t)) if its else None
+                try:
+                    price = asof_dividends.before(read(t))
+                except Exception:                                      # noqa: BLE001 - a row without a chart: not measured by the price
+                    price = None
+                payments[t] = (asof_dividends.together(own, second, splits.get(t), american, filed, price),
+                               asof_dividends.together(before, [], None, american))
+            own, before = payments[t]
+            dollars = asof_dividends.a_year(before if s < first else own, s, splits.get(t), american)
+            if not dollars and s < first:
+                dollars = None
+            out[s][t] = (dollars, its)
+    return out
 
 
 def _w_others(tickers: list, coming: dict, held: dict, folder: str, part: int) -> int:
@@ -551,7 +588,7 @@ def _w_others(tickers: list, coming: dict, held: dict, folder: str, part: int) -
                 here[s][t] = got
     for s, more in here.items():
         if more:
-            _save(os.path.join(folder, str(s), f"{part}-others"), {"rows": {}, "more": more, "paid": {}, "bare": {}, "slips": {}, "sized": {}, "first": {}})
+            _save(os.path.join(folder, str(s), f"{part}-others"), {"rows": {}, "more": more, "paid": {}, "bare": {}, "slips": {}, "sized": {}, "first": {}, "given": {}})
     return 0
 
 
@@ -798,7 +835,7 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
     for r in rows.values():
         asof_columns.unrank(r)
         asof_columns.pivot_distance(r)
-    place, paid, slips, sized, said, bare = os.path.join(folder, str(session)), {}, {}, {}, {}, {}
+    place, paid, slips, sized, said, bare, given = os.path.join(folder, str(session)), {}, {}, {}, {}, {}, {}
     for part in os.listdir(place):
         got = _load(os.path.join(place, part))
         new.update(got["rows"])
@@ -807,6 +844,7 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
         sized.update(got["sized"])
         said.update(got["first"])
         bare.update(got["bare"])
+        given.update(got["given"])
         for t, r in got["more"].items():
             rows[t].update(r)
     left_out = _came_later(rows, new) if held else set()
@@ -842,6 +880,12 @@ def _w_day(session: int, folder: str, held: bool, upload: bool, keep_local: bool
     for t in _FACTS["doubted"]:
         if t in asked and rows[t].get("market_cap") and not _believable(rows[t], _FACTS["sizes"].get(t) or {}, chart.get(t)):
             asof_money.own_security(rows[t], None)
+    for t, (dollars, own_books) in given.items():          # by the price that stands now, whatever the filings say
+        if t in asked and t in _FACTS["beside"]:           # a note's own payments, with no earnings of its own; none known is not none
+            rows[t].pop("payout_ratio", None)
+            asof_dividends.put(rows[t], dollars or None, False)
+        elif t in asked:
+            asof_dividends.put(rows[t], dollars, own_books)
     for t in asked:
         asof_money.impossible(rows[t])
     i = calendar.index(session)
@@ -971,7 +1015,7 @@ BLOCKS = ((20210101, 20), (20130101, 40), (0, 80))
 
 
 def todays_names(strict: bool) -> dict:
-    """{TICKER: {security_type, is_etf, ipo_date, size, count, prices, coming}}: whom a past day is rebuilt for, every name the Screener
+    """{TICKER: {security_type, is_etf, ipo_date, country, reporting_currency, size, count, prices, coming}}: whom a past day is rebuilt for, every name the Screener
     lists. The nights kept say who that is, the newest last word on what each is, on its market value and how many shares
     that is. `prices`: {night: its price}. `coming`: the next report as each night had it (`earnings_history._expected`).
 
@@ -989,10 +1033,10 @@ def todays_names(strict: bool) -> dict:
                 raise asof_archive.StoreUnavailable(f"the night of {s} could not be read: whom to rebuild a day for is not known")
             continue
         kind, listed, report, when = (sess.col(c) for c in ("security_type", "ipo_date", "next_earnings_date", "earnings_session"))
-        size, price = (sess.col(c) for c in ("market_cap", "price"))
+        size, price, home, books = (sess.col(c) for c in ("market_cap", "price", "country", asof_money.SETTLED))
         for i, t in enumerate(sess.tickers):
             facts = out.setdefault(t, {})
-            for c, vals in (("security_type", kind), ("ipo_date", listed)):
+            for c, vals in (("security_type", kind), ("ipo_date", listed), ("country", home), (asof_money.SETTLED, books)):
                 if isinstance(vals, list) and vals[i]:
                     facts[c] = vals[i]
             if price is not None and price[i] > 0:
@@ -1210,7 +1254,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         asked = [(n, [t for t in ch if not only or t in only]) for n, ch in enumerate(parts)]
         rows = [pool.submit(_w_chunk, ch, sessions, {t: statics[t] for t in ch}, {t: split_lists.get(t) for t in ch}, mcap_path,
                             {s: {t: h[t] for t in ch if t in h} for s, h in held.items()}, folder, n, traded,
-                            {t: filings[t] for t in ch if t in filings}) for n, ch in asked if ch]
+                            {t: filings[t] for t in ch if t in filings}, asof_dividends.of(ch, dividends)) for n, ch in asked if ch]
         for n, ch in enumerate(parts) if only else ():         # the others stay as they are, and are ranked with them
             if rest := [t for t in ch if t not in only]:
                 rows.append(pool.submit(_w_others, rest, {t: statics[t]["coming"] for t in rest if statics[t].get("coming")},
@@ -1246,6 +1290,7 @@ def run(since: int, until: int | None, *, workers: int, block: int, max_sessions
         read = [f.result() for f in [pool.submit(_w_statements, ch, folder, n) for n, ch in enumerate(parts)]]
         whose = {t: cik for _n, by in read for t, cik in by.items()}
         beside, filings = beside_the_share(statics, whose), asof_traded.filed_lists(universe, whose)
+        dividends = asof_dividends.of(universe, asof_dividends.fetch(datetime.date(end // 10000, end // 100 % 100, end % 100)))
         log.info("[asof-backfill] fundamentals read for %d of %d tickers; %d are no company's common share: %s",
                  sum(n for n, _by in read), len(universe), len(beside), " ".join(sorted(beside)))
         # company market cap history (MCAP_V1, owner 12-03); off with SCREENER_HISTORY_MCAP_V1=0

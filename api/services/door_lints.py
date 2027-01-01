@@ -97,6 +97,33 @@ def _tree_early_fallback(envelope: Any) -> bool:
     return walk((envelope or {}).get("ops") if isinstance(envelope, Mapping) else None)
 
 
+#: ⭐⭐ (2026-12-31) "THE LAST REPORT THAT ..." IS NOT "THE LAST REPORT". An anchored VWAP from "the last earnings that gapped higher" read the
+#: latest report only: on a stock whose newest report gapped DOWN it drew nothing at all, with a gap up two quarters back. A
+#: latest event with a condition on it (gapped up or down, beat, missed) is the newest one that MEETS it, found by testing every
+#: report; and an anchor that moves only when a newer report meets it is that request, never `anchor-moves`.
+_QUALITY = r"(?:gap(?:ped|s)?[\s-]*(?:up|down|higher|lower)s?|beats?|beaten|miss(?:ed|es)?)"
+_FILLER = (r"(?:(?:earnings|eps|report|quarter|release|day|date|session|reaction|that|which|where|when|it|the|a|an|stock|price|shares|was|"
+           r"were|had|has|with|on|after|and|big|large|positive|negative)\W+){0,6}?")
+_LATEST_THAT = re.compile(r"\b(?:last|latest|most\s+recent|newest)\W+(?=(?:\w+\W+){0,7}?(?:earnings|eps|report|quarter)\b)"
+                          + _FILLER + _QUALITY + r"\b", re.I)
+_READS_EVERY_REPORT = re.compile(r"\bbar\.earnings\s*\(")
+
+LATEST_THAT_REPAIR = (
+    "\"The last earnings that gapped up\" (or the last beat, the last miss, the last report that ...) is the newest report that "
+    "MEETS the condition, not the newest report: when the newest one does not meet it, the one before it that does is the "
+    "anchor. Test EVERY report as it comes (bar.earnings() or the every-report read EV-FRD-D0), and move the anchor only on a "
+    "report that meets the condition; a report that does not meet it leaves the anchor where it was. Never read the latest-only "
+    "read (EV-FRL-D0, UCT_LATEST_EARNINGS_DAYS_SINCE) for it: it knows one report, so nothing is drawn when that one fails. "
+    "A report's gap is bar.earnings().gap, never this bar's open against the bar before: on a weekly chart that is the week's "
+    "gap, not the report's. "
+    "The reply says the line starts again at each newer report that meets the condition.")
+
+
+def asks_latest_that(said: str) -> bool:
+    """Does the ask name the newest report that meets a condition ("the last earnings gap up", "the latest report that beat")?"""
+    return bool(_LATEST_THAT.search(said))
+
+
 EACH_EVENT_REPAIR = (
     "EACH / EVERY earnings report is marked on every report in the chart's history: read the EVERY-report read "
     "(EV-FRD-D0, UCT_EARNINGS_DAYS_SINCE: the session where it is lower than the bar before is a report session), never "
@@ -559,6 +586,7 @@ REPAIRS: Dict[str, str] = {
     "from-high-lagged": FROM_HIGH_REPAIR,
     "first-event-latch": LATEST_EVENT_REPAIR,
     "anchor-moves": ANCHOR_LATEST_REPAIR,
+    "latest-that": LATEST_THAT_REPAIR,
     "fallback-early": ANCHOR_LATEST_REPAIR,
     "each-reads-latest": EACH_EVENT_REPAIR,
     "inert-setting": INERT_SETTING_REPAIR,
@@ -664,7 +692,13 @@ def lints(lane: str, built: Any, words: Any, tf: Any = None) -> List[Lint]:
                 out.append(Lint("each-reads-latest", "it reads the LATEST-only earnings read, which marks one report, "
                                                      "though every report was asked", EACH_EVENT_REPAIR))
         # (a latched anchor does not move: that build is the first-event latch's finding, never both)
-        if (_ANCHORED.search(said) and _LATEST.search(said) and not _EACH.search(said)
+        that = asks_latest_that(said)
+        if that:
+            text = built if isinstance(built, str) else json.dumps(built, ensure_ascii=False)
+            if (_LATEST_ONLY_READ.search(text) and not _EVERY_REPORT_READ.search(text) and not _READS_EVERY_REPORT.search(text)):
+                out.append(Lint("latest-that", "it tests the newest report only, so it draws nothing when that one does not meet "
+                                               "the condition asked, though an earlier one does", LATEST_THAT_REPAIR))
+        if (not that and _ANCHORED.search(said) and _LATEST.search(said) and not _EACH.search(said)
                 and not any(x.code == "first-event-latch" for x in out)):
             text = built if isinstance(built, str) else json.dumps(built, ensure_ascii=False)
             if (_EVERY_REPORT_READ.search(text) or _MOVING_VOLUME_ANCHOR.search(text)

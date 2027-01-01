@@ -227,7 +227,8 @@ def symbols_refusal_code(tickers: Sequence[str]) -> Optional[str]:
 def check_timeframe(code: str, chart_tf: Any = None) -> Verdict:
     c = str(code or "").strip().upper()
     allowed = list(cross_context()["scriptTimeframes"])
-    if c not in allowed:
+    # (2026-12-31) the minutes read inside each bar (`bar.intrabars`) are declared in the same list
+    if c not in allowed and c not in cross_context()["scriptIntrabarMinutes"]:
         return Verdict("bar.tf", c, "bars.higher_timeframe", TIMEFRAME,
                        _fmt(source("bars.higher_timeframe")["refusal"], tf=c, allowed=" or ".join(allowed)))
     if c == "D" and is_intraday(chart_tf):

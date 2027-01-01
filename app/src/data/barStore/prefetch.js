@@ -157,6 +157,12 @@ export const EARLY_PASSING_MS = 160
 /** (2026-12-30) ...and at most this many other tickers the text may be share the connection of its likeliest one (`typedBeside`; two of them
  *  until 2026-12-31: components/chart/typedLocal TYPED_LIVE_K). */
 export const EARLY_BESIDE_MAX = 4
+/** (2026-12-31) `rowsNear`: the list rows beside the one the mouse came to that share its connection (two above, two below)... */
+export const ROWS_BESIDE_MAX = 4
+/** ...and how often in ROWS_SETS_MS a mouse on its way down a list may take one for them. A pool of quick connections gives four in that
+ *  time (lib/streamRebuildDelay QUICK_MAX_EARLY): two are left for the row it stops on, as before. */
+export const ROWS_SETS_MAX = 2
+export const ROWS_SETS_MS = 2000
 /** (2026-12-30) `tfsAhead`: the ticker on show leaves the live stream at its other timeframes this long after the mouse was last on their
  *  buttons... */
 export const TFS_LIVE_MS = 15_000
@@ -2071,6 +2077,7 @@ export function createPrefetch(o = {}) {
     if (key) _pressedText(parseKey(key)?.sym, true)
     let out
     const until = Date.now() + OLDER_WAIT_MAX_MS   // (OLDER_WAIT_MAX_MS: from the prepare's start)
+    pressesWaiting++
     try {
       out = await _prepareForDisplay(sym, tf, opts)
       if (key && out !== 'error' && out !== 'nodata' && out !== 'hang') {
@@ -2078,7 +2085,7 @@ export function createPrefetch(o = {}) {
         const older = _olderForView(key, { ...opts, until }).catch(() => {})   // (one left running past the bound is nobody's wait)
         if (left > 0) await _on(key, 'older', _raced(older, left))
       }
-    } finally { if (key) waits.delete(key) }   // (its report: no await left)
+    } finally { pressesWaiting--; if (key) waits.delete(key) }   // (its report: no await left)
     if (out === 'error' && key && !errWhy.has(key)) _noteErrWhy(key, _errorWhy(key, S().peek(key), !!opts.signal?.aborted))
     return out
   }
@@ -2917,9 +2924,17 @@ export function createPrefetch(o = {}) {
   function liveAhead(sym, tf, { showExtended, lane = 'typed' } = {}) {
     const T = String(sym || '').trim().toUpperCase()
     if (!T || !tf) return
-    const guess = lane === 'guess'
+    const rows = lane === ROWS_LANE
+    const guess = lane === 'guess' || rows                      // (one of several names, `beside`: they share a connection)
     if (lane !== TFS_LANE) _endEarly(TFS_LANE)                  // (`tfsAhead`: the member is on another ticker now, the room is its)
-    if ((guess || lane === 'typed') && earlyLive.get('hover')?.sym !== T && _both(earlyLive.get('hover')?.offs.keys())) _endEarly('hover')
+    if (lane === 'typed' || lane === 'guess') {
+      // (a text begins: the names a mouse told are none of its, nor is the ticker chosen last. Told a guess, they leave with it, below)
+      if (!texted && lane === 'typed') for (const e of _textNames()) if (e.sym !== T) _endEarly(TEXT_LANE + e.sym)
+      texted = true
+    }
+    // (the mouse on another row has left the one it rested on. Not the one just clicked: its chart may still wait for its bars)
+    const rested = earlyLive.get('hover')
+    if ((guess || lane === 'typed') && rested && rested.sym !== T && (rows ? rested.sym !== chosen : _both(rested.offs.keys()))) _endEarly('hover')
     const told = guess && beside?.of === T
     const others = told ? beside.names : []
     const passed = () => {
@@ -2991,14 +3006,54 @@ export function createPrefetch(o = {}) {
   function switchedTo(sym) {
     const T = String(sym || '').trim().toUpperCase()
     if (!T) return
+    chosen = T
+    texted = false
     if (passing && passing.sym !== T) _endPassing()
     for (const [lane, e] of [...earlyLive]) if (e.sym !== T && lane !== 'hover') _endEarly(lane)
   }
   /** The other tickers the newest typed text may be, told right before its likeliest one (`of`) asks its tails: { of, names } */
   let beside = null
-  function typedBeside(of, names) {
+  function typedBeside(of, names, most = EARLY_BESIDE_MAX) {
     const up = (s) => String(s || '').trim().toUpperCase()
-    beside = of ? { of: up(of), names: [...new Set((names || []).map(up))].filter((s) => s && s !== up(of)).slice(0, EARLY_BESIDE_MAX) } : null
+    beside = of ? { of: up(of), names: [...new Set((names || []).map(up))].filter((s) => s && s !== up(of)).slice(0, most) } : null
+  }
+  const ROWS_LANE = 'rows'
+  /** when a mouse on a list last took a connection for the rows there (`rowsNear`), oldest first */
+  let rowsAt = []
+  /** Is a text being typed, until a press chose a ticker? Its names on the stream are no mouse's to take back. */
+  let texted = false
+  /** the ticker the charts last went to (`switchedTo`) */
+  let chosen = null
+  /** the switches whose rows are on their way (`prepareForDisplay`) */
+  let pressesWaiting = 0
+  /**
+   * ⭐⭐ (2026-12-31, production in a session, clicks from far away: the picture there at once, its current candle 24 to 77 ms behind it; on
+   * some days half of all switches are clicks) THE MOUSE HAS COME TO A LIST ROW (components/chart/useRowPress ROW_NEAR_MS): the row goes on
+   * the live stream NOW, 80 ms before the rest its bars wait for, AND THE ROWS BESIDE IT SHARE ITS CONNECTION, so the one the mouse stops on
+   * is there already.
+   *   * They are the names the member may open next, as the tickers a typed text may be are, and go by the same rules (`liveAhead`,
+   *     `typedBeside`): the next row among them asks nothing, one left behind leaves, the press keeps its own and lets the others go.
+   *   * ⛔ A MOUSE DRAWN SLOWLY DOWN A LIST TAKES ROWS_SETS_MAX OF THEM AT MOST: from there on nothing is asked before a rest, as
+   *     before, and the room is that row's.
+   *   * ⛔ NOTHING WHERE A ROW TAKES BOTH CONNECTIONS (`_both`; review: the next click, a mouse drawn down the list and a typed ticker found no
+   *     room, up to 160 ms late): there a row is asked for once the mouse has rested on it, as before.
+   *   * ⛔ WHAT THE MEMBER CHOSE KEEPS ITS PLACE: while a press waits for its rows, or a text is being typed, a mouse asks nothing here and
+   *     takes nothing back (its rest does what it did).
+   * ⛔ IT PAINTS NOTHING AND ASKS NO BARS.
+   */
+  function rowsNear(sym, names, tfs, { showExtended } = {}) {
+    const T = String(sym || '').trim().toUpperCase()
+    if (!T || pressesWaiting || (texted && (earlyLive.has('typed') || _textNames().length))) return
+    if (_both((tfs || []).filter((tf) => isIntradayTf(tf)).map((tf) => keyFor(T, tf, { showExtended })))) return
+    texted = false
+    const t = steady()
+    rowsAt = rowsAt.filter((at) => t - at < ROWS_SETS_MS)
+    if (!earlyLive.has(TEXT_LANE + T)) {
+      if (rowsAt.length >= ROWS_SETS_MAX) { for (const e of _textNames()) _endEarly(TEXT_LANE + e.sym); return }
+      rowsAt.push(t)
+    }
+    typedBeside(T, names, ROWS_BESIDE_MAX)
+    for (const tf of tfs || []) liveAhead(T, tf, { showExtended, lane: ROWS_LANE })
   }
   /** A PRESS CHOSE `T`, one of the names the text may be: the others leave the live stream, whose room is T's. `waits`: its chart waits for
    *  rows, and T, if it was still waiting for the text to hold, goes on the stream now (a chart that paints at once asks by itself, never
@@ -3006,6 +3061,7 @@ export function createPrefetch(o = {}) {
   function _pressedText(T, waits = false) {
     if (earlyLive.has(TFS_LANE) && earlyLive.get(TFS_LANE).sym !== T) _endEarly(TFS_LANE)   // (`tfsAhead`: another ticker is chosen)
     if (!earlyLive.has(TEXT_LANE + T) && earlyLive.get('typed')?.sym !== T && passing?.sym !== T) return
+    texted = false
     for (const e of _textNames()) if (e.sym !== T) _endEarly(TEXT_LANE + e.sym)
     if (!waits || passing?.sym !== T) return
     const q = passing
@@ -5068,7 +5124,7 @@ export function createPrefetch(o = {}) {
     extCopyIn,
     liveCandle,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
-    prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, typedBeside, switchedTo, createNeighborHold, abortUrgentFamily, edgeWarmList,
+    prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, typedBeside, switchedTo, rowsNear, createNeighborHold, abortUrgentFamily, edgeWarmList,
     releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed, vouchedBy,
     settledRows, askDays,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
@@ -5150,6 +5206,8 @@ export function tailAhead(sym, tf, opts = {}) { return _f().tailAhead(sym, tf, o
 export function typedBeside(of, names) { _f().typedBeside(of, names) }
 /** (2026-12-31) the charts go to `sym` (useSymbolHandoff): what was asked ahead for other tickers leaves the live stream (createPrefetch `switchedTo`) */
 export function switchedTo(sym) { _f().switchedTo(sym) }
+/** (2026-12-31) the mouse has come to a list row: its running candles, and those of the rows beside it (createPrefetch `rowsNear`) */
+export function rowsNear(sym, names, tfs, opts = {}) { _f().rowsNear(sym, names, tfs, opts) }
 /** (2026-12-14) the shown symbol's other intraday timeframes' tails, kept current once per bucket roll (createPrefetch `keepTails`) */
 export function keepTails(sym, tfs, opts = {}) { return _f().keepTails(sym, tfs, opts) }
 /** (2026-12-14) a tail asked ahead proved the copy current in this bucket (createPrefetch `tailWarmed`): the press paints it */
@@ -5201,6 +5259,7 @@ export const STORE_WARMERS = Object.freeze({
   createNeighborHold,   // store only: the legacy caches have no LRU to pin against
   abortUrgentFamily,    // store only: the legacy warm has no key families
   keepTails,            // store only: the legacy caches have no tail to keep
+  rowsNear,             // store only: the live stream ahead of a chart is the store's
 })
 if (BARSTORE && typeof globalThis !== 'undefined') globalThis.__uctStoreWarmers = STORE_WARMERS
 /** The warmers in force (utils/barsWarm `warmers()`, which this module stands in for): this module's own. A list keys

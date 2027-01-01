@@ -6,6 +6,10 @@
 // than the screen: it is capped and scrolls. The move is the CSS `translate` property, so it composes
 // with however the popup positions itself (fixed, absolute, top or bottom anchored) and with any
 // `transform` its own animation uses.
+//
+// Owner 12-31: a right-click menu low on the screen lost its foot ("that can never happen"). Every menu
+// that opens at the pointer goes through here, and hooks/pointerMenusStayOnScreen.test.js holds them to it.
+// A menu opened at the pointer has no anchor: it slides up just enough to be whole.
 import { useLayoutEffect } from 'react'
 import still from './still'
 
@@ -23,6 +27,7 @@ export function keepOnScreenShift(r, a, vw, vh) {
     if (a && flippedTop >= EDGE && r.top >= a.bottom - 1) dy = flippedTop - r.top      // open upward instead
     else dy = Math.max(EDGE - r.top, vh - EDGE - r.bottom)                              // slide up to fit
   }
+  if (r.top + dy < EDGE) dy = EDGE - r.top                                              // nor past the top (a menu that opens upward)
   return { dx: Math.round(dx), dy: Math.round(dy), maxHeight: r.height > vh - EDGE * 2 ? vh - EDGE * 2 : null }
 }
 
@@ -54,7 +59,8 @@ export default function useKeepOnScreen(ref, open, anchorRef = null, { inside = 
       el.style.translate = ''
       let r = el.getBoundingClientRect()
       if (!r.width && !r.height) return
-      const room = inside ? seenThrough(el) : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }
+      const win = el.ownerDocument?.defaultView || window   // a chart can stand in a window of its own
+      const room = inside ? seenThrough(el) : { left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight }
       const [vw, vh] = [room.right - room.left, room.bottom - room.top]
       if (r.height > vh - 16) {   // taller than the screen: cap it first, then place it
         el.style.maxHeight = `${vh - 16}px`

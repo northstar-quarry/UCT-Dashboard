@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, cleanup, waitFor, act } from '@testing-library/react'
 import ScriptReadNotes from './ScriptReadNotes'
-import { READ_NOTES_MS, READ_NOTES_TRIES, CARD_NOT_DRAWN, notDrawnNote, isNotDrawnNote, cardLineNotDrawn } from './scriptCodeWords'
+import { READ_NOTES_LATE_MS, READ_NOTES_MS, READ_NOTES_TRIES, CARD_NOT_DRAWN, notDrawnNote, isNotDrawnNote, cardLineNotDrawn } from './scriptCodeWords'
 
 afterEach(() => { cleanup() })
 const WHY = '`SCR:SHORT_FLOAT_PCT` on SPY holds no values yet. It reads empty here.'
@@ -62,6 +62,24 @@ describe('the Chat card says what the chart could not give the program', () => {
       render(<ScriptReadNotes source="A" readNotes={readNotes} />)
       for (let i = 0; i < READ_NOTES_TRIES + 5; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(READ_NOTES_MS + 10) })
       expect(readNotes).toHaveBeenCalledTimes(READ_NOTES_TRIES)
+      expect(box()).toBeNull()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('⭐ (2026-12-31) a read that is late is named, and the note goes when it arrives', async () => {
+    const LATE = '`SOXX` has not arrived yet and is being asked for again. It reads empty here.'
+    let here = false
+    const readNotes = vi.fn(async () => (here ? { pending: false, notes: [] } : { pending: true, notes: [LATE] }))
+    vi.useFakeTimers()
+    try {
+      render(<ScriptReadNotes source="A" readNotes={readNotes} />)
+      const pass = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+      await pass(READ_NOTES_MS * 2)
+      expect(box(), 'a first failure is not news: it is usually there a moment later').toBeNull()
+      for (let i = 0; i < READ_NOTES_TRIES; i += 1) await pass(READ_NOTES_MS + 10)
+      expect(box().textContent).toContain('has not arrived yet')
+      here = true
+      await pass(READ_NOTES_LATE_MS + 10)
       expect(box()).toBeNull()
     } finally { vi.useRealTimers() }
   })

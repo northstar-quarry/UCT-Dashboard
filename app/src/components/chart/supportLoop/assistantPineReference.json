@@ -1942,7 +1942,7 @@
    "ok": true,
    "lane": "runtime",
    "state": "runs-with-notes",
-   "headline": "Runs on the chart, with 1 note"
+   "headline": "Runs on the chart and in alerts, with 1 note"
   },
   {
    "id": "pivots-with-labels",
@@ -1982,7 +1982,7 @@
    "ok": true,
    "lane": "runtime",
    "state": "runs-with-notes",
-   "headline": "Runs on the chart, with 2 notes"
+   "headline": "Runs on the chart and in alerts, with 2 notes"
   },
   {
    "id": "heikin-ashi-candles",
@@ -2012,7 +2012,7 @@
    "ok": true,
    "lane": "runtime",
    "state": "runs-with-notes",
-   "headline": "Runs on the chart, with 2 notes"
+   "headline": "Runs on the chart and in alerts, with 2 notes"
   },
   {
    "id": "simulated-backtest",
@@ -2022,7 +2022,7 @@
    "ok": true,
    "lane": "runtime",
    "state": "runs-with-notes",
-   "headline": "Runs on the chart, with 2 notes"
+   "headline": "Runs on the chart and in alerts, with 2 notes"
   },
   {
    "id": "gaps-until-filled",
@@ -2032,7 +2032,7 @@
    "ok": true,
    "lane": "runtime",
    "state": "runs-with-notes",
-   "headline": "Runs on the chart, with 2 notes"
+   "headline": "Runs on the chart and in alerts, with 2 notes"
   }
  ]
 }

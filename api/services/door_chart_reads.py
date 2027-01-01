@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import bisect
 import math
+import re
 from datetime import date, timedelta
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
@@ -185,6 +186,22 @@ def column(read: Mapping[str, Any], bars: Sequence[Mapping[str, Any]], doc: Any,
         else:
             out.append(float(v))
     return out
+
+
+#: the every-report read, and the key its reports' own sessions are handed under below a day (``scriptColumns.js::REPORTS_KEY``)
+EVERY_REPORT_READ = "EV-FRD-D0"
+REPORTS_KEY = EVERY_REPORT_READ + "|reports"
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def report_sessions(doc: Any) -> Dict[str, List[str]]:
+    """⭐⭐ (2026-12-31) ``{known, on}``: the session each held report became known in and the report's own date, oldest first
+    (``scriptColumns.js::reportSessions``, the twin). ``bar.earnings()`` places a report by these on a chart below a day."""
+    field = ((doc.get("fields") if isinstance(doc, Mapping) else None) or {}).get("UCT_EARNINGS_DAYS_SINCE:D") or {}
+    points = field.get("points") if field.get("state") == "ok" else None
+    held = sorted((p for p in points or [] if isinstance(p, Mapping) and _DATE.fullmatch(str(p.get("knownFrom")))
+                   and _DATE.fullmatch(str(p.get("periodEnd")))), key=lambda p: p["knownFrom"])
+    return {"known": [p["knownFrom"] for p in held], "on": [p["periodEnd"] for p in held]}
 
 
 def supply(reads: Mapping[str, Mapping[str, Any]], bars: Sequence[Mapping[str, Any]], symbol: str) -> Dict[str, list]:

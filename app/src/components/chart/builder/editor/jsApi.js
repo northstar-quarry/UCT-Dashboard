@@ -41,7 +41,7 @@ const BAR_BASE = Object.freeze([
   ['symbol', "(ticker, src = 'close', tf)", 'number | null', "another symbol's value on this bar; list the ticker in symbols"],
   ['tf', "(code, src = 'close', k = 0)", 'number | null', 'this symbol on the last closed period of a higher timeframe; list the code in timeframes'],
   ['tfTa', '(code, name, src, len)', 'number | null', 'a helper computed on a higher timeframe: bar.tfTa(\'D\', \'atr\', 14)'],
-  ['intrabars', "('D', src = 'close')", 'number[]', 'the days inside this weekly or monthly bar, oldest first'],
+  ['intrabars', "('5', src = 'close', { extended })", 'number[]', "the bars inside this one, oldest first: '1', '5', '15', '30' or '60' minutes, or 'D' in a weekly or monthly bar"],
   ['label', '(id, x, y, text, {color, textColor, style, size})', 'id', 'a text callout at a bar and a price'],
   ['line', '(id, x1, y1, x2, y2, {color, width, style, extend})', 'id', 'a line between two points'],
   ['box', '(id, x1, y1, x2, y2, {border, bg, width, style, extend, text})', 'id', 'a rectangle between two points'],

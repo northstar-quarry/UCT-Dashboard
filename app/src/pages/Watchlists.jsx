@@ -37,6 +37,7 @@ import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useRowPress } from '../components/chart/useRowPress'
+import { rowsBeside } from '../components/chart/useRowAsk'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 
 // Above this many rows a watchlist renders through the virtualizer. Chosen to sit
@@ -212,6 +213,7 @@ import { isLinkedList } from './watchlist/watchlistOrigin'
 import { entityDisplay } from './watchlist/entityDisplay'
 import useRealtimePrices from '../hooks/useRealtimePrices'
 import useBulkQuotes from '../hooks/useBulkQuotes'
+import useKeepOnScreen from '../hooks/useKeepOnScreen'
 import useThemeIndexQuotes, { themeIndexLabel, themeIndexKey } from '../hooks/useThemeIndexQuotes'
 import useWatchlistPerformance from '../hooks/useWatchlistPerformance'
 // Wave 13 lane 13G-2 (ruling P2) -- held for the charts-workspace owner's announcement
@@ -299,6 +301,7 @@ export const nextWatchColSort = (prev, key) => nextSort(prev, key, firstSortDir)
 export const WATCHLIST_DEFAULT_SORT = Object.freeze({ key: 'chg', dir: 'desc' })
 // The sort a member picks on a PREBUILT list (whose columns reset on every open) — kept here.
 const EPHEMERAL_SORT_LS = 'uct.charts.watchlist.prebuiltSort.v1'
+const STOCK_ROWS = '[data-watch-sym]:not([data-group-line])'   // (a group's line, a theme or a sector, is a WatchRow too)
 
 // S2 CP4 — resolved ONCE at module scope: a lookup inside the handler would
 // re-scan the table on every keystroke, and a miss would silently disable
@@ -887,6 +890,7 @@ const WatchRow = React.memo(function WatchRow({
   return (
     <div
       data-watch-sym={sym}
+      data-group-line={isGroup || undefined}
       className={`${styles.listRow} ${styles.wlRow}${isSelected ? ' ' + styles.listRowSelected : ''}`}
       style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       data-swipe={swipe.pending || undefined}
@@ -899,7 +903,7 @@ const WatchRow = React.memo(function WatchRow({
       // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
       // charts' next symbol, so the hidden layer is on it by the release (the click is what switches)
       onPointerDown={(e) => { if (!isGroup && e.button === 0 && e.pointerType === 'mouse') onPress?.(sym) }}
-      onPointerEnter={(e) => { if (isGroup) return; onIntent(sym); if (e.pointerType === 'mouse') onHoverRest?.(sym, e.clientX, e.clientY) }}
+      onPointerEnter={(e) => { if (isGroup) return; onIntent(sym); if (e.pointerType === 'mouse') onHoverRest?.(sym, e.clientX, e.clientY, e.currentTarget) }}
       onPointerMove={(e) => { if (isGroup) return; onIntent(sym, e.clientX, e.clientY); if (e.pointerType === 'mouse') onHoverMove?.(sym, e.clientX, e.clientY) }}
       onPointerLeave={() => { if (isGroup) return; onIntent(null); onHoverRest?.(null) }}
       onFocus={() => (isGroup ? undefined : onIntent(sym))}
@@ -1598,6 +1602,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // element focus returns to when the menu closes, and the menu's own box (its first item takes focus as it opens)
   const titleMenuBtnRef = useRef(null)
   const ctxMenuRef = useRef(null)
+  // Whole on the screen by its own measured size, wherever the pointer was (owner 12-31: a row menu low on the
+  // screen lost its foot; the old clamp assumed every menu was 300 tall, and the row menu had no clamp at all).
+  useKeepOnScreen(ctxMenuRef, !!ctxMenu)
   // FT-041: the metered server export (Excel). Null while the server door is
   // dark or the plan is free -- then the menu offers only the in-browser CSV.
   const [serverExport, setServerExport] = useState(null)
@@ -1840,9 +1847,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   function handleContextMenu(e, id, isOwner, symbols) {
     e.preventDefault()
     e.stopPropagation()
-    const x = Math.min(e.clientX, window.innerWidth - 220)
-    const y = Math.min(e.clientY, window.innerHeight - 300)
-    setCtxMenu({ x, y, id, isOwner, symbols })
+    setCtxMenu({ x: e.clientX, y: e.clientY, id, isOwner, symbols })
   }
 
   // Touch long-press → open the same context menu (mouse uses native right-click).
@@ -1981,6 +1986,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const [alertRefused, setAlertRefused] = useState(null) // { sym, text }: the server's reason
   const [attnPopover, setAttnPopover] = useState(null) // { sym, x, y, facts }
   const [comparePopover, setComparePopover] = useState(null) // { sym, x, y }
+  // these three open where the row menu stood, so they are kept on the screen the same way
+  const alertPopRef = useRef(null)
+  const attnPopRef = useRef(null)
+  const comparePopRef = useRef(null)
+  useKeepOnScreen(alertPopRef, !!alertPopover)
+  useKeepOnScreen(attnPopRef, !!attnPopover)
+  useKeepOnScreen(comparePopRef, !!comparePopover)
   const [alertPrice, setAlertPrice] = useState('')
   const [alertDir, setAlertDir] = useState('above')
 
@@ -3045,7 +3057,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const pickTitle = (pickList === 'flagged' ? (flaggedName || pickName || 'Flagged') : pickName) || 'Watchlist'
   const openTitleMenu = (x, y) => {
     if (!titleMenuList) return
-    setCtxMenu({ x: Math.min(x, window.innerWidth - 220), y: Math.min(y, window.innerHeight - 300), ...titleMenuList, fromTitle: true })
+    setCtxMenu({ x, y, ...titleMenuList, fromTitle: true })
   }
   const openTitleMenuFrom = (el) => { const r = el?.getBoundingClientRect?.(); openTitleMenu(r ? r.left : 0, r ? r.bottom + 4 : 0) }
   const closeTitleMenu = () => { setCtxMenu(null); titleMenuBtnRef.current?.focus?.() }
@@ -3792,6 +3804,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const { onRowIntent, onRowPress, onRowHoverRest, onRowHoverMove, clickCame, dropRowName } = useRowPress({
     center: () => hub.get(), tfs: () => warmTfsRef.current,
   })
+  // (the rows beside the one the mouse has come to, for their live prices: as they lie on the page, where a list is sorted; a group's
+  // line is no ticker)
+  const onRowRest = useCallback((sym, x, y, el) => onRowHoverRest(sym, x, y,
+    el && (() => rowsBeside(pageRef.current, STOCK_ROWS, el).map((r) => r.dataset.watchSym))), [onRowHoverRest])
   /* ⭐ WHERE A REVIEW IS BORN. Picking a row publishes the ordered set ALONGSIDE
    * the symbol, so the chart inherits the context instead of receiving one
    * ticker and losing the list. `visibleSymsFlat` is passed as-is — it is
@@ -3856,7 +3872,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           flagged={isFlagged(sym)} selected={seenSym === sym} orderedKeys={orderedKeys}
           showLogos={wlSettings.showLogos} tintEnabled={wlSettings.tintEnabled} logoSize={rowLogoSize} deferLogo={deferLogo}
           isOwner={isOwner} wlId={wlId} isMember={isMember}
-          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowHoverRest} onHoverMove={onRowHoverMove} onCtx={onRowCtx}
+          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowRest} onHoverMove={onRowHoverMove} onCtx={onRowCtx}
           onSwipeRemove={isTouch && isOwner && wlId ? onRowSwipeRemove : null} onSwipeAlert={isTouch ? onRowSwipeAlert : null}
           chgMode={isTouch ? chgMode : 'pct'} onCycleChg={isTouch ? onCycleChg : null}
         />
@@ -3945,7 +3961,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         onToggleFlag={onRowFlag}
         onIntent={onRowIntent}
         onPress={onRowPress}
-        onHoverRest={onRowHoverRest}
+        onHoverRest={onRowRest}
         onHoverMove={onRowHoverMove}
         onCtx={onRowCtx}
         onAttention={onRowAttention}
@@ -4026,7 +4042,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
             <span
               className={styles.wlName}
               onContextMenu={e => handleContextMenu(e, wl.id, isOwner, items.map(i => i.sym))}
-              {...longPressMenu(e => ({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 300), id: wl.id, isOwner, symbols: items.map(i => i.sym) }))}
+              {...longPressMenu(e => ({ x: e.clientX, y: e.clientY, id: wl.id, isOwner, symbols: items.map(i => i.sym) }))}
             >{wl.name}</span>
           )}
           <span className={styles.wlCount}>{items.length}</span>
@@ -4260,7 +4276,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
             <span
               className={styles.wlName}
               onContextMenu={e => handleContextMenu(e, 'flagged', true, [...flagged])}
-              {...longPressMenu(e => ({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 300), id: 'flagged', isOwner: true, symbols: [...flagged] }))}
+              {...longPressMenu(e => ({ x: e.clientX, y: e.clientY, id: 'flagged', isOwner: true, symbols: [...flagged] }))}
             >{flaggedName || 'Flagged'}</span>
           )}
           <span className={styles.wlCount}>{flagged.length}</span>
@@ -4428,7 +4444,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                   className={styles.pickTitleHit}
                   data-guide="watchlist.title"
                   onContextMenu={titleMenuList ? (e => { e.preventDefault(); e.stopPropagation(); openTitleMenu(e.clientX, e.clientY) }) : undefined}
-                  {...(titleMenuList ? longPressMenu(e => ({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 300), ...titleMenuList, fromTitle: true })) : {})}
+                  {...(titleMenuList ? longPressMenu(e => ({ x: e.clientX, y: e.clientY, ...titleMenuList, fromTitle: true })) : {})}
                 >{pickTitle}</span>
               </span>
             )}
@@ -4960,7 +4976,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // QA pass 3 follow-up (O4): Escape closes the form (its price box holds focus: autoFocus); element-scoped
         <div className={styles.ctxBackdrop} onClick={() => setAlertPopover(null)}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAlertPopover(null) } }}>
-          <div className={styles.alertPopover} style={{ top: alertPopover.y, left: alertPopover.x }} onClick={e => e.stopPropagation()}>
+          <div ref={alertPopRef} className={styles.alertPopover} style={{ top: alertPopover.y, left: alertPopover.x }} onClick={e => e.stopPropagation()}>
             <div className={styles.alertPopTitle}>Alert for {alertPopover.sym}</div>
             <div className={styles.alertForm}>
               <select aria-label="Alert direction" className={styles.alertSelect} value={alertDir} onChange={e => setAlertDir(e.target.value)}>
@@ -5015,7 +5031,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           </Sheet>
         ) : (
           <div className={styles.ctxBackdrop} onClick={() => setAttnPopover(null)}>
-            <div className={styles.attnPopover} style={{ top: attnPopover.y, left: attnPopover.x }} onClick={e => e.stopPropagation()}>
+            <div ref={attnPopRef} className={styles.attnPopover} style={{ top: attnPopover.y, left: attnPopover.x }} onClick={e => e.stopPropagation()}>
               <div className={styles.alertPopTitle}>{attnPopover.sym} — why it's active</div>
               <AttentionFacts facts={attnPopover.facts} />
             </div>
@@ -5036,7 +5052,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           </Sheet>
         ) : (
           <div className={styles.ctxBackdrop} onClick={() => setComparePopover(null)}>
-            <div className={styles.attnPopover} style={{ top: comparePopover.y, left: comparePopover.x }} onClick={e => e.stopPropagation()}>
+            <div ref={comparePopRef} className={styles.attnPopover} style={{ top: comparePopover.y, left: comparePopover.x }} onClick={e => e.stopPropagation()}>
               <div className={styles.alertPopTitle}>Compare {comparePopover.sym} with…</div>
               <CompareSearch
                 baseSym={comparePopover.sym}

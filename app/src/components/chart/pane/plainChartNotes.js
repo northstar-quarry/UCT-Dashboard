@@ -220,6 +220,8 @@ export const PLAIN_NOTES = Object.freeze([
   (t) => `${dataOf(t)} is not available here, so what needs it is left out.`),
   E('data:shorter-timeframe', MISSING, { code: 'lower-tf:formula-unsupported' }, 'Left out: this formula reads a shorter timeframe, which is not available here.'),
   E('months:weeks', LIMITED, { code: 'script:months-from-weeks' }, 'Months are put together from whole weeks here, so each can be a few days off.'),
+  E('minutes:none', MISSING, { code: 'script:minutes-from-day', has: ['UCT holds no'] }, 'No minute bars are held for the bars shown, so what it reads inside each bar is empty.'),
+  E('minutes:day', LIMITED, { code: 'script:minutes-from-day' }, 'It reads the minutes inside each bar, and those go back months, not years. Older bars are left blank.'),
   E('months:day', LIMITED, { code: 'script:months-from-day' }, 'Monthly values start where the daily bars start. Older bars are left blank.'),
   E('data:uct-breadth', LIMITED, { code: 'script:uct-breadth' }, 'It uses UCT\'s own breadth counts, which run lower than the official totals.'),
 

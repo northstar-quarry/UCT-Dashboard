@@ -168,6 +168,7 @@ def _contract_values() -> Dict[str, str]:
             # ⭐⭐ (2026-12-01) the daily and intraday codes among them, each under the formula lane's own rule
             "SCRIPT_DAILY_CODES": " or ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfBelowADayCodes"]),
             "SCRIPT_INTRADAY_CODES": ", ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfIntradayCodes"]),
+            "SCRIPT_INNER_CODES": ", ".join(f"`'{t}'`" for t in cc["scriptIntrabarMinutes"]),   # (2026-12-31)
             "MAX_DRAWINGS": str(caps["maxDrawings"]), "MAX_TABLE_CELLS": str(caps["maxTableCells"]),
             "MAX_TEXT_CHARS": str(caps["maxTextChars"]), "MAX_FUTURE_BARS": str(caps["maxFutureBars"]),
             "HELPER_TABLE": helper_table()}
@@ -1505,7 +1506,7 @@ def reads_problem(source: str) -> Optional[str]:
         named = " ".join(data_registry.index_sentence(t) for t in symbols if data_registry.index_row(t))
         return (f"symbols lists {', '.join(symbols)}: each must be a US ticker (1 to 5 letters, or a class share such as "
                 "BRK.B) that is not an index's letters (use SPY, not SPX or VIX)" + (f". {named}" if named else ""))
-    bad = [t for t in declared_timeframes(source) if t not in cc["scriptTimeframes"]]
+    bad = [t for t in declared_timeframes(source) if t not in cc["scriptTimeframes"] and not _read_inside(source, t)]
     if bad:
         return f"timeframes lists {', '.join(bad)}; a script reads {' or '.join(cc['scriptTimeframes'])} only"
     used = {s.strip().upper() for s in _SYMBOL_CALL_RX.findall(source or "")}
@@ -1874,6 +1875,16 @@ _PERIOD_BACK_RX = re.compile(r"""\bperiodReturn\s*\([^,()]+,""")
 _INTRABARS_D = re.compile(r"""\bbar\s*\.\s*intrabars\s*\(\s*['"]D['"]|""" + _PERIOD_BACK_RX.pattern + r"""|\bseasonality\s*\(""")
 
 
+def _read_inside(source: str, code: str) -> bool:
+    """⭐⭐ (2026-12-31) Does the program read ``code`` (minutes) INSIDE each bar (`bar.intrabars('5', ...)`), and never as a higher
+    timeframe (`bar.tf('5')`)? A code it does not write out (`bar.intrabars(bar.input.tf, ...)`) counts as read inside."""
+    if code not in dconv.cross_context()["scriptIntrabarMinutes"]:
+        return False
+    code_q = r"['\"]" + re.escape(code) + r"['\"]"
+    above = re.search(r"\bbar\s*\.\s*tf(?:Ta)?\s*\(\s*" + code_q, source)
+    return not above and bool(re.search(r"\bbar\s*\.\s*intrabars\s*\(\s*(?:" + code_q + r"|(?!['\"]))", source))
+
+
 def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
     """⭐⭐ (2026-12-10, picture round 4) A TIMEFRAME READ MUST BE ABOVE THE CHART'S OWN. A picture of an hourly dashboard
     rebuilt on a daily chart declared '60' and '240'; the sandbox serves only higher timeframes, so every read was empty
@@ -1889,7 +1900,7 @@ def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
         # ⭐⭐ (2026-12-19) the chart's OWN timeframe is read on its own bars (`script_server_lane.own_timeframe_read`):
         # only a LOWER one is sent back
         low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) < own
-               and not (inside and str(t).strip().upper() == "D")]
+               and not (inside and str(t).strip().upper() == "D") and not _read_inside(source, str(t).strip().upper())]
         if not low:
             return None
         cc = dconv.cross_context()

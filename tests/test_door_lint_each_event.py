@@ -72,3 +72,32 @@ def test_THE_VERDICT_carries_the_lint_on_a_build_whose_reads_are_not_run_here():
     v = dsv.with_lints(dsv.Verdict(skipped="declares-reads"), "formula", _envelope("EV-FRL-D0"), ASK)
     assert "each-reads-latest" in [f.code for f in v.findings]
     assert json.dumps(_envelope("EV-FRL-D0"))                                  # fixture is plain JSON
+
+
+# ── (2026-12-31) the newest report that MEETS a condition ─────────────────────────────────────────
+GAP_UP = "anchored vwap from the last earnings day that gapped higher"
+JS_EVERY = """indicator({ name: 'Earnings', pane: 'price', data: ['EV-FRD-D0'], outputs: {},
+  compute(bar) { const e = bar.earnings(); if (e && e.gap > 0) bar.state.at = bar.index; return {} } })"""
+
+
+def test_THE_LATEST_THAT_a_condition_on_the_newest_report_is_tested_on_every_report():
+    for words in (GAP_UP, "vwap from the last earnings report that beat", "vwap from the last quarter that missed"):
+        assert "latest-that" in codes("js", JS_LATEST, words), words
+        got = codes("js", JS_EVERY, words)
+        assert "latest-that" not in got and "anchor-moves" not in got, (words, got)
+    assert "latest-that" in codes("formula", _envelope("EV-FRL-D0"), GAP_UP)
+
+
+def test_a_reports_gap_is_the_reports_own_on_every_chart():
+    """On a weekly chart the bar's open against the bar before is the WEEK's gap; `bar.earnings().gap` is blank there and
+    says so (2026-12-31: a drawn weekly chart anchored on a report that had gapped down)."""
+    from api.services import door_build_rules as rules, door_lints as lints
+    for said in (rules.ANCHOR_LATEST_RULE, lints.LATEST_THAT_REPAIR):
+        assert "bar.earnings().gap" in said and "weekly chart" in said
+
+
+def test_THE_LATEST_THAT_controls_the_plain_latest_report_is_as_before():
+    for words in ("an anchored VWAP from the most recent earnings report", "vwap from the last earnings, alert me when price misses it",
+                  "a line at the high of the last earnings day, colour gaps up"):
+        assert "latest-that" not in codes("js", JS_LATEST, words), words
+    assert "anchor-moves" in codes("js", JS_EVERY, "an anchored VWAP from the most recent earnings report")

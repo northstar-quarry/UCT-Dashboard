@@ -431,7 +431,7 @@ def _fold_and_publish(work, bucket, prefix, r2, vend, state, holder, ledger, siz
     log(f"{len(per_pack)} packs ({len(local)} rebuilt), {len(indexes):,} symbols")
     publish.stamp_indexes(indexes, rows, through)
     st = identity.apply(indexes, identity_plans(indexes, events, state, log, ref=ref))
-    log(f"identity: {st['cut']} cut, {st['stitched']} stitched")
+    log(f"identity: {st['cut']} cut, {st['stitched']} stitched, {st['joined']} joined")
 
     publish.refuse_lost_history(r2, bucket, prefix, [(s, p) for s, p, _entries in per_pack], indexes)
     # ⛔ ONLY the packs this run rebuilt are in `local`: a pack read by its trailer is never sent.

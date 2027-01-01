@@ -95,7 +95,7 @@ describe('a look inside a run', () => {
     expect(look.notes[0]).toContain('UCT data (EV-FRR-D0)')
     expect(look.notes[0]).toContain('other symbols (SPY)')
     expect(readJsBar(look, 59).values[0].empty).toMatch(/no value on any bar/)
-    expect(unsuppliedOf({}, 'bar.intrabars("D")')[0]).toContain('the days inside a bar')
+    expect(unsuppliedOf({}, 'bar.intrabars("D")')[0]).toContain('the days or minutes inside a bar')
   })
 })
 

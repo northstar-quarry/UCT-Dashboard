@@ -538,8 +538,10 @@ def refuse_lost_history(client, bucket: str, prefix: str, packs_read: Iterable[t
                 continue
             raise BuildError(f"{key} could not be read ({type(exc).__name__})") from None
         new = (indexes.get(sym) or {}).get("series") or {}
+        # (2026-12-31) identity.ROUND_TRIP_JOIN set back to False: the entries it had joined (QQQ's from QQQQ) may go
+        undo = bool(not identity.ROUND_TRIP_JOIN and (live.get("identity") or {}).get("joined"))
         gone = sorted(f"{s}/{p}" for s, periods in (live.get("series") or {}).items() for p in periods
-                      if p not in (new.get(s) or {}))
+                      if p not in (new.get(s) or {}) and not (undo and identity.STITCH_SEP in p))
         if gone:
             raise BuildError(f"{sym}'s live index names {len(gone)} pieces the new one does not ({', '.join(gone[:3])}...)")
 
@@ -605,8 +607,28 @@ def skip_unreviewed_liquid_cuts(plans: Dict[str, dict], base: Dict[str, dict], l
 
 def proven_plans(indexes: Dict[str, dict], records: List[dict], mode: Optional[str], say=print,
                  liquid: Optional[Dict[str, int]] = None) -> Dict[str, dict]:
-    """The identity plans a lake writer applies (publish.py AND cloud_daily.py: one function, so they agree). The
-    events' own cuts and stitches always; the cuts only DARK or HOLDER prove (identity.py) under `mode` "1", less the
+    """The identity plans a lake writer applies (publish.py AND cloud_daily.py: one function, so they agree): the cuts and
+    stitches (`_cut_plans`), and for a symbol with neither the middle of its round trip (identity.round_trip_joins),
+    whatever the mode: a join takes nothing away."""
+    records = list(records)
+    plans = _cut_plans(indexes, records, mode, say, liquid)
+    if not identity.ROUND_TRIP_JOIN:
+        return plans
+    try:
+        joins = identity.round_trip_joins(indexes, records, identity.load_holders(), keep=identity.load_keep())
+    except Exception as e:  # noqa: BLE001 - as the proofs below: the publish goes on with the plans it has
+        say(f"identity: the round trips could not be computed ({type(e).__name__}: {e}); none is joined")
+        return plans
+    joins = {t: p for t, p in joins.items() if t not in plans}
+    if joins:
+        say(f"identity: {len(joins)} round trips joined: " + " ".join(
+            f"{t}<{p['joined']['sym']}@{p['joined']['from']}..{p['joined']['until']}" for t, p in joins.items()))
+    return {**plans, **joins}
+
+
+def _cut_plans(indexes: Dict[str, dict], records: List[dict], mode: Optional[str], say=print,
+               liquid: Optional[Dict[str, int]] = None) -> Dict[str, dict]:
+    """The events' own cuts and stitches always; the cuts only DARK or HOLDER prove (identity.py) under `mode` "1", less the
     unreviewed liquid ones (`skip_unreviewed_liquid_cuts`; `liquid` is required then: none raises). Under "dry" (and
     anything unknown) they are listed on ONE line, `identity (dry): ...`, each with the day its series would start,
     and left out."""
@@ -713,7 +735,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                     liquid = liquid_symbols(args.liquid_raw)
             plans = proven_plans(indexes, identity.load_records(args.ticker_events), mode, liquid=liquid)
             st = identity.apply(indexes, plans)
-            print(f"identity: {st['cut']} symbols cut, {st['stitched']} stitched "
+            print(f"identity: {st['cut']} symbols cut, {st['stitched']} stitched, {st['joined']} joined "
                   f"({st['entries_added']:,} entries added, {st['entries_dropped']:,} dropped)")
         if args.upload:
             if not args.bucket:

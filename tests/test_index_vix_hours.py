@@ -305,10 +305,11 @@ def test_the_extended_hour_chart_is_made_from_the_quarters():
 
 
 # ── V8 ──────────────────────────────────────────────────────────────
-def test_only_this_series_is_named_anew():
+def test_only_this_series_and_the_index_weeks_are_named_anew():
     names = [*index_bars.INDEX_MAP, "AAPL", "VIXY", "NASDAQ:NA"]
     keys = {(sym, tf, s): bar_contract.cache_key(sym, tf, s) for sym in names for tf in ("1", "5", "15", "30", "60", "D", "W", "M")
             for s in (None, "rth", "eth")}
     new = {k: v for k, v in keys.items() if v != f"b1:{k[0]}:{k[1]}:{bar_contract.grid_for(k[1], k[2])}"}
-    assert new == {("VIX", "60", None): "b2:VIX:60:rth-tv", ("VIX", "60", "rth"): "b2:VIX:60:rth-tv"}
+    weeks = {(sym, "W", s): f"b2:{sym}:W:plain" for sym in index_bars.INDEX_MAP if sym != "VIX" for s in (None, "rth", "eth")}
+    assert new == {("VIX", "60", None): "b2:VIX:60:rth-tv", ("VIX", "60", "rth"): "b2:VIX:60:rth-tv", **weeks}   # (test_index_weeks.py)
     assert bar_contract.cache_key("vix", "60") == "b2:VIX:60:rth-tv"
