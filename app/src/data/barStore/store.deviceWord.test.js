@@ -6,7 +6,7 @@
 //   W1 every timeframe, with the market closed, before it opens, in the session and after it, whichever landed first: shown, nothing asked,
 //      and from the copy's first candle on the picture is the copy's. CONTROL: with the switch off, and under the server's kill, it waits
 //   W2 the saved rows lack an hour of the day session that the copy holds: the picture is the copy's, no gap in it
-//   W3 a hole older than the copy's first candle stays one: it waits
+//   W3 a hole older than the copy's first candle stays one, also between two candles of the lake: it waits
 //   W4 the copy lacks a candle that the saved rows hold: it is not whole, its word explains nothing: it waits
 //   W5 a minute of today never reached the device (the real overlay, live.js): its copy ends with the last session: it waits
 //   W6 a copy of regular hours explains nothing: an extended chart waits; a copy that is too old waits as ever
@@ -81,7 +81,7 @@ async function typed({ at, tf = '5', first = 'copy', saved = NIGHT, newest = Inf
   const send = (type, payload) => store.registry.dispatch(key, { type, key, gen: store.registry.getSnapshot(key).gen, payload: { sym: SYM, ...payload } })
   if (lake) send(ACTION.LAKE_HIT, { bars: lake })
   if (first === 'copy') { pf.deviceWarm(SYM, tf, { showExtended }); await vi.advanceTimersByTimeAsync(5) }
-  if (live) send(ACTION.PUSH_BAR, live)
+  for (const frame of live ?? []) send(ACTION.PUSH_BAR, frame)
   await store.persist.hydrate(key)
   await vi.advanceTimersByTimeAsync(20)
   if (!there) { there = true; pf.deviceWarm(SYM, tf, { showExtended }); await vi.advanceTimersByTimeAsync(20) }
@@ -128,6 +128,9 @@ describe('the other direction', () => {
     const h = await typed({ at, first, copy: copyOf(at, '5', { from: et(NYE, 4) }) })
     expect(h.s().localHoleFrom, 'the stretch of the evening before the copy starts').toBe(et(WED, 16, 5))
     expect([h.shows(), h.why()]).toEqual([false, 'ext-hours'])
+    const beside = await typed({ at, first, copy: copyOf(at, '5', { from: et(NYE, 4) }), lake: rowsOf(NIGHT, '5').filter((b) => b.t < et(NYE, 4)) })
+    expect(beside.s().bars.filter((b) => b.t < et(NYE, 4)).every((b) => b.lk === true), 'NON-VACUITY: every older candle is the lake\'s').toBe(true)
+    expect([beside.shows(), beside.why(), beside.s().localHoleFrom]).toEqual([false, 'ext-hours', et(WED, 16, 5)])
   })
   it.each(FIRST)('W4 the copy lacks candles that the saved rows hold (the %s first)', async (first) => {
     for (const gone of [(t) => t >= et(NYE, 10) && t < et(NYE, 11), (t) => t === et(NYE, 19, 55), (t) => t === et(WED, 12)]) {
@@ -178,10 +181,16 @@ describe('the other direction', () => {
     expect(from[1]).toBe(copy.seriesFrom)
     expect(from[3], 'CONTROL: the saved rows first, the switch off').toBe(null)
   })
-  it('W9 a live candle the copy lacks', async () => {
-    const t = et(MON, 11), live = { bar: { t: t * 1000, o: 10, h: 10.2, l: 9.9, c: 10.1, v: 500 }, rev: at * 1000, final: false }
+  it('W9 a live candle the copy lacks: the running one', async () => {
+    const t = et(MON, 11), live = [{ bar: { t: t * 1000, o: 10, h: 10.2, l: 9.9, c: 10.1, v: 500 }, rev: at * 1000, final: false }]
     const h = await typed({ at, live })
     expect(Math.max(h.s().bars.at(-1).t, h.s().developing?.t ?? 0), 'NON-VACUITY').toBe(t)
+    expect([h.shows(), h.s().localHoleFrom]).toEqual([true, null])
+  })
+  it.each(FIRST)('W9 ...and a closed one among the copy\'s (the %s first)', async (first) => {
+    const t = et(MON, 10, 45), live = [{ bar: { t: t * 1000, o: 10, h: 10.2, l: 9.9, c: 10.1, v: 500 }, rev: at * 1000, final: true }]
+    const h = await typed({ at, first, live, copy: copyOf(at, '5', { trades: [...NIGHT, ...TODAY.filter(([x]) => x < t || x >= t + 300)] }) })
+    expect([h.copy.some(([x]) => x === t), h.s().bars.find((b) => b.t === t)?.src], 'NON-VACUITY: the feed has it, the copy does not').toEqual([false, 'final'])
     expect([h.shows(), h.s().localHoleFrom]).toEqual([true, null])
   })
   describe('W10 older candles below the copy', () => {
