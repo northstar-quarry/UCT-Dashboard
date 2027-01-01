@@ -7,6 +7,8 @@
 //   T4 a press of another timeframe than the one held: the normal switch ('shadow-other-tf'); the front takes the tf
 //   T5 a view lock on the front that the hidden chart does not hold: 'view-lock'
 //   T5c a timeframe refusal on the view logs its view detail (the pressed tf), T5d a flip logs none
+//   T5e (2027-01-01, `uct.press.tfShort`; red first) a young ticker: the hidden chart's WHOLE series is shorter than the view: shown, where it
+//       stands at the switch's own pin; T5f ⛔ not whole, off that pin, the pin not known, the key '0', the server's kill: the normal switch
 //   T6 change-date mode: never a timeframe flip ('tf-replay')
 //   T7 WITH a list: the hidden layer holds the row ahead at the front's timeframe; a timeframe press is the normal switch
 //      and the hidden row follows the new timeframe (what both layers did before PR 2.1)
@@ -34,6 +36,9 @@ const { chartKeyFor } = await import('./useBarSnapshotBars')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
 const { __resetTfHabitForTests, noteTfPress } = await import('./tfHabit')
+const { rightMarginBars } = await import('./rightMargin')
+const { __setPressTfShortForTests, PRESS_TF_SHORT_KEY } = await import('./pressSwitch')
+const { __resetChartSpeedForTests, CHART_SPEED_COOKIE } = await import('../../lib/chartSpeed')
 
 const BAR = ['60', 'D', 'W']
 const keyOf = (sym, tf) => chartKeyFor({ sym, resolvedTf: tf, showExtended: false, replayCutoff: null, hasOverride: false })
@@ -147,15 +152,35 @@ describe('useDoubleBuffer: the timeframe flip', () => {
     expect(e.view.shadow).toBeTruthy()
   })
 
-  it('T5e (#3038 x #3033) a timeframe press whose hidden layer is view-short with its history WHOLE still refuses', async () => {
+  // a hidden chart of 50 rows under a 160-bar view: `slot` kept for a developing period, `off` bars from the pin, `over`: what it says of itself
+  const young = ({ slot = 0, off = 0, gap = rightMarginBars(160, 1000), ...over } = {}) => {
+    const toRight = -(gap + slot) + off
+    return { ...meta(), rows: 50, pinReserve: slot, frame: { fromRight: toRight + 160, toRight, locked: false }, ...over }
+  }
+  const pressed = async (m, whole = true) => {
     const h = await ready()
-    HC.whole = true
-    try {
-      panes[1].m = { ...meta(), rows: 50 }   // the hidden chart's frame reaches past its 50 rows: 'view-short'
-      press(h, { tf: 'W' })
-      expect(h.result.current.front, 'a timeframe press flipped to a short layer').toBe(0)
-      expect(db.doubleBufferStats().why['view-short']).toBe(1)
-    } finally { HC.whole = false }
+    HC.whole = whole
+    try { panes[1].m = m; press(h, { tf: 'W' }) } finally { HC.whole = false }
+    const e = db.doubleBufferStats().log.at(-1)
+    const out = [h.result.current.front, e.why, e.press]
+    h.unmount()
+    db.__resetDoubleBufferStatsForTests(); __resetTfHabitForTests()
+    return out
+  }
+  it('T5e (red first) a young ticker, its whole series shorter than the view: shown, at the switch\'s own pin', async () => {
+    for (const m of [young(), young({ slot: 1 }), young({ off: 0.4 }), young({ gap: 12, memberGapBars: 12 })]) expect(await pressed(m)).toEqual([1, 'flip', 'tf'])
+  })
+
+  it('T5f ⛔ not whole, off the pin, the pin not known, the key 0, the server\'s kill: the normal switch', async () => {
+    const no = [0, 'view-short', 'tf']
+    expect(await pressed(young(), false), 'its deep history is still due').toEqual(no)
+    for (const [why, m] of [['three bars left of it', young({ off: 3 })], ['three bars right of it', young({ off: -3 })], ['the slot of a developing week not kept', { ...young(), pinReserve: 1 }],
+      ['the member\'s own right margin', young({ memberGapBars: 12 })], ['no slot said', young({ pinReserve: null })], ['no plot width', young({ plotWidthPx: null })]]) expect(await pressed(m), why).toEqual(no)
+    localStorage.setItem(PRESS_TF_SHORT_KEY, '0'); __setPressTfShortForTests(null)
+    try { expect(await pressed(young()), 'the key').toEqual(no) } finally { localStorage.removeItem(PRESS_TF_SHORT_KEY); __setPressTfShortForTests(null) }
+    document.cookie = `${CHART_SPEED_COOKIE}=0; path=/`; __resetChartSpeedForTests()
+    try { expect(await pressed(young()), 'the server\'s kill').toEqual(no) } finally { document.cookie = `${CHART_SPEED_COOKIE}=; max-age=0; path=/`; __resetChartSpeedForTests() }
+    expect(await pressed(young()), 'and back').toEqual([1, 'flip', 'tf'])
   })
 
   it('T5d CONTROL: a timeframe flip logs no view detail', async () => {

@@ -51,6 +51,9 @@
 //     (2026-12-30) In the first seconds after a bar closes no answer can prove it, so a switch to a name that had not printed held the
 //     old chart to its 4 s guard and then showed the very rows it had held (data/barStore/prefetch `_justTurned`). They are shown at
 //     once now; the bar comes when it lands. ⭐ ON FOR EVERYONE, under the server's kill, as the early fit.
+//   A TIMEFRAME PRESS SHOWS THE HIDDEN CHART OF A YOUNG TICKER TOO   localStorage 'uct.press.tfShort' ('0' off)
+//     (2027-01-01) One whose whole series has fewer bars than the view (useDoubleBuffer `decide`, 'view-short'), as a ticker press does.
+//     ⭐ ON FOR EVERYONE, under the server's kill; no build value.
 //   TWO COPIES THAT DISAGREE ON THE PRICES WAIT FOR THE SERVER   localStorage 'uct.press.priceDispute'   build VITE_PRESS_PRICE_DISPUTE
 //     (2026-12-30) A chart can be drawn from the device's copy or from one saved in this browser. After a split one of the two can hold
 //     the old prices (ZNB: eight times too high), and nothing here says which: neither is drawn before the server has answered
@@ -346,6 +349,19 @@ export function pressTurnOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressTurnForTests(v) { _turn = v === null || v === undefined ? null : !!v }
+
+export const PRESS_TF_SHORT_KEY = 'uct.press.tfShort'
+
+let _tfShort = null
+/** Does a timeframe press show the finished hidden chart of a ticker whose WHOLE series is shorter than the view (useDoubleBuffer)? On unless the
+ *  browser turned it off; never under the server's kill. */
+export function pressTfShortOn() {
+  if (chartSpeedKilled()) return false
+  if (_tfShort === null) { try { _tfShort = globalThis.localStorage?.getItem(PRESS_TF_SHORT_KEY) !== '0' } catch { _tfShort = true } }
+  return _tfShort
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressTfShortForTests(v) { _tfShort = v ?? null }
 
 export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
 
