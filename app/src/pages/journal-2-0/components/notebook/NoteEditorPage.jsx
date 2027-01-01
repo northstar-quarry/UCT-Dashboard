@@ -1754,7 +1754,7 @@ export default function NoteEditorPage({
       }
       let decision
       try {
-        decision = await durableRef.current.recover({ server: note, lsDraft })
+        decision = await durableRef.current.recover({ server: note, lsDraft, view: editLineageRef.current })
       } catch {
         // A store we cannot read is not a reason to lose the draft we can.
         decision = null
@@ -1785,7 +1785,8 @@ export default function NoteEditorPage({
       }
       // Nothing local differs from the server: it saved fine (or was never
       // touched) and surfacing it is pure noise.
-      if (raw) { try { localStorage.removeItem(DRAFT_KEY(note.id)) } catch { /* private mode */ } }
+      // Only the draft that was judged: one written since is of words typed on this page meanwhile.
+      if (raw) { try { if (localStorage.getItem(DRAFT_KEY(note.id)) === raw) localStorage.removeItem(DRAFT_KEY(note.id)) } catch { /* private mode */ } }
       // Lane X13: the other device's row offered nothing new either (its words are in the note): it settles.
       if (offeredRemoteRef.current?.noteId === note.id) settleMirroredDraft(note.id, { offered: true })
       // ⭐ Follow-up D (F2): a dirty record equal to this copy is a save that landed unseen;
@@ -5449,7 +5450,7 @@ export default function NoteEditorPage({
                 only: the mic renders nothing for anyone else, and is not even loaded. */}
             {isPaid === true && (
               <Suspense fallback={null}>
-                <VoiceInputButton ref={micRef} className={styles.toolBtn} onTranscript={insertDictated} disabled={!editor.isEditable} />
+                <VoiceInputButton ref={micRef} inBar className={styles.toolBtn} onTranscript={insertDictated} disabled={!editor.isEditable} />
               </Suspense>
             )}
           </span>

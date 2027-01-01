@@ -3,13 +3,16 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 // PlaybookSection reads its rows from useJ2Playbook, reads and writes the filters through useScope, and opens the trades
-// with useNavigate. The three are mocked; the rest of react-router-dom is real.
+// with useNavigate (analytics/useTradesDoor.js, which has its own tests). The three are mocked; the rest of react-router-dom is real.
 const setFacet = vi.fn()
 const navigate = vi.fn()
 let playbook
+let scope
+let onBoard
 
-vi.mock('../../hooks/useScope', () => ({ default: () => ({ apiParams: {}, setFacet }) }))
+vi.mock('../../hooks/useScope', () => ({ default: () => ({ apiParams: {}, scope, setFacet, onBoard }) }))
 vi.mock('../../hooks/useJ2Playbook', () => ({ default: () => playbook }))
+vi.mock('../../hooks/useJ2Settings', () => ({ default: () => ({ settings: { emotionTags: ['calm'] } }) }))
 vi.mock('react-router-dom', async (importOriginal) => ({ ...(await importOriginal()), useNavigate: () => navigate }))
 let adherenceOn = true
 vi.mock('../../featureFlags', () => ({ useFeatureFlag: (name) => (name === 'adherence' ? adherenceOn : true) }))
@@ -55,6 +58,8 @@ beforeEach(() => {
   setFacet.mockClear()
   navigate.mockClear()
   adherenceOn = true
+  scope = { acct: 'a-1', from: null, to: null, symbol: null, sides: [], setups: [], tags: [] }
+  onBoard = undefined
   __resetNotebookFlags()
   playbook = { stats: [FLAG, VCP], isLoading: false, error: null, allAccounts: false, refresh: vi.fn() }
 })
@@ -63,7 +68,7 @@ describe('PlaybookSection, the setups', () => {
   it('has one row to a setup, with the result, the counts and the averages the server sent', () => {
     open()
     const row = rowOf('VCP')
-    expect(cell(row, 'P&L').textContent).toBe('+$2,124.00')
+    expect(cell(row, 'Net P&L').textContent).toBe('+$2,124.00')
     expect(cell(row, 'Trades').textContent).toBe('24')
     expect(cell(row, 'Win rate').textContent).toBe('65% (15 of 23)')     // the break-even trade is not in it
     expect(cell(row, 'Average R').textContent).toBe('+0.90R')
@@ -140,19 +145,46 @@ describe('PlaybookSection, the setups', () => {
     open()
     expect(columns()).not.toContain('Rules kept')
     expect(setups().textContent).not.toContain('Broken')
-    expect(columns()).toEqual(expect.arrayContaining(['Setup', 'P&L', 'Trades', 'Win rate', 'Average R', 'Expectancy', 'Profit factor']))
+    expect(columns()).toEqual(expect.arrayContaining(['Setup', 'Net P&L', 'Trades', 'Win rate', 'Average R', 'Expectancy', 'Profit factor']))
   })
 
-  it('the number of trades opens those trades in the journal, with the setup as the filter', () => {
+  // Until 2026-12-31 the setup went into the address of this page and the trades opened in a board that did not read it: all of them.
+  it('the number of trades opens those trades, with the setup as the filter, in one move', () => {
     playbook.stats = [{ ...VCP, setup: 'VCP, late' }]
+    scope = { ...scope, from: '2026-10-01', to: '2026-12-31' }
     open()
     fireEvent.click(screen.getByRole('button', { name: 'View 24 VCP, late trades in the journal' }))
-    expect(setFacet).toHaveBeenCalledWith('setups', ['VCP, late'])
-    expect(navigate).toHaveBeenCalledTimes(1)
-    const params = new URLSearchParams(navigate.mock.calls[0][0].slice(1))
-    expect(params.get('j2tab')).toBe('journal')
-    expect(params.get('sc_setup')).toBe('VCP%2C%20late')     // each name encoded once: a comma parts two names
-    expect(navigate.mock.calls[0][1]).toEqual({ replace: true })
+    expect(navigate.mock.calls).toHaveLength(1)
+    const to = new URL(navigate.mock.calls[0][0], 'http://x')
+    expect(to.pathname).toBe('/journal/trades')
+    // Each name encoded once: a comma parts two names. The dates of this page go along, the account is the chosen one there too.
+    expect(Object.fromEntries(to.searchParams)).toEqual({ seg: 'closed', sc_from: '2026-10-01', sc_to: '2026-12-31', sc_setup: 'VCP%2C%20late', sc_v: '1' })
+    expect(setFacet).not.toHaveBeenCalled()
+  })
+
+  it('on a board of the last 20 trades, which no address can say, the setup becomes the filter of the boards', () => {
+    onBoard = true
+    scope = { ...scope, range: 'last_20_trades' }
+    open()
+    fireEvent.click(screen.getByRole('button', { name: 'View 24 VCP trades in the journal' }))
+    expect(setFacet.mock.calls).toEqual([['setups', ['VCP']]])
+    expect(navigate.mock.calls).toEqual([['/journal/trades?seg=closed']])
+  })
+
+  // 24 and 5 of the 31 trades that are counted: the setups added up to less than the total, without a word.
+  it('says how many closed trades have no setup, with the way to give them one, and nothing where every trade has one', () => {
+    const { unmount } = open({ analytics: { tradeCount: 31, attribution: { bySetup: [{ setup: 'VCP', tradeCount: 24 }, { setup: 'Flag', tradeCount: 5 }] } } })
+    const line = screen.getByText(/no setup/)
+    expect(line.textContent).toBe('2 closed trades have no setup and are not here. Give them a setup')
+    // All of them: without a word about it the boards that open kept their own 90 days.
+    expect(within(line).getByRole('link', { name: 'Give them a setup' })).toHaveAttribute('href', '/journal/trades?seg=closed&sc_all=1')
+    expect(setups().contains(line)).toBe(false)
+    unmount()
+    open({ analytics: { tradeCount: 29, attribution: { bySetup: [{ setup: 'VCP', tradeCount: 24 }, { setup: 'Flag', tradeCount: 5 }] } } }).unmount()
+    expect(screen.queryByText(/no setup/)).toBeNull()
+    playbook.stats = []
+    open({ analytics: { tradeCount: 5, attribution: { bySetup: [] } } })      // the empty part says what to do itself
+    expect(screen.queryByText(/not here/)).toBeNull()
   })
 
   it('has a quiet link to each setup in My Playbook while that is on, and none while it is off', () => {
@@ -194,7 +226,7 @@ describe('PlaybookSection, nothing to show', () => {
     playbook = { ...playbook, stats: [], allAccounts: true }
     open({ analytics: { attribution: { bySetup: [{ setup: 'VCP', tradeCount: 40, winRate: 0.6, avgR: 0.4, totalPnl: 900 }] } } })
     const row = rowOf('VCP')
-    expect(cell(row, 'P&L').textContent).toBe('+$900.00')
+    expect(cell(row, 'Net P&L').textContent).toBe('+$900.00')
     expect(cell(row, 'Win rate').textContent).toBe('60%')     // the answer has no count of wins
     expect(columns()).not.toContain('Expectancy')
     expect(screen.getByText('Choose one account to see expectancy, profit factor and the last five trades too.')).toBeInTheDocument()
@@ -209,7 +241,38 @@ describe('PlaybookSection, nothing to show', () => {
 })
 
 describe('PlaybookSection, the symbols', () => {
-  const symbols = (n) => Array.from({ length: n }, (_, i) => ({ symbol: `S${String(i).padStart(2, '0')}`, totalPnl: 1000 - 200 * i, tradeCount: 12 - i, winRate: 0.5, avgPnl: 10 }))
+  const symbols = (n) => Array.from({ length: n }, (_, i) => ({ symbol: `S${String(i).padStart(2, '0')}`, totalPnl: 1000 - 200 * i, tradeCount: 12 - i, winRate: 0.5, winCount: 6, lossCount: 6 - i, avgPnl: 10 }))
+
+  it('a symbol has the same names and the same words for a small count as a setup above it', () => {
+    open({ analytics: { attribution: { bySymbol: symbols(5) } } })
+    const table = screen.getByRole('table', { name: 'Results by symbol' })
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Symbol', 'Net P&L', 'Trades', 'Win rate', 'Expectancy'])
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(rows.map((r) => cell(r, 'Win rate').textContent)).toEqual(['50%', '50%', '50%', '6 of 9', '6 of 8'])      // of 12, 11, 10, 9 and 8 trades
+    expect(rows.map((r) => within(r).queryByText('Too few to judge') != null)).toEqual([false, false, false, true, true])
+  })
+
+  it.each([[2, 'all'], [12, 'the two lists']])('the number of trades of a symbol opens those trades, and only of that symbol: %i symbols, %s', (n) => {
+    scope = { ...scope, setups: ['VCP'], symbol: 'S' }
+    open({ analytics: { attribution: { bySymbol: symbols(n) } } })
+    fireEvent.click(screen.getByRole('button', { name: 'View 11 S01 trades in the journal' }))
+    expect(navigate.mock.calls).toEqual([['/journal/trades?seg=closed&sc_sym=S01&sc_exact=1&sc_setup=VCP&sc_v=1']])
+  })
+
+  // "S" finds every symbol that begins with it here; a board is on one symbol. Its log was empty behind "View 24 VCP trades".
+  it('while the letters typed found several symbols, a setup\'s number is plain; when they found one it leads to that one', () => {
+    scope = { ...scope, symbol: 'S' }
+    open({ analytics: { attribution: { bySymbol: symbols(5) } } }).unmount()
+    open({ analytics: { attribution: { bySymbol: symbols(5) } } })
+    expect(screen.queryByRole('button', { name: 'View 24 VCP trades in the journal' })).toBeNull()
+    expect(cell(screen.getAllByRole('row').find((r) => /^VCP/.test(r.textContent)), 'Trades').textContent).toBe('24')
+  })
+  it('and when they found one, that number leads to it', () => {
+    scope = { ...scope, symbol: 'S' }
+    open({ analytics: { attribution: { bySymbol: symbols(1) } } })
+    fireEvent.click(screen.getByRole('button', { name: 'View 24 VCP trades in the journal' }))
+    expect(navigate.mock.calls).toEqual([['/journal/trades?seg=closed&sc_sym=S00&sc_exact=1&sc_setup=VCP&sc_v=1']])
+  })
 
   it('up to ten are one table', () => {
     open({ analytics: { attribution: { bySymbol: symbols(10) } } })

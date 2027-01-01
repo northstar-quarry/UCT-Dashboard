@@ -1,6 +1,7 @@
 // Wave 6 item 4 — moving a block: the keys, the grip's drag (which must reach
 // pasteContainers.handleDrop, so a moved chart keeps its embedId), the grip's
 // Move up / Move down, and the touch grip that needs no hover. REAL editor.
+import fs from 'node:fs'
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { fireEvent } from '@testing-library/react'
 import { Editor } from '@tiptap/core'
@@ -390,6 +391,37 @@ describe('P2: a press on the grip holds the block it was pressed for', () => {
     fireEvent(grip(), new Event('dragend', { bubbles: true }))
     hoverAt(ed, at(ed, 'Two.'))
     expect(grip().dataset.pos).toBe(String(topBlockAt(ed.state.doc, at(ed, 'Two.')).pos))
+  })
+})
+
+// On a phone the note's margin (28px) is narrower than the grip (44px). The first box of a task list stands exactly where the two overlapped:
+// with the caret in the list a tap on it opened "Move block" (seen 2026-12-31).
+describe('touch: the grip stands beside its block, never on it', () => {
+  beforeEach(() => {
+    window.matchMedia = (q) => ({ matches: /coarse|hover: none/.test(q), media: q, addEventListener() {}, removeEventListener() {} })
+  })
+  const TASKS = { type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false }, content: [P('Read the wire')] }, { type: 'taskItem', attrs: { checked: false }, content: [P('Check the stops')] }] }
+
+  it('as wide as the margin where that is narrower, and its full width again where there is room', () => {
+    const ed = mount([P('Before.'), TASKS])
+    let left = 28
+    const list = ed.view.nodeDOM(topBlockAt(ed.state.doc, at(ed, 'wire')).pos)
+    list.getBoundingClientRect = () => ({ top: 500, bottom: 700, left, right: 760, width: 760 - left, height: 200, x: left, y: 500 })
+    Object.defineProperty(grip(), 'offsetWidth', { get() { return Number.parseInt(this.style.minWidth, 10) || 44 } })      // 44px from the stylesheet
+    const ends = () => Number.parseInt(grip().style.left, 10) + grip().offsetWidth
+    ed.view.hasFocus = () => true
+    caret(ed, at(ed, 'wire'))
+    expect(grip().hidden).toBe(false)
+    expect([grip().style.left, grip().offsetWidth, ends()]).toEqual(['0px', 28, 28])
+    left = 200                                                                                                             // turned to landscape, a tablet
+    caret(ed, at(ed, 'stops'))
+    expect([grip().style.left, grip().offsetWidth]).toEqual(['150px', 44])
+    left = 40
+    caret(ed, at(ed, 'wire'))
+    expect(ends()).toBe(40)
+    // The width is read right after it was reset. With "reduce motion" on, every change is a very short transition, and it would read the
+    // one before: the grip was 44px wide again at every second look.
+    expect(fs.readFileSync('src/pages/journal-2-0/lib/noteContent.css', 'utf8')).toMatch(/\.uctBlockHandle \{[^}]*\btransition: none;/)
   })
 })
 

@@ -16,6 +16,7 @@
  */
 import { useCallback, useMemo } from 'react'
 import useSWR from 'swr'
+import { isNotNow } from '../../../lib/aiConsent'
 import { OFF_WHERE } from '../lib/coachWords'
 import { compassScope } from './compassScope'
 import useOutliving from './useOutliving'
@@ -126,6 +127,7 @@ export default function useJ2CoachChat(accountId) {
       if (!resp.ok) {
         let msg = `${resp.status}`
         try { const j = await resp.json(); if (j?.detail) msg = j.detail } catch { /* no words with it */ }
+        if (isNotNow(msg)) return !said        // asked whether AI may read it, the member said "Not now": as if it had never been sent
         throw Object.assign(new Error(msg), { code: resp.status === 403 ? 'turned_off' : null })
       }
       for await (const event of sseFromFetch(resp, onSound)) {

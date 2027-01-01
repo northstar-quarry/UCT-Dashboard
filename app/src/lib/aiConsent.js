@@ -100,13 +100,16 @@ export async function ensureAiConsent(fetchImpl) {
   return requestConsent({ code: CONSENT_CODE, providers: state && state.providers })
 }
 
+/** A refused answer's `detail`, already read, that says so: the member was asked and answered "Not now". That is an answer, not a failure. */
+export const isNotNow = (detail) => detail?.code === CONSENT_CODE
+
 /** The 428 payload when `resp` is the consent refusal, else null. Reads a CLONE: the caller still gets an unread body. */
 export async function consentRefusal(resp) {
   if (!resp || resp.status !== 428) return null
   try {
     const body = await resp.clone().json()
     const d = body && body.detail
-    return d && d.code === CONSENT_CODE ? d : null
+    return isNotNow(d) ? d : null
   } catch {
     return null
   }

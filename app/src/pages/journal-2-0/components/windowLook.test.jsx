@@ -66,7 +66,7 @@ it('a message stands over every window and every list of the Journal', () => {
   const layers = readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile() && e.name.endsWith('.css') && e.name !== 'Toast.module.css')
     .flatMap((e) => [...readFileSync(join(e.parentPath, e.name), 'utf8').matchAll(/z-index: *(\d+)/g)].map((m) => Number(m[1])))
-  const form = Number(/zIndex=\{(\d+)\}/.exec(readFileSync(join(dir, 'components/formParts.jsx'), 'utf8'))[1])
+  const form = Number(/zIndex=\{(\d+)\}/.exec(readFileSync(join(dir, 'components/FormWindow.jsx'), 'utf8'))[1])
   const toast = Number(/z-index: *(\d+)/.exec(readFileSync(join(dir, 'components/Toast.module.css'), 'utf8'))[1])
   expect(layers.length).toBeGreaterThan(20)
   expect(form).toBeGreaterThan(1000)

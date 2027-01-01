@@ -228,6 +228,12 @@ function JournalShell() {
     root.setAttribute('data-journal-page', '')
     return () => root.removeAttribute('data-journal-page')
   }, [])
+  // Who has the keyboard once a button is switched off or gone (lib/keyboardKept.js). Later than the page: it is not needed to draw it.
+  useEffect(() => {
+    let [left, stop] = [false, null]
+    import('./lib/keyboardKept').then((m) => { if (!left) stop = m.default() }).catch(() => {})
+    return () => { left = true; stop?.() }
+  }, [])
   useEffect(() => registerHelpHost(), [])
   // (`?` reaches the chart of a board too, which asks for its own keys here: the window that is opening stays as it is)
   useEffect(() => registerShortcutsHost((tab) => setShortcuts((now) => now || (tab === 'chart' ? tab : 'journal'))), [])
@@ -240,7 +246,8 @@ function JournalShell() {
   const boardsMenu = useMemo(() => ({
     newAccount: () => setShowNewAccount(true),
     items: [
-      { label: 'All insights', icon: 'chart', run: () => navigate('/journal/insights') },
+      // `asked`: the open board's dates and filter (board/JournalWorkspace.jsx), so that Insights counts the trades the board counted
+      { label: 'All insights', icon: 'chart', run: (_, asked = '') => navigate(`/journal/insights${asked}`) },
       { label: 'Accounts', icon: 'user', run: () => navigate('/journal/accounts') },
       { label: 'Community', icon: 'community', run: () => navigate('/journal/community') },
       { label: 'Generate report', icon: 'document', run: () => setShowReport(true) },

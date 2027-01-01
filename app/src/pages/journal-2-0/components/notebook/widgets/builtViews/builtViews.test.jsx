@@ -583,6 +583,25 @@ describe('built widget views', () => {
     expect(/\.listRow,[\s\S]*\.metricBody,[\s\S]*min-height:\s*var\(--tap-min\)/.test(touch)).toBe(true)
   })
 
+  it('on a board too: a row that opens something is 44 px or what the card gives it, and the rule stands after every shorter one', () => {
+    const floor = 'max(var(--tap-min, 44px), var(--jb-row, 30px))'
+    // the list: as weighty as the compact list's own 24 px, and after it
+    const own = `:global([data-jboard]) .list .listRow.drillable { min-height: ${floor}; }`
+    expect(CSS.indexOf(own)).toBeGreaterThan(CSS.indexOf(':global([data-jboard]) .list[data-dense] .listRow { min-height: 24px;'))
+    expect(CSS.slice(CSS.lastIndexOf('@media', CSS.indexOf(own)), CSS.indexOf(own))).toMatch(/^@media \(max-width: 1024px\) \{\s*$/)
+    // the table: its cells carry it, by the mark a row has only when it opens something
+    const BOARD = readFileSync(join(globalThis.process.cwd(), 'src/pages/journal-2-0/board/Board.module.css'), 'utf8')
+    expect(BOARD).toContain(`.wInner.wInner tr[data-built-cell] td { height: ${floor}; }`)
+    const rows = (onDrill) => {
+      const { unmount } = render(<TableView params={P({ ...SEVEN.bar, view: 'table', rows: ROWS.map((r) => ({ ...r, drill: { row: r.label } })) })} onDrill={onDrill} board />)
+      const marked = document.querySelectorAll('tbody tr[data-built-cell]').length
+      unmount()
+      return marked
+    }
+    expect(rows(() => {})).toBe(3)
+    expect(rows(undefined)).toBe(0)
+  })
+
   // ── compare, progress, cells ────────────────────────────────────────────────────────────────────────────
 
   it('compare: no change against a capped profit factor; a rate changes in points; bars keep their thickness', () => {
@@ -797,7 +816,7 @@ describe('built widget views', () => {
   })
 
   it('heat shows a value only when it fits (cell - 4): a 6-char value in a 34 px cell shows its sign, inside the cell', () => {
-    expect(compactValue(12500, 'money')).toBe('+12.5k')
+    expect(compactValue(12500, 'money')).toBe('+12.5K')
     expect(cellLines({ value: 12500 }, 34, 'money')).toEqual(['+'])
     expect(cellLines({ value: 400 }, 34, 'money')).toEqual(['+400'])
     // a single week drawn at 58 px is one 34 px column
@@ -814,14 +833,15 @@ describe('built widget views', () => {
     }
   })
 
-  it('compactValue never shows -0.00, and 999.5 to 999.99 is 1.0k', () => {
+  it('compactValue never shows -0.00, and 999.5 to 999.99 is 1.0K', () => {
     expect(compactValue(-0.001, 'money')).toBe('>-0.01')
     expect(compactValue(0.001, 'money')).toBe('+<0.01')
     expect(compactValue(-0.004, 'r')).toBe('>-0.01R')
-    expect(compactValue(999.5, 'money')).toBe('+1.0k')
-    expect(compactValue(999.99, 'money')).toBe('+1.0k')
+    expect(compactValue(999.5, 'money')).toBe('+1.0K')
+    expect(compactValue(999.99, 'money')).toBe('+1.0K')
     expect(compactValue(999.4, 'money')).toBe('+999')
-    expect(compactValue(999960, 'money')).toBe('+1.0m')
+    expect(compactValue(999960, 'money')).toBe('+1.0M')
+    expect(compactValue(960000, 'money')).toBe('+960.0K')      // it said "+1.0M" from 950,000 on
     expect(compactValue(-0.001, 'pct')).toBe('>-1%')
     for (const v of [-0.001, -0.0049, -0.00001]) expect(compactValue(v, 'money')).not.toMatch(/-0\.00/)
   })
@@ -1105,10 +1125,10 @@ describe('built widget views', () => {
     } finally { delete HTMLElement.prototype.scrollLeft }
   })
 
-  it('compactValue: +<0.01 for a tiny gain, a b unit, and 0R for an exact zero', () => {
+  it('compactValue: +<0.01 for a tiny gain, a B unit, and 0R for an exact zero', () => {
     expect(compactValue(0.001, 'money')).toBe('+<0.01')
-    expect(compactValue(2.5e9, 'money')).toBe('+2.5b')
-    expect(compactValue(-999.96e6, 'money')).toBe('-1.0b')
+    expect(compactValue(2.5e9, 'money')).toBe('+2.5B')
+    expect(compactValue(-999.96e6, 'money')).toBe('-1.0B')
     expect(compactValue(0, 'r')).toBe('0R')
     expect(compactValue(-0.004, 'r')).toBe('>-0.01R')
   })

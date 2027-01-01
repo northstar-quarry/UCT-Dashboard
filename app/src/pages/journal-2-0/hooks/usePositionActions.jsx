@@ -86,7 +86,7 @@ export default function usePositionActions({ settings, prices, refreshPositions,
       {open?.form === 'remove' && (
         <ConfirmModal title={`Delete ${of.symbol}?`} confirmLabel="Delete position" fallbackFocus={open.back} onClose={shut}
           onConfirm={() => drop(`/api/j2/positions/${of.id}`, refreshPositions, of.symbol)}
-          body={<p>This removes the open {of.side.toLowerCase()} position: <span data-private>{fmtShares(of.shares, isFractional(of))}</span> shares at {/* privacy: price */ money(of.entryPrice)}. Trades you already closed from it stay in your journal.</p>} />
+          body={<p>This removes the open {of.side.toLowerCase()} position: <span data-private="short">{fmtShares(of.shares, isFractional(of))}</span> shares at {/* privacy: price */ money(of.entryPrice)}. Trades you already closed from it stay in your journal.</p>} />
       )}
       {open?.form === 'closeOption' && <CloseOptionStrategyModal strategy={of} defaultFeePerContract={settings?.defaultFeePerContract || 0} onSave={(payload) => closeStrategy(of, payload)} onClose={shut} />}
       {open?.form === 'removeOption' && (

@@ -53,7 +53,7 @@ export default function RiskBlock({ risk, from }) {
         <Figures>
           <Figure label="Max drawdown" value={money(below(maxDrawdownDollar))} sign={below(maxDrawdownDollar)} money lead />
           <Figure label="Drawdown now" value={money(below(currentDrawdownDollar))} sign={below(currentDrawdownDollar)} money />
-          <Figure label="Expectancy" value={rText(expectancyR)} sign={expectancyR} note="a trade" />
+          <Figure label="Average R" value={rText(expectancyR)} sign={expectancyR} note="a trade" />
           <Figure label="Win rate" value={rateText(winRate, decisiveCount, Math.round(winRate * decisiveCount))} />
           <Figure label="Longest winning streak" value={run(longestWin, 'win')} />
           <Figure label="Longest losing streak" value={run(longestLoss, 'loss', 'losses')} />

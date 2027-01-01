@@ -25,6 +25,8 @@ Refusal grounds (any one fails the trade):
 import logging
 from typing import Any
 
+from api.services.placeholder_stop import lost_at, stop_now
+
 _log = logging.getLogger(__name__)
 
 # Hard caps that override per-user settings — these protect from catastrophe
@@ -157,8 +159,9 @@ def _get_account_settings(user_id: str, account_id: str | None) -> dict:
 
 def _current_portfolio_risk(user_id: str, account_id: str | None) -> dict:
     """Sum dollar risk of every open position. Risk per position =
-    shares × (entry - stop) for longs, mirror for shorts. Also aggregates
-    by sector via theme_db so correlation checks have data."""
+    shares × (entry - stop) for longs, mirror for shorts, and 0 once the
+    stop is at breakeven or in profit (the stop it has today). Also
+    aggregates by sector via theme_db so correlation checks have data."""
     try:
         from api.services.journal_two import positions as j2_positions
         opens = j2_positions.list_open_positions(user_id, account_id=account_id) or []
@@ -182,14 +185,14 @@ def _current_portfolio_risk(user_id: str, account_id: str | None) -> dict:
 
     for p in opens:
         entry = p.get("entryPrice")
-        stop = p.get("stopPrice")
+        stop, _moved = stop_now(p.get("stopPrice"), p.get("raiseToBreakeven"), p.get("breakevenStop"))
         shares = p.get("shares")
         sym = (p.get("symbol") or "").upper()
         if entry is None or stop is None or shares is None or not sym:
             continue
         try:
-            risk_per_share = abs(float(entry) - float(stop))
-            risk = float(shares) * risk_per_share
+            # one without a stop (0) stands for all of its value
+            risk = float(shares) * (lost_at(stop, entry, p.get("side")) if float(stop) > 0 else float(entry))
         except (TypeError, ValueError):
             continue
         total += risk

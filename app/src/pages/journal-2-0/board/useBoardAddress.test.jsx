@@ -58,6 +58,24 @@ describe('the address and the open board', () => {
     act(() => seen.nav('/journal/trades?seg=closed'))
     expect(said()).toBe('/journal/trades?seg=closed | b-2')
   })
+  it('a tab opens its own address, not with what the address before it asked for', () => {
+    at('/journal')
+    act(() => seen.nav('/journal/notebook?view=all'))
+    fireEvent.click(screen.getByText('Trades'))
+    expect(said()).toBe('/journal/trades | b-2')
+    act(() => seen.nav(-1))
+    expect(said()).toBe('/journal/notebook?view=all | b-3')
+    // and one that lives at the Journal's own address, from there and back
+    fireEvent.click(screen.getByText('Mine'))
+    expect(said()).toBe('/journal | b-4')
+    fireEvent.click(screen.getByText('Notebook'))
+    expect(said()).toBe('/journal/notebook | b-3')
+    // a link that overtakes it leaves nothing behind: the next board gets its address again
+    act(() => { fireEvent.click(screen.getByText('Trades')); seen.nav('/journal/accounts') })
+    expect(said()).toMatch(/^\/journal\/accounts \| page/)
+    act(() => seen.nav('/journal'))
+    expect(said()).toBe('/journal/trades | b-2')
+  })
   it('names the widget a link asks for, for as long as the member stays there; a board opened by hand and Back name none', () => {
     at('/journal')
     expect(seen.named).toBe(null)

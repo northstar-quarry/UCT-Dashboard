@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom'
 import usePlanGrade from '../../hooks/usePlanGrade'
 import p from '../pageParts.module.css'
 import styles from './PlanGradeCard.module.css'
-import { LABEL_TEXT, TIER_TEXT, checkDetail, checkVerdict, px } from '../../lib/planGradeText'
+import { LABEL_TEXT, TIER_TEXT, checkDetail, checkVerdict, px, saysShares } from '../../lib/planGradeText'
 
 const CHECKS = [
   { key: 'entry', label: 'Entry' },
@@ -165,7 +165,7 @@ export default function PlanGradeCard({ tradeId, trade, onTagSetup, onOpenNote, 
               <li key={key} className={styles.check} data-check={key}>
                 <span className={styles.checkName}>{label}</span>
                 <span className={`${styles.verdict} ${styles[`tone_${v.tone}`]}`}>{v.word}</span>
-                <span className={styles.checkDetail}>{checkDetail(key, c, plan)}</span>
+                <span className={styles.checkDetail} data-private={saysShares(key, c) || undefined}>{checkDetail(key, c, plan)}</span>
               </li>
             )
           })}

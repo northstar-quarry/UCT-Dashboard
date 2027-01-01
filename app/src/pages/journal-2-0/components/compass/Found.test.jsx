@@ -14,7 +14,7 @@ const table = (name) => within(screen.getByRole('table', { name })).getAllByRole
 describe('what a field is called, and what it says', () => {
   it.each([
     ['net_pnl_dollar', 'Net P&L'], ['trade_count', 'Trades'], ['win_rate', 'Win rate'], ['avg_r', 'Average R'], ['some_new_field', 'Some new field'], ['toString', 'ToString'],
-    ['paid_dollar', 'Paid'], ['received_dollar', 'Received'],
+    ['paid_dollar', 'Paid'], ['received_dollar', 'Received'], ['mistake_tags', 'Mistakes'], ['emotion_tags', 'Feelings'],
   ])('%s is "%s"', (key, words) => { expect(fieldName(key)).toBe(words) })
 
   it.each([

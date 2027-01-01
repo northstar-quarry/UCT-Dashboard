@@ -157,7 +157,7 @@ def test_r1_it_is_what_answers(served, remembering):
     assert first["_span"] == len(SESSIONS) and second["_span"] == 0          # the benchmark's was asked for the first stock
     assert second["_atr_by_time"] == len(SESSIONS) == first["_atr_by_time"] - len(SESSIONS)
     assert second["_trim_to"] <= first["_trim_to"] - 2 * len(SESSIONS)
-    assert second["_seam_ratios"] == 1 == second["usable_bars"]
+    assert second["_seam_ratios"] == 1 and second["usable_bars"] == 2          # of the stock, and of its whole chart (`_tops`): not once a day
     # the weeks and months of the whole, and of the days at the two ends of each day's stretch
     assert 0 < bars["_weekly"] < 2000 and 0 < bars["_resample_weekly_iso"] < 3500 and 0 < bars["_resample_monthly_iso"] < 2000, bars      # not 1,300 a day
 

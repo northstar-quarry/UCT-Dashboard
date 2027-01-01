@@ -70,6 +70,9 @@ NOTE_LIVE_NO_DAY = "Live data; the snapshot was taken earlier"
 
 _CELL_KEYS = frozenset({"label", "label2", "d", "x", "y"})
 
+#: What the group without a value was called before 2026-12-31: a widget kept in a note still asks for it by that name.
+_NONE_WAS = {"emotion": "No emotion tagged"}
+
 
 # -- the cell ---------------------------------------------------------------------------------------
 
@@ -112,6 +115,8 @@ def _labels(fld: Any, row: dict) -> set[str]:
             if fld.none_label is None:
                 continue
             k = waggregate._NONE_KEY
+            if fld.key in _NONE_WAS:
+                out.add(_NONE_WAS[fld.key])
         out.add(waggregate._label(fld, k, row))
     return out
 

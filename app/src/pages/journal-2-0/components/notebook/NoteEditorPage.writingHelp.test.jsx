@@ -342,6 +342,16 @@ describe('writing help — the preview, then Accept or Discard', () => {
     expect(JSON.stringify(editor.getJSON())).toBe(before)
   })
 
+  it('"Not now" to the question about AI is no error: the panel is as it was before "Write it"', async () => {
+    writingHelpResponse = () => new Response(JSON.stringify({ detail: { code: 'ai_consent_required', providers: ['Anthropic'] } }), { status: 428 })
+    await mount()
+    const dialog = await openHelp()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Write it' }))
+    await waitFor(() => expect(within(dialog).queryByRole('button', { name: 'Write it' })).toBeNull())
+    expect(await within(dialog).findByRole('button', { name: 'Write it' })).toBeEnabled()
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+  })
+
   // ⛔ Ruling D-H7: with the caret in an Ask answer, writing help is refused before anything is asked for, in the
   // product's own sentence -- so no generation of the member's 60 is spent on a draft that could never be placed -- and
   // nothing is ever nested.

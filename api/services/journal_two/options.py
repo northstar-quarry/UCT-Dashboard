@@ -26,8 +26,8 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two.filters import FilterSpec, strategies_where
-from api.services.journal_two.timeutil import compute_trading_day_et, is_over
-from api.services.journal_two.trade_refs import comes_back, forget, trade_ref_for_row
+from api.services.journal_two.timeutil import ET, compute_trading_day_et, is_over
+from api.services.journal_two.trade_refs import comes_back, forget, trade_ref_for_row, with_closing_words
 
 
 # ── Allowed strategy types (matches frontend StrategyTemplates.js keys) ──────
@@ -202,7 +202,7 @@ def compute_days_to_expiration(
 ) -> int | None:
     """Days until the next leg expires, of those that still run; once the last one is over too, how long ago that was (negative). None if
     any invalid."""
-    as_of = as_of or Date.today()
+    as_of = as_of or datetime.now(ET).date()
     try:
         days = [(Date.fromisoformat(l["expiration"]) - as_of).days for l in legs]
         return min((d for d in days if d >= 0), default=max(days, default=None))
@@ -222,7 +222,7 @@ def classify_debit_credit(net_entry: float) -> str:
 # ── Validation ───────────────────────────────────────────────────────────────
 
 
-def _validate_leg(raw: dict[str, Any], idx: int) -> dict[str, Any]:
+def _validate_leg(raw: dict[str, Any], idx: int, entry_day: str) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise OptionValidationError(f"leg[{idx}] must be an object")
     side = raw.get("side")
@@ -247,11 +247,11 @@ def _validate_leg(raw: dict[str, Any], idx: int) -> dict[str, Any]:
         raise OptionValidationError(
             f"leg[{idx}].expiration must be YYYY-MM-DD"
         )
-    # Reject past expirations at create time. A user opening a strategy
-    # on a leg that expired yesterday is almost certainly a typo.
-    if exp_date < Date.today():
+    # An option that has run out can be written down as well: the open book offers to close it as expired. Only one that was over before it
+    # was opened is a typo. Until 2026-12-31 this was measured against today, and the server's day at that.
+    if exp_date.isoformat() < entry_day:
         raise OptionValidationError(
-            f"leg[{idx}].expiration {expiration} is in the past"
+            f"leg[{idx}].expiration {expiration} is before the entry date"
         )
     qty = raw.get("qty")
     if not isinstance(qty, int) or qty <= 0:
@@ -312,7 +312,8 @@ def _validate_create_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if len(raw_legs) > 8:
         raise OptionValidationError("max 8 legs per strategy")
 
-    legs = [_validate_leg(leg, i) for i, leg in enumerate(raw_legs)]
+    entry_iso = entry_dt.astimezone(timezone.utc).isoformat()
+    legs = [_validate_leg(leg, i, compute_trading_day_et(entry_iso)) for i, leg in enumerate(raw_legs)]
 
     # Single-underlying rule: nothing to check (we store underlying once
     # on the strategy row; legs don't have an underlying column).
@@ -344,7 +345,7 @@ def _validate_create_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "underlying": underlying.strip().upper(),
         "strategy_type": strategy_type,
         "direction": direction,
-        "entry_date": entry_dt.astimezone(timezone.utc).isoformat(),
+        "entry_date": entry_iso,
         "legs": legs,
         "fees": fees,
         "setup": setup,
@@ -814,6 +815,12 @@ def close_strategy(
             return None
         if strategy_row["status"] != "open":
             raise OptionValidationError("strategy is not open")
+        # As for shares (trades.close_position), but not for one that ran out: a broker that dates by settlement books a purchase of the last
+        # day after it. Until 2026-12-31 a slip of the year put an option's result into a month before it was bought.
+        from api.services.journal_two.option_trades import opened
+        bought, sold = compute_trading_day_et(opened(strategy_row)), compute_trading_day_et(exit_dt.astimezone(timezone.utc).isoformat())
+        if status != "expired" and bought and sold and sold < bought:
+            raise OptionValidationError("exitDate cannot be before entryDate")
 
         legs = conn.execute(
             "SELECT * FROM j2_option_legs WHERE strategy_id = ? "
@@ -842,13 +849,7 @@ def close_strategy(
                 )
             leg_updates.append((float(raw), leg["id"]))
 
-        # Merge notes if provided
-        existing_notes = strategy_row["notes"] or ""
-        new_notes = existing_notes
-        if isinstance(notes_append, str) and notes_append.strip():
-            sep = "\n\n---\n" if existing_notes else ""
-            new_notes = f"{existing_notes}{sep}Close: {notes_append.strip()}"
-
+        new_notes = with_closing_words(strategy_row["notes"] or "", notes_append)
         write_end(conn, strategy_row, legs, [exit_price for exit_price, _leg_id in leg_updates], status=status,
                   closed_at=exit_dt.astimezone(timezone.utc).isoformat(), exit_fees=exit_fees)
         conn.execute("UPDATE j2_option_strategies SET notes = ? WHERE id = ?", (new_notes, strategy_id))

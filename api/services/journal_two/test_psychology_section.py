@@ -121,6 +121,8 @@ def test_emotion_outcomes_per_emotion_stats(db_conn):
     assert by["anxious"]["tradeCount"] == 1
     assert by["anxious"]["avgPnl"] == -10.0
     assert by["anxious"]["winRate"] == 0.0
+    # the wins and the losses the rate is made of: the breakeven is in neither
+    assert [(by[e]["winCount"], by[e]["lossCount"]) for e in ("calm", "anxious")] == [(2, 1), (0, 1)]
 
 
 def test_emotion_outcomes_winrate_none_on_all_breakeven(db_conn):

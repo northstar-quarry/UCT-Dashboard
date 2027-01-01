@@ -1,6 +1,6 @@
 // A board's filter bar: what the member chose (kept in the workspace settings, so it survives a
 // reload) and what that asks of the engine. Pure.
-import { DEFAULT_RANGE, RANGE_KEYS } from './widgetRegistry'
+import { DEFAULT_RANGE, isRange } from './widgetRegistry'
 import tagWords from '../lib/tagWords'
 
 export const SIDES = Object.freeze([['all', 'All sides'], ['Long', 'Long'], ['Short', 'Short']])
@@ -13,7 +13,10 @@ export const LISTS = Object.freeze([
   { key: 'emotions', scope: 'emotions', field: 'emotion', label: 'Feeling', all: 'Any feeling', words: tagWords },
 ])
 const texts = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x) : [])
-export const cleanSymbol = v => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9.-]/g, '').slice(0, 12)
+/** A symbol as it can be stored: a future (/ES, ES=F, NQ1!), a pair (BTC/USD) or a share class (BRK B) has a sign in it, and a board looks
+ *  for exactly this. */
+export const SYMBOL_MOST = 20
+export const cleanSymbol = v => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9.\-/=^:!_ ]/g, '').slice(0, SYMBOL_MOST)
 
 // The view every widget on the board follows: `{ range, accountId, scope }`.
 export function viewOf(settings, accountId = null) {
@@ -24,7 +27,7 @@ export function viewOf(settings, accountId = null) {
   const sym = cleanSymbol(st.symbol)
   if (sym) scope.symbol = sym
   return {
-    range: RANGE_KEYS.includes(st.range) ? st.range : DEFAULT_RANGE,
+    range: isRange(st.range) ? st.range : DEFAULT_RANGE,
     accountId: typeof accountId === 'string' && accountId ? accountId : null,
     scope: Object.keys(scope).length ? scope : null,
   }

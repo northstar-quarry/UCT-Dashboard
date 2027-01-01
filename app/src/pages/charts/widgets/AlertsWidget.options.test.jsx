@@ -108,7 +108,7 @@ describe('the Alerts widget, expired alerts (Lane R1 #2)', () => {
     mount()
     await screen.findByText('Crosses below 150.00')
     fireEvent.click(screen.getByRole('tab', { name: /Expired/ }))
-    await screen.findByText('Expired Dec 1')
+    await screen.findByText(/^Expired Dec 1(, 2026)?$/)          // (the year is named once it is not this one)
     fireEvent.click(screen.getByRole('button', { name: 'Renew the NVDA alert' }))
     await waitFor(() => expect(deletes).toEqual(['/api/watchlist-alerts/e1']))
     const { expires_at, url, ...rest } = posts[0]

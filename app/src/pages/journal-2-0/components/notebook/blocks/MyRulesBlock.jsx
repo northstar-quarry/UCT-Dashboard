@@ -13,6 +13,8 @@ import { useEffect, useRef, useState } from 'react'
 import useMyRulesSources from '../../../hooks/useMyRulesSources'
 import { BLOCK_KINDS } from '../../../lib/journalBlocks'
 import { editRule, versionLine } from '../../../lib/blocks/rulesApi'
+import { hideDollars } from '../../../../../lib/privacyMode'
+import usePrivacyOn from '../../../../../components/a11y/usePrivacyOn'
 import { BlockEmpty, BlockError, BlockLoading, BlockTick } from './blockStates'
 import styles from './Blocks.module.css'
 import css from './MyRulesBlock.module.css'
@@ -39,6 +41,7 @@ const focusKey = (kind, id) => `${kind}:${id}`
 // `plain`: a read-only list (a board's My rules card). A tick nobody can turn is left out, and what it says is in words.
 export default function MyRulesBlock({ params, editable, emptyText = EMPTY, plain = false }) {
   const which = setting(params, 'which')
+  usePrivacyOn()      // a rule's reason has amounts ("Sold too early: 4 trades, -$1,270.30 in all")
   const { rules, rulesState, refresh, showSaved } = useMyRulesSources({ which })
   const [editing, setEditing] = useState(null)   // { id, label, evidence, note } of the open form
   const [busy, setBusy] = useState(null)         // the id of the rule whose write is in flight
@@ -143,7 +146,7 @@ export default function MyRulesBlock({ params, editable, emptyText = EMPTY, plai
                       </button>
                     )}
                   </div>
-                  {rule.evidence && <p className={styles.muted}>{rule.evidence}</p>}
+                  {rule.evidence && <p className={styles.muted}>{hideDollars(rule.evidence)}</p>}
                   {plain ? (rule.beforeEntry === true || dismissed || Number(rule.version) > 1) && (
                     <p className={styles.muted}>
                       {[dismissed && 'Dismissed', rule.beforeEntry === true && 'Checked before entry', Number(rule.version) > 1 && versionLine(rule)].filter(Boolean).join(' · ')}

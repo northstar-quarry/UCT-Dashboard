@@ -25,6 +25,7 @@ import { trackNotebookEvent, NOTEBOOK_EVENTS } from '../../lib/notebookTelemetry
 import AskInsertPicker from './AskInsertPicker'
 import HelpAnswerLink from './HelpAnswerLink'
 import styles from './AskPanel.module.css'
+import { consentRefusal } from '../../../../lib/aiConsent'
 import { failureDetail } from '../../../../lib/responseBody'
 import plainReason from '../../lib/plainReason'
 
@@ -225,6 +226,7 @@ export default function AskPanel({
         }),
         signal: controller.signal,
       })
+      if (await consentRefusal(r)) { setStatus('idle'); return }      // the member said "Not now": the question stays in the box
       if (r.status === 429) {
         // TERM-033: the 429's own reason, read explicitly; none readable → the stock sentence.
         setStatus('limit'); setErrorMsg(plainReason(await failureDetail(r), RATE_LIMIT_MSG)); return

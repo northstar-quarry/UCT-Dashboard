@@ -102,7 +102,7 @@ export default function StockContext({ sym, placement = 'bottom', className = ''
         <div className={styles.group} data-part="position">
           <div className={styles.label}>Your position</div>
           <div className={styles.line}>
-            <span>{pos.side === 'Short' ? 'Short' : 'Long'} <span data-private="">{quoteVolume(pos.shares)}</span> shares</span>
+            <span>{pos.side === 'Short' ? 'Short' : 'Long'} <span data-private="short">{quoteVolume(pos.shares)}</span> shares</span>
             {pos.avg_cost != null && <span className={styles.rowMeta}>avg <span data-private="">{quotePrice(pos.avg_cost, { dollar: true })}</span></span>}
             {pos.opened && <span className={styles.rowMeta}>since {calendarDate(pos.opened)}</span>}
           </div>

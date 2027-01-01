@@ -304,6 +304,17 @@ def test_last_n_trades_uses_limit_n(conn):
     assert sc.count == 12 and sc.capped is False
 
 
+@pytest.mark.parametrize("typed", ["BRK.B", "brk-b"])
+def test_a_symbol_is_one_stock_with_a_dot_or_a_hyphen(conn, typed):
+    """In SQL and in its Python twin: a board filtered to "BRK.B" had no trades, positions or notes of BRK-B."""
+    add_trade(conn, UID, day="2026-10-20", symbol="BRK-B")
+    add_trade(conn, UID, day="2026-10-21", symbol="BRK-A")
+    sc, _res = run(conn, raw_plan(view={"type": "list"}, filters=[{"field": "symbol", "op": "in", "values": [typed]}]))
+    assert [r["symbol"] for r in sc.rows] == ["BRK-B"]
+    fld = sources.CLOSED.fields["symbol"]
+    assert [aggregate.matches(fld, "in", [typed], v) for v in ("BRK-B", "BRK.B", "BRK-A", None)] == [True, True, False, False]
+
+
 def test_contains_escapes_like_wildcards(conn):
     add_trade(conn, UID, day="2026-10-20", symbol="A_B")
     add_trade(conn, UID, day="2026-10-21", symbol="AXB")

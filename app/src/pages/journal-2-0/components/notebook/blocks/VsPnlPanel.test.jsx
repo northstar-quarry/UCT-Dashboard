@@ -9,6 +9,7 @@ import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-libra
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import VsPnlPanel, { CAVEAT, FAILED, SMALL_SAMPLE, winRateLine } from './VsPnlPanel'
+import { applyPrivacy } from '../../../../../lib/privacyMode'
 
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body })
 const setOnline = (v) => Object.defineProperty(globalThis.navigator, 'onLine', { value: v, configurable: true })
@@ -57,7 +58,7 @@ const lastLine = (c) => [...panel(c).children].at(-1)
 const count = (hay, needle) => hay.split(needle).length - 1
 
 beforeEach(() => { setOnline(true) })
-afterEach(() => { cleanup(); setOnline(true); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); setOnline(true); vi.restoreAllMocks(); applyPrivacy(document.documentElement, false) })
 
 describe('VsPnlPanel', () => {
   it('caveat_always_last_line', async () => {
@@ -86,6 +87,18 @@ describe('VsPnlPanel', () => {
     await waitFor(() => expect(screen.getByText('Loading…')).toBeTruthy())
     expect(lastLine(container).textContent).toBe(CAVEAT)
     await act(async () => { answer(json(200, ROUTINE)) })
+  })
+
+  // The one card of a board that still said what the member makes a day while they hid their amounts (until 2026-12-31).
+  it('while the member hides their amounts the averages are hidden and the days stay', async () => {
+    serve([200, TRACKER])
+    const { container } = render(<VsPnlPanel kind="tracker" id="x1" />)
+    await waitFor(() => expect(screen.getByText('Under 6h: −$210 average (9 days)')).toBeTruthy())
+    await act(async () => { applyPrivacy(document.documentElement, true) })
+    expect(panel(container).textContent).not.toMatch(/\$/)
+    expect(screen.getByText('Under 6h: •••• average (9 days)')).toBeTruthy()
+    await act(async () => { applyPrivacy(document.documentElement, false) })
+    expect(screen.getByText('Under 6h: −$210 average (9 days)')).toBeTruthy()
   })
 
   it('not_enough_days_and_no_days_copy', async () => {

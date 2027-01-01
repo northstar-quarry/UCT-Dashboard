@@ -604,6 +604,8 @@ def trust_summary(user_id: str) -> dict[str, Any]:
                 "accountNumberMasked": ba["accountNumberMasked"],
                 "status": ba["status"],
                 "lastSyncAt": ba["lastSyncAt"],
+                # When new trades were last asked for, between two syncs (broker/recent_orders.py); null = never.
+                "fillsCheckedAt": ba["fillsCheckedAt"],
                 "lastSyncStatus": ba["lastSyncStatus"],
                 "lastError": ba["lastError"],
                 "syncEnabled": ba["syncEnabled"],

@@ -219,6 +219,7 @@ def test_breakeven_excluded_from_winrate_denominator(db_conn):
     go = _by_label(out)["GO"]["taken"]
     assert go["n"] == 2
     assert go["winRate"] == 1.0          # 1 win / 1 decisive — BE not in denominator
+    assert (go["winCount"], go["lossCount"]) == (1, 0)      # the page says "1 of 1" under ten, not a percent
 
 
 # ── Empty account → empty structure + null headline ──────────────────────────
@@ -229,9 +230,8 @@ def test_empty_account_empty_structure_null_headline(db_conn):
     acc = _seed_account(db_conn)
     out = verdict_scorecard.get_verdict_scorecard(U, acc["id"], conn=db_conn)
     bl = _by_label(out)
-    assert bl["GO"]["taken"] == {"n": 0, "winRate": None, "avgR": None, "netPnl": 0.0}
-    assert bl["HOLD"]["taken"] == {"n": 0, "winRate": None, "avgR": None, "netPnl": 0.0}
-    assert bl["SKIP"]["overridden"] == {"n": 0, "winRate": None, "avgR": None, "netPnl": 0.0}
+    nothing = {"n": 0, "winRate": None, "winCount": 0, "lossCount": 0, "avgR": None, "netPnl": 0.0}
+    assert (bl["GO"]["taken"], bl["HOLD"]["taken"], bl["SKIP"]["overridden"]) == (nothing, nothing, nothing)
     assert bl["SKIP"]["obeyed"] == 0
     assert out["coverage"] == {"tradesWithVerdict": 0, "tradesTotal": 0}
     assert out["skipOverrideHeadline"] is None

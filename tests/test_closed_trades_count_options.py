@@ -147,7 +147,7 @@ def test_a_member_without_option_trades_reads_the_share_scan_and_nothing_else(co
 # -- what an option trade does not have -------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("field,said", [
-    ("had_stop", "no stop"), ("mistake", "no mistake tags"), ("emotion", "no emotion tags"), ("regime", "no regime stored"),
+    ("had_stop", "no stop"), ("mistake", "no mistake tags"), ("emotion", "no feeling tags"), ("regime", "no regime stored"),
     ("plan_linked", "no trading plan link"), ("size_quartile", "no share size")])
 def test_an_option_trade_is_never_filed_as_something_forgotten(conn, field, said):  # noqa: F811
     add_trade(conn, UID, day="2026-10-06", stop=90.0)

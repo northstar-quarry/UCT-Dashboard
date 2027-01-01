@@ -36,7 +36,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Callable
 
 from api.services.auth_db import get_connection
-from api.services.placeholder_stop import is_placeholder_stop
+from api.services.placeholder_stop import is_placeholder_stop, stop_now
 from api.services.journal_two import accounts as accounts_service, coach_words, option_trades, regime as regime_service
 from api.services.journal_two.account_results import closed_results, closings, starts_pause
 from api.services.journal_two.coach_scope import filed_under, is_unified, resolve_account_scope
@@ -800,7 +800,7 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
     placeholders = ",".join("?" * len(ids))
     rows = conn.execute(
         f"""
-        SELECT p.symbol, p.side, p.shares, p.entry_price, p.stop_price,
+        SELECT p.symbol, p.side, p.shares, p.entry_price, p.stop_price, p.breakeven_stop, p.raise_to_breakeven,
                CASE WHEN p.entry_estimated = 1 THEN NULL ELSE p.entry_date END AS entry_date, p.account_id, a.name AS account_name
           FROM j2_positions p
           LEFT JOIN j2_accounts a ON a.id = p.account_id
@@ -817,13 +817,14 @@ def _open_positions(conn: sqlite3.Connection, user_id: str, account_id: str) -> 
 
     out: list[dict] = []
     for r in rows:
+        stop, moved = stop_now(r["stop_price"], r["raise_to_breakeven"], r["breakeven_stop"])      # where it is today
         out.append({
             "symbol": r["symbol"],
             "side": r["side"],
             "shares": float(r["shares"]) if r["shares"] is not None else None,
             "entry_price": float(r["entry_price"]) if r["entry_price"] is not None else None,
             # A position logged without a stop is stored with 0, a broker's with its entry price: neither is a stop.
-            "stop_price": None if is_placeholder_stop(r["stop_price"], r["entry_price"]) else float(r["stop_price"]),
+            "stop_price": float(stop) if moved or not is_placeholder_stop(stop, r["entry_price"]) else None,
             "entry_date": r["entry_date"],
             "days_held": days_since(r["entry_date"]),
             "unrealized_r": None,        # v2: live price integration deferred

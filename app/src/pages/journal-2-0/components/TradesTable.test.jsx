@@ -67,6 +67,10 @@ describe('a row', () => {
     for (const row of rows()) for (const el of row.querySelectorAll('button, a[href]')) expect(el.querySelector(inside), el.outerHTML.slice(0, 80)).toBeNull()
     expect(rows().every((r) => r.querySelectorAll('button, a[href]').length)).toBe(true)
   })
+  it('only shares that were held short stand out, as in the open book', () => {
+    log([{ ...YSS, side: 'Short' }, { ...CALL, side: 'Short' }])
+    expect([cell('YSS', 'Side'), cell('NVDA', 'Side')].map((el) => [el.textContent, el.children.length])).toEqual([['Short', 1], ['Short', 0]])
+  })
   it('says when Compass has written about it', () => {
     log([YSS, trade('t2', 'AAPL', '10')], { reviewedIds: new Set(['t1']) })
     expect(rowOf('YSS')).toContainElement(screen.getByRole('img', { name: 'Compass reviewed this trade' }))
@@ -206,8 +210,12 @@ describe('on a phone', () => {
     expect(document.querySelector('table, select, input')).toBeNull()
     expect(within(rowOf('YSS')).getByText('+$491.50')).toHaveAttribute('data-private')
     expect(rowOf('YSS')).toHaveTextContent('YSS+$491.50+16.67%Long 100 · Apr 9 – Apr 10 · VCP+3.0R')
-    expect(rowOf('NVDA')).toHaveTextContent('2 contracts · Apr 1 – Apr 7')
-    expect(rowOf('NVDA')).not.toHaveTextContent('Long call')      // its name says it: "$140C"
+    expect(rowOf('NVDA')).toHaveTextContent('Long call · 2 contracts · Apr 1 – Apr 7')
+  })
+  // Its name says call or put, and never whether it was bought or sold: that is the opposite risk (until 2026-12-31 the row left it out).
+  it.each([['Short put', 1, 'Short put · 1 contract · '], ['Short', 3, 'Short · 3 contracts · ']])('an option says how it was held, in the words of the table: %s', (side, shares, says) => {
+    log([{ ...CALL, side, shares }])
+    expect(rowOf('NVDA')).toHaveTextContent(says)
   })
   it('the whole row opens it: a page for shares, the window for an option', () => {
     const { onOption } = log([YSS, CALL])

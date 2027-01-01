@@ -160,7 +160,9 @@ export const IMPORT_ALLOW = {
   // `res.json().catch(() => null)`. Named export only (IMPORT_NAMES below).
   'app/src/lib/responseBody': "readSuccessBody: a tagged read of a response the block file's own request already got; no request of its own, no writes",
   // Lane A2 (privacy mode): the sizing block's summary line masks the member's dollars while privacy mode is on.
-  'app/src/lib/privacyMode': "hideIfPrivate: reads the html's data-privacy attribute and returns a mask or the text; no imports, no network, no writes",
+  'app/src/lib/privacyMode': "hideIfPrivate: reads the html's data-privacy attribute and returns a mask or the text; hideDollars: a sentence with its amounts masked; no imports, no network, no writes",
+  // 2026-12-31: a rule's evidence and the days' average results are sentences with amounts in them, drawn again when the mode changes.
+  'app/src/components/a11y/usePrivacyOn': 'whether privacy mode is on: one observer of the attribute on <html>; no network, no writes',
 }
 
 /**
@@ -176,7 +178,7 @@ export const IMPORT_NAMES = {
   swr: ['default'],
   'react-router-dom': ['Link'],
   'app/src/lib/responseBody': ['readSuccessBody'],
-  'app/src/lib/privacyMode': ['hideIfPrivate'],
+  'app/src/lib/privacyMode': ['hideIfPrivate', 'hideDollars'],
 }
 
 /**

@@ -381,8 +381,8 @@ const CATALOG = [
         p('Process wins count even on red days.'),
         h(2, 'What leaked'),
         p('Where did process break down? Be specific and honest.'),
-        h(2, 'One emotion, one lesson'),
-        bullets(['Emotion of the day: —', 'Lesson to carry: —']),
+        h(2, 'One feeling, one lesson'),
+        bullets(['Feeling of the day: —', 'Lesson to carry: —']),
         h(2, 'Tomorrow'),
         p('The one thing to do differently at the next open.'),
       ])

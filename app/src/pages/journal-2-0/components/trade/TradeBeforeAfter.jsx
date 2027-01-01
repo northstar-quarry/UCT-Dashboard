@@ -29,6 +29,7 @@ import { planRoleColor } from '../../lib/planColors'
 import useTradeInk from '../../lib/useTradeInk'
 import useChartCanvas from '../../lib/useChartCanvas'
 import { dateWord } from '../../../../lib/journal-2-0'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 
 const ChartPane = lazyChunk(() => import('../../../../components/chart/pane/ChartPane'))
 
@@ -107,11 +108,11 @@ export default function TradeBeforeAfter(props) {
 function BeforeAfter({ tradeId }) {
   const key = tradeId != null ? `/api/j2/notebook-visual-playbook/trades/${encodeURIComponent(tradeId)}/before-after` : null
   const { data, error, mutate } = useSWR(key, getJson, { revalidateOnFocus: false })
-  const canvas = useChartCanvas(), ink = useTradeInk()
+  const canvas = useChartCanvas(), ink = useTradeInk(), isPrivate = usePrivacyOn()
 
   const trade = data?.trade
   const plan = data?.plan
-  const markersAll = trade ? buildTradeMarkers({ ...trade, originalStop: null }, 'D', null, ink).markers : []
+  const markersAll = trade ? buildTradeMarkers({ ...trade, originalStop: null }, 'D', null, ink, isPrivate).markers : []
   // The entry chart stops at the entry day, so it carries the entry arrow only.
   const beforeMarkers = markersAll.filter((m) => /^(BUY|SHORT)/.test(m.text || ''))
   const lines = planPriceLines(plan, canvas)

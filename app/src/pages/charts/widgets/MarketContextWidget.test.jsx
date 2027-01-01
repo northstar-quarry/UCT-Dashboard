@@ -546,3 +546,10 @@ describe('the readings list is a keyboard-reachable scroll region (walk D5)', ()
     expect(/\.list:focus-visible\s*\{[^}]*outline/.test(css), 'a focused list shows where focus is').toBe(true)
   })
 })
+
+// "Row stripes" mixes its shade from `--widget-text-strong`, which only the Charts frame sets: on a Journal card in a light theme it was white on white.
+it('on a Journal card the row stripes take the card\'s own ink, so they show on a light card too', () => {
+  const read = (p) => readFileSync(join(process.cwd(), 'src/pages/charts', p), 'utf8')
+  expect(read('density/boardDensity.css'), 'CONTROL: that is the name the stripes read').toMatch(/data-dn-stripes='on'[^{]*\[data-chrome-row\]:nth-of-type\(even\) \{[^}]*var\(--widget-text-strong/)
+  expect(read('widgets/MarketContextWidget.module.css')).toMatch(/\.onCard \{[^}]*--widget-text-strong: var\(--set-bright\)/)
+})

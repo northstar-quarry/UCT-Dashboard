@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { legWords, newTicket, ticketProblem, wholeLegs, withEachLeg, withStrategy } from './optionLegs'
 
 const typed = (t, legs, more = {}) => ({ ...t, ...more, legs: t.legs.map((l, i) => ({ ...l, ...legs[i] })) })
-const TODAY = '2026-12-28'
+const ENTRY = '2026-12-28'
 
 describe('one number of contracts and one expiration for the whole strategy', () => {
   it('go to every leg, and a butterfly sells twice as many in the middle', () => {
@@ -49,23 +49,23 @@ describe('what stops the save', () => {
   const spread = { ...withStrategy(newTicket(), 'vertical_debit_call'), contracts: '1', expiration: '2027-01-15' }
   const full = typed(spread, [{ strike: '550', entryPrice: '5' }, { strike: '560', entryPrice: '0' }])
   it('names the field it is about, one at a time, in the order they stand', () => {
-    expect(ticketProblem({ ...spread, contracts: '' }, TODAY)?.field).toBe('contracts')
-    expect(ticketProblem({ ...spread, contracts: '1.5' }, TODAY)?.field).toBe('contracts')
-    expect(ticketProblem({ ...spread, expiration: '' }, TODAY)).toEqual({ field: 'expiration', words: 'Enter the expiration.' })
-    expect(ticketProblem({ ...spread, expiration: '2026-12-27' }, TODAY)).toEqual({ field: 'expiration', words: 'This expiration is in the past.' })
-    expect(ticketProblem(spread, TODAY)).toEqual({ field: 'strike-0', words: 'Enter the strike.' })
-    expect(ticketProblem(typed(full, [{}, { entryPrice: '' }]), TODAY)).toEqual({ field: 'price-1', words: 'Enter the price.' })
-    expect(ticketProblem(typed(full, [{ entryPrice: '-1' }]), TODAY)?.field).toBe('price-0')
+    expect(ticketProblem({ ...spread, contracts: '' }, ENTRY)?.field).toBe('contracts')
+    expect(ticketProblem({ ...spread, contracts: '1.5' }, ENTRY)?.field).toBe('contracts')
+    expect(ticketProblem({ ...spread, expiration: '' }, ENTRY)).toEqual({ field: 'expiration', words: 'Enter the expiration.' })
+    expect(ticketProblem({ ...spread, expiration: '2026-12-27' }, ENTRY)).toEqual({ field: 'expiration', words: 'The expiration can’t be before the entry.' })
+    expect(ticketProblem(spread, ENTRY)).toEqual({ field: 'strike-0', words: 'Enter the strike.' })
+    expect(ticketProblem(typed(full, [{}, { entryPrice: '' }]), ENTRY)).toEqual({ field: 'price-1', words: 'Enter the price.' })
+    expect(ticketProblem(typed(full, [{ entryPrice: '-1' }]), ENTRY)?.field).toBe('price-0')
   })
-  it('an option that expires today, or cost nothing, can be saved', () => {
-    expect(ticketProblem(full, TODAY)).toBeNull()
-    expect(ticketProblem({ ...full, expiration: TODAY }, TODAY)).toBeNull()
+  it('an option that expires on the day of its entry, or cost nothing, can be saved', () => {
+    expect(ticketProblem(full, ENTRY)).toBeNull()
+    expect(ticketProblem({ ...full, expiration: ENTRY }, ENTRY)).toBeNull()
   })
   it('with every leg on its own each one is looked at', () => {
     const own = withEachLeg(full, true)
-    expect(ticketProblem(own, TODAY)).toBeNull()
-    expect(ticketProblem(typed(own, [{}, { qty: '' }]), TODAY)?.field).toBe('qty-1')
-    expect(ticketProblem(typed(own, [{}, { expiration: '2026-12-01' }]), TODAY)?.field).toBe('expiration-1')
+    expect(ticketProblem(own, ENTRY)).toBeNull()
+    expect(ticketProblem(typed(own, [{}, { qty: '' }]), ENTRY)?.field).toBe('qty-1')
+    expect(ticketProblem(typed(own, [{}, { expiration: '2026-12-01' }]), ENTRY)?.field).toBe('expiration-1')
   })
 })
 

@@ -170,6 +170,20 @@ def test_trade_detail_reads_the_newest_close_of_shares_and_options_from_the_data
     assert "Chased" in other["narration"]
 
 
+@pytest.mark.parametrize("letters", [100, 290, 372, 2000])
+def test_trade_detail_has_the_words_the_trade_was_closed_with(letters):
+    """They stand after what was written at its opening, and the first 300 letters were all the voice was given."""
+    from api.services.journal_two import positions, trades
+    uid = _user()
+    p = positions.create_position(uid, {"symbol": "NVDA", "side": "Long", "entryDate": "2026-12-01", "shares": 10, "entryPrice": 100.0, "stopPrice": 95.0,
+                                        "notes": ("A second base over the 50-day. " * 80)[:letters]}, context_at_entry={}, account_id=None)
+    trades.close_position(uid, p["id"], {"shares": 10, "exitPrice": 110.0, "exitDate": "2026-12-04", "notes": "Sold into the gap"},
+                          {"breakevenRange": {"enabled": False, "unit": "$", "value": 0}})
+    notes = dd.get_trade_detail(symbol="NVDA", user={"id": uid})["notes"]
+    assert notes.startswith("A second base over the 50-day.") and notes.endswith("Sold into the gap")
+    assert len(notes) <= 610
+
+
 def test_trade_detail_by_id(monkeypatch):
     uid = _user()
     sample = [

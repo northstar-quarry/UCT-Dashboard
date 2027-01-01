@@ -109,7 +109,7 @@ def test_every_card_reads_as_a_sentence(conn, acc, the_29th):
         "resolve_profile_suggestion": {"suggestion_id": sid},
     }.items()}
     assert {n: (c["narration"], c["confirm_label"]) for n, c in asked.items()} == {
-        "tag_trade": ("Add to your META trade of December 25: the mistakes “No stop” and “FOMO” and the emotion “Fear”.", "Add to the trade"),
+        "tag_trade": ("Add to your META trade of December 25: the mistakes “No stop” and “FOMO” and the feeling “Fear”.", "Add to the trade"),
         "record_trade_lesson": ("Add this lesson to the notes of your META trade of December 25: “Wait for the close.”", "Add it"),
         "set_weekly_focus": ("Make this your focus for the week: “Fewer trades.”", "Set the focus"),
         "mute_setup": ("Mute VCP until January 15, 2027. Until then Compass's check before a trade says no to it.", "Mute it"),

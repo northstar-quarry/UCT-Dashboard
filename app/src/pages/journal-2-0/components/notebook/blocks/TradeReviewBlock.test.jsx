@@ -128,7 +128,7 @@ describe('a trade is picked', () => {
     expect(screen.getByText('Entry 100.00, exit 110.00 · +2.00R · closed Oct 2')).toBeTruthy()
     expect(screen.getByText('This block needs plan grading, which is not on for you.')).toBeTruthy()
     expect(screen.getByText('Mistakes: Chased')).toBeTruthy()
-    expect(screen.getByText('Emotions: Calm')).toBeTruthy()
+    expect(screen.getByText('Feelings: Calm')).toBeTruthy()
     expect(screen.getByText('Not ticked before entry: Tight closes')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Open the trade' }).getAttribute('href')).toBe('/journal-2-0/trade/review-1')
     expect(globalThis.fetch).toHaveBeenCalledWith('/api/j2/trader-blocks/review/review-1', expect.anything())
@@ -146,11 +146,14 @@ describe('a trade is picked', () => {
     serve({ '/review/review-1': json({ ...REVIEW(), planGrade: grade }) })
     renderBlock({ params: { tradeId: 'review-1' } })
     expect(await screen.findByText('Plan vs execution')).toBeTruthy()
+    const lines = [...document.querySelectorAll('li')].map((li) => li.textContent)
     for (const [key, label] of [['entry', 'Entry'], ['stop', 'Stop'], ['size', 'Size'], ['target', 'Target']]) {
       const verdict = checkVerdict(key, grade.checks[key]).word
       // A check with no verdict yet ("—") says only what is known.
-      expect(screen.getByText(`${label}: ${verdict === '—' ? '' : `${verdict}. `}${checkDetail(key, grade.checks[key], grade.plan)}`)).toBeTruthy()
+      expect(lines).toContain(`${label}: ${verdict === '—' ? '' : `${verdict}. `}${checkDetail(key, grade.checks[key], grade.plan)}`)
     }
+    // How many shares is hidden in privacy mode, as on the trade's own page.
+    expect(screen.getByText(checkDetail('size', grade.checks.size, grade.plan))).toHaveAttribute('data-private')
     expect(screen.getByText(/^Size: Oversized\./)).toBeTruthy()       // 150 entered against a plan of 100
   })
 
@@ -164,7 +167,7 @@ describe('a trade is picked', () => {
     serve({ '/review/review-1': json({ ...REVIEW(), tags: { mistakes: ['no_stop'], emotions: [] } }) })
     const { unmount } = renderBlock({ params: { tradeId: 'review-1' } })
     expect(await screen.findByText('Mistakes: No stop')).toBeTruthy()
-    expect(screen.queryByText(/^Emotions/)).toBeNull()
+    expect(screen.queryByText(/^Feelings/)).toBeNull()
     expect(screen.queryByText(/No tags yet/)).toBeNull()
     unmount()
     serve({ '/review/review-1': json({ ...REVIEW(), tags: { mistakes: [], emotions: [] } }) })

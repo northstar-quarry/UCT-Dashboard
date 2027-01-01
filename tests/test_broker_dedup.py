@@ -137,6 +137,28 @@ def test_merge_keeps_broker_folds_notes(env):
     assert r["setup"] == "VCP" and r["notes"] == "my thesis" and r["source"] == "broker"
 
 
+CLOSED = "\n\n---\nClose: "
+
+
+@pytest.mark.parametrize("sent, typed, kept", [
+    ("Breakout", "Breakout" + CLOSED + "sold half", "Breakout" + CLOSED + "sold half"),
+    ("Breakout" + CLOSED + "sold half", "Breakout", "Breakout" + CLOSED + "sold half"),
+    ("Breakout" + CLOSED + "sold half", "Breakout" + CLOSED + "sold the rest", "Breakout" + CLOSED + "sold half" + CLOSED + "sold the rest"),
+    ("Breakout" + CLOSED + "sold half", "Breakout" + CLOSED + "sold", "Breakout" + CLOSED + "sold half" + CLOSED + "sold"),
+    ("Breakout" + CLOSED + "sold", "Breakout" + CLOSED + "sold", "Breakout" + CLOSED + "sold"),
+    ("Breakout", "Breakout", "Breakout"),
+    ("Breakout", "Breakout of the year", "Breakout\n\nBreakout of the year"),
+    ("Close: too early", "Close: on plan", "Close: too early\n\nClose: on plan"),
+])
+def test_keep_one_says_once_what_was_written_when_the_position_was_opened(env, sent, typed, kept):
+    """What stood on a position goes along to every trade it makes, so the typed one and the broker's both have it."""
+    _ins("manual1", source=None, notes=typed)
+    _ins("broker1", source="broker", notes=sent)
+    dedup.scan_for_duplicates("u1")
+    dedup.resolve_flag("u1", dedup.list_flags("u1")[0]["id"], "merge")
+    assert _sql("SELECT notes FROM j2_trades WHERE id = 'broker1'")[0]["notes"] == kept
+
+
 def _pair(**typed):
     """One trade, typed in and sent by the broker; the flag that asks about it."""
     _ins("typed", source=None)

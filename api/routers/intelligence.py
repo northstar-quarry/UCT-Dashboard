@@ -28,6 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Optional
 from api.middleware.auth_middleware import (
     get_current_user_with_plan, is_paid_user, require_admin)
+from api.services.placeholder_stop import lost_at, stop_now
 from api.services.ticker_resolver import symbol_shape
 
 router = APIRouter()
@@ -308,7 +309,10 @@ def get_risk_summary(
     for p in j2_open:
         shares = float(p.get("shares") or 0)
         entry = float(p.get("entryPrice") or 0)
-        stop = float(p.get("stopPrice") or 0)
+        stop, _moved = stop_now(p.get("stopPrice"), p.get("raiseToBreakeven"), p.get("breakevenStop"))
+        stop = float(stop or 0)
+        if stop and entry and not lost_at(stop, entry, p.get("side")):
+            stop = entry      # at breakeven or in profit: nothing is lost there, and the engine takes the bare distance
         size_dollar = shares * entry
         size_pct = (size_dollar / account_size * 100.0) if account_size > 0 else 0.0
         open_trades.append({

@@ -119,12 +119,25 @@ test('the row of one opening is not kept for the next', () => {
   expect(row(open({}))).toBeNull()
 })
 
-test('a click near the bottom edge leaves room for the fourth row: the menu opens 186 px above the edge', () => {
+// Owner 12-31 ("that can never happen"): the menu was clamped by an assumed height (186), so one more row put its foot
+// past the edge. It opens at the click and is lifted by what it MEASURES (hooks/useKeepOnScreen). jsdom lays nothing
+// out, so the menu's box is given: 236 x 230, which the old 186 would have cut.
+test('a click near the bottom edge: the whole menu is lifted onto the screen, by its measured height', () => {
   window.innerHeight = 800
-  renderCell()
-  const low = open({ clientY: 795, reportItem: { id: 'report-bar', label: LABEL, onSelect: vi.fn() } })
-  expect(low.style.top).toBe('614px')
-  act(() => { fireEvent.click(document.body.querySelector('[class*="chartCtxBackdrop"]')) })
-  // CONTROL a click with room below it opens at the click
-  expect(open({ clientY: 300 }).style.top).toBe('300px')
+  const boxes = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function box() {
+    if (!/chartCtxMenu/.test(String(this.className))) return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }
+    const top = parseFloat(this.style.top) || 0
+    return { left: 200, right: 436, width: 236, top, bottom: top + 230, height: 230 }
+  })
+  try {
+    renderCell()
+    const low = open({ clientY: 795, reportItem: { id: 'report-bar', label: LABEL, onSelect: vi.fn() } })
+    expect(low.style.top).toBe('795px')
+    expect(low.style.translate).toBe('0px -233px')                       // its foot at 792 = 800 - 8
+    act(() => { fireEvent.click(document.body.querySelector('[class*="chartCtxBackdrop"]')) })
+    // CONTROL a click with room below it opens at the click, and is not moved
+    const high = open({ clientY: 300 })
+    expect(high.style.top).toBe('300px')
+    expect(high.style.translate).toBe('')
+  } finally { boxes.mockRestore() }
 })

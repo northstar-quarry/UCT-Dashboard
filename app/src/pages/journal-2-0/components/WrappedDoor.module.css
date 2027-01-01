@@ -2,7 +2,9 @@
  * prints (it is in the report's screen-only bar). */
 .door { display: flex; align-items: center; margin: 0 auto 0 6px; }
 .door > button { margin-left: 4px; }
-/* On a phone it has a line of its own, at the right, where the list has room to open. */
+/* On a phone it has a line of its own, at the right, where the list has room to open. The arrow of the earlier years has room around it and
+   hangs over the edge with that; without one the words end at the edge. */
 @media (max-width: 640px) {
-  .door { order: 1; flex: 1 0 100%; justify-content: flex-end; margin: 0 -8px 0 0; }
+  .door { order: 1; flex: 1 0 100%; justify-content: flex-end; margin: 0; }
+  .door[data-list] { margin-right: -8px; }
 }

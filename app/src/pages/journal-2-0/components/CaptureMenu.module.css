@@ -2,6 +2,7 @@
    field is formParts.module.css's. */
 .wrap { display: flex; flex-direction: column; }
 .comment.comment { min-height: 52px; margin-bottom: 8px; }
+.failed { margin: 0 0 8px; padding: 0 8px; color: var(--set-bad); font-size: var(--text-md); line-height: 1.45; }
 .target { min-height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: var(--set-text); font: 500 var(--text-md) var(--font-sans, inherit); text-align: left; cursor: pointer; }
 .target:hover:not(:disabled), .target:focus-visible { background: var(--set-soft); color: var(--set-bright); }
 .target:disabled { color: var(--set-faint); cursor: default; }

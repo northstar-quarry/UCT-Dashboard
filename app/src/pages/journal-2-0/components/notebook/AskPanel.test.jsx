@@ -231,6 +231,17 @@ describe('errors and limits', () => {
     expect((await screen.findByRole('alert')).textContent).toBe("You have used today's questions. They start again at midnight ET.")
   })
 
+  it('"Not now" to the question about AI is no error: the question stays in the box, to be asked or not', async () => {
+    global.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: { code: 'ai_consent_required', providers: ['Anthropic'] } }), { status: 428 }))
+    render(<AskPanel scope="note" target="n1" autoOpen />)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'margins?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    expect(screen.getByRole('button', { name: 'Asking…' })).toBeTruthy()
+    expect((await screen.findByRole('button', { name: 'Ask' })).disabled).toBe(false)
+    expect(screen.getByRole('textbox').value).toBe('margins?')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('a mid-stream error surfaces and does not leave a half answer as done', async () => {
     mockStream([head(), { type: 'delta', text: 'partial' },
                 { type: 'error', detail: 'Something went wrong answering that.' }])

@@ -20,7 +20,7 @@ import TileCard from '../TileCard'
 import { VoiceContext } from '../../context/VoiceContext'
 import useRealtimeSession from '../../hooks/useRealtimeSession'
 import UIcon from '../ui/UIcon'
-import { splitDollars, hideIfPrivate } from '../../lib/privacyMode'
+import { splitDollars, hideDollars } from '../../lib/privacyMode'
 import styles from './CompassTodayTile.module.css'
 
 const fetcher = (url) =>
@@ -64,9 +64,7 @@ function isRecent(ins) {
 // PrivateDollars.jsx: a second importer split it into a shared chunk named on Notebook first open (+81 B, #6251).
 const maskDollars = (text) =>
   splitDollars(text || '').map((p, i) => (p.money ? <span key={i} data-private>{p.text}</span> : p.text))
-// An attribute (the dismiss button's label) is out of the CSS mask's reach: its dollar figures go through
-// hideIfPrivate, read when the row renders.
-const hideDollars = (text) => splitDollars(text).map((p) => (p.money ? hideIfPrivate(p.text) : p.text)).join('')
+// An attribute (the dismiss button's label) is out of the CSS mask's reach: it goes through hideDollars, read when the row renders.
 
 function groupByKind(insights) {
   const groups = new Map()
