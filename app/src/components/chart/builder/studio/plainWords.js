@@ -267,7 +267,8 @@ export function friendlyRefusal({ gate = null, reason = '', lines = [], words = 
   if (kind === 'stopped') {
     return { tone: 'quiet', text: 'Stopped. Nothing on your chart changed.', steps: words ? [{ label: 'Try it again', message: words }] : [] }
   }
-  if (g === 'named:formula' || /named indicator/i.test(reason)) {
+  // (2027-01-01, impossible_refuse-019) the door's own sentence only: the assistant's "... as a clearly named indicator" hid its reason
+  if (g === 'named:formula' || /\bdid not build that named indicator\b/i.test(reason)) {
     const name = titleOf(namedIn(reason, words))
     const near = (NEAREST.find(([re]) => re.test(name) || re.test(words)) || [null, []])[1]
     return { tone: 'cant',

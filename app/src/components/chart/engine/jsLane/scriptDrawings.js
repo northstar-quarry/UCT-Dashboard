@@ -34,12 +34,14 @@ const PLOT_DECIMALS = Object.freeze([0, 1, 2, 3, 4, 5, 6, 8])
 /**
  * ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number ('Stage 3') instead of its name") THE NAMES
  * OF AN OUTPUT'S VALUES, as the legend may print them: `names: { 1: 'Accumulation', 2: 'Advance' }` on a `line`, a `step`
- * or a `value` the legend reads. At most 12, whole-number keys, each name 1 to 24 characters. The answer is a plain object
+ * or a `value` the legend reads. At most `OUTPUT_NAMES_MAX`, whole-number keys, each name 1 to 24 characters. The answer is a plain object
  * keyed by the whole number as text, or null: a declaration that is not ALL of that is ignored whole (the legend prints
  * the number, as before), never refused. The sandbox applies the same rule (`prelude.js`, held equal by
  * jsLaneValueNames.test.js); this reads what a STORED document carries, which no sandbox run vouches for.
  */
-export const OUTPUT_NAMES_MAX = 12
+/** (2027-01-01, session_seasonal-012) a slot for every 5 minutes of a day: at 12, a name for each hour was dropped whole and the
+ *  legend read "38.00" for the busiest quarter hour */
+export const OUTPUT_NAMES_MAX = 300
 export const OUTPUT_NAME_CHARS_MAX = 24
 export function outputNames(names) {
   if (names === null || typeof names !== 'object' || Array.isArray(names)) return null

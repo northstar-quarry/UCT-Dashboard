@@ -74,7 +74,7 @@ def test_CONTROL_this_turn_asking_for_a_name_lifts_the_member_rule():
     earlier = ["draw a middle line with bands", "call it Bands Pal"]
     src, name = sync("Bands Pal", FULL, HIDDEN, message="rename the middle line to Basis and hide the bands",
                      earlier=earlier)
-    assert name == "Middle + Cross"
+    assert name == "Middle"
 
 
 # ── (2) the join only when the title named a gone output ─────────────────────────────────────────────────────────────
@@ -87,7 +87,7 @@ def test_a_title_that_named_no_gone_output_stands():
 def test_CONTROL_a_title_that_named_a_gone_output_is_resynced_as_today():
     trace = {}
     src, name = sync("Bands and Middle", FULL, HIDDEN, trace=trace)              # "Bands" named the gone band lines
-    assert name == "Middle + Cross" and "name: 'Middle + Cross'" in src and trace == {}
+    assert name == "Middle" and "name: 'Middle'" in src and trace == {}
 
 
 def test_CONTROL_a_two_part_title_with_one_part_gone_follows_what_is_drawn():
@@ -115,11 +115,12 @@ def test_CONTROL_a_setting_number_still_moves_in_a_member_named_title():
 
 # ── the switch: off is master on every fixture above ─────────────────────────────────────────────────────────────────
 #: what master's `synced_title_js` returns for each fixture (read off master before this change)
+#: (2027-01-01: a title made from what is drawn names its LINES, at most two; a signal beside them, here Cross, is no part of it)
 OFF = [
-    (("Trend Pal", FULL, HIDDEN), dict(earlier=NAMED), "Middle + Cross"),
+    (("Trend Pal", FULL, HIDDEN), dict(earlier=NAMED), "Middle"),
     (("Trend Pal", HIDDEN, HIDDEN + (SMA,)), dict(message="add a 50 sma", earlier=NAMED), "Trend Pal + 50 SMA"),
-    (("Trend Pal", FULL, HIDDEN), {}, "Middle + Cross"),
-    (("Bands and Middle", FULL, HIDDEN), {}, "Middle + Cross"),
+    (("Trend Pal", FULL, HIDDEN), {}, "Middle"),
+    (("Bands and Middle", FULL, HIDDEN), {}, "Middle"),
     (("Trend Pal", FULL, HIDDEN), dict(name="Pal Two", message="rename it to Pal Two", earlier=NAMED), "Pal Two"),
 ]
 
@@ -150,7 +151,7 @@ def test_THE_WIRE_hiding_lines_keeps_the_members_name_and_says_no_rename(conv, c
     r = _hide(conv, model)
     assert r["ok"] is True, (r.get("gate"), r.get("reason"))
     assert r["script"]["name"] == "Trend Pal" and "name: 'Trend Pal'" in r["script"]["source"]
-    assert "Middle + Cross" not in r["reply"] and "renamed" not in r["reply"].lower()
+    assert "Middle" not in r["reply"] and "renamed" not in r["reply"].lower()
     assert "js:title_kept" in (r.get("usage") or {}).get("routes", "")
 
 
@@ -165,5 +166,5 @@ def test_THE_WIRE_a_peer_line_never_grows_a_name_the_member_gave(conv, clean_env
 def test_THE_WIRE_switch_off_renames_as_master(conv, clean_env, model, lane, monkeypatch):
     monkeypatch.setenv(rc.TITLE_KEEPS_NAME_ENV, "off")
     r = _hide(conv, model)
-    assert r["ok"] is True and r["script"]["name"] == "Middle + Cross"
+    assert r["ok"] is True and r["script"]["name"] == "Middle"
     assert "js:title_kept" not in ((r.get("usage") or {}).get("routes") or "")

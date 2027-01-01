@@ -325,6 +325,87 @@
    "to": "if (f && f.lastBar != null && !best) best = f",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/newestMark.test.jsx",
    "expectRed": "is the newest of ALL its signals"
+  },
+  {
+   "id": "UC-38",
+   "mutant": "words in two boxes at one price lie on each other",
+   "file": "app/src/components/chart/engine/objectBoxText.js",
+   "from": "if (at) out[i] = { dx: at.x0 - t.x0, dy: at.y0 - t.y0 }",
+   "to": "if (at) out[i] = null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/boxTextApart.test.js",
+   "expectRed": "are both read"
+  },
+  {
+   "id": "UC-39",
+   "mutant": "a Pine or ported script's box words move too",
+   "file": "app/src/components/chart/engine/objectCanvas.js",
+   "from": "if (!state.boxTextInView || typeof ctx.measureText !== 'function') return null",
+   "to": "if (typeof ctx.measureText !== 'function') return null",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/boxTextApart.test.js",
+   "expectRed": "ported script's never move"
+  },
+  {
+   "id": "UC-40",
+   "mutant": "a table gone in the evening is not found",
+   "file": "api/services/door_after_hours.py",
+   "from": "later = (run(list(rows) + [extra]) or {}).get(\"drawings\")",
+   "to": "later = (run(list(rows)) or {}).get(\"drawings\")",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_after_hours.py",
+   "expectRed": "test_a_table_left_out_of_an_evening_bar_is_found"
+  },
+  {
+   "id": "UC-41",
+   "mutant": "an unsettled follow-up is a new build",
+   "file": "api/services/script_js_conversation.py",
+   "from": "                    prior = maybe\n",
+   "to": "                    prior = None\n",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maybe_edit.py",
+   "expectRed": "test_A_CHANGE_KEEPS_EVERY_EDIT_CHECK"
+  },
+  {
+   "id": "UC-42",
+   "mutant": "the mark of a repair reaches the member",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if offered and isinstance(answer, dict):",
+   "to": "            if maybe and isinstance(answer, dict):",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maybe_edit.py",
+   "expectRed": "test_A_REPAIR_THAT_SAYS_THE_MARK_AGAIN"
+  },
+  {
+   "id": "UC-43",
+   "mutant": "a value said to be in the legend is not put there",
+   "file": "api/services/door_legend_reading.py",
+   "from": "return _declared(source, keys) if keys and not _machine_named",
+   "to": "return None if keys and not _machine_named",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_maybe_edit.py",
+   "expectRed": "test_a_value_said_to_be_in_the_legend_is_put_there"
+  },
+  {
+   "id": "UC-44",
+   "mutant": "an undo of two reads as an undo of one",
+   "file": "app/src/components/chart/builder/authoring/authoringSession.js",
+   "from": "...(back.said || !back.lines ? { said: line } : {})",
+   "to": "...(!back.lines ? { said: line } : {})",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/undoCounted.test.js",
+   "expectRed": "what the member reads says both changes"
+  },
+  {
+   "id": "UC-45",
+   "mutant": "the assistant's refusal is replaced by a canned one",
+   "file": "app/src/components/chart/builder/studio/plainWords.js",
+   "from": "/\\bdid not build that named indicator\\b/i",
+   "to": "/named indicator/i",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/plainWords.test.js",
+   "expectRed": "the assistant's own reason is said"
+  },
+  {
+   "id": "UC-46",
+   "mutant": "a name for every hour is dropped whole",
+   "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+   "from": "export const OUTPUT_NAMES_MAX = 300",
+   "to": "export const OUTPUT_NAMES_MAX = 12",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneValueNames.test.js",
+   "expectRed": "the bounds are the bounds"
   }
  ]
 }

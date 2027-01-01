@@ -69,6 +69,7 @@ from jsonschema import Draft202012Validator
 from api.services import ast_interpret, ast_lint, call_expansions, conversation_preflight, user_definitions
 from api.services import definition_concierge as dc
 from api.services import chart_twins
+from api.services import door_maybe_edit   # (2027-01-01) a change or a new indicator: the writer decides
 from api.services import door_build_rules   # ⭐⭐ (2026-12-04) the build rules; the owner's up-day ruling lives there
 from api.services import presentation_schema
 from api.services import reply_claims  # ⭐⭐ (2026-12-10) a reply's boundary and count claims, read against the trees
@@ -16617,6 +16618,7 @@ JS_STEP_FLAGS = (
     "mended_no_output", "benchmark_setting", "blank_on_probe", "stops_first", "repaint_repaired", "false_claim",
     "false_limit", "salvaged", "rewrite_fallback", "cut_at_cap", "no_room_for_repair", "ttm_quarter_soft",
     "later_mended",
+    "maybe_edit",                                      # (2027-01-01) `door_maybe_edit`
     "short_line_repaired", "short_line_said",        # (2026-12-24) `door_short_line`
     "mended_shape",
     "picture_repair_late", "picture_mismatch_said",     # (2026-12-22) `door_picture_facts`
@@ -17828,6 +17830,11 @@ _NEW_CUE = re.compile(
     r"\b(?:a|another|one\s+more)\s+(?:new|separate|different|second)\b|\bnew\s+(?:indicator|script|one|study)\b"
     r"|\bstart\s+(?:over|again|fresh|a\s+new)\b|\bfrom\s+scratch\b|\bforget\s+(?:it|this|that|the\s+script)\b"
     r"|\bsomething\s+else\b|\b(?:separate|different|unrelated)\s+(?:thing|idea|one|question|request)\b|^\W*next\s+(?:one|up|idea)\b", re.I)
+#: (2027-01-01) ...said outright. "a separate pane", "a second target" are the cue's words and no such thing
+_PLAINLY_NEW = re.compile(
+    r"\b(?:new|separate|different|second|another|unrelated)\s+(?:[\w%/.-]+\s+){0,3}?(?:indicator|script|study|one|strategy|thing|idea|"
+    r"question|request)\b|\bstart\s+(?:over|again|fresh|a\s+new)\b|\bfrom\s+scratch\b|\bforget\s+(?:it|this|that|the\s+script)\b"
+    r"|\bsomething\s+(?:else|(?:\w+\s+)?different)\b|^\W*next\s+(?:one|up|idea)\b", re.I)
 #: ⭐⭐ (2026-12-06 diag fc76b4b class B) the parts of price structure a script marks: "alert me on new swing highs"
 #: after a script build is a change of that script, never a new indicator
 _CHART_PART = (r"(?:highs?|lows?|swings?|pivots?|tops?|bottoms?|peaks?|troughs?|breakouts?|breakdowns?|"
@@ -18324,7 +18331,13 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
     one was a change. ASK is left for words that say neither ("hmm", "draw something cool"). Never raises (EDIT when it cannot tell).
     ⭐⭐ (2026-12-23) ``unplaced``: a dict from the caller that keeps the script on the fallback's reading when the words
     go on from the conversation (`unplaced_goes_on`); ``unplaced["unplaced"]`` names the rule. Without one (the picture
-    check), the fallback is NEW as before."""
+    check), the fallback is NEW as before.
+    ⭐⭐ (2027-01-01) ``unplaced["unsure"]``: this NEW is a reading of last resort, the member did not plainly say it
+    (`door_maybe_edit`: the writer sees the program and decides)."""
+    def unsure() -> str:
+        if isinstance(unplaced, dict) and not (code_paste.kind_of(message) or door_maybe_edit.CODE.search(message)):
+            unplaced[door_maybe_edit.UNSURE] = True
+        return CARRIED_NEW
     try:
         if not isinstance(message, str) or prior is None:
             return CARRIED_EDIT
@@ -18335,7 +18348,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
         # of a new indicator
         plain_edit = _plainly_edits_it(words, prior, its_names, its_words, chart, can_add, earlier)
         if _NEW_CUE.search(followup_edits.without_part_phrases(words, plain_edit)) and not _A_SECOND_PART.search(words):
-            return CARRIED_NEW
+            return CARRIED_NEW if _PLAINLY_NEW.search(words) else unsure()
         names_it = bool(said & its_names)
         refers = (bool(_EDIT_REF.search(words)) or names_it or bool(_EDIT_CUE.search(words))
                   or bool(_ALERT_OPEN.match(words)))
@@ -18355,9 +18368,9 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             if goes_on:
                 unplaced["unplaced"] = goes_on     # (2026-12-23) only the fallback read it as new: the script stays
                 return CARRIED_EDIT
-            return CARRIED_NEW
+            return CARRIED_NEW if _AN_INDICATOR.search(words) and not _EDIT_REF.search(words) else unsure()
         if not names_it and _asks_for_its_own(words, prior):
-            return CARRIED_NEW
+            return unsure()
         if not refers and said & its_words:
             # (re-review R3-2) a word the script uses, and nothing else pointing at it: asked to BUILD another indicator by
             # name ("show bollinger bands" beside an "Upper band") the words ask for that one; otherwise they change this one
@@ -18365,7 +18378,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             if _makes_its_own_word(words, its_words):
                 return CARRIED_EDIT                # (2026-12-19, M033) "make rising mean ...": the script's own word, redefined
             if _BUILD_VERB.match(words) and _names_another_indicator(words, chart, can_add):
-                return CARRIED_NEW
+                return unsure()
             refers = True
         if not refers and _PART_WORD.search(words) and not door_answers_by_name(words, chart, can_add):
             # (2026-12-06 exam class B) a drawing part or a style, with no other indicator named: its edit
@@ -18377,7 +18390,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
             if _SAYS_NOTHING.search(words):
                 return CARRIED_ASK
             count_only = bool(_HAS_NUMBER.search(words)) and len(words.split()) <= 3          # "show 10", "show last 20"
-            return CARRIED_EDIT if count_only and not _names_another_indicator(words, chart, can_add) else CARRIED_NEW
+            return CARRIED_EDIT if count_only and not _names_another_indicator(words, chart, can_add) else unsure()
         if refers or _CHANGE_VERB.match(words):
             # (a change verb that asks for another indicator by the door's own name is a new one: "add the RSI")
             if not refers and (door_answers_by_name(words, chart, can_add) or own_data_ask(words)):
@@ -18387,7 +18400,7 @@ def carried_intent(message: Any, prior: Optional[Mapping[str, Any]], chart: Any 
                                            words, re.I):
             return CARRIED_EDIT
         if _names_another_indicator(words, chart, can_add):
-            return CARRIED_NEW
+            return unsure()
         if _EDIT_OPEN.match(words) or _ANSWER_CUE.search(words) or (_HAS_NUMBER.search(words)
                                                                    and len(words.split()) <= SHORT_EDIT_WORDS):
             # ⭐⭐ (2026-12-11, 1,200-idea eval "follow-up not applied": drawing_set-026 "allow 8-25%", -028 "stop at
@@ -19126,6 +19139,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # ⭐⭐ (review of #3762, H1 / L7) the carrier counts only on an EMPTY bench (a formula there is the artifact), and only
     # for a follow-up that is about the script: a request for a new indicator takes the ordinary routes below
     intent = CARRIED_EDIT
+    maybe: Optional[Dict[str, Any]] = None
     # ⭐⭐ (2026-12-04, capability matrix Set H HD033 / HD040) ...UNLESS THE SCRIPT IS THE BENCH WRITTEN AGAIN with an edit a
     # formula cannot hold (`BENCH_REWRITTEN_LINE`, carried with `replaces_bench`): from then on it is the indicator the
     # member is changing. "make the average 55" was answered "set it to 55 in that indicator's settings"
@@ -19148,6 +19162,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["unplaced_kept_edit"] = True     # (2026-12-23) kept as an edit of the carried script
         if intent == CARRIED_NEW:
             trace["carried_new"] = True
+            maybe = door_maybe_edit.carried(unplaced, prior)     # (2027-01-01) the JavaScript writer decides, seeing it
             prior, prior_refusal = None, None
         elif intent == CARRIED_EDIT and stand_in is not None and could_mean_new(message):
             trace["could_be_new"] = True
@@ -19215,7 +19230,8 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
             trace["handed_off"] = True
         return sjs.js_turn(words, user_id=user_id, chart=chart, cap_usd=cap_usd, calls=calls, revision=revision,
                            contract_id=PATCH_CONTRACT, trace=trace, refused=refused_js, cancelled=cancelled,
-                           turns=turns, prior=prior, kept=keep, picture=picture)
+                           turns=turns, prior=prior, kept=keep, picture=picture,
+                           maybe=maybe if prior is None else None)
 
     bare_formula = formula_turn
 

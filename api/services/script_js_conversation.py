@@ -39,6 +39,7 @@ from api.services import door_edit_propagation               # (2026-12-22) a ru
 from api.services import door_reply_facts                    # (2026-12-22) the door's own lines, true and in plain words
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
+from api.services import door_maybe_edit                     # (2027-01-01) a change or a new indicator: the writer decides
 from api.services import door_saved_uses                     # (2026-12-30) a program built on their own saved indicators
 from api.services import door_in_view                       # (2026-12-22) nothing it draws is in view: said first
 from api.services import door_in_view_repair                # (2026-12-23) ...and its two machine-named causes repaired
@@ -2297,12 +2298,13 @@ def run_facts_block(message: Any, prior: Any, chart: Any) -> str:
 def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], turns: Any = None,
               prior: Optional[Mapping[str, Any]] = None, kept: Optional[str] = None,
               handoff: bool = False, core_only: bool = False, after_pine: bool = False,
-              picture: Optional[Mapping[str, str]] = None, run_facts: str = "") -> List[dict]:
+              picture: Optional[Mapping[str, str]] = None, run_facts: str = "",
+              maybe: Optional[Mapping[str, Any]] = None) -> List[dict]:
     # ⭐⭐ (2026-12-02) the recent turns and, for a follow-up, the working program to EDIT (`script_conversation.edit_text`)
     from api.services import script_conversation as _sc
-    _NAMED.set(named_text(message, turns, prior, kept, refused, picture))   # (2026-12-16) what the rule gates read
+    _NAMED.set(named_text(message, turns, prior or maybe, kept, refused, picture))   # (2026-12-16) what the rule gates read
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
-                                                    + _sc.edit_text(prior, "js") + _sc.kept_text(kept))}]
+                                                    + _sc.edit_text(prior, "js") + door_maybe_edit.text(maybe) + _sc.kept_text(kept))}]
     out[0]["content"] += run_facts or ""   # ⭐⭐ (2026-12-19, dev asks M034, M036) a question: the working build's run
     # ⭐⭐ (2026-12-12, change B / J2) a NEW build is handed the closest proven programs (`js_examples`); an edit has its own
     # program, and a pasted Pine script is converted, never matched
@@ -2674,14 +2676,19 @@ def _refused(gate: str, reason: Optional[str] = None, **extra: Any) -> Dict[str,
 def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: List[Dict[str, Any]], revision: int,
             contract_id: str, trace: Optional[Dict[str, Any]] = None, refused: Optional[Mapping[str, Any]] = None,
             cancelled: Any = None, turns: Any = None, prior: Optional[Mapping[str, Any]] = None,
-            kept: Optional[str] = None, picture: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+            kept: Optional[str] = None, picture: Optional[Mapping[str, str]] = None,
+            maybe: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """One JavaScript authoring turn. NEVER raises. On success ``{ok, disposition: "answer", turn: "js", reply,
     script: {name, source, data, round}, envelope}``; the envelope changes nothing (the browser runs the program).
 
     ⭐⭐ (2026-12-02) ``turns`` (the recent turns) and ``prior`` (the working program, `definition_conversation.
     carried_script`) make it an EDIT, under the Pine lane's own rules (`script_conversation.unchanged_answer`,
-    `rewrite_note`, `with_kept_line`)."""
+    `rewrite_note`, `with_kept_line`).
+    ⭐⭐ (2027-01-01) ``maybe``: the program on screen when the words do not say whether it is to be changed
+    (`door_maybe_edit`): the first answer settles it, and it is ``prior`` from there on unless that answer is a new one."""
     trace = trace if trace is not None else {}
+    maybe = None if prior or refused or picture else maybe
+    offered = bool(maybe)
     rnd = int((refused or {}).get("round") or 0)
     trace["js"] = {"round": rnd}
     extra_state = {"tokens": {"input": 0, "output": 0}, "cost": 0.0, "attempts": 0, "last_call_s": 0.0}
@@ -2701,7 +2708,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                              handoff=bool(isinstance(trace, Mapping) and trace.get("handed_off")),
                              core_only=bool(isinstance(trace, Mapping) and trace.get("core_retry")),
                              after_pine=bool(isinstance(trace, Mapping) and trace.get("pine_declined_to_js")),
-                             picture=picture, run_facts=run_facts)
+                             picture=picture, run_facts=run_facts, maybe=maybe)
         from api.services import script_conversation as _edit
         rewrite_repaired = False
         fallback = None             # (review of #3762, H2) a valid edit sent back for keeping too little
@@ -3072,6 +3079,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 answer = _scs.salvaged_answer(msg, "source")   # (diag 262168a) the text's own answer, before a re-ask
                 if answer is not None:
                     trace["js"]["salvaged"] = True
+            if offered and isinstance(answer, dict):   # (2027-01-01) a change of the program on screen, or one of its own?
+                is_new, answer = door_maybe_edit.decided(answer)     # (a repair's answer may say the mark again)
+                if maybe and not is_new:
+                    prior = maybe
+                    trace["js"]["edit"] = trace["js"]["maybe_edit"] = trace["could_be_new"] = True
+                    trace.pop("carried_new", None)
+                maybe = None
             reply = answer.get("reply") if isinstance(answer, dict) else None
             reply = reply_voice.fit(reply.strip(), REPLY_MAX_CHARS) if isinstance(reply, str) else ""   # never mid-word
             if isinstance(answer, dict) and answer.get("disposition") == "clarify":
@@ -3219,6 +3233,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if problem is None and prior is None and not declined:
                     from api.services import door_legend_reading as _legend
                     read = _legend.mend(source, message)
+                    if read and program_check(read)[0] is None:
+                        trace["js"][_legend.FLAG] = True
+                        source = answer["source"] = read
+                # (2027-01-01, stats_table-011) a value its reply says the legend shows is declared there, on any turn
+                if problem is None and not declined:
+                    from api.services import door_legend_reading as _legend
+                    read = _legend.claimed(source, reply)
                     if read and program_check(read)[0] is None:
                         trace["js"][_legend.FLAG] = True
                         source = answer["source"] = read
