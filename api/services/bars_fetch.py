@@ -1051,9 +1051,9 @@ def _provider_write(checked_at: float):
     answer taken at `checked_at` and cannot overwrite rows a NEWER check sealed. Every
     provider fetch → persist site opens one with the instant taken BEFORE its fetch.
     They are a READ's (`read`): a candle the store holds fuller stays until the answer is the provider's last word on it
-    (`bars_sqlite._without_thinner`), and it is that only as far as it is known by now to have published for the market
-    (`market_published_through`)."""
-    return getattr(_sqlite, "provider_check", _NullCheck)(checked_at, read=True, through=_market_pub.get("through"))
+    (`bars_sqlite._without_thinner`), and it is that only as far as the provider was known to have published for the market
+    when it was ASKED (`_published_when_asked`)."""
+    return getattr(_sqlite, "provider_check", _NullCheck)(checked_at, read=True, through=_published_when_asked(checked_at))
 
 
 def _record_full_cover(ticker_up: str, tf: str, rows, checked_at: float) -> None:
@@ -1106,9 +1106,22 @@ _MARKET_PROBE_RETRY_S = float(_os.environ.get("BARS_MARKET_PROBE_RETRY_S", "5"))
 #: probe keeps failing while heals succeed, every thin name stays `unverified` and each client poll costs a heal).
 _MARKET_STALE_LAG_S = float(_os.environ.get("BARS_MARKET_PROBE_STALE_LAG_S", "120"))
 _MARKET_STALE_LOG_EVERY_S = float(_os.environ.get("BARS_MARKET_PROBE_STALE_LOG_EVERY_S", "300"))
+#: "marks": ((learned at, through), ...), the newest last: when each step of `through` was known.
 _market_pub: dict = {"through": None, "probed_at": None}
+_MARKET_MARKS = 16
 _market_probe_stats: dict = {"probes": 0, "stale_probes": 0, "last_stale_log": None, "last_lag_s": None}
 _market_probe_lock = _threading.Lock()
+
+
+def _published_when_asked(asked_at: float):
+    """`market_published_through`'s answer as it was known at `asked_at`; None = nothing was.
+    ⛔ (2027-01-01) Not what is known when the answer is WRITTEN: a cold or a deep read opens its write only when its answer is there. With the
+    provider over 45 s late, another request may have learned meanwhile that the minute is out. This answer was asked before, lacks it, and would
+    have counted as the last word over a fuller candle."""
+    marks = _market_pub.get("marks") or ()
+    if not marks or marks[-1][0] <= asked_at:
+        return _market_pub.get("through")
+    return next((through for at, through in reversed(marks) if at <= asked_at), None)
 
 
 def _fetch_reference_end(sym: str):
@@ -1199,6 +1212,8 @@ def market_published_through(now: float | None = None):
             end = None
         if end is not None:
             _market_pub["through"] = max(int(end), int(through or 0))
+            if _market_pub["through"] != through:      # the clock AFTER the answer: an ask made before it did not know
+                _market_pub["marks"] = (*(_market_pub.get("marks") or ())[1 - _MARKET_MARKS:], (_time.time(), _market_pub["through"]))
         try:
             _note_probe(now_ts, target, _market_pub["through"])
         except Exception:                  # noqa: BLE001 — observability never breaks a heal

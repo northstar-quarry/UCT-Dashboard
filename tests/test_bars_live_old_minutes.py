@@ -22,6 +22,11 @@
   O17 a minute found at its second asking while the first repair of a 1m chart writes is in that chart
   O18 a minute the new socket sends while that repair waits for the vendor is in it too
   O19 the vendor's 5m candle closes at a price none of its minutes has: that alone does not have the whole candle asked for again
+  O20 a print reported 20 s after its minute's end, then a new socket: the vendor's answer, less than 45 s after that end and so no last
+      word, lacks nothing of what was sent and has that print. It is taken, in the 5m and in the 1m candle
+  O21 control: the vendor's bar has more volume, but not the minute's last trades yet (another close): what was sent stays
+  O22 O16 with a minute that is pushed while the 1m repair writes: nothing of before the gap comes back with it
+  O23 control: the vendor's bar closes the same and lacks shares that were sent: what was sent stays
 Made-up trades and prices. Of the first six O1, O2, O4 and O5 are red without the cure, O3 and O6 are green with and without it."""
 from __future__ import annotations
 
@@ -442,3 +447,86 @@ def test_O19_a_close_of_its_own_is_no_sign_of_a_late_machine(w, monkeypatch):
     of_it = [x for x in asked[2:] if x[1] >= (B0 - 300) * 1000]     # (12:04, which ended before the first connection, is asked for as well)
     assert of_it == [(1, (B0 - 60) * 1000, B0 * 1000 - 1)], "the minute alone"
     assert _stored(B0 - 300) == w.bar(B0 - 300, 300, B0 + 60) and _stored(B0 - 300)[3] == 99.6
+
+
+def _a_late_print(w, monkeypatch, rest=(), shares=5000):
+    """5,000 shares at 12:20:31, reported at 12:21:20, after the socket's bar. `rest`: trades the vendor's REST shows only from 12:22:10 on."""
+    def bar(lo, secs, x, asked=False):
+        t = [(a, p, n) for a, p, n in w.trades if lo <= a < lo + secs and a <= x and not (a == B0 + 31.5 and x < B0 + 80)
+             and not (asked and a in rest and x < B0 + 130)]
+        return (t[0][1], max(p for _a, p, _n in t), min(p for _a, p, _n in t), t[-1][1], sum(n for _a, _p, n in t)) if t else None
+    plain = w.fetch
+
+    def fetch(*a):
+        w.bar = lambda lo, secs, x: bar(lo, secs, x, asked=True)
+        try:
+            return plain(*a)
+        finally:
+            w.bar = bar
+    w.bar = bar
+    monkeypatch.setattr(bls, "_fetch", fetch)
+    _rising(w, B0 - 900, B0 + 600)
+    w.trades = sorted([*w.trades, *([(B0 + 31.5, 100.06, shares)] if shares else [])])
+    w.connect(B0 - 890)
+    w.repair(B0 - 885, one=True)
+    for k in range(-14, 1):
+        w.sent(B0 + 60 * k)
+    assert _stored(B0, "1")[4] == 1200, "NON-VACUITY: it was sent without that print"
+    sent = _stored(B0, "1")
+    w.connect(B0 + 90)
+    w.repair(B0 + 96, one=True)
+    return sent
+
+
+def test_O20_a_late_print_the_vendor_has_by_then_is_taken(w, monkeypatch):
+    _a_late_print(w, monkeypatch)
+    for k in range(1, 5):
+        w.sent(B0 + 60 * k)
+    assert _stored(B0, "1") == w.bar(B0, 60, B0 + 900) and _stored(B0, "1")[4] == 6200
+    assert _stored(B0) == w.bar(B0, 300, B0 + 900)
+
+
+def test_O21_a_bar_without_the_minutes_last_trades_is_not(w, monkeypatch):
+    sent = _a_late_print(w, monkeypatch, rest=(B0 + 50, B0 + 55))
+    assert w.bar(B0, 60, B0 + 92)[4] == 6200 and _stored(B0, "1") == sent
+    for k in range(1, 5):
+        w.sent(B0 + 60 * k)
+    assert _stored(B0)[:4] == w.bar(B0, 300, B0 + 900)[:4]
+
+
+def test_O22_a_push_while_the_1m_repair_writes_brings_nothing_old_back(w, monkeypatch):
+    _rising(w, B0 - 900, B0 + 600)
+    bad = B0 - 60
+    w.trades = sorted([*w.trades, (bad + 31, 97.0, 200)])
+    w.gone[bad + 31] = B0 + 60
+    w.connect(B0 - 890)
+    w.repair(B0 - 885, one=True)
+    for k in range(-14, 3):
+        w.sent(B0 + 60 * k)
+    right = w.bar(bad, 60, B0 + 180)
+    bls._write_rows("1", [("AAA", bad, *right)])
+    w.connect(B0 + 237)
+    w.repair(B0 + 243)
+    pushed, write = [], bls._write_rows
+
+    def writes(tf, rows):
+        if tf == "1" and not pushed:
+            pushed.append(1)
+            with bls._lock:                                         # (12:23, as its push leaves it: here, and not yet in the store)
+                bls._remember1_locked("AAA", B0 + 180, w.bar(B0 + 180, 60, B0 + 243))
+                bls._m1_ver["AAA"] = bls._m1_ver.get("AAA", 0) + 1
+        return write(tf, rows)
+    monkeypatch.setattr(bls, "_write_rows", writes)
+    assert bls._repair1_one("AAA", bls._state["epoch_ms"])
+    assert pushed and _stored(B0 + 180, "1") == w.bar(B0 + 180, 60, B0 + 243), "NON-VACUITY: written once more"
+    assert bls._recent1[bad]["AAA"][2] == 97.0 and _stored(bad, "1") == right
+
+
+def test_O23_a_bar_that_closes_the_same_and_lacks_shares_is_not(w, monkeypatch):
+    sent = _a_late_print(w, monkeypatch, rest=(B0 + 30,), shares=0)
+    early = w.bar(B0, 60, B0 + 92, asked=True)
+    assert early[4] == 1100 and early[3] == sent[3], "NON-VACUITY"
+    assert _stored(B0, "1") == sent
+    for k in range(1, 5):
+        w.sent(B0 + 60 * k)
+    assert _stored(B0) == w.bar(B0, 300, B0 + 900)

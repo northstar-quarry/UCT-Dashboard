@@ -1991,12 +1991,18 @@ def _unread(asked_at: float) -> list[int]:
     return [m for m in minutes if not _last_word(m + MINUTE_S, asked_at, through)]
 
 
+def _fuller(sent: tuple, got: tuple, m: int) -> bool:
+    """The vendor's bar of a minute lacks nothing of what was sent of it and closes the same: late prints came on top."""
+    from api.services.bars_fetch import same_price
+    return same_price(sent[3], got[3]) and not _has_more((m, *sent), m, {m: got})
+
+
 def _vendors_word_locked(sym: str, got: dict, unread) -> None:
     """The vendor's last word on a minute an OLD socket sent takes its place here, as when those minutes were dropped with the
     socket: it may have taken a price back since. (What this socket sends counts before the vendor's.)"""
     before, b0 = _recent1_meta["before"], _b0_stream.get(sym) or {}
     for m, slot in _recent1.items() if before is not None else ():
-        if m <= before and m in got and m not in unread and sym in slot:
+        if m <= before and m in got and sym in slot and (m not in unread or _fuller(slot[sym], got[m], m)):
             slot[sym] = got[m]
             if m in b0:
                 b0[m] = got[m]
