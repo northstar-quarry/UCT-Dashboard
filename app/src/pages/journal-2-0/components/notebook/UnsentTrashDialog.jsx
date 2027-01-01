@@ -12,7 +12,7 @@
  * sent, and offers the two honest ways on: **Save first** (the default and the
  * focused button) or **Trash anyway**.
  */
-import { CancelButton, DangerButton, FormWindow, MainButton } from '../formParts'
+import { CancelButton, DangerButton, FormWindow, MainButton } from '../FormWindow'
 import f from '../formParts.module.css'
 
 export const UNSENT_TRASH_TITLE = 'Some of this note is not saved yet'

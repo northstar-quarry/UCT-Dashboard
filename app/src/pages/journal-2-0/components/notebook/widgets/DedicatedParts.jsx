@@ -7,6 +7,7 @@
 import { useId, useMemo, useState } from 'react'
 import { embedAutoCaption } from '../../../lib/widgetEmbedCore'
 import useCardMenu from '../../../lib/cardMenu'
+import { splitDollars } from '../../../../../lib/privacyMode'
 import SnapshotFrame, {
   useSnapshotFrame, fmtPrice, fmtMoneySigned, accountSourceLine, snapshotStyles as s,
 } from './SnapshotFrame'
@@ -24,21 +25,23 @@ export const NONE = 'none'
 export const isNum = (v) => typeof v === 'number' && Number.isFinite(v)
 export const strings = (xs) => (Array.isArray(xs) ? xs.filter((x) => typeof x === 'string' && x) : [])
 
-/** A sentence with its negative amounts kept on one line: a browser may break after a minus sign. */
-const whole = (t) => t.split(/([−-]\$[\d,.]*\d)/).map((x, i) => (i % 2 ? <span key={i} className={d.whole}>{x}</span> : x))
+/** A sentence of the server's, each amount in one piece (a browser may break after a minus sign). `money`: the amounts are the member's own (a
+ *  loss, a limit, what is at risk), so privacy mode hides them. A plan's and an alert's are prices. */
+export const sentence = (t, money = false) => splitDollars(t).map((x, i) => (
+  x.money ? <span key={i} className={d.whole} data-private={money || undefined}>{x.text}</span> : x.text))
 
-/** The payload's own sentences, one per line, verbatim. */
-export function Lines({ lines, testId, className = '' }) {
+/** The payload's own sentences, one per line, verbatim. `money` as in `sentence`. */
+export function Lines({ lines, testId, className = '', money = false }) {
   const list = strings(lines)
   if (!list.length) return null
   return (
     <ul className={`${d.lines} ${className}`} data-testid={testId}>
-      {list.map((t, i) => <li key={i} className={d.line}>{whole(t)}</li>)}
+      {list.map((t, i) => <li key={i} className={d.line}>{sentence(t, money)}</li>) /* privacy: with `money`, `sentence` marks each amount */}
     </ul>
   )
 }
 
-/** A money cell: "no data" for an unknown, `zero` ("none") for a carried zero, else the phase 1 formatter.
+/** A cell with an amount of the member's: "no data" for an unknown, `zero` ("none") for a carried zero, else the phase 1 formatter.
  *  `whole: true` decides "zero" the way the server's sentence does (whole dollars, half up: `_whole`), so a +$0.30
  *  average reads "about even" in the table exactly as it does in the sentence (review M-10). */
 export function moneyCell(v, { signed = false, zero = NONE, whole = false } = {}) {
@@ -46,7 +49,7 @@ export function moneyCell(v, { signed = false, zero = NONE, whole = false } = {}
   if (whole ? Math.floor(Math.abs(v) + 0.5) === 0 : Math.round(v * 100) === 0) {
     return <span className={s.none}>{zero}</span>
   }
-  return signed ? fmtMoneySigned(v) : fmtPrice(v)
+  return <span data-private>{signed ? fmtMoneySigned(v) : fmtPrice(v)}</span>
 }
 
 /** An unknown cell in a table: "no data", never blank and never a 0. */

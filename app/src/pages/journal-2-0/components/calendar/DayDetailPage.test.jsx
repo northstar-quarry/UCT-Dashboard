@@ -108,6 +108,15 @@ describe('DayDetailPage account-mode breakdown', () => {
     expect(screen.queryByRole('button', { name: 'Options for this day' })).toBeNull()       // no picture of nothing
   })
 
+  it('a day whose trades had no R has a dash there, not 0', () => {
+    mockDayDetail = {
+      metrics: { basis: 'closed', netPnlDollar: 60, pnlPercent: 0.001, rSum: null, tradeCount: 1, winners: 1, losers: 0, winRate: 1 },
+      trades: [], strategies: { closed: [], expiring: [] }, notes: null, isLoading: false, error: null, refresh: () => {},
+    }
+    renderAt('2026-06-02')
+    expect(screen.getByText('R').parentElement.textContent).toBe('R—')
+  })
+
   it('only a day to come is offered as one to plan', () => {
     mockDayDetail = { metrics: null, trades: [], strategies: { closed: [], expiring: [] }, notes: null, isLoading: false, error: null, refresh: () => {} }
     renderAt('2999-06-03')

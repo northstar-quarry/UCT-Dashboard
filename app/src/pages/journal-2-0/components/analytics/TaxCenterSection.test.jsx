@@ -84,6 +84,8 @@ describe('TaxCenterSection', () => {
     const row = within(table).getByRole('rowheader', { name: /^NVDA/ }).closest('tr')
     // a purchase is not torn over two lines
     expect(row.textContent).toContain('Bought again: 100\u00a0shares\u00a0on\u00a0Mar\u00a025')
+    // how many is hidden in privacy mode, as in every table of trades
+    expect([...row.querySelectorAll('th [data-private]')].map((el) => el.textContent)).toEqual(['100\u00a0shares'])
     expect([...row.querySelectorAll('td')].map((td) => td.textContent)).toEqual(['-$1,000.00', 'Mar 10', '$1,000.00'])
   })
 

@@ -22,11 +22,14 @@
  * @returns {{trust: object|null, syncLog: Array, orphans: Array,
  *   reattach: (tradeRef:string, targetTradeId:string)=>Promise<object>,
  *   syncNow: ()=>Promise<{trades:number, positions:number, options:number}>, isLoading: boolean,
- *   error: any, refresh: ()=>void}} `error`: the state of the brokers was never read. `syncNow` rejects when the sync did not run.
+ *   error: any, refresh: ()=>void, logLoading: boolean, logError: any, refreshLog: ()=>void}}
+ *   `error`: the state of the brokers was never read; `logError`: the past syncs were not, so an empty `syncLog` says nothing.
+ *   `syncNow` rejects when the sync did not run.
  */
 
 import { useCallback, useMemo } from 'react'
 import useSWR from 'swr'
+import useMobileSWR from '../../../hooks/useMobileSWR'
 import { syncCounts } from '../components/trust/brokerWords'
 
 const fetcher = (url) =>
@@ -36,6 +39,9 @@ const fetcher = (url) =>
   })
 
 const SWR_OPTS = { revalidateOnFocus: false, shouldRetryOnError: false }
+// While the market is open the server asks the brokers for new trades every five minutes. The line says when that was ("Trades checked
+// 4 minutes ago"), so it is read anew at that pace: on a page left open it would grow old although the looks go on.
+const TRUST_OPTS = { ...SWR_OPTS, refreshInterval: 5 * 60_000, marketHoursOnly: true }
 
 export default function useSyncTrust(accountId) {
   const logKey = useMemo(() => {
@@ -47,9 +53,9 @@ export default function useSyncTrust(accountId) {
 
   const {
     data: trustData, error: trustError, isLoading: trustLoading, mutate: mutateTrust,
-  } = useSWR('/api/j2/broker/trust', fetcher, SWR_OPTS)
+  } = useMobileSWR('/api/j2/broker/trust', fetcher, TRUST_OPTS)
   const {
-    data: logData, isLoading: logLoading, mutate: mutateLog,
+    data: logData, error: logError, isLoading: logLoading, mutate: mutateLog,
   } = useSWR(logKey, fetcher, SWR_OPTS)
   const {
     data: orphanData, isLoading: orphanLoading, mutate: mutateOrphans,
@@ -100,5 +106,8 @@ export default function useSyncTrust(accountId) {
     isLoading: trustLoading || logLoading || orphanLoading,
     error: trustData ? null : trustError,
     refresh: () => mutateTrust(),
+    logLoading,
+    logError: logData ? null : logError,
+    refreshLog: () => mutateLog(),
   }
 }

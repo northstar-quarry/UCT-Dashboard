@@ -215,7 +215,9 @@ def test_drill_40_and_more(conn):
     assert out["notice"] == wdr.S_FROZEN
 
 
-def test_drill_live_note_when_count_differs(conn):
+def test_drill_live_note_when_count_differs(conn, monkeypatch):
+    from datetime import date
+    monkeypatch.setattr(nw, "_today_et", lambda now: date(2026, 10, 25))      # a day of another year is said with its year
     for d in ("2026-10-20", "2026-10-21"):
         add_trade(conn, UID, day=d)
     saved = wdefs.create(UID, "Mine", raw_plan())

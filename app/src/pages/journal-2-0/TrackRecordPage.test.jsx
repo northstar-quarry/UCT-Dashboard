@@ -62,6 +62,8 @@ describe('a public track record', () => {
     expect(figure('Return in a year')).toHaveTextContent('+117.8%')
     expect(figure('Max drawdown')).toHaveTextContent('-6.0%')
     expect(figure('Sharpe')).toHaveTextContent('—')
+    expect(figure('Payoff ratio')).toHaveTextContent('2.06')
+    expect(figure('Profitable days')).toHaveTextContent('57')
   })
 
   it('the last trades with their day in words; an R that is not there is a dash', async () => {

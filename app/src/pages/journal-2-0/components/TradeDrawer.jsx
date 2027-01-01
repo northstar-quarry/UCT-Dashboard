@@ -20,13 +20,13 @@ import useJ2Settings from '../hooks/useJ2Settings'
 import { dayInOnePiece } from '../lib/optionCalcs'
 import { NO_OPTION_R } from '../lib/tradeLog'
 import { saveSetup } from '../lib/tradeSetup'
-import { useJournalToast, JournalToast } from '../lib/useJournalToast'
 import MenuButton from '../board/MenuButton'
 import CaptureMenu from './CaptureMenu'
 import DeleteTrade from './DeleteTrade'
 import LinkedNotesPanel from './notebook/LinkedNotesPanel'
 import { Field, Figure, NoFigure, Signed } from './pageParts'
 import ResearchMenu from './ResearchMenu'
+import Toast from './Toast'
 import { outcomeModel, tradeChartWindow } from './trade/tradePageModel'
 import TradeReview from './TradeReview'
 import f from './formParts.module.css'
@@ -86,7 +86,7 @@ function OptionTrade({ trade, accountId, onClose }) {
   const [setup, setSetup] = useState(trade.setup || '')      // here, because the window keeps the trade as it was when it was opened
   const [capture, setCapture] = useState(null)
   const [deleting, setDeleting] = useState(false)
-  const [said, setSaid] = useJournalToast()
+  const [said, setSaid] = useState(null)
   // How the option itself moved, when its own daily prices are known; the stock's say nothing about what it could be sold for. Of one that
   // the broker only listed nobody knows the days before: a figure of the whole holding time would leave them out without a word.
   const { data: moves } = useMobileSWR(trade.id ? `/api/j2/strategies/${trade.id}/excursion` : null, fetcher, { revalidateOnFocus: false, refreshInterval: 0 })
@@ -148,7 +148,7 @@ function OptionTrade({ trade, accountId, onClose }) {
               <tbody>
                 {legs.map((l) => (
                   <tr key={l.id ?? l.legIndex}>
-                    <td>{l.side === 'buy' ? 'Long' : 'Short'} {l.strike} {l.contractType}{l.qty > 1 && <> ×<span data-private>{l.qty}</span></>} <span className={s.until}>{dateWord(l.expiration)}</span></td>
+                    <td>{l.side === 'buy' ? 'Long' : 'Short'} {l.strike} {l.contractType}{l.qty > 1 && <> ×<span data-private="short">{l.qty}</span></>} <span className={s.until}>{dateWord(l.expiration)}</span></td>
                     <td className={s.price}>{/* privacy: price */ money(l.entryPrice)}</td>
                     <td className={s.price}>{/* privacy: price */ money(l.exitPrice)}</td>
                   </tr>
@@ -167,7 +167,8 @@ function OptionTrade({ trade, accountId, onClose }) {
         </div>
       </Sheet>
       {deleting && <DeleteTrade trade={trade} onGone={onClose} onClose={() => setDeleting(false)} />}
-      <JournalToast msg={said} />
+      {/* over the window: the small line beside a button of the page lay behind it */}
+      <Toast message={said} onDismiss={() => setSaid(null)} />
       <CaptureMenu
         open={!!capture}
         onClose={() => setCapture(null)}

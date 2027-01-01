@@ -54,7 +54,7 @@ export default function AddOptionStrategyModal({ defaultFeePerContract = 0, setu
   const save = async () => {
     const no = !symbol.trim() ? { field: 'symbol', words: 'Enter a symbol.' }
       : symbol.trim().length > 16 ? { field: 'symbol', words: 'This symbol is too long.' }
-        : ticketProblem(ticket, todayET()) || (!entryDate ? { field: 'entryDate', words: 'Enter the entry date.' } : null)
+        : ticketProblem(ticket, entryDate) || (!entryDate ? { field: 'entryDate', words: 'Enter the entry date.' } : null)
     setWrong(no)
     if (no) return
     setSaving(true)
@@ -98,10 +98,12 @@ export default function AddOptionStrategyModal({ defaultFeePerContract = 0, setu
         </FormField>
         <ChoiceField label="Strategy" value={type} options={STRATEGIES} onChange={(next) => choose((t) => withStrategy(t, next))} />
       </FormRow>
+      {/* ⛔ No `min` on an expiration, here or at a leg: the calendar would grey out the last day of an option that has run out while the
+          entry date, further down, still says today. A day before the entry is said in words. */}
       {!each && (
         <FormRow>
           <NumberField label="Contracts" needed step="1" inputMode="numeric" value={ticket.contracts} onChange={(contracts) => change({ contracts })} wrong={bad('contracts')} />
-          {!days && <TextField label="Expiration" needed type="date" min={todayET()} value={ticket.expiration} onChange={(expiration) => change({ expiration })} wrong={bad('expiration')} />}
+          {!days && <TextField label="Expiration" needed type="date" value={ticket.expiration} onChange={(expiration) => change({ expiration })} wrong={bad('expiration')} />}
         </FormRow>
       )}
 
@@ -125,7 +127,7 @@ export default function AddOptionStrategyModal({ defaultFeePerContract = 0, setu
                 <span className={o.cell} data-name="Strike *"><NumberBox aria-label={`${leg} strike`} value={l.strike} onChange={(strike) => changeLeg(i, { strike })} wrong={bad(`strike-${i}`)} /></span>
                 {days && (
                   <span className={o.cell} data-name="Expiration *">
-                    <input type="date" className={f.input} aria-label={`${leg} expiration`} min={todayET()} value={l.expiration} aria-invalid={bad(`expiration-${i}`) || undefined}
+                    <input type="date" className={f.input} aria-label={`${leg} expiration`} value={l.expiration} aria-invalid={bad(`expiration-${i}`) || undefined}
                       onChange={(e) => changeLeg(i, { expiration: e.target.value })} />
                   </span>
                 )}

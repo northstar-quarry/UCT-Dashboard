@@ -10,6 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { Link } from 'react-router-dom'
 import styles from './DayReflection.module.css'
 import p from '../pageParts.module.css'
 import VoiceInputButton from '../VoiceInputButton'
@@ -28,10 +29,27 @@ const SECTIONS = [
   { key: 'notes', from: 'initialNotes', label: 'General notes', placeholder: 'Anything else' },
 ]
 
-export default function DayReflection({ onSave, optionsActivity = '', date = '', toCome = false, ...initial }) {
+/** The Notebook's note for the day in a few words: the name the member gave it (its own is the date), else its first line that is no heading. */
+function noteWords({ title, lines }, date) {
+  if (title && !title.startsWith(date)) return title
+  return (lines?.find((l) => l.kind !== 'heading') ?? lines?.[0])?.text
+}
+
+/** @param {{id: string, title?: string, lines?: Array}|null} [dailyNote] - the Notebook's note for this day (hooks/useDailyNote.js). It is kept
+ *  apart from the boxes here, so a line opens it: until 2026-12-31 what was written there was not to be seen on this page. */
+export default function DayReflection({ onSave, optionsActivity = '', date = '', toCome = false, dailyNote = null, ...initial }) {
   const [writing, setWriting] = useState(null)   // the box written in last: it alone shows the microphone and Assist
   return (
     <div className={`${p.card} ${styles.notes}`}>
+      {dailyNote && (
+        <div className={styles.note}>
+          <Link className={styles.fold} to={`/journal?j2tab=notebook&note=${encodeURIComponent(dailyNote.id)}`}>
+            <UIcon name="journal" size={13} gold={false} />
+            <span className={styles.label}>Your note for this day</span>{' '}
+            <span className={styles.first}>{noteWords(dailyNote, date)}</span>
+          </Link>
+        </div>
+      )}
       {SECTIONS.map((s) => (
         <Section
           key={s.key}

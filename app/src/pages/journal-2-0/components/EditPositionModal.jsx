@@ -9,6 +9,7 @@
  */
 import { useId, useRef, useState } from 'react'
 import { realStop, stopInProfit } from '../../../lib/journal-2-0'
+import { tradeDay } from '../lib/calendar'
 import { AreaField, CancelButton, FormRow, FormWindow, MainButton, NumberField, SetupField, SideField, TextField } from './formParts'
 import f from './formParts.module.css'
 
@@ -22,7 +23,7 @@ const firstStop = (position) => {
 export default function EditPositionModal({ position, settings, onSave, onClose, locked = false }) {
   const notesId = useId()
   const [side, setSide] = useState(position.side)
-  const [entryDate, setEntryDate] = useState(position.entryDate.slice(0, 10))
+  const [entryDate, setEntryDate] = useState(tradeDay(position.entryDate) || '')      // one opened in the evening showed the day after
   const [shares, setShares] = useState(String(position.shares))
   const [entryPrice, setEntryPrice] = useState(String(position.entryPrice))
   const [stopPrice, setStopPrice] = useState(() => firstStop(position))

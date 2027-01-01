@@ -36,9 +36,10 @@ export default function YearView({ year, days = [], mode = 'pct', known = true, 
   const sums = useMemo(() => {
     const m = {}
     for (const d of days) {
-      const at = (m[Number(d.date.slice(5, 7))] ||= { dollar: 0, r: 0, trades: 0 })
-      at.dollar += d.pnlDollar || 0; at.r += d.rSum || 0; at.trades += d.tradeCount || 0
+      const at = (m[Number(d.date.slice(5, 7))] ||= { dollar: 0, r: 0, trades: 0, rated: false })
+      at.dollar += d.pnlDollar || 0; at.r += d.rSum || 0; at.trades += d.tradeCount || 0; at.rated ||= d.tradeCount > 0 && d.rSum != null
     }
+    for (const at of Object.values(m)) if (at.trades > 0 && !at.rated) at.r = null      // none of its trades had an R: a dash, not 0
     return m
   }, [days])
   // One stop for the Tab key: the arrow keys walk the days from there.
@@ -53,7 +54,7 @@ export default function YearView({ year, days = [], mode = 'pct', known = true, 
     return [
       dayInWords(date),
       money,
-      d && (mode === 'r' ? fmtSignedR(d.rSum) : fmtSignedPct(d.pnlPercent)),
+      d && (mode === 'r' ? fmtSignedR(d.rSum) || '—' : fmtSignedPct(d.pnlPercent)),
       d?.tradeCount > 0 && `${d.tradeCount} trade${d.tradeCount === 1 ? '' : 's'}`,
       !d && known && date <= today && 'no trades',
       (noted?.has(date) || d?.hasNotes) && 'has a note',
@@ -102,7 +103,7 @@ export default function YearView({ year, days = [], mode = 'pct', known = true, 
           const head = (
             <>
               <span className={styles.monthName}>{name.split(' ')[0]}</span>
-              {sum && <span className={styles.monthSum} data-dir={dir > 0 ? 'up' : dir < 0 ? 'down' : undefined} data-private={mode === 'r' ? undefined : true}>{mode === 'r' ? fmtSignedR(sum.r) : fmtSignedDollar(sum.dollar, 0)}</span>}
+              {sum && <span className={styles.monthSum} data-dir={dir > 0 ? 'up' : dir < 0 ? 'down' : undefined} data-private={mode === 'r' ? undefined : true}>{mode === 'r' ? fmtSignedR(sum.r) || '—' : fmtSignedDollar(sum.dollar, 0)}</span>}
             </>
           )
           const label = ['Open', name].join(' ')

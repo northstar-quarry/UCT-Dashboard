@@ -14,7 +14,7 @@ import { latchNotebookFlags, __resetNotebookFlags } from './offline/notebookFlag
 import { TRADE_COLUMNS } from './tradeLog'
 
 let playbookState
-vi.mock('../hooks/useScope', () => ({ default: () => ({ apiParams: {}, setFacet: vi.fn() }) }))
+vi.mock('../hooks/useScope', () => ({ default: () => ({ scope: { sides: [], setups: [], tags: [] }, apiParams: {}, setFacet: vi.fn() }) }))
 vi.mock('../hooks/useJ2Playbook', () => ({ default: () => playbookState }))
 vi.mock('../featureFlags', () => ({ useFeatureFlag: () => true }))
 

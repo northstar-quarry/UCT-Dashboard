@@ -1,9 +1,10 @@
 // Wave 13 lane 13I-2 — before and after: the entry-day chart beside the exit-day chart, each
 // FROZEN with replayCutoff (the note chart's own freeze), with the plan's levels and the fills.
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 import { latchNotebookFlags, __resetNotebookFlags } from '../../lib/offline/notebookFlags'
+import { applyPrivacy } from '../../../../lib/privacyMode'
 
 const panes = []
 vi.mock('../../../../components/chart/pane/ChartPane', () => ({
@@ -101,6 +102,18 @@ describe('TradeBeforeAfter', () => {
     expect(after.stockChartProps.markers.map((m) => m.text)).toEqual(['BUY 100', 'SELL Win'])
     expect(screen.getByText(/Plan levels from “NVDA plan”: entry 100/)).toBeTruthy()
     expect(screen.getByAltText(/The chart in the plan note/).getAttribute('src')).toBe('/img/a.png')
+  })
+
+  it('the number of shares is not on the arrows while the figures are hidden', async () => {
+    latchNotebookFlags({ notebook_visual_playbook_enabled: true })
+    globalThis.fetch = vi.fn(() => respond(200, DATA))
+    applyPrivacy(document.documentElement, true)
+    try {
+      renderIt()
+      open()
+      await screen.findAllByTestId('pane')
+      expect(panes.at(-1).stockChartProps.markers.map((m) => m.text)).toEqual(['BUY', 'SELL Win'])
+    } finally { cleanup(); applyPrivacy(document.documentElement, false) }
   })
 
   it('with no frozen plan, only the fills are drawn and it says so', async () => {

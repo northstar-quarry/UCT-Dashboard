@@ -270,6 +270,33 @@ describe('AddPositionModal — pre-trade thesis flow (Wave 3)', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  // The note is made first, for the position to be linked to. Until 2026-12-31 a position that failed forgot it: every try made another, and
+  // the form said "Nothing was changed".
+  it('a position that could not be saved keeps the note that was made: the form says so, and the next try links that one', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onSave = vi.fn().mockRejectedValueOnce(new Error('500')).mockRejectedValueOnce(new Error('500')).mockResolvedValue({ id: 'pos-5', symbol: 'NVDA' })
+    const onClose = vi.fn()
+    const fetchMock = vi.fn(async (url) => ({ ok: true, json: async () => (url === '/api/j2/notes' ? { note: { id: 'note-5', title: 'My thesis' } } : { note: {} }) }))
+    vi.stubGlobal('fetch', fetchMock)
+    const posts = (address) => fetchMock.mock.calls.filter(([u, o]) => u === address && o?.method === 'POST')
+
+    render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={onClose} />)
+    await fillRequiredFields(user)
+    await user.type(screen.getByPlaceholderText('Search your notes, or type a new title'), 'My thesis')
+    await user.click(await screen.findByText('Create “My thesis”'))
+    for (const tries of [1, 2]) {
+      await user.click(screen.getByRole('button', { name: 'Save position' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t save this position. Its thesis note is in your Notebook, and the next try uses it.')
+      expect(onSave).toHaveBeenCalledTimes(tries)
+      expect(screen.getByText('My thesis')).toBeInTheDocument()
+    }
+    await user.click(screen.getByRole('button', { name: 'Save position' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(posts('/api/j2/notes')).toHaveLength(1)
+    expect(posts('/api/j2/notes/note-5/embeds')).toHaveLength(1)
+  })
+
   it('links an EXISTING selected note without creating a new one', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn().mockResolvedValue({ id: 'pos-2', symbol: 'NVDA' })

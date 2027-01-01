@@ -71,6 +71,24 @@ describe('useJ2Calendar: a week', () => {
     expect(result.current.totals).toEqual({ netPnlDollar: 250, tradeCount: 4, winners: 2, losers: 2, winRate: 0.5, rSum: 1.5 })
     spy.mockRestore()
   })
+  // Until 2026-12-31 a week of trades without a stop said "0R", as if they had come out even.
+  it.each([
+    ['none when not one of its trades had an R', [null, null], null],
+    ['that of the day that has one', [null, -0.5], -0.5],
+    ['0 when it came out even', [1, -1], 0],
+  ])('has the R of its trades: %s', async (_name, [a, b], rSum) => {
+    const spy = serve(() => ({ ok: true, json: async () => ({ days: [line('2026-12-22', { rSum: a }), line('2026-12-23', { rSum: b })], totals: {}, basis: 'closed' }) }))
+    const { result } = read(2026, 52)
+    await waitFor(() => expect(result.current.totals).not.toBeNull())
+    expect(result.current.totals).toMatchObject({ tradeCount: 2, netPnlDollar: 200, rSum })
+    spy.mockRestore()
+  })
+  it('a week without a trade has an R of 0, also with a balance to every day', async () => {
+    const spy = serve(() => ({ ok: true, json: async () => ({ days: [line('2026-12-22', { rSum: 0, tradeCount: 0, winners: 0 })], closedDays: [], totals: {}, basis: 'account' }) }))
+    const { result } = read(2026, 52)
+    await waitFor(() => expect(result.current.totals).toMatchObject({ tradeCount: 0, rSum: 0 }))
+    spy.mockRestore()
+  })
   it('asks for one month when the week is in one', async () => {
     const spy = serve(good)
     const { result } = read(2026, 52)

@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
+import useSWR from 'swr'
 import TileCard from '../../../components/TileCard'
 import UIcon from '../../../components/ui/UIcon'
 import { useAuth } from '../../../context/AuthContext'
@@ -26,6 +27,9 @@ import c from './connectors/connections.module.css'
 export default function BrokerConnectionsCard() {
   const { isPaid, startCheckout } = useAuth()
   const { warming, broker: warmingBroker } = useBrokerWarming()
+  // That hook asks for the state again and again while the page is open, this card only when something was done in it. The time of the last
+  // look for new trades is taken from there (a cache read): "Trades checked 4 minutes ago" would grow old although the looks go on.
+  const { data: polled } = useSWR('/api/j2/broker/status', null)
   const [status, setStatus] = useState(null)
   const [readError, setReadError] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -219,7 +223,8 @@ export default function BrokerConnectionsCard() {
   if (!status) return card(<LoadFailed compact what="the state of your broker connections" error={readError} onRetry={load} />)
   if (status.snaptradeConfigured === false) return card(<p className={c.lead}>Connecting a broker is not possible right now. You can import a CSV file in the Journal.</p>)
 
-  const accounts = status.accounts || []
+  const looks = new Map((polled?.accounts || []).map((a) => [a.id, a.fillsCheckedAt]))
+  const accounts = (status.accounts || []).map((a) => ({ ...a, fillsCheckedAt: looks.get(a.id) ?? a.fillsCheckedAt }))
   const deleted = status.accountsDeletedHere || 0
   const twice = status.dupFlagsPending || 0
 
@@ -245,7 +250,7 @@ export default function BrokerConnectionsCard() {
           )}
           <ul className={c.rows}>
             {accounts.map((a) => (
-              <AccountRow key={a.id} account={a} busy={busy} onToggle={() => toggleSync(a)} onConnect={() => setConnecting('again')} onFailed={setError} onSaved={load} />
+              <AccountRow key={a.id} account={a} busy={busy} onToggle={() => toggleSync(a)} onConnect={() => setConnecting('again')} onSaved={load} />
             ))}
             {twice > 0 && dupFlags === null && (
               <li className={c.row}>
@@ -260,7 +265,7 @@ export default function BrokerConnectionsCard() {
               <li key={d.id} className={c.row}>
                 <div className={c.who}>
                   <span className={c.name}>{d.broker.symbol}</span>
-                  <span className={c.note}>{[d.broker.side, `${Number(d.broker.shares).toLocaleString('en-US')} shares`].filter(Boolean).join(', ')}. {twiceDays(d)}</span>
+                  <span className={c.note}>{d.broker.side ? `${d.broker.side}, ` : ''}<span data-private="short">{Number(d.broker.shares).toLocaleString('en-US')}</span> shares. {twiceDays(d)}</span>
                 </div>
                 <div className={c.acts}>
                   <button type="button" className={c.btn} aria-label={`Keep one ${d.broker.symbol} trade`} onClick={() => resolveDup(d.id, 'merge')}>Keep one</button>
@@ -309,17 +314,22 @@ function twiceDays({ manual, broker }) {
 }
 
 /** One broker account. Its name IS the linked Journal account's name, so a new one follows it everywhere. */
-function AccountRow({ account: a, busy, onToggle, onConnect, onFailed, onSaved }) {
+function AccountRow({ account: a, busy, onToggle, onConnect, onSaved }) {
   const [draft, setDraft] = useState(null)   // the new name while it is typed
+  const [wrong, setWrong] = useState('')
+  const saving = useRef(false)
   const name = a.accountName || brokerName(a)
   const facts = [name !== brokerName(a) && brokerName(a), a.accountType && String(a.accountType).toLowerCase(), a.isPaper && 'paper account'].filter(Boolean)
   const state = brokerState(a)
 
+  // As on the Accounts page (tabs/AccountsTab.jsx): the field closes once the name is saved. One that could not be stays in it, with the
+  // reason under it. (Until 2026-12-31 the field closed first, and a name that was taken had to be typed again.)
+  const cancel = () => { setDraft(null); setWrong('') }
   const save = async () => {
-    const next = draft?.trim()
-    setDraft(null)
-    if (!next || next === (a.accountName || '')) return
-    onFailed(null)
+    const next = draft.trim()
+    if (!next || next === (a.accountName || '')) { cancel(); return }
+    if (saving.current) return
+    saving.current = true
     try {
       const r = await fetch(`/api/j2/accounts/${a.j2AccountId}`, {
         method: 'PUT',
@@ -327,11 +337,14 @@ function AccountRow({ account: a, busy, onToggle, onConnect, onFailed, onSaved }
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: next }),
       })
-      if (!r.ok) onFailed(r.status === 409 ? `You already have an account named “${next}”.` : `Couldn't rename ${name}. Try again.`)
+      if (!r.ok) { setWrong(r.status === 409 ? `You already have an account named “${next}”.` : `Couldn't rename ${name}. Try again.`); return }
+      cancel()
+      onSaved()
     } catch {
-      onFailed(`Couldn't rename ${name}. Try again.`)
+      setWrong(`Couldn't rename ${name}. Try again.`)
+    } finally {
+      saving.current = false
     }
-    onSaved()
   }
 
   return (
@@ -348,9 +361,9 @@ function AccountRow({ account: a, busy, onToggle, onConnect, onFailed, onSaved }
           </span>
         ) : (
           <input
-            className={c.input} value={draft} autoFocus maxLength={60} aria-label="Account nickname"
-            onChange={(e) => setDraft(e.target.value)} onBlur={save}
-            onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setDraft(null) }}
+            className={c.input} value={draft} autoFocus maxLength={60} aria-label="Account nickname" aria-invalid={wrong ? true : undefined}
+            onChange={(e) => { setDraft(e.target.value); setWrong('') }} onBlur={save}
+            onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { e.stopPropagation(); cancel() } }}
           />
         )}
         <span className={c.note}>
@@ -361,6 +374,7 @@ function AccountRow({ account: a, busy, onToggle, onConnect, onFailed, onSaved }
       {isCut(a)
         ? <button type="button" className={c.main} disabled={busy} onClick={onConnect}>Connect again</button>
         : <label className={c.tick}><input type="checkbox" checked={!!a.syncEnabled} onChange={onToggle} aria-label={`Sync ${name}`} />Sync</label>}
+      {wrong && <p className={c.said} data-level="3" role="alert">{wrong}</p>}
     </li>
   )
 }

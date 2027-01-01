@@ -1468,6 +1468,10 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
                     # that card says so, and the rest of the board still runs.
                     failed[key] = {"key": key, "code": BATCH_CARD_CODE, "message": e.sentence}
                     continue
+                # The example book ends on a day of its own (`sample_today`) and has nothing on the member's own two dates: it answers for
+                # the days a board shows by default.
+                if sample and not own and "from" in merged["range"]:
+                    merged = {**merged, "range": {"token": "last_90d"}}
                 items.append((key, merged, acc, notices, own))
             read: dict[tuple[str, bool], str] = {}
 
@@ -1499,18 +1503,20 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
         hit = _CACHE.get(cache_key)
         if hit is None:
             def _compute() -> dict:
-                per_cover: dict[tuple[str, str | None], list[wplan.ResolvedRange]] = {}
-                for _k, m, acc, _n, own in items:
+                # One scan for all the cards of a source and an account whose days end together. A scan keeps the newest 5,000 rows: cut from
+                # one that goes on to today, a card on a March of the member's own had no trades once 5,000 had followed.
+                cover_of: dict[str, tuple[str, str | None, str]] = {}
+                per_cover: dict[tuple[str, str | None, str], list[wplan.ResolvedRange]] = {}
+                for k, m, acc, _n, own in items:
                     if own:
                         continue
                     rng = wplan.resolve_range(m["range"], today)
-                    per_cover.setdefault((m["source"], acc), []).append(rng)
                     crng = _compare_range(m, rng, today)
-                    if crng is not None:
-                        per_cover[(m["source"], acc)].append(crng)
+                    ck = cover_of[k] = (m["source"], acc, rng.to_day)
+                    per_cover.setdefault(ck, []).extend([rng] + ([crng] if crng is not None else []))
                 with admit_waiting(user_id, lane, BOARD_WAIT_S if board else 0.0):
                     budget = Budget(BOARD_DEADLINE_S if board else DEADLINE_S)
-                    covers: dict[tuple[str, str | None], wsources.Scan] = {}
+                    covers: dict[tuple[str, str | None, str], wsources.Scan] = {}
                     mine: dict[str, wsources.Scan] = {}
                     goals: dict[str, Any] = {}
                     if sample:
@@ -1525,7 +1531,7 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
                             for ck, rngs in per_cover.items():
                                 covers[ck] = _place(conn, user_id, ck[1], wsources.scan(
                                     conn, _cover_plan(ck[0]), {"accountId": ck[1]}, _cover_range(rngs, today), user_id,
-                                    today=today), (m for _k, m, acc, _n, _own in items if (m["source"], acc) == ck))
+                                    today=today), (m for k, m, _a, _n, _own in items if cover_of.get(k) == ck))
                         for k, m, acc, _n, own in items:
                             if not own:
                                 continue
@@ -1543,7 +1549,7 @@ def run_plans_batch(user_id: str, cards: list[tuple[str, dict]], *,
                                                 notices=notices, check=budget.check, w10=w10,
                                                 goal=goals.get(k), settings=_echo(k), **_meta(k))
                             else:
-                                payload = _card(m, covers[(m["source"], acc)], today, now,
+                                payload = _card(m, covers[cover_of[k]], today, now,
                                                 sample=sample, notices=notices, check=budget.check,
                                                 w10=w10, goal=goals.get(k), settings=_echo(k),
                                                 **_meta(k))

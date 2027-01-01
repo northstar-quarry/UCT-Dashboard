@@ -2,7 +2,7 @@
 import PrivateDollars from '../../../../components/a11y/PrivateDollars'
 import { dateWord, money, moneySigned, percent } from '../../../../lib/journal-2-0'
 import { monthLabel } from '../../lib/calendar'
-import { hourWord, listed, noTimeText, plural, rateText, rText, tooFew, weekdayWord } from '../analytics/partWords'
+import { hourWord, listed, noOpenDayText, noTimeText, plural, rateOf, rateText, rText, tooFew, weekdayWord } from '../analytics/partWords'
 import { Figure, Figures, Nothing, StatTable } from '../analytics/parts'
 import p from '../analytics/parts.module.css'
 
@@ -12,9 +12,9 @@ const ratio = (v) => (v == null ? '—' : Number(v).toFixed(2))
 const countOf = (v, n) => (v == null ? null : Math.round(v * n))
 
 const NAME = (label, cell) => ({ key: 'name', label, cell })
-const PNL = { key: 'pnl', label: 'P&L', main: true, money: true, sign: (r) => r.pnl, cell: (r) => moneySigned(r.pnl) }   // privacy: a money column (StatTable)
+const PNL = { key: 'pnl', label: 'Net P&L', main: true, money: true, sign: (r) => r.pnl, cell: (r) => moneySigned(r.pnl) }   // privacy: a money column (StatTable)
 const TRADES = { key: 'n', label: 'Trades', cell: (r) => r.trades }
-const WIN = { key: 'win', label: 'Win rate', cell: (r) => share(r.winRate) }
+const WIN = { key: 'win', label: 'Win rate', cell: rateOf }
 const AVG_R = { key: 'r', label: 'Average R', cell: (r) => rText(r.avgR) }
 
 function Consistency({ d }) {
@@ -22,10 +22,10 @@ function Consistency({ d }) {
   const few = tooFew(d.tradingDays)
   return (
     <Figures>
-      <Figure label="Days with a gain" value={rateText(d.profitableDayPct, d.tradingDays, countOf(d.profitableDayPct, d.tradingDays))} few={few} note={few ? 'Too few days to judge' : null} />
+      <Figure label="Profitable days" value={rateText(d.profitableDayPct, d.tradingDays, countOf(d.profitableDayPct, d.tradingDays))} few={few} note={few ? 'Too few days to judge' : null} />
       <Figure label="Best day" value={d.bestDay ? moneySigned(d.bestDay.pnl) : '—'} sign={d.bestDay?.pnl} money note={d.bestDay ? dateWord(d.bestDay.date) : null} />
       <Figure label="Worst day" value={d.worstDay ? moneySigned(d.worstDay.pnl) : '—'} sign={d.worstDay?.pnl} money note={d.worstDay ? dateWord(d.worstDay.date) : null} />
-      <Figure label="Swing from day to day" value={d.dailyStdev == null ? '—' : money(d.dailyStdev)} money />
+      <Figure label="Day-to-day swing" value={d.dailyStdev == null ? '—' : money(d.dailyStdev)} money />
       <Figure label="From your best day" value={share(d.largestDayShare)} note="of all you gained" />
       <Figure label="From your best 3 days" value={share(d.top3DayShare)} note="of all you gained" />
     </Figures>
@@ -56,7 +56,7 @@ function Payoff({ d }) {
         <Figure label="Win rate" value={rateText(d.winRate, d.decisive, countOf(d.winRate, d.decisive))} few={few} note={few ? 'Too few to judge' : null} />
         <Figure label="Average win" value={d.avgWin == null ? '—' : moneySigned(d.avgWin)} sign={d.avgWin} money />
         <Figure label="Average loss" value={d.avgLoss == null ? '—' : moneySigned(-Math.abs(d.avgLoss))} sign={d.avgLoss == null ? null : -1} money />
-        <Figure label="Payoff" value={ratio(d.payoff)} few={few} />
+        <Figure label="Payoff ratio" value={ratio(d.payoff)} few={few} />
         {d.kelly != null && <Figure label="Kelly" value={percent(d.kelly, { dp: 1 })} />}
         {d.halfKelly != null && <Figure label="Half Kelly" value={percent(d.halfKelly, { dp: 1 })} />}
       </Figures>
@@ -70,14 +70,15 @@ const HELD = { 'same day': 'Same day', '1-3d': '1 to 3 days', '4-10d': '4 to 10 
 function Times({ d }) {
   const held = (d.holdBuckets || []).filter((b) => b.trades > 0)
   if (!d.byHour?.length && !d.byWeekday?.length && !held.length) return <Nothing>No closed trades in these dates.</Nothing>
+  const left = [d.hourUnknown > 0 && noTimeText(d.hourUnknown, d.byHour?.length > 0), d.holdUnknown > 0 && noOpenDayText(d.holdUnknown, held.length > 0)].filter(Boolean)
   return (
     <>
       <div className={p.pair}>
-        {d.byHour?.length > 0 && <StatTable label="By hour of the day" columns={[NAME('New York time', (r) => hourWord(r.hour)), PNL, TRADES, WIN]} rows={d.byHour} keyOf={(r) => r.hour} />}
-        {d.byWeekday?.length > 0 && <StatTable label="By weekday" columns={[NAME('Weekday', (r) => weekdayWord(r.weekday)), PNL, TRADES, WIN]} rows={d.byWeekday} keyOf={(r) => r.weekday} />}
-        {held.length > 0 && <StatTable label="By time held" columns={[NAME('Time held', (r) => HELD[r.bucket] || r.bucket), PNL, TRADES, AVG_R]} rows={held} keyOf={(r) => r.bucket} />}
+        {d.byHour?.length > 0 && <StatTable titled label="By hour closed" columns={[NAME('Hour closed, New York', (r) => hourWord(r.hour)), PNL, TRADES, WIN]} rows={d.byHour} keyOf={(r) => r.hour} />}
+        {d.byWeekday?.length > 0 && <StatTable titled label="By weekday" columns={[NAME('Weekday', (r) => weekdayWord(r.weekday)), PNL, TRADES, WIN]} rows={d.byWeekday} keyOf={(r) => r.weekday} />}
+        {held.length > 0 && <StatTable titled label="By time held" columns={[NAME('Time held', (r) => HELD[r.bucket] || r.bucket), PNL, TRADES, AVG_R]} rows={held} keyOf={(r) => r.bucket} />}
       </div>
-      {d.hourUnknown > 0 && <p className={p.foot}>{noTimeText(d.hourUnknown, d.byHour?.length > 0)}</p>}
+      {left.length > 0 && <p className={p.foot}>{left.join(' ')}</p>}
     </>
   )
 }
@@ -117,7 +118,7 @@ function Fees({ d }) {
       <Figure label="Fees paid" value={money(d.totalFees)} money />
       <Figure label="For each trade" value={d.feesPerTrade == null ? '—' : money(d.feesPerTrade)} money />
       <Figure label="Of what your winners made" value={d.feesVsGrossProfit == null ? '—' : percent(d.feesVsGrossProfit, { dp: 1 })} />
-      <Figure label="P&L after fees" value={moneySigned(d.netPnl)} sign={d.netPnl} money />
+      <Figure label="Net P&L" value={moneySigned(d.netPnl)} sign={d.netPnl} money />
       <Figure label="P&L without them" value={moneySigned(d.feeFreePnl)} sign={d.feeFreePnl} money />
     </Figures>
   )

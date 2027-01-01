@@ -13,6 +13,12 @@
   background: #ffffff; color: var(--text); color-scheme: light;
   font-family: var(--font-sans); font-size: 13px; line-height: 1.5;
 }
+/* A member who reads by another pair of up and down colours does so on the paper as well: those inks for a light ground (board/widgetColours.js).
+   Until 2026-12-31 it was green and red for everybody. Printed, both are black. */
+@media screen {
+  :global(:root[data-updown='blue-orange']) .wrap { --set-up: #1a56b0; --set-down: #9a4c00; }
+  :global(:root[data-updown='red-green']) .wrap { --set-up: #b12f2f; --set-down: #1a703f; }
+}
 /* The list of years (WrappedDoor.jsx) hangs on <body>, over the paper: it wears the paper's inks too. */
 :global([data-testid='wrapped-years']) {
   --set-text: #1a1a1a; --set-bright: #000000; --set-dim: #5c5c5c; --set-faint: #6b6b6b; --set-raised: #ffffff; --set-selected: #f1f1f1; --set-outline: #b5b5b5; --set-edge: #dcdcdc; --set-ring: #1a1a1a;

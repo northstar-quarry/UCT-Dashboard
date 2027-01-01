@@ -93,6 +93,22 @@ describe('K7: a toggle’s title line (the voice note’s "Full transcript") is 
   })
 })
 
+// Measured on a phone on 2026-12-31: the box of a task was 14 px wide for a finger, and the X of the themes 24.
+describe('the press areas a phone walk found too small', () => {
+  it('a task\'s box reaches 44 px across without moving: what is added inside is taken off outside', () => {
+    const label = rules(media(read('../../lib/noteContent.css'), TOUCH), /ul\[data-type="taskList"\] li > label\s*$/)
+    const [top, right, bottom, left] = label.match(/padding:\s*(\d+)px (\d+)px (\d+)px (\d+)px/).slice(1).map(Number)
+    expect(label).toContain(`margin: -${top}px -${right}px -${bottom}px -${left}px`)
+    expect(16 + left + right).toBeGreaterThanOrEqual(44)
+    expect(right, 'no further than the gap before its words').toBeLessThanOrEqual(8)
+  })
+  it('the X of the themes a card can take', () => {
+    const close = rules(media(read('../../../../components/chart/ChartThemesModal.module.css'), TOUCH), /\.close\s*$/)
+    expect(close).toMatch(floor('width'))
+    expect(close).toMatch(floor('height'))
+  })
+})
+
 describe('CONTROL: the reader tells a declared floor from a missing one', () => {
   it('inside the touch block or not; this class or another', () => {
     const css = '@media (max-width: 1024px) { .a { min-width: var(--tap-min, 44px); } .b { color: red; } } .c { min-width: var(--tap-min, 44px); }'

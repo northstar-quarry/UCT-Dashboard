@@ -18,4 +18,5 @@
 
 @media (max-width: 1024px) {
   .dir::after { content: ''; position: absolute; inset: -9px; }
+  .sort { position: relative; z-index: 3; }      /* pressed as 44, over the edge of the first row (its own buttons are at 2: BookList.module.css) */
 }

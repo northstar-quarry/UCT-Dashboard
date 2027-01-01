@@ -2,6 +2,7 @@
 // and what the trades come to together. The table draws a row's figures and sorts by the same ones (as positionColumns.js does for
 // what is open), so a column cannot sort by a number it does not show.
 import { dateWord, isStop } from '../../../lib/journal-2-0'
+import { symbolKey } from '../../../lib/journal-2-0/scope'
 import { tradeDay } from './calendar'
 import { optionFits } from './optionCalcs'
 
@@ -111,10 +112,13 @@ export const TRADES_SORT = Object.freeze({
   tiebreak: (a, b) => closedLast(a.of, b.of),
 })
 
-/** "Oct 26", or "Oct 19 – Oct 23" when it was held over a night. Its last day alone, where nobody knows when it was opened. */
+/** "Oct 26", or "Oct 19 – Oct 23" when it was held over a night. Its last day alone, where nobody knows when it was opened. Both in one
+ *  year that is not this one: it is said once, at the end (as in rangeDays.js). A phone's line has no room for it twice. */
 export function tradeDays(t) {
   const [from, to] = [dateWord(t.entryDate), dateWord(t.exitDate)]
-  return from === to || !t.entryDate ? to : `${from} – ${to}`
+  if (from === to || !t.entryDate) return to
+  const year = /, \d{4}$/.exec(to)?.[0]
+  return `${year && from.endsWith(year) ? from.slice(0, -year.length) : from} – ${to}`
 }
 
 /** What a list of closed trades comes to. A break-even trade is one of the trades and in the money, and neither won nor lost: the
@@ -152,9 +156,9 @@ export const optionInScope = (row, scope) => optionFits(row.strategy, scope) && 
 /** The same for a share trade, by the server's own rule (filters.py `trades_where`), for a list that is already here: a trade's own page
  *  finds the one before and the one after among them. A trade fits a tag when it is one of its mistakes or one of its feelings. */
 export function tradeInScope(t, scope) {
-  const { symbol, sides, setups, tags } = scope
-  const want = String(symbol || '').trim().toUpperCase()
-  if (want && !String(t.symbol || '').toUpperCase().startsWith(want)) return false
+  const { symbol, exact = false, sides, setups, tags } = scope
+  const want = symbolKey(symbol), its = symbolKey(t.symbol)
+  if (want && !(exact ? its === want : its.startsWith(want))) return false
   if (sides?.length && !sides.includes(t.side)) return false
   if (setups?.length && !setups.includes(t.setup)) return false
   if (tags?.length && !tags.some((x) => t.mistakeTags?.includes(x) || t.emotionTags?.includes(x))) return false

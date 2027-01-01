@@ -92,6 +92,6 @@ describe('CENSUS — every modal dialog the Notebook draws itself', () => {
     ].sort())
     // and the one every other confirm goes through: a form window, which is a Sheet
     expect(readFileSync(resolve(here, 'ConfirmModal.jsx'), 'utf8')).toMatch(/<FormWindow\b/)
-    expect(readFileSync(resolve(here, 'formParts.jsx'), 'utf8')).toMatch(/<Sheet\b/)
+    expect(readFileSync(resolve(here, 'FormWindow.jsx'), 'utf8')).toMatch(/<Sheet\b/)
   })
 })

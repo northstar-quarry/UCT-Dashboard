@@ -372,6 +372,14 @@ def test_formulas_filters_and_splits_on_options(conn):
     assert {r["label"]: r["v1"] for r in out["rows"]} == {"bullish": 105.0, "bearish": -30.0}
 
 
+def test_an_option_is_found_by_either_spelling_of_its_stock(conn):
+    for underlying in ("BRK.B", "BRK-B", "BRK.A"):
+        add_opt(conn, UID, underlying=underlying)
+    for typed in ("BRK.B", "BRK-B"):
+        out = run_out(raw(measures=("strategies",), filters=[{"field": "underlying", "op": "in", "values": [typed]}]))
+        assert out["value"]["v1"] == 2, typed
+
+
 def test_list_rows_label_underlying_and_strategy(conn):
     add_opt(conn, UID, underlying="QQQ", strategy_type="vertical_debit_call")
     out = run_out(raw(measures=("net_pnl",), view={"type": "list"}))

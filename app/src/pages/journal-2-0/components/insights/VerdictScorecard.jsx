@@ -9,7 +9,7 @@ import LoadFailed from '../LoadFailed'
 import Waiting from '../../board/Waiting'
 import useVerdictScorecard from '../../hooks/useVerdictScorecard'
 import { fmtSignedDollar } from '../../lib/calendar'
-import { plural, rateText, rText, toneOf } from '../analytics/partWords'
+import { plural, rateOf, rText, toneOf } from '../analytics/partWords'
 import { Nothing, Part, StatTable } from '../analytics/parts'
 import p from '../analytics/parts.module.css'
 
@@ -47,9 +47,9 @@ export default function VerdictScorecard({ accountId, apiParams }) {
                     label="Results by verdict" rows={rows} keyOf={(r) => r.label} countOf={(r) => r.n || 0} noteOf={(r) => NOTES[r.label]}
                     columns={[
                       { key: 'name', label: 'Verdict', cell: (r) => VERDICTS[r.label] || r.label },
-                      { key: 'pnl', label: 'P&L', main: true, money: true, bar: (r) => r.netPnl, sign: (r) => r.netPnl, cell: (r) => (r.netPnl == null || !r.n ? '—' : fmtSignedDollar(r.netPnl)) }, // privacy: a money column (StatTable)
+                      { key: 'pnl', label: 'Net P&L', main: true, money: true, bar: (r) => r.netPnl, sign: (r) => r.netPnl, cell: (r) => (r.netPnl == null || !r.n ? '—' : fmtSignedDollar(r.netPnl)) }, // privacy: a money column (StatTable)
                       { key: 'n', label: 'Trades', cell: (r) => r.n || 0 },
-                      { key: 'rate', label: 'Win rate', cell: (r) => rateText(r.winRate, r.n) },
+                      { key: 'rate', label: 'Win rate', cell: rateOf },
                       { key: 'r', label: 'Average R', cell: (r) => rText(r.avgR) },
                     ]}
                   />

@@ -43,6 +43,17 @@ describe('ChoiceMenu', () => {
     expect(list()).toBeNull()
   })
 
+  it('`tall`: a list of a dozen lines stands whole where the window has the room; without it a long list keeps its own height', () => {
+    const options = Array.from({ length: 14 }, (_, i) => ({ value: `d${i}`, label: `Day ${i + 1}` }))
+    const { unmount } = render(<ChoiceMenu ariaLabel="Day" value="d0" options={options} onChange={() => {}} />)
+    fireEvent.click(button())
+    expect(list().style.maxHeight).toBe('')
+    unmount()
+    mount({ options, value: 'd0', tall: true })
+    fireEvent.click(button())
+    expect(list().style.maxHeight).toBe(`${window.innerHeight - 12}px`)
+  })
+
   it('Escape closes the list and nothing around it: the window it stands in stays', () => {
     const heard = vi.fn()
     render(<div onKeyDown={heard}><ChoiceMenu ariaLabel="Day" value="monday" options={DAYS} onChange={() => {}} /></div>)

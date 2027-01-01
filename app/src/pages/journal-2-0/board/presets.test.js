@@ -47,6 +47,13 @@ describe('the preset boards', () => {
     }).filter(Boolean))
     expect(tight).toEqual([])
   })
+  // Insights counts the hour a trade was CLOSED in, a board the hour it was opened in, and both said "Hour": 10 AM green here and red there.
+  it('an hour says which one it is: the hour the trades were opened in', () => {
+    const byHour = Object.values(WIDGETS).filter(w => w.plan?.split?.by === 'entry_hour_et')
+    expect(byHour.map(w => w.name)).toEqual(['Net by hour opened', 'Win rate by hour opened', 'Expectancy by hour opened', 'Trades by hour opened'])
+    const given = PRESETS.flatMap(p => p.widgets).filter(w => byHour.some(d => d.id === w.type) && w.title)
+    expect(given.map(w => w.title)).toEqual(['Hour opened'])
+  })
   // The four figures along the top stand in twos on a phone: 178px each, of which the edges and the "…" take 74 (measured 2026-12-28,
   // where "Drawdown to expect" stood on two lines, 122px, and pushed its figure under the others'). nameW counts every letter at its
   // group's widest: 7% more than a title is.

@@ -6,7 +6,7 @@
  * What is saved goes to the account the member is looking at; with All accounts, to the first that shows this kind of trade
  * (lib/tradingMode.js), and the form names it. Every number on the page is read again.
  */
-import { Suspense, useCallback, useImperativeHandle, useState } from 'react'
+import { Suspense, useCallback, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSWRConfig } from 'swr'
 import useJ2Settings from './hooks/useJ2Settings'
@@ -31,7 +31,8 @@ const LogExtraDialog = lazyChunk(() => import('./components/LogExtraDialog'))
 /**
  * buttonClass  the look of the bar it sits in
  * stay         the board the member is on already shows the trade, so logging one does not take them to another
- * openRef      given the function that opens the closed-trade form
+ * openRef      given the function that opens this menu under another button (the first-steps card's "Log a trade": until 2026-12-31 that one
+ *              opened the closed-trade form, which asks a member who just bought something for an exit price)
  */
 export default function LogTradeButton({ buttonClass = null, stay = false, openRef = null }) {
   const navigate = useNavigate()
@@ -45,7 +46,6 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
   const accountName = into?.name
   const close = useCallback(() => setForm(null), [])
   const said = (message) => setToast({ message, tone: 'success' })
-  useImperativeHandle(openRef, () => () => setForm('trade'), [])
 
   // The forms close themselves once this resolves, so it only saves. It hands back what was saved: the form writes the thesis note
   // and the checklist under the new row's id (P0-18; Notebook P2a).
@@ -59,7 +59,7 @@ export default function LogTradeButton({ buttonClass = null, stay = false, openR
 
   return (
     <div className={styles.logTradeWrap}>
-      <MenuButton label="Log trade" menuLabel="Log a trade" title="Log a trade" testId="log-menu" className={buttonClass || styles.logTradeBtn} icon="plus" size={14} items={logChoices(mode, setForm)}>Log trade</MenuButton>
+      <MenuButton label="Log trade" menuLabel="Log a trade" title="Log a trade" testId="log-menu" openRef={openRef} className={buttonClass || styles.logTradeBtn} icon="plus" size={14} items={logChoices(mode, setForm)}>Log trade</MenuButton>
 
       <WindowGuard open={form} onClose={close}>{form && settings && (
         <Suspense fallback={null}>

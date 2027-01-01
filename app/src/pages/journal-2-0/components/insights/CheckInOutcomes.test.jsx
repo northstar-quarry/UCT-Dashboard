@@ -88,9 +88,10 @@ describe('CheckInOutcomes — the table', () => {
     expect(cell(good, 'Days')).toBe('4')
     expect(cell(good, 'Trades')).toBe('12')
     expect(cell(good, 'Win rate')).toContain('75% (9 of 12)')
-    expect(cell(good, 'Average result')).toBe('+$88.25')
+    expect(cell(good, 'Expectancy')).toBe('+$88.25')
+    expect(good.querySelector('td[data-main]')).toHaveAttribute('data-said')      // an average: it keeps its name on a narrow card
     expect(within(good).getByText('+$88.25').closest('[data-private]')).not.toBeNull()
-    expect(cell(rowFor('Rough'), 'Average result')).toBe('-$42.50')
+    expect(cell(rowFor('Rough'), 'Expectancy')).toBe('-$42.50')
     expect(screen.getByText('9 days, 31 trades')).toBeInTheDocument()
   })
 
@@ -129,7 +130,7 @@ describe('CheckInOutcomes — the table', () => {
     render(<CheckInOutcomes checkIns={checkIns} />)
     by('By mood', 'By focus')
     const locked = rowFor('Locked in')
-    expect(cell(locked, 'Average result')).toBe('—')
+    expect(cell(locked, 'Expectancy')).toBe('—')
     expect(cell(locked, 'Win rate')).toBe('—')
     expect(cell(locked, 'Days')).toBe('1')
     expect(within(locked).queryByText(TOO_FEW)).toBeNull()

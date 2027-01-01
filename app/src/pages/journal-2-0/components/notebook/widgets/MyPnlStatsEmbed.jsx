@@ -64,7 +64,7 @@ export default function MyPnlStatsEmbed({ attrs, height = 260, editable = false,
               </div>
             </div>
             {points && (
-              <svg className={s.spark} viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} preserveAspectRatio="none" role="img" aria-label="Equity over the range">
+              <svg className={s.spark} viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} preserveAspectRatio="none" role="img" aria-label="Equity over the range" data-private-chart>
                 <polyline className={s.sparkLine} points={points} />
               </svg>
             )}

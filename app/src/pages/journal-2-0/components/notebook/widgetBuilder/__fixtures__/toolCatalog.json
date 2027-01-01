@@ -1285,7 +1285,7 @@
         {
           "filter": true,
           "key": "emotion",
-          "label": "Emotion",
+          "label": "Feeling",
           "ops": [
             "has_any"
           ],

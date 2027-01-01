@@ -1,10 +1,7 @@
 /* What only the Playbook's rows have; the rows themselves are the Insights table (analytics/parts.module.css). */
-.trades { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
-.trades svg { color: var(--set-faint); }
-.trades:hover { background: var(--set-soft-hi); color: var(--set-bright); }
 .details { padding: 4px 6px; margin: 0 -6px 0 0; border-radius: 6px; color: var(--set-rest); font-size: 12px; font-weight: 500; text-decoration: none; }
 .details:hover { background: var(--set-soft-hi); color: var(--set-bright); }
-.trades:focus-visible, .details:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.details:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 
 .last { display: inline-flex; gap: 5px; }
 .last [data-result] { color: var(--set-faint); font-weight: 500; }
@@ -14,6 +11,6 @@
 .note { margin: 10px 0 0; color: var(--set-faint); font-size: 12px; line-height: 1.5; }
 
 @media (max-width: 1024px) {
-  .trades, .details { position: relative; }
-  .trades::after, .details::after { content: ''; position: absolute; inset: -8px -4px; }   /* it looks small and is pressed as 40px */
+  .details { position: relative; }
+  .details::after { content: ''; position: absolute; inset: -9px -4px; }   /* it looks small and is pressed as 44px */
 }

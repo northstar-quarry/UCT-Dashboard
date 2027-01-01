@@ -22,6 +22,15 @@ describe('AiConsentSheet', () => {
     expect(screen.queryByTestId('ai-consent-sheet')).toBeNull()
   })
 
+  it('lies over the window it was asked from, which is then the one that waits', async () => {
+    const { container } = render(<div style={{ position: 'fixed', zIndex: 8800 }}>A form of the Journal (formParts.jsx)</div>)
+    mount()
+    act(() => { requestConsent({ providers: PROVIDERS }) })
+    let layer = await screen.findByTestId('ai-consent-sheet')
+    while (layer.parentElement !== document.body) layer = layer.parentElement
+    expect(Number(layer.style.zIndex)).toBeGreaterThan(Number(container.firstChild.style.zIndex))
+  })
+
   it('names every provider and what is sent to it', async () => {
     mount()
     act(() => { requestConsent({ providers: PROVIDERS }) })

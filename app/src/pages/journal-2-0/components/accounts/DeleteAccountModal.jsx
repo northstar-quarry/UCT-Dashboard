@@ -7,6 +7,7 @@
 import { useState } from 'react'
 import { useSWRConfig } from 'swr'
 import { showAppToast } from '../../../../lib/appToast'
+import { invalidateJournal } from '../../lib/invalidateJournal'
 import { CancelButton, ChoiceField, DangerButton, FormWindow } from '../formParts'
 import f from '../formParts.module.css'
 import w from './AccountWindows.module.css'
@@ -50,11 +51,12 @@ export default function DeleteAccountModal({ account, allAccounts, conflict, onC
         }
         throw new Error(`delete: ${delRes.status}`)
       }
-      mutate('/api/j2/accounts')
-      mutate('/api/j2/accounts/comparison')
+      // Every board and list, not the accounts alone: until 2026-12-31 a deleted account's trades stayed on them for a minute.
+      invalidateJournal(mutate)
       onClose?.()
     } catch (e) {
       console.error('Failed to delete account:', e)
+      if (moved) invalidateJournal(mutate)          // the trades are the other account's now
       const target = others.find((a) => a.id === moveTo)
       const sentence = moved
         ? `The trades are in "${target?.name}" now, but this account couldn't be deleted. Please try again.`

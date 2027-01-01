@@ -13,6 +13,7 @@
  */
 
 import { holdDays } from '../../../lib/journal-2-0/calculations'
+import { symbolKey } from '../../../lib/journal-2-0/scope'
 import { todayET } from './tradingDay'
 
 export function sideSign(side) {
@@ -243,8 +244,7 @@ export function strategyFace(s) {
  * `symbol` is what a page's filter starts with; a board's is `exact`.
  */
 export function optionFits(strategy, { symbol, exact = false, sides, setups, tags } = {}) {
-  const want = String(symbol || '').trim().toUpperCase()
-  const own = String(strategy.underlying || '').toUpperCase()
+  const want = symbolKey(symbol), own = symbolKey(strategy.underlying)
   if (want && !(exact ? own === want : own.startsWith(want))) return false
   if (sides?.length && !sides.includes(strategyFace(strategy).long ? 'Long' : 'Short')) return false
   if (setups?.length && !setups.includes(strategy.setup)) return false
