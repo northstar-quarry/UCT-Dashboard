@@ -1,5 +1,5 @@
 {
   "fingerprint": "service:econ-ingest=running 052405a4ae, which is NOT on econ/service-v2: a rollback or a hand deploy of other code|tests:nightly NEW failures=run 52833029290 found 36 NEW failures against the previous valid master run|tests:nightly full suite=no VALID master run for over 36 h (newest valid is run 52833029290)",
-  "posted_at": "2027-01-01T10:32:40.248675+00:00",
-  "reason": "new stuck item"
+  "posted_at": "2027-01-01T16:36:04.994292+00:00",
+  "reason": "still stuck after 6 h"
 }
