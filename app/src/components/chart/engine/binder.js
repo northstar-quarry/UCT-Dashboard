@@ -113,7 +113,7 @@ import { setRuntimeErrorNotice } from './runtimeErrorNotice'
 // are in the worker (with the pane's last picture re-aligned on bar time), and a worker that held a
 // job past its watchdog says so on the strip (`hostLaneAsync.js`).
 import { isHostLanePending, hostLaneStopOf, hostObjectsOffThread } from './hostLaneAsync.js'
-import { registryForChart, definitionOfInstance } from './ordinaryForm.js'
+import { registryForChart, definitionOfInstance, withSettingsForms, memberDefIdOf } from './ordinaryForm.js'
 // W9-T13b: a strategy run's record, published for the (dark) report panel
 import { setStrategyRecord } from './strategyReportNotice'
 import { runtimeStrategyOf } from './runtime/strategyRecord.js'
@@ -2641,7 +2641,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   function sync(asked) {
     // ⭐⭐ (2026-12-12) ONE SAVED SCRIPT, THE LANE THIS CHART CAN DRAW: every lookup below reads this chart's registry
     // (`ordinaryForm.js`), the page's own wherever the saved document draws
-    const ctx = asked && asked.registry ? { ...asked, registry: registryForChart(asked.registry, asked) } : asked
+    // (and an instance that moved a setting only its script holds is drawn by its script read again: `scriptSettings.js`)
+    const ctx = asked && asked.registry ? withSettingsForms({ ...asked, registry: registryForChart(asked.registry, asked) }) : asked
     // every series this pass sets (or queues) is drawn for this symbol (`drawnSym`)
     passSym = String((ctx && ctx.sym) || '').toUpperCase()
     // The renderer has had a frame with the last layout: did it keep it?
@@ -4196,7 +4197,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
         markerLayer,
         key: b.key,
         instanceId: b.instanceId,
-        defId: b.defId,
+        defId: memberDefIdOf(b.defId),
         plotKey: b.plotKey,
         poolKey: b.poolKey,
         series,

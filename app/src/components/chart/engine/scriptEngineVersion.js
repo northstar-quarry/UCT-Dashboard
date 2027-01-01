@@ -1082,8 +1082,13 @@
  *  164 (2027-01-01) — A BAR THAT OPENS EXACTLY HALF-WAY BETWEEN ITS HIGH AND LOW GOES TO ITS LOW FIRST in a strategy's run, as TradingView's
  *  does (`s3-halfway-bars`, NASDAQ:AMD 1D: 4,384 trades of 4,384). It refused the run, or its drawdown. No indicator moves.
  *  Rail: runtime/__tests__/engine164HalfwayBars.test.js.
+ *
+ *  165 (2027-01-01) — EVERY SETTING A SCRIPT DECLARES IS A SETTING. ⚰️ A switch that picks the timeframe, a menu of colours, a number that decides
+ *  how a formula is built: read once at the author's value and gone from the panel. The document lists them (`meta.scriptSettings`), and a chart that
+ *  moves one draws the script read again at that value (`scriptSettings.js`). Nothing drawn at the author's own settings moves.
+ *  Rail: memberPane/scriptSettings.test.js; faults: every-setting.json.
  */
-export const SCRIPT_ENGINE_VERSION = 164
+export const SCRIPT_ENGINE_VERSION = 165
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

@@ -100,10 +100,12 @@ describe('⭐⭐ a moved setting draws the line the script draws at that number'
 })
 
 describe('⛔ a setting that would move part of a line is never offered', () => {
-  it('a length that is how many terms a formula has (ta.cog is written out bar by bar) is not a setting, and says so', () => {
+  it('a length that is how many terms a formula has (ta.cog is written out bar by bar) is no number of the formulas: its script is read again for it', () => {
     const r = stored(8, 'plot(ta.cog(close, q) + ta.sma(close, q))')
     expect(length(load(r.definition))).toBeUndefined()
-    expect(r.notes.map((n) => n.note).join(' ')).toMatch(/`Length` decides how this formula is built/)
+    // (engine 165: offered all the same, `scriptSettings.test.js`; until then the pane said it was not)
+    expect(r.definition.meta.scriptSettings.settings.map((s) => [s.key, s.type, s.default])).toEqual([['q', 'int', 8]])
+    expect(r.notes.map((n) => n.note).join(' ')).not.toMatch(/`Length` decides how this formula is built/)
   })
   it('a formula edited by hand, whose worked-out length no longer is what the setting makes it', () => {
     const def = JSON.parse(JSON.stringify(stored(20, 'plot(ta.sma(close, q) - ta.sma(close, 2 * q))').definition))

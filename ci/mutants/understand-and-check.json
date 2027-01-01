@@ -312,8 +312,8 @@
    "id": "UC-36",
    "mutant": "a document that loses its run half loses its settings layout",
    "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
-   "from": "docOut = withInputLayout(withoutRunHalf(definition, t), source)",
-   "to": "docOut = withoutRunHalf(definition, t)",
+   "from": "docOut = withScriptSettingsOf(withInputLayout(withoutRunHalf(definition, t), source), source)",
+   "to": "docOut = withScriptSettingsOf(withoutRunHalf(definition, t), source)",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/memberPane/runHalf.test.jsx",
    "expectRed": "A6 CONTROL"
   },

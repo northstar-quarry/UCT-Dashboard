@@ -287,8 +287,13 @@ def estimate_points(series: str, rows: Optional[list]) -> list[dict]:
     return out
 
 
-def insider_points(doc: Optional[dict]) -> list[dict]:
-    """A complete Form 4 read (``edgar_ownership`` snapshot, state ``ok``): every session from the read window's start
+#: what each Form 4 series counts of a filed trade: purchases less sales, or one side of them
+_INSIDER_SIGNS = {"insider_net": {"buy": 1.0, "sell": -1.0}, "insider_buys": {"buy": 1.0}, "insider_sales": {"sell": 1.0}}
+
+
+def insider_points(doc: Optional[dict], series: str = "insider_net") -> list[dict]:
+    """⭐ (2027-01-01) ``series``: the net dollars (below), or the purchases or the sales alone: a session with both hid its
+    buying in the net. A complete Form 4 read (``edgar_ownership`` snapshot, state ``ok``): every session from the read window's start
     to the last whole filing day before the read is a point: the net dollars (purchases less sales) filed on the
     filing days that session is the first one after, 0 when nothing was filed. A filing with no reported price makes
     its session a gap (the dollars are not known)."""
@@ -306,6 +311,7 @@ def insider_points(doc: Optional[dict]) -> list[dict]:
         return []
     from api.services.fundamentals_pit.filings import ET
     last_day = datetime.fromtimestamp(fetched, tz=timezone.utc).astimezone(ET).date() - timedelta(days=1)
+    signs = _INSIDER_SIGNS[series]
     sums: dict = {}
     for r in doc.get("rows") or []:
         f = _day(r.get("filing_date"))
@@ -314,14 +320,15 @@ def insider_points(doc: Optional[dict]) -> list[dict]:
         kf = pf.known_from(_after_day(f))
         if kf is None:
             continue
+        if series != "insider_net" and r.get("type") not in signs:
+            continue                                   # the other side says nothing of this one, priced or not
         amt = _num(r.get("amount"))
         if kf in sums and sums[kf] is None:
             continue
         if amt is None:
             sums[kf] = None
             continue
-        sign = 1.0 if r.get("type") == "buy" else -1.0 if r.get("type") == "sell" else 0.0
-        sums[kf] = (sums.get(kf) or 0.0) + sign * amt
+        sums[kf] = (sums.get(kf) or 0.0) + signs.get(r.get("type"), 0.0) * amt
     first = pf.known_from(_after_day(since))
     last = pf.known_from(_after_day(last_day))
     if first is None or last is None:
@@ -510,7 +517,7 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
     elif kind == "estimate_history":
         pts = estimate_points(s, docs.get("estimates"))
     elif kind == "insider_form4":
-        pts = insider_points(docs.get("insider"))
+        pts = insider_points(docs.get("insider"), s if s in _INSIDER_SIGNS else "insider_net")
     elif kind == "company_news":
         n = docs.get("news") or {}
         # ⭐⭐ E108: the news SENTIMENT is the same items, each weighted +1 bullish / -1 bearish / 0 unclassified

@@ -935,7 +935,7 @@
    "earnings": 2,
    "econ": 30,
    "econ_fred": 68,
-   "financial": 248,
+   "financial": 250,
    "fred": 38,
    "index": 4,
    "mi_breadth": 56,
@@ -946,10 +946,10 @@
    "splits": 2,
    "uct_breadth": 45,
    "uct_screener_symbol": 94,
-   "uct_universe_symbol": 12,
+   "uct_universe_symbol": 13,
    "uct_volume_breadth": 4
   },
-  "reads_total": 929,
+  "reads_total": 932,
   "breadth": [
    {
     "id": "ADD",
@@ -1543,10 +1543,10 @@
   "fundamentals_events": {
    "dividends": 1,
    "earnings": 2,
-   "financial": 248,
+   "financial": 250,
    "splits": 2,
    "uct_screener_symbol": 94,
-   "uct_universe_symbol": 12
+   "uct_universe_symbol": 13
   },
   "served_topics": [
    {

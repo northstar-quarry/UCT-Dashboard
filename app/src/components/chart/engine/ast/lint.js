@@ -309,7 +309,8 @@ export function declaredInputs(def) {
   const out = Object.create(null)
   const specs = Array.isArray(def && def.inputs) ? def.inputs : []
   for (const spec of specs) {
-    if (spec && typeof spec === 'object' && typeof spec.key === 'string' && spec.key) {
+    // (a setting only the script carries, `engine/scriptSettings.js`, is no name of a formula)
+    if (spec && typeof spec === 'object' && typeof spec.key === 'string' && spec.key && !spec.fromScript) {
       out[spec.key] = true
     }
   }

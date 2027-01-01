@@ -20068,7 +20068,8 @@ def with_read_caveats_said(result: Mapping[str, Any]) -> Dict[str, Any]:
         envelope = out.get("envelope") if isinstance(out.get("envelope"), Mapping) else {}
         script = out.get("script") if isinstance(out.get("script"), Mapping) else {}
         built = json.dumps(envelope.get("ops") or []) + " " + str(script.get("source") or script.get("pine") or "")
-        missing = data_catalogue.read_caveats_missing(out.get("reply"), built)
+        from api.services import recorded_reads     # (2027-01-01) data UCT began recording lately: from when
+        missing = data_catalogue.read_caveats_missing(out.get("reply"), built) + recorded_reads.lines(out.get("reply"), built)
         if not missing:
             return out
         said = " ".join([str(out.get("reply") or "").strip()] + missing).strip()

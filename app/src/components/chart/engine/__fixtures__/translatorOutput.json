@@ -51,7 +51,8 @@
   "161": "ecef41a396a759d4",
   "162": "be4b6328c57228da",
   "163": "8b14eb8890984c40",
-  "164": "8b14eb8890984c40"
+  "164": "8b14eb8890984c40",
+  "165": "a66b86ffc3b7442e"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -59,7 +60,7 @@
    "refused:pine:function"
   ],
   "committed/4c-nyse-market-breadth-ratio__722410befd.pine": [
-   "2d31be13acf30fb0",
+   "d50bb46ba552fdb5",
    "refused:runtime:call-text-state"
   ],
   "committed/72s-strategy-adaptive-hull-moving-average-pt1__58ujcjLFIt.pine": [
@@ -75,7 +76,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/advanced-custom-multi-ma-signals-emasmavwmavwap__1bca3565a4.pine": [
-   "301b4a73f37f188e",
+   "f63e9722c3550cb9",
    "refused:lower-tf:store-unmeasured"
   ],
   "committed/adx-and-di-for-v4__932.pine": [
@@ -95,7 +96,7 @@
    "012fe33065fcbc52"
   ],
   "committed/artemis-oscillator-pro__ea1097ca9e.pine": [
-   "6900ba156bc2517d",
+   "c86bedd6ab3b4735",
    "refused:lower-tf:store-unmeasured"
   ],
   "committed/asianrange-and-killzones__ef41eb5ad6.pine": [
@@ -103,7 +104,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/atr-bands__ad60b125e6.pine": [
-   "87e3c2ec755968d0",
+   "f2b985d2c0fc9097",
    "refused:interpret:bind-time-text"
   ],
   "committed/atr-god-strategy-by-tradesmart__4369755a29.pine": [
@@ -119,19 +120,19 @@
    "refused:runtime:library"
   ],
   "committed/atr-support-and-resistance__3e9ddb38c4.pine": [
-   "cc93f92140c0b746",
+   "5f7aa790241cef9d",
    "07e682c60cc1c7a3"
   ],
   "committed/atr-trailing-stop-by-ceyhun__UMldb6tGLd.pine": [
-   "58498ce3edb29ea0",
+   "9b08ae88e36060b1",
    "97d9a7d1e0cf8927"
   ],
   "committed/atr-trailing-stoploss-strategy__oayb1wVXkZ.pine": [
-   "2d2222cbcf8e6bb1",
+   "d8631cf0ead83dfe",
    "refused:pine:function"
   ],
   "committed/atr-trailing-stoploss__2JLLfrGRHg.pine": [
-   "084ada3191130661",
+   "fa0896c05df35cfd",
    "refused:pine:function"
   ],
   "committed/atr-trend-bands-misu__a34d44410a.pine": [
@@ -143,7 +144,7 @@
    "e3e9072c806d5001"
   ],
   "committed/auto-trendline-dojiemoji__c21f83602c.pine": [
-   "0320879405df1138",
+   "824fe6d1f5f48f73",
    "e30e434117677201"
   ],
   "committed/auto-trendlines-tradingfinder-support-resistance-signal-alerts__c78da9ac73.pine": [
@@ -151,7 +152,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/average-day-range-adr-pivots__38b8c996e9.pine": [
-   "cff49cefc375f029",
+   "3efeb84a27003557",
    "refused:pine:builtin"
   ],
   "committed/banknifty-mcclellan-oscillator__A2qCyYWwcs.pine": [
@@ -187,7 +188,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/btc-charlie-trader-xo-macro-trend-scanner__1f1c092d6a.pine": [
-   "f3dc02662b066af5",
+   "a95e6e6545d963ad",
    "494ddbc73c5971ab"
   ],
   "committed/bull-vs-bear-market-intraday-sessions-kioseff-trading__0999ba6cd8.pine": [
@@ -203,7 +204,7 @@
    "18b9d40a3aa9efd5"
   ],
   "committed/camarilla__jw9faob08r.pine": [
-   "87ecb32c003dd1b4",
+   "c9e1fea19cd48ad5",
    "refused:interpret:bind-time-text"
   ],
   "committed/candelacharts-equal-highslows-eqheql__4485a6c447.pine": [
@@ -247,7 +248,7 @@
    "674e16e217deca69"
   ],
   "committed/cpr-with-mas-super-trend-vwap-by-guruprasadmeduri__htrxxqBqNz.pine": [
-   "891f6200af0f455c",
+   "417e65186aaa2c26",
    "21261f8512a40662"
   ],
   "committed/cumulative-volume-delta__K07lTKE3tP.pine": [
@@ -291,7 +292,7 @@
    "refused:runtime:library"
   ],
   "committed/donchian-channels__5df15aaa23.pine": [
-   "ad251a3bf3437f68",
+   "5c63256346fe62a7",
    "d20b282f928a0bde"
   ],
   "committed/double-topbottom-ultimate-os__bd013ff4f5.pine": [
@@ -299,7 +300,7 @@
    "663554128ce7b94a"
   ],
   "committed/dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b.pine": [
-   "0882510ddc0c323a",
+   "ea836a65e5c8a79f",
    "refused:pine:window-dependent"
   ],
   "committed/elliot-wave-detector-pro__ce1cc9553e.pine": [
@@ -307,7 +308,7 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/elliott-wave-3-finder-v2__451cecfc9d.pine": [
-   "c0ff8d4300353606",
+   "2f27dc5127ac930a",
    "628365846fdcbedc"
   ],
   "committed/ema-92150-vwap-macd-rsi-pro-v6__014bfba33d.pine": [
@@ -315,15 +316,15 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/ema-ribbon-trend-filter-strixedge__737f5c58ad.pine": [
-   "9cde4767dfce82da",
+   "2b05cd833f9e1c3a",
    "refused:pine:window-dependent"
   ],
   "committed/engulfingcandle__0df91dc775.pine": [
-   "4c8155dc6d6588fc",
+   "af15e5150a456162",
    "43b0989c15b21477"
   ],
   "committed/extrapolated-pivot-connector__vROeQSQlNs.pine": [
-   "006a2632378bccc7",
+   "7f5a8275e9df7040",
    "0740d0c500c7a884"
   ],
   "committed/fair-value-gap__1048fa103a.pine": [
@@ -339,7 +340,7 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/fibonacci-pivot-points-cc__p8DQ3RIR97.pine": [
-   "8954c45171a0b8c7",
+   "eb6a868404206a94",
    "0b574b890168659d"
   ],
   "committed/fibonacci-retracement-mtflog__54a8dbfa8e.pine": [
@@ -371,7 +372,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/heat-map-seasons__53acdf3223.pine": [
-   "e6558f06b6a36fdb",
+   "0f2f5fb3d6961d91",
    "27639a39d9dac190"
   ],
   "committed/heikin-ashi-supertrend__2fb7267210.pine": [
@@ -391,7 +392,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/highlow-channel-swing__e3692e253c.pine": [
-   "75e1da238f9ec3da",
+   "e6cdb928ede1cd0c",
    "refused:runtime:clock-zone"
   ],
   "committed/htf-candle-footprint-cartel-console__ca3ff4e904.pine": [
@@ -423,7 +424,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/implied-volatility-suite__CdN3hioOVl.pine": [
-   "87f8b14774283bdf",
+   "d182137038a2d0f5",
    "c40a4f0b55148d34"
   ],
   "committed/initial-balance-ib-and-previous-day-week-high-low-close__M0u1uaug4Q.pine": [
@@ -443,7 +444,7 @@
    "refused:pine:strategy-call"
   ],
   "committed/institutional-smc-order-flow-matrix-pro__0b30cae0e6.pine": [
-   "b44b676a86655a10",
+   "9d8246f56ae0a839",
    "refused:runtime:presentation"
   ],
   "committed/ipda-standard-deviations-dexterlab-x-tfo-x-toodegrees__7366c2d2c0.pine": [
@@ -463,11 +464,11 @@
    "refused:runtime:library"
   ],
   "committed/keltner-center-of-gravity-channel__e4a81d76f6.pine": [
-   "bbcb597a95103eb0",
+   "455a169e007ecb85",
    "030a92709b2949b3"
   ],
   "committed/keltner-channels-bands__T5FsnX45Dn.pine": [
-   "e28809d5d6afa61f",
+   "f7a5d0e8f8a52207",
    "391ac89b0e1d78c6"
   ],
   "committed/kernel-channel-backquant__d8c4b7f75c.pine": [
@@ -491,15 +492,15 @@
    "refused:pine:window-dependent"
   ],
   "committed/liquidation-levels__pi4nVOJgbV.pine": [
-   "05c43a3dfc41a579",
+   "18fd86061d42a197",
    "d48ff20f1e604887"
   ],
   "committed/liquidity-engulfing-candles-upslidedown__0a521d089c.pine": [
-   "fad1297cd49b2b99",
+   "f2308c829bb7d31b",
    "6687de5e6c626872"
   ],
   "committed/liquidity-engulfing-displacement-msf__58824c94f0.pine": [
-   "3bdbf967df8a0e0e",
+   "879b0e63e1a4c99c",
    "refused:runtime:realtime-untold"
   ],
   "committed/liquidity-heatmap-nephew-sam__7628c72c3d.pine": [
@@ -511,11 +512,11 @@
    "9c9f93fe3ad73553"
   ],
   "committed/liquidity-pools__fa7b28e733.pine": [
-   "2f81216a7eab3b2b",
+   "b41f7f82537e0cb9",
    "refused:runtime:realtime-untold"
   ],
   "committed/macd-shortlong-strategy-for-tradingview-input-optimizer__59bb295a99.pine": [
-   "3e1d8f978858721e",
+   "06568cb0692d1c80",
    "refused:pine:strategy-call"
   ],
   "committed/macd-with-filter-visual-backtest-module-sample__kuNU8uQsIH.pine": [
@@ -579,7 +580,7 @@
    "refused:runtime:presentation"
   ],
   "committed/mcclellan-indicators__29fdf0235d.pine": [
-   "fb214268881bafce",
+   "8321a81ea41e28c2",
    "5ec9792cda37f43a"
   ],
   "committed/mgi-levels-suite__285168ddfb.pine": [
@@ -627,7 +628,7 @@
    "refused:lower-tf:store-unmeasured"
   ],
   "committed/multicator-table__486858895c.pine": [
-   "8e3385947586ce11",
+   "58d3918fe54881ba",
    "refused:interpret:bind-time-text"
   ],
   "committed/multiple-mtf-moving-average-xdecow__aArjfk9ShG.pine": [
@@ -667,11 +668,11 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/opening-range-initial-balance-opening-price__4a7416ab01.pine": [
-   "3d66792a97301b34",
+   "158b61e6e1c95e08",
    "1f66d7f8884646a5"
   ],
   "committed/optimized-keltner-channels-sltp-strategy-for-btc__48bc69cf84.pine": [
-   "ec919b850021d06e",
+   "4c8629a98279764a",
    "refused:interpret:bind-time-text"
   ],
   "committed/optimized-trend-tracker__ZhWiFvtpwE.pine": [
@@ -691,7 +692,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/pa-zigzag-fibonacci-fan__2001.pine": [
-   "61c0f5bf2109fcc8",
+   "93552caac0526dcc",
    "refused:runtime:chart-clock"
   ],
   "committed/parabolic-sar__xoeoPMOWGJ.pine": [
@@ -711,7 +712,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/pmax-explorer__jN9HBNhynF.pine": [
-   "d2695ac5999f3be9",
+   "790098d3303c98b9",
    "refused:runtime:clock-zone"
   ],
   "committed/poor-man039s-volume-profile__ZnFTCYyvGJ.pine": [
@@ -723,7 +724,7 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/position-size-calculator__28sGm8JqI3.pine": [
-   "fbb5eca7be46a59e",
+   "ac0344b26ccbcf84",
    "refused:interpret:bind-time-text"
   ],
   "committed/power-of-3-ict-01-tradingfinder-amd-ict-smc-accumulations__c8dd500862.pine": [
@@ -739,7 +740,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/price-action-as-in-book-fibonacci-supportresistant-trendline__31c2c4b9a7.pine": [
-   "d64c237066854297",
+   "ba0b07b9b549f4ce",
    "bd29952f70b57ed4"
   ],
   "committed/pro-trading-art-double-top-bottom-with-alert__5321f25fcb.pine": [
@@ -767,7 +768,7 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/relative-volume__LnFmPEoFXQ.pine": [
-   "4464e68856a207aa",
+   "35c747db444b2ae1",
    "refused:interpret:bind-time-text"
   ],
   "committed/renderingnature-smc-reversal-engine-v71__f8734584d9.pine": [
@@ -779,7 +780,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/reverse-stochastic-momentum-index-on-chart__lcAyAeNEsA.pine": [
-   "229283dec81e9ee8",
+   "5fd5cbd11bac8f0e",
    "e3e573639f763885"
   ],
   "committed/rolling-vwap__043320bb57.pine": [
@@ -799,7 +800,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/rsi-vwap-indicator__pTI5ZVw9n4.pine": [
-   "79fe743e4140bdea",
+   "4f153fb9a0c10568",
    "refused:pine:strategy-call"
   ],
   "committed/rvol__05fcd9e160.pine": [
@@ -815,7 +816,7 @@
    "a1b9f94bb1764e4e"
   ],
   "committed/sector-rotation__0fca060bf4.pine": [
-   "f167ea60f63b73c3",
+   "baa760ae18998b82",
    "refused:pine:request"
   ],
   "committed/session-highs-and-lows-indicator-smc-sessions-dst-safe__c0ca8cf749.pine": [
@@ -823,7 +824,7 @@
    "refused:pine:function"
   ],
   "committed/session-hilo__WM2g5GtC4h.pine": [
-   "e54c21e04f991a6c",
+   "cd11230e5c0c532c",
    "refused:runtime:clock-zone"
   ],
   "committed/session-tpo-profile__41088ef96d.pine": [
@@ -831,7 +832,7 @@
    "refused:pine:function"
   ],
   "committed/sessions__2677.pine": [
-   "582d841093a668ee",
+   "05b3ccd2788aa09b",
    "refused:pine:function"
   ],
   "committed/smart-money-breakout-channels-algoalpha__8c2d234156.pine": [
@@ -875,7 +876,7 @@
    "refused:lower-tf:store-unmeasured"
   ],
   "committed/smt-divergence-ict-01-tradingfinder-smart-money-technique__3f66e16b3c.pine": [
-   "cca3e7c1bbdd5637",
+   "0c159a40d0b68932",
    "refused:runtime:presentation"
   ],
   "committed/smt-divergence-ict-killzones__c932d56665.pine": [
@@ -907,11 +908,11 @@
    "2ee5bc47b8b7eb75"
   ],
   "committed/sub__1xYROVYMlX.pine": [
-   "4b301b79ca4de436",
+   "64e03794cfc2f468",
    "refused:pine:request"
   ],
   "committed/supertrend-explorer__V4MsmtCeKs.pine": [
-   "e17bb859226e745f",
+   "c40478639024900d",
    "refused:runtime:realtime-untold"
   ],
   "committed/supertrend-relative-volume-kernel-optimized-flux-charts__47728a39df.pine": [
@@ -919,7 +920,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/supertrend-strategy__rcRbtoBiKG.pine": [
-   "5d6d289a9a7dd4eb",
+   "2e9230babe101ec5",
    "refused:runtime:clock-zone"
   ],
   "committed/supply-demand-mtf-flux-charts__7fb4bff229.pine": [
@@ -935,7 +936,7 @@
    "8542bc4f94efd97c"
   ],
   "committed/support-and-resistance__1505.pine": [
-   "00d15bc864b35eae",
+   "39f45ad0a08f2019",
    "refused:runtime:realtime-untold"
   ],
   "committed/support-and-resistance__UgNPprOr8h.pine": [
@@ -967,11 +968,11 @@
    "777cd865ac064f2e"
   ],
   "committed/tradingview-alerts-to-mt4-mt5-forex-indices-commodities-stocks-crypto__EqnpYOP7hy.pine": [
-   "cd7ed4aa72c68388",
+   "beea6b6b18318e54",
    "refused:interpret:bind-time-text"
   ],
   "committed/tradingview-alerts-to-mt4-mt5-strategy-example__LclqojYSOA.pine": [
-   "bfc3d5c396833254",
+   "2df079d9aeaf30ae",
    "refused:runtime:realtime-untold"
   ],
   "committed/trailing-take-profit-trailing-stop-loss__41jwaH1ikz.pine": [
@@ -979,7 +980,7 @@
    "refused:runtime:library"
   ],
   "committed/trend-duration-forecast-chartprime__2c5c233f31.pine": [
-   "364b6320fffba04e",
+   "42f172826972f99a",
    "refused:runtime:realtime-untold"
   ],
   "committed/trend-levels-chartprime__90a5bf4ab1.pine": [
@@ -991,7 +992,7 @@
    "c1096f69743cb10f"
   ],
   "committed/trend-lines-supports-and-resistances__413ee2ee3b.pine": [
-   "0220abeda1a10496",
+   "22d6ec6176a85ac5",
    "9e5947a2103271a3"
   ],
   "committed/trend-targets-algoalpha__92ff5628d7.pine": [
@@ -1011,11 +1012,11 @@
    "5bf36cd8693ca5c7"
   ],
   "committed/twin-range-filter__xF3L2PeXm7.pine": [
-   "2483c42f3543e638",
+   "feb3eb82bac62b50",
    "e4c7134561195354"
   ],
   "committed/ultimate-pivot-points__vRWbsbkQGe.pine": [
-   "d40fb659b3f9cb9a",
+   "892285d7e30b4858",
    "34def3576c188527"
   ],
   "committed/vdubus-pattern-gen-v2-restored-refined__66dc68412e.pine": [
@@ -1087,7 +1088,7 @@
    "9bb3776fbb6c23e1"
   ],
   "committed/volume-suite-by-leviathan__48da793360.pine": [
-   "afca3b93bd956f65",
+   "ee6557712c51a754",
    "refused:pine:request"
   ],
   "committed/volumized-order-blocks-flux-charts__1675b2b8e3.pine": [

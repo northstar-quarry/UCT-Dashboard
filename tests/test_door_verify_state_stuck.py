@@ -115,3 +115,14 @@ def test_CONTROL_a_hidden_output_that_alone_changes_its_past_is_still_found():
     assert [f.key for f in dsv.check_lookahead(_la(state=False, cs=True), full, prefix)] == ["cs"]
     two = {"a": [1, 9], "b": [1, 9]}                                          # two drawn lines: both are said
     assert [f.key for f in dsv.check_lookahead(_la(a=False, b=False), {"a": [1, 2], "b": [1, 2]}, two)] == ["a", "b"]
+
+
+def test_CONTROL_a_state_that_gives_way_to_unpainted_bars_is_left_each_time():
+    """(2027-01-01, state_machine-004) Waiting is unpainted: a trade is on for twenty bars, off for twenty, and now and then
+    stopped. Nearly every PAINTED bar is the one state, and "almost never leaves" is false of it."""
+    col = []
+    for i in range(1500):
+        col.append(0.0 if i % 40 < 20 else (3.0 if i % 400 == 399 else 1.0))
+    painted = [v for v in col if v]
+    assert painted.count(1.0) >= dsv.STATE_STUCK_SHARE * len(painted)          # CONTROL: one colour on nearly all of them
+    assert dsv.check_states(_meta("background"), {"st": col}, STATES) == []

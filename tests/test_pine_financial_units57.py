@@ -42,7 +42,7 @@ def test_the_catalogue_maps_every_new_field_to_its_store_with_a_servable_licence
     m = pf.field_map()
     want = {"UCT_RS_RATING:D": "rs_rating_pit", "UCT_UCT20_MEMBER:D": "uct20_ledger",
             "UCT_EXPOSURE:D": "uct_exposure_published", "UCT_EPS_ESTIMATE_NEXT_Q:D": "estimate_history",
-            "UCT_EPS_REVISION_30D:D": "estimate_history", "UCT_INSIDER_NET:D": "insider_form4",
+            "UCT_EPS_REVISION_30D:D": "estimate_history", "UCT_INSIDER_NET:D": "insider_form4", "UCT_INSIDER_BUYS:D": "insider_form4", "UCT_INSIDER_SALES:D": "insider_form4",
             "UCT_NEWS_COUNT:D": "company_news", "UCT_GEX_CALL_WALL:D": "current_levels",
             "UCT_GEX_PUT_WALL:D": "current_levels", "UCT_GEX_ZERO_GAMMA:D": "current_levels",
             "UCT_DARK_POOL_LEVEL:D": "current_levels", "UCT_DARK_POOL_ZONE_LOW:D": "current_levels",
@@ -169,6 +169,18 @@ def test_insider_dollars_land_on_the_session_after_the_filing_day_every_session_
     assert kv(r) == [("2026-01-06", 700.0), ("2026-01-07", 0.0), ("2026-01-08", None), ("2026-01-09", 0.0)]
     # ⭐ point in time: the 01-05 filings are never on the 01-05 bar
     assert all(p["knownFrom"] != "2026-01-05" for p in r["points"])
+
+
+def test_insider_buys_and_sells_are_each_read_alone():
+    """(2027-01-01) a session with both hid its buying in the net; a sale with no price says nothing of the buying"""
+    doc = {**FORM4, "rows": FORM4["rows"] + [{"filing_date": "2026-01-06", "type": "sell", "amount": None},
+                                             {"filing_date": "2026-01-06", "type": "buy", "amount": 40.0}]}
+    assert kv(pu.finish(blk("insider_buys"), pu.insider_points(doc, "insider_buys"), "none")) == [
+        ("2026-01-06", 1000.0), ("2026-01-07", 40.0), ("2026-01-08", None), ("2026-01-09", 0.0)]
+    assert kv(pu.finish(blk("insider_sales"), pu.insider_points(doc, "insider_sales"), "none")) == [
+        ("2026-01-06", 300.0), ("2026-01-07", None), ("2026-01-08", 0.0), ("2026-01-09", 0.0)]
+    got = pu.field(blk("insider_buys"), {"store": "insider_form4"}, {"uct": {"insider": doc}}, "NVDA")   # the door's own way in
+    assert kv(got)[0] == ("2026-01-06", 1000.0)
 
 
 def test_an_incomplete_form4_read_is_no_series():

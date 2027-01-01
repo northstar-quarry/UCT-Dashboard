@@ -1682,6 +1682,8 @@ function runOps(input, ops, ctx) {
     if (e instanceof AuthoringError) return { ok: false, errors: [{ op: null, code: e.code, message: e.message, ...(e.output ? { output: e.output } : {}) }] }
     return { ok: false, errors: [{ op: null, code: 'engine:error', message: String(e && e.message ? e.message : e) }] }
   }
+  // (a changed copy is no longer its script, so the settings read from that script leave it: `engine/scriptSettings.js`)
+  if (def.meta && def.meta.scriptSettings) { def.meta = { ...def.meta }; delete def.meta.scriptSettings }
   return { ok: true, st, def, changes: [...st.changes, ...disclosures(st, input, def, gateCtx)] }
 }
 

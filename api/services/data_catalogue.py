@@ -1636,7 +1636,7 @@ READ_CAVEATS: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...], str], ...] = (
     (("EV-FIV-D0",), (r"2026-09-30",),
      "Implied volatility is the at-the-money value UCT's options log records at each close, so its history begins "
      "when that log did (2026-09-30)."),
-    (("EV-FIN-D0",), (r"180\s+days",),
+    (("EV-FIN-D0", "EV-FIB-D0", "EV-FIS-D0"), (r"180\s+days",),
      "Insider activity is read from SEC Form 4 filings, each counted the session after it was filed, over the last "
      "180 days of filings UCT holds."),
     (("EV-FSI-D0",), (r"(?:7|seven)(?:th)?\s+business\s+day",),

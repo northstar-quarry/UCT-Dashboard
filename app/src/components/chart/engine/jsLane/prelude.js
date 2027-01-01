@@ -4128,17 +4128,34 @@ var __lib = (function () {
   }
   // ── SWING POINTS: each confirmed pivot high / low (the bar whose high is above the 'left' bars before it and the 'right'
   // bars after it -- an equal earlier bar allowed -- known 'right' bars later), newest first:
-  // [{ index, price, isHigh }], at most 'keep'
-  function swings(left, right, keep) {
+  // [{ index, price, isHigh, kind, n }], at most 'keep'
+  // ⭐⭐ (2027-01-01, style_heavy-012: every higher low read LL and every lower low HL, worked out by hand) EACH SWING SAYS
+  // WHAT IT IS: kind is 'HH' | 'LH' | 'EH' of a high and 'HL' | 'LL' | 'EL' of a low against the one before it on its own side
+  // (E: the same price), null for the first of a side. 'turns': highs and lows take turns, as a zigzag reads them: of several
+  // in a row on one side the most extreme stands, in place of the one before it. n numbers the swings and a swing that takes
+  // another's place takes its number, so a drawing's id made of n moves with it
+  function swings(left, right, keep, turns) {
     left = whole(left === undefined ? 5 : left, "swings", 1); right = whole(right === undefined ? left : right, "swings", 1);
     keep = whole(keep === undefined ? 20 : keep, "swings", 1);
     function pivotAt(j, up) { return swingAt(j, up, left, right); }
-    var r = walk("__swings|" + left + "|" + right + "|" + keep, __i, function () { return { list: [] }; }, function (st, t) {
+    turns = turns === true || (turns !== null && typeof turns === "object" && turns.turns === true);
+    function add(st, j, price, up) {
+      var top = st.list[0], n = st.n + 1;
+      if (turns && top && top.isHigh === up) {
+        if (up ? price <= top.price : price >= top.price) return;
+        st.list.shift(); n = top.n;                                     // it takes the place of the one before it
+      } else { st.was[up ? 0 : 1] = st.now[up ? 0 : 1]; st.n = n; }
+      st.now[up ? 0 : 1] = price;
+      var was = st.was[up ? 0 : 1];
+      var kind = was === null ? null : (price > was ? "H" : price < was ? "L" : "E") + (up ? "H" : "L");
+      st.list.unshift({ index: j, price: price, isHigh: up, kind: kind, n: n });
+    }
+    var r = walk("__swings|" + left + "|" + right + "|" + keep + (turns ? "|turns" : ""), __i, function () { return { list: [], n: 0, now: [null, null], was: [null, null] }; }, function (st, t) {
       var j = t - right;
       if (j >= 0) {
         var ph = pivotAt(j, true), pl = pivotAt(j, false);
-        if (ph !== null) st.list.unshift({ index: j, price: ph, isHigh: true });
-        if (pl !== null) st.list.unshift({ index: j, price: pl, isHigh: false });
+        if (ph !== null) add(st, j, ph, true);
+        if (pl !== null) add(st, j, pl, false);
         if (st.list.length > keep) st.list.length = keep;
       }
       return st.list.slice();
