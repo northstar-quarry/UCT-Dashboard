@@ -10,6 +10,9 @@
 //   EL4 the ext packs (a thin ticker's home) and the other spelling of a class share: said
 //   EL5 not named by the intraday pack: not said, whatever the daily series
 //   EL6 the page's reader hands it on (source.js), and only beside the name itself
+//   EL7 (2027-01-01) `listedOn`: that first day itself, said of every intraday copy, named or not, with today's minutes joined too;
+//       null where the D pack is missing, not whole, or has not the symbol; a daily copy does not say
+//   EL8 ...and the page's reader hands on the three answers: the day, null, and nothing said
 import { describe, it, expect } from 'vitest'
 import { createHash } from 'node:crypto'
 import { createDeviceEngine } from './engine'
@@ -87,5 +90,26 @@ describe('engine: a named copy of a symbol listed on its first bar\'s day says s
     expect(of('NEWCO')).toEqual([OPEN, true])
     expect(of('OLD')).toEqual([OPEN, false])
     expect(of('FULL')).toEqual([null, false])
+  })
+
+  it('EL7 (red first) the day the daily series begins, with every intraday copy, named or not', async () => {
+    const D = dpack({ NEWCO: daily('2026-11-18'), FULL: daily('2026-11-18'), OLD: daily('2025-03-18') })
+    const eng = await holding({ 5: five(['NEWCO', 'FULL', 'OLD', 'NONE'], ['NEWCO']), D })
+    expect(['NEWCO', 'FULL', 'OLD', 'NONE'].map((s) => eng.read(s, '5').listedOn)).toEqual(['2026-11-18', '2026-11-18', '2025-03-18', null])
+    const t = Float64Array.from([OPEN + 86400])
+    eng.attachLive({ read: () => ({ cols: { t, o: t, h: t, l: t, c: t, v: t }, through: OPEN + 86400 + 300, prevClose: null }) })
+    const today = eng.read('FULL', '5')
+    expect([today.t.length, today.listedOn], 'with today\'s minutes joined').toEqual([79, '2026-11-18'])
+    for (const packs of [{}, { D: seedPackOf({ FULL: daily('2026-11-18') }, { tf: 'D' }) }, { D: dpack({ FULL: daily('2026-11-18') }, { partial: ['FULL'] }) }]) {
+      const none = await holding({ 5: five(['FULL'], []), ...packs })
+      expect(none.read('FULL', '5').listedOn).toBe(null)
+    }
+    expect('listedOn' in eng.read('FULL', 'D')).toBe(false)
+  })
+
+  it('EL8 the page\'s reader hands on the day, null, and nothing said', async () => {
+    const eng = await holding({ 5: five(['FULL', 'NONE'], []), D: dpack({ FULL: daily('2026-11-18') }) })
+    const src = createDeviceSource({ load: async () => null, current: () => ({ peekBars: (s, tf) => eng.read(s, tf) }) })
+    expect([src.peek('FULL', '5').listedOn, src.peek('NONE', '5').listedOn, src.peek('FULL', 'D').listedOn]).toEqual(['2026-11-18', null, undefined])
   })
 })
