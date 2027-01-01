@@ -33,13 +33,18 @@ if (process.argv[2] === '--read') {
     const from = first ? Math.max(first[0], open) : open
     const moves = mine.filter((x) => x[0] >= from).map((x) => x[0]), gaps = moves.slice(1).map((t, i) => t - moves[i])
     const vol = rows.filter((r) => r.beside?.[id]).map((r) => { const b = r.beside[id], c = b.chart?.at(-1), s = b.server?.at(-1); return c && s && ymd(c[0]) === ymd(s[0]) && s[5] > 0 && r.at > open + 60000 ? [Math.round((r.at - open) / 1000), (c[5] / s[5] - 1) * 100, c[4], s[4]] : null }).filter(Boolean)
-    console.log(`  ${sym.padEnd(5)} ${tf}  ${first ? `today's candle ${sec(first[0] - open)} s after the open` : `NO candle of ${want} until ${sec(end - open)} s after the open`} | changes since ${moves.length}, longest stand-still ${gaps.length ? sec(Math.max(...gaps)) : '-'} s, 9 in 10 under ${gaps.length ? sec(q(gaps, 0.9)) : '-'} s`)
+    console.log(`  ${sym.padEnd(5)} ${tf}  ${first ? `today's candle ${sec(first[0] - open)} s after the open` : `NO candle of ${want} until ${sec(end - open)} s after the open`} | ${head.show === 'away' ? 'looked at in between (see below)' : `changes since ${moves.length}, longest stand-still ${gaps.length ? sec(Math.max(...gaps)) : '-'} s, 9 in 10 under ${gaps.length ? sec(q(gaps, 0.9)) : '-'} s`}`)
     if (vol.length) console.log(`          volume against the server's answer: ${vol.map(([t, v]) => `${t}s ${v >= 0 ? '+' : ''}${v.toFixed(1)}%`).join('  ')}`)
   }
+  const waits = new Map()
   for (const r of rows.filter((x) => x.back)) {
-    const after = log.filter((x) => x[1] === r.back.id && x[2] === r.back.sym && x[0] > r.back.shown + 20), frames = (r.back.frames || []).length
-    console.log(`  back on ${r.back.sym} after ${r.back.gone} s at ${new Date(r.back.at).toISOString().slice(11, 19)}: ${after[0] ? `its candle moved ${sec(after[0][0] - r.back.shown)} s after the picture` : 'its candle never moved'}`)
+    // the chart's rows from the return on, until it shows another ticker: the first one that is not the candle it came back with
+    const all = log.filter((x) => x[1] === r.back.id && x[0] > r.back.at), end2 = all.findIndex((x) => x[2] !== r.back.sym && x[0] > r.back.shown + 150), mine = (end2 < 0 ? all : all.slice(0, end2)).filter((x) => x[2] === r.back.sym)
+    const moved = mine.find((x) => x[3] !== mine[0][3] || x[4] !== mine[0][4]), until = end2 < 0 ? end : all[end2][0], wait = moved ? moved[0] - r.back.shown : null
+    if (!waits.has(r.back.gone)) waits.set(r.back.gone, []); waits.get(r.back.gone).push(wait ?? Infinity)
+    console.log(`  back on ${r.back.sym} after ${r.back.gone} s at ${new Date(r.back.at).toISOString().slice(11, 19)}: ${moved ? `its candle moved ${sec(wait)} s after the picture` : `its candle stood still for the ${sec(until - r.back.shown)} s it was looked at`}`)
   }
+  for (const [g, v] of waits) { const w = [...v].sort((x, y) => x - y), t = (x) => (Number.isFinite(x) ? `${sec(x)} s` : 'never'); console.log(`  away ${g} s, ${w.length} times: until the candle moved middle ${t(w[w.length >> 1])}, longest ${t(w.at(-1))}`) }
   for (const r of rows.filter((x) => x.err || x.fatal || x.pageError).slice(0, 8)) console.log('  !', r.err || r.fatal || r.pageError)
   process.exit(0)
 }
@@ -59,10 +64,12 @@ const store = {
   charts_workspace_groups: JSON.stringify(Object.assign({ A: null, B: null, C: null, D: null }, SHOW === 'grid' ? { A: 'KO' } : Object.fromEntries(BOARD.map(([, sym, , color]) => [color, sym])))),
   ...(SHOW === 'grid' ? { multichart_state: JSON.stringify({ mode: 'grid', layout: '3x3', cells: BOARD.map(([id, sym, tf]) => ({ id, sym, tf })) }) } : {}),
 }
-const LOG_JS = `(()=>{const L=window.__dayLog=[],last={},n=(t)=>typeof t==='number'?t:Date.UTC(t.year,t.month-1,t.day)/1000;setInterval(()=>{const D=window.__uctChartDebug;if(!D)return;for(const id of ${JSON.stringify(BOARD.map((b) => b[0]))}){try{
+const LOG_JS = `(()=>{const L=window.__dayLog=[],last={},n=(t)=>typeof t==='number'?t:typeof t==='string'?Date.parse(t)/1000:Date.UTC(t.year,t.month-1,t.day)/1000;setInterval(()=>{const D=window.__uctChartDebug;if(!D)return;for(const id of ${JSON.stringify(BOARD.map((b) => b[0]))}){try{
   const b=D[id]&&D[id].newestBar();if(!b)continue;const s=(D[id].drawnSeries&&D[id].drawnSeries()||{}).sym||null,k=s+n(b.time)+'|'+b.close;if(last[id]!==k){last[id]=k;L.push([Date.now(),id,s,n(b.time),b.close])}}catch(e){}}},100)})()`
 // a chart's last candles with the volume it draws (stay_open.mjs, TAIL_JS: the volume series is found beside the debug handle)
-const TAIL_JS = /const TAIL_JS = `([\s\S]*?)`\r?\n/.exec(readFileSync(`${RIG}/stay_open.mjs`, 'utf8'))[1]
+const TAIL_JS = /const TAIL_JS = `([\s\S]*?)`\r?\n/.exec(readFileSync(`${RIG}/stay_open.mjs`, 'utf8'))[1].replace("n=(t)=>typeof t==='number'?t:", "n=(t)=>typeof t==='number'?t:typeof t==='string'?Date.parse(t)/1000:")   // (a daily chart's times are texts)
+  .replace("document.querySelectorAll('[data-bar-tail]')", "document.querySelectorAll('[data-bar-tail],[data-bar-currentness],[data-live-badge],div[class*=wrapper]')")   // (and it carries no data-bar-tail)
+if (!TAIL_JS.includes("typeof t==='string'") || !TAIL_JS.includes('data-live-badge')) throw new Error('stay_open.mjs reads the times another way now')
 const TYPES = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', woff2: 'font/woff2', wasm: 'application/wasm', png: 'image/png' }
 const ASSETS = new Map()
 if (DIST) for (const f of readdirSync(`${DIST}/assets`, { recursive: true, withFileTypes: true })) if (f.isFile()) { const full = `${f.parentPath}/${f.name}`.replace(/\\/g, '/'); ASSETS.set(full.slice(full.indexOf('/assets/')), full) }
