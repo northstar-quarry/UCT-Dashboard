@@ -12,6 +12,7 @@
   C9 the nightly build works with the chart's bars, and so does the price line in a row
   C10 a stock that is new in the Screener: asked for before its first row, without the days of the company that had its
       symbol before, and with those from before it was renamed
+  C11 the nightly strength rating goes by the chart's closes
 """
 import contextlib
 import gzip
@@ -950,3 +951,45 @@ def test_c10_the_days_the_store_lacks():
     broken = [(d, c * 6 if d < D[60] else c, c * 6 if d < D[60] else c) for d, c in zip(D, CALM)]
     got = beside(broken, [(d, c) for d, c in zip(D, CALM) if d not in (D[30], D[90])])
     assert got.since == D[60] and [d[:2] for d in got.days] == [(D[90], cp.LACKS)]
+
+
+# ── C11 ──────────────────────────────────────────────────────────
+
+def days_and_closes(rows):
+    return [(row[0], round(row[4], 4)) for row in rows]
+
+
+def test_c11_the_strength_rating_goes_by_the_charts_closes(pod, monkeypatch):
+    """Oncolytics was rated 99 two days after its reverse split: the store held the prices from before it."""
+    from api.services.screener import rs_history as rs
+    d = weekdays(400)
+    chart = [(s, c, c, c, c, 1000.0) for s, c in zip(d, (300.0 - 0.5 * i for i in range(400)))]
+    charts = pair(pod, monkeypatch, "ONCY", chart, [(s, *(x / 40 for x in p), v) if i < 398 else (s, *p, v) for i, (s, *p, v) in enumerate(chart)])
+    read = rs.default_bars_reader
+    assert rs.ibd_score([x[4] for x in read("ONCY", 270, d[-1])]) > 20
+    go(charts)
+    got = read("ONCY", 270, d[-1])
+    assert days_and_closes(got) == days_and_closes(chart[-270:]) and all(type(x) is tuple and len(x) == 6 for x in got)
+    assert rs.ibd_score([x[4] for x in got]) == pytest.approx(rs.ibd_score([x[4] for x in chart[-270:]])) and rs.ibd_score([x[4] for x in got]) < 0.9
+    # an older session reads what stands up to it, and no more of it than was asked for
+    assert days_and_closes(read("ONCY", 5, d[300])) == days_and_closes(chart[296:301])
+    assert days_and_closes(read("ONCY", 9999, d[9])) == days_and_closes(chart[:10])
+
+
+def test_c11_a_company_that_was_renamed_this_month_is_rated_by_its_years(pod, monkeypatch):
+    from api.services.screener import rs_history as rs
+    d = weekdays(400)
+    chart = [(s, c, c, c, c, 1000.0) for s, c in zip(d, (40.0 + i % 11 for i in range(400)))]
+    charts = pair(pod, monkeypatch, "SLTE", chart, chart[-15:])
+    assert len(rs.default_bars_reader("SLTE", 270, d[-1])) == 15
+    go(charts)
+    assert days_and_closes(rs.default_bars_reader("SLTE", 270, d[-1])) == days_and_closes(chart[-270:])
+
+
+def test_c11_a_stock_that_does_not_differ_is_read_as_it_was(pod, monkeypatch):
+    from api.services.screener import rs_history as rs
+    own = rs.default_bars_reader("AAPL", 270, 20261228)
+    assert [x[0] for x in own] == [20120615, 20261221, 20261228]
+    go()
+    monkeypatch.setattr(bars_sqlite, "get_bars_before", lambda *a: own)
+    assert rs.default_bars_reader("AAPL", 3, 20261228) is own and rs.default_bars_reader("XYZ", 3, 20261228) is own
