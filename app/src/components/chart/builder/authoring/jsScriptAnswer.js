@@ -17,6 +17,7 @@ import { scriptReadRefusal } from '../../engine/jsLane/scriptReads.js'
 import { UNKNOWN_DATA_GUARD, unknownDataReads, unknownDataSentence } from '../../engine/scriptDataNames.js'
 import { DEEPVUE_READS, DEEPVUE_SYMBOL_PATTERN, DEEPVUE_SYMBOL_MAX, DEEPVUE_SYMBOL_HINT, uctReadOf } from '../../engine/jsLane/deepvueReads.js'
 import { plotsFromScriptMeta } from '../../engine/jsLane/scriptDrawings.js'
+import { coloursFollow } from '../../engine/jsLane/colourFollows.js'
 import { usesShapeError, withCopyReads } from '../../engine/jsLane/scriptUses.js'
 import { resolveUses, USES_GUARD } from './usedIndicators.js'
 import { homePartOf, panePartsOf, partDefinition } from '../../engine/paneParts.js'
@@ -147,11 +148,12 @@ function fixedScale(meta) {
 export function definitionFromScript({ source, data = [], name = '', reply = '' }, meta, { id = newId() } = {}) {
   // ⭐⭐ (2026-11-30, gap #2) every output as the row the chart already draws: colour by bar, fills, backgrounds, levels and
   // candles included (`engine/jsLane/scriptDrawings.js::plotsFromScriptMeta`, the one mapping)
-  const { plots, paints } = plotsFromScriptMeta(meta, MARKER)
+  const { plots: drawn, paints } = plotsFromScriptMeta(meta, MARKER)
   const stored = Object.entries((meta && meta.inputs) || {}).map(([key, s]) => storedInputOf(key, s)).filter(Boolean)
   // a condition on a setting the panel could not hold is dropped, never stored to fail the definition's check
   const kept = new Set(stored.map((i) => i.key))
   const inputs = stored.map((i) => (i.activeWhen && !kept.has(i.activeWhen.key) ? (({ activeWhen, ...rest }) => rest)(i) : i))
+  const plots = coloursFollow(drawn, inputs)      // (2027-01-01) a fixed colour that is one of the settings is that setting
   const title = String(name || (meta && meta.name) || 'Indicator').slice(0, 60)
   // ⭐⭐ (2026-11-30, gap #1) the other symbols and higher timeframes the program declares, as the SANDBOX read its
   // declaration (never a regex of the source): stored so the chart knows what to fetch before any run
