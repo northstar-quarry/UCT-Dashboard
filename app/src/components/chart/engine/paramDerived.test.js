@@ -22,7 +22,7 @@ const BARS = Array.from({ length: 400 }, (_, i) => {
 })
 const src = (q, body, more = '') => `//@version=5\nindicator("W")\nq = input.int(${q}, "Length", minval=1)\n${more}${body}\n`
 const stored = (q, body, more) => {
-  const r = memberPaneDefinition({ source: src(q, body, more), id: 'u_derived01', name: 'W' })
+  const r = memberPaneDefinition({ source: src(q, body, more), id: 'u_de51de000001', name: 'W' })
   expect(r.ok, String(r.reason)).toBe(true)
   return r
 }
@@ -85,7 +85,13 @@ describe('⭐⭐ a moved setting draws the line the script draws at that number'
     const doc = stored(20, body).definition
     const g = toGraphDocument(doc)
     expect(g.ok, g.reason).toBe(true)
-    const back = load(hydrateGraphDocument(JSON.parse(JSON.stringify(g.definition))))
+    // one reference to a shared step for each place, and every path back as it was
+    expect(g.definition.compute.paramDerived.places.every((p) => Number.isInteger(p.node) && p.at === undefined)).toBe(true)
+    expect(Object.keys(g.definition.compute.graph.parameters)).toEqual(Object.keys(doc.compute.paramManifest))
+    const read = hydrateGraphDocument(JSON.parse(JSON.stringify(g.definition)))
+    const sorted = (d) => d.compute.paramDerived.places.map((p) => JSON.stringify([p.treeIndex === d.compute.scanPlot ? null : p.treeIndex, p.at, p.e, p.whole === true])).sort()
+    expect(sorted(read)).toEqual(sorted(doc))
+    const back = load(read)
     const want = load(stored(30, body).definition)
     const got = registry.computeFor(back, BARS, { [length(back).key]: 30 }, { tf: 'D' })
     const fresh = registry.computeFor(want, BARS, {}, { tf: 'D' })
@@ -119,7 +125,7 @@ describe('⛔ a setting that would move part of a line is never offered', () => 
     const worked = carryParam({ type: 'num', value: 8 }, { type: 'op', name: '*', args: [q, { type: 'num', value: 2 }] })
     const ast = { type: 'call', name: 'sma', args: [{ type: 'series', name: 'close' }, worked] }
     const params = [{ id: 'p1', sourceName: 'q', title: 'Q', type: 'int', default: 4 }]
-    expect(derivedFromTrees(params, [{ treeIndex: null, ast }]).derived.places).toEqual([{ treeIndex: null, astPath: ['args', 1], e: 0, whole: true }])
+    expect(derivedFromTrees(params, [{ treeIndex: null, ast }]).derived.places).toEqual([{ treeIndex: null, at: '1', e: 0, whole: true }])
     markLost(ast, new Set(['p1']))
     const got = derivedFromTrees(params, [{ treeIndex: null, ast }])
     expect([...got.lost]).toEqual(['p1'])
@@ -176,7 +182,7 @@ describe('the arithmetic', () => {
     const json = {
       _about: 'Written by app/src/components/chart/engine/paramDerived.test.js (PARAM_DERIVED_PARITY_WRITE=1), read by tests/test_param_derived.py.',
       exprs: EXPRS.map((expr) => ({ expr, at: VALUES.map((v) => { const n = evalDerived(expr, () => v); return [v, n === null ? null : n + 0] }) })),
-      stored: doc, key,
+      stored: doc, key, graph: toGraphDocument(doc).definition,
       cases: [9, 30, 1].map((v) => { const s = specializeParams(def, { [key]: v }); return s.refused ? { v, refused: s.refused } : { v, ast: s.compute.ast, trees: s.compute.trees } }),
     }
     if (process.env.PARAM_DERIVED_PARITY_WRITE === '1') fs.writeFileSync(FIXTURE, `${JSON.stringify(json, null, 1)}\n`)

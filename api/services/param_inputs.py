@@ -63,7 +63,7 @@ def attached_value(definition: Mapping, entry: Mapping) -> Optional[float]:
 
 def _held_at(definition: Mapping, loc: Mapping) -> Any:
     tree = _tree(definition, loc.get("treeIndex"))
-    return _literal_value(_walk(tree, list(loc.get("astPath") or []))) if tree is not None else None
+    return _literal_value(_walk(tree, param_derived.path_of(loc))) if tree is not None else None
 
 
 def _stored_values(definition: Mapping):
@@ -82,8 +82,62 @@ def _stored_values(definition: Mapping):
     return read
 
 
+def as_trees(definition: Any) -> Any:
+    """A document stored as a shared graph with its settings addressed in its trees, as the browser reads it back
+    (``graphDocument.js::hydrateGraphDocument``); any other document is returned unchanged.
+
+    ⚰️ (2027-01-01) A graph document keeps its settings at ``compute.graph.parameters``, which nothing here read: a saved
+    copy large enough to be stored that way was scanned and alerted at the author's own settings whatever the chart's were."""
+    compute = definition.get("compute") if isinstance(definition, Mapping) else None
+    graph = compute.get("graph") if isinstance(compute, Mapping) else None
+    if not isinstance(graph, Mapping) or not isinstance(compute.get("trees"), Mapping) or "paramManifest" in compute:
+        return definition
+    nodes, roots, scan = graph.get("nodes"), graph.get("outputRoots"), compute.get("scanPlot")
+    params = graph.get("parameters")
+    params = params if isinstance(params, Mapping) else {}
+    worked = param_derived.derived_of(definition)
+    if not isinstance(nodes, list) or not isinstance(roots, Mapping) or not (params or worked):
+        return definition
+    sinks: dict = {}
+    for pid, entry in params.items():
+        for loc in (entry.get("locators") if isinstance(entry, Mapping) else None) or []:
+            sinks.setdefault(loc.get("node"), []).append((pid, None))
+    for place in (worked["places"] if worked else []):
+        if isinstance(place, Mapping):
+            sinks.setdefault(place.get("node"), []).append((None, place))
+    # (references run strictly backwards, `compute_graph.assert_graph`: one pass says which steps lead to a setting)
+    leads = []
+    for i, node in enumerate(nodes):
+        leads.append(i in sinks or any(leads[r] for r in node.get("args") or ()))
+    found: dict = {pid: [] for pid in params}
+    places: list = []
+    for key in roots:
+        named = None if key == scan else key
+        stack = [(roots[key], ())]
+        while stack:
+            i, at = stack.pop()
+            if not leads[i]:
+                continue
+            node = nodes[i]
+            for pid, place in sinks.get(i, ()):
+                steps = (*at, "v") if node.get("type") == "offset" else at
+                packed = ".".join(str(s) for s in steps)
+                if pid is not None:
+                    found[pid].append({"treeIndex": named, "astPath": param_derived.path_of({"at": packed})})
+                else:
+                    places.append({**{k: v for k, v in place.items() if k != "node"}, "treeIndex": named, "at": packed})
+            for k, r in enumerate(node.get("args") or ()):
+                stack.append((r, (*at, k)))
+    out = {k: v for k, v in compute.items() if k != "graph"}
+    out["paramManifest"] = {pid: {**entry, "locators": found[pid]} for pid, entry in params.items() if isinstance(entry, Mapping)}
+    if worked:
+        out["paramDerived"] = {**worked, "places": places}
+    return {**definition, "compute": out}
+
+
 def param_input_specs(definition: Mapping) -> list:
     """The settings a document's attached parameters become, in manifest order."""
+    definition = as_trees(definition)
     compute = definition.get("compute") if isinstance(definition, Mapping) else None
     if not isinstance(compute, Mapping) or compute.get("kind") != "ast":
         return []
@@ -149,9 +203,10 @@ def specialize(definition: Mapping, params: Optional[Mapping]) -> tuple:
     """``(definition, None)`` with the instance's moved parameter settings written into their
     literals (the same object when nothing moved), or ``(None, sentence)`` for a value the
     bounds refuse. Values compare as numbers (an alert row's JSON holds ``30`` or ``30.0``)."""
+    stored_as, definition = definition, as_trees(definition)
     specs = param_input_specs(definition)
     if not specs or not isinstance(params, Mapping):
-        return definition, None
+        return stored_as, None
     moved = []
     for spec in specs:
         if spec["key"] not in params:
@@ -166,7 +221,7 @@ def specialize(definition: Mapping, params: Optional[Mapping]) -> tuple:
             continue
         moved.append((spec, int(v) if spec["type"] == "int" else float(v)))
     if not moved:
-        return definition, None
+        return stored_as, None
     out = copy.deepcopy(dict(definition))
     compute = out["compute"]
     # ⭐⭐ A NULL `treeIndex` NAMES THE SCAN PLOT'S TREE, and a multi-tree document runs that plot from
@@ -185,6 +240,9 @@ def specialize(definition: Mapping, params: Optional[Mapping]) -> tuple:
                 _write(scan_tree, path, v)
             _write(compute["ast"], path, v)
         else:
+            # (the scan plot's own tree by name moves ``ast`` with it)
+            if ti == scan and scan_tree is not None and scan_tree is not compute["ast"] and _same_literal_at(compute["ast"], scan_tree, path):
+                _write(compute["ast"], path, v)
             _write(compute["trees"][ti], path, v)
 
     now = {spec["fromParam"]: v for spec, v in moved}

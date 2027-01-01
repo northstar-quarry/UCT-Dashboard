@@ -782,13 +782,15 @@ def _param_offset_ids(tree: Any, compute: Any) -> set:
     ``compute.paramManifest`` read against THIS tree, whatever tree it was recorded for (an
     over-read only refuses more), that ends at an offset node or at its ``value``
     (``param_inputs._write``'s two shapes). Twin of ``evaluability.js::paramOffsets``."""
+    from api.services import param_derived, param_inputs
     from api.services.param_manifest import _walk
+    compute = param_inputs.as_trees({"compute": compute})["compute"]
     manifest = compute.get("paramManifest") if isinstance(compute, Mapping) else None
     out: set = set()
     # a shift WORKED OUT from a setting (``close[2 * len]``) moves with it too (``param_derived``)
     worked = compute.get("paramDerived") if isinstance(compute, Mapping) else None
     places = worked.get("places") if isinstance(worked, Mapping) else None
-    entries = [*(manifest.values() if isinstance(manifest, Mapping) else []), {"locators": places}]
+    entries = [*(manifest.values() if isinstance(manifest, Mapping) else []), {"locators": [{"astPath": param_derived.path_of(p)} for p in places or []]}]
     for entry in entries:
         locators = entry.get("locators") if isinstance(entry, Mapping) else None
         if not isinstance(locators, list):

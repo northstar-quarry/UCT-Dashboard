@@ -10,7 +10,8 @@
 // `compute.paramDerived` says it, beside the manifest:
 //   exprs   the arithmetic each such literal is, in the formula's own node shapes, a parameter standing as
 //           `{type: 'series', name: '<parameter id>'}`
-//   places  `{treeIndex, astPath, e, whole?}`: the literal at that address is `exprs[e]`; `whole` where it counts bars
+//   places  `{treeIndex, at, e, whole?}`: the literal at that address is `exprs[e]` (`paramMarks.js::packPath`); `whole` where it
+//           counts bars. A document stored as a shared graph names `{node, e, whole?}` (`graphDocument.js`)
 //   params  every parameter an expression reads (`sourceName`, `title`, `type`, `default`, bounds), so one that is
 //           NEVER bare in a formula is still a setting
 //
@@ -20,7 +21,7 @@
 // Imports nothing but the locator leaf.
 
 import { getTree, readAt, literalValueOf } from './paramLiteral.js'
-import { evalDerived, namesIn } from './ast/paramMarks.js'
+import { evalDerived, namesIn, unpackPath } from './ast/paramMarks.js'
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -39,7 +40,7 @@ export function paramEntries(def) {
 }
 
 const treeOf = (def, loc) => getTree(def, loc.treeIndex === undefined ? null : loc.treeIndex)
-const pathOf = (loc) => (Array.isArray(loc.astPath) ? loc.astPath : [])
+const pathOf = (loc) => unpackPath(loc.at)
 
 /** Does this value fit where it stands: a number, and where it counts bars a whole one of at least 1 (a shift, or a count
  *  the author wrote at 0, may be 0)? */
@@ -79,9 +80,7 @@ export function derivedWrites(def, moved, valueOf) {
     const hit = memo.get(loc.e)
     if (!hit) continue
     if (!fits(loc, hit.v, heldAt(def, loc))) return { refused: 'a length worked out from it would not be a whole number of bars' }
-    // (the scan plot's tree is written as its null-addressed locators are: in both places a document keeps it)
-    const named = loc.treeIndex === undefined || loc.treeIndex === def.compute.scanPlot ? null : loc.treeIndex
-    out.push({ treeIndex: named, astPath: pathOf(loc), value: hit.v })
+    out.push({ treeIndex: loc.treeIndex === undefined ? null : loc.treeIndex, astPath: pathOf(loc), value: hit.v })
   }
   return out
 }

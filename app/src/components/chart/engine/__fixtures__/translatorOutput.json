@@ -50,7 +50,7 @@
   "160": "ecef41a396a759d4",
   "161": "ecef41a396a759d4",
   "162": "be4b6328c57228da",
-  "163": "875d4bae421799ff"
+  "163": "8b14eb8890984c40"
  },
  "answers": {
   "committed/3-level-zigzag-semafor__3078.pine": [
@@ -94,7 +94,7 @@
    "012fe33065fcbc52"
   ],
   "committed/artemis-oscillator-pro__ea1097ca9e.pine": [
-   "abbf205f0c130be7",
+   "6900ba156bc2517d",
    "refused:lower-tf:store-unmeasured"
   ],
   "committed/asianrange-and-killzones__ef41eb5ad6.pine": [
@@ -202,7 +202,7 @@
    "18b9d40a3aa9efd5"
   ],
   "committed/camarilla__jw9faob08r.pine": [
-   "4cf05c2e88e1fda5",
+   "87ecb32c003dd1b4",
    "refused:interpret:bind-time-text"
   ],
   "committed/candelacharts-equal-highslows-eqheql__4485a6c447.pine": [
@@ -390,7 +390,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/highlow-channel-swing__e3692e253c.pine": [
-   "871cd6cc4db972b5",
+   "75e1da238f9ec3da",
    "refused:runtime:clock-zone"
   ],
   "committed/htf-candle-footprint-cartel-console__ca3ff4e904.pine": [
@@ -422,7 +422,7 @@
    "refused:runtime:realtime-untold"
   ],
   "committed/implied-volatility-suite__CdN3hioOVl.pine": [
-   "3472cbac9dfbc129",
+   "87f8b14774283bdf",
    "c40a4f0b55148d34"
   ],
   "committed/initial-balance-ib-and-previous-day-week-high-low-close__M0u1uaug4Q.pine": [
@@ -590,7 +590,7 @@
    "e6843efeb0c08602"
   ],
   "committed/momentum-volatility-scanner__4d1deaa855.pine": [
-   "420b806a8fff71ca",
+   "3cd817bf17d83a77",
    "666d12e088aeafc4"
   ],
   "committed/moving-averages-as-support-resistance-mtf__gcBksfRvvy.pine": [
@@ -698,7 +698,7 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/pivot-high-low-points__hoTsDQRY3L.pine": [
-   "641bc7f6eb78aa7b",
+   "3ae3269d6354c578",
    "5ad99eb12fbb671b"
   ],
   "committed/pivot-point-supertrend__HN4w1eNW3B.pine": [
@@ -746,7 +746,7 @@
    "6a90a979ade1e055"
   ],
   "committed/qqe-signals__EhBrwQPjZ1.pine": [
-   "b95823d43d46e3ed",
+   "6173cac590f5a602",
    "cbfd6ad19a979aa7"
   ],
   "committed/range-filter-bs-signals__eCVFctFlqp.pine": [
@@ -766,7 +766,7 @@
    "refused:interpret:bind-time-text"
   ],
   "committed/relative-volume__LnFmPEoFXQ.pine": [
-   "ffbb397df1b8f0ad",
+   "4464e68856a207aa",
    "refused:interpret:bind-time-text"
   ],
   "committed/renderingnature-smc-reversal-engine-v71__f8734584d9.pine": [
@@ -1010,7 +1010,7 @@
    "5bf36cd8693ca5c7"
   ],
   "committed/twin-range-filter__xF3L2PeXm7.pine": [
-   "f39d830941445774",
+   "2483c42f3543e638",
    "e4c7134561195354"
   ],
   "committed/ultimate-pivot-points__vRWbsbkQGe.pine": [

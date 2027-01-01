@@ -48,7 +48,7 @@
 // trap" for exactly that reason — that door risks a MIXED, wrong computed
 // value; this one only ever risks under-offering a control).
 
-import { namesIn } from '../engine/ast/paramMarks.js'
+import { namesIn, packPath } from '../engine/ast/paramMarks.js'
 import { TABLE } from '../engine/ast/parse.js'
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -195,14 +195,18 @@ export function derivedFromTrees(inputParams, trees, fixed = []) {
   const reads = (p) => [...namesIn(p.expr)]
   // a place whose parameter is not one of this script's cannot be written again; nothing that reads it may move
   for (const p of places) if (reads(p).some((id) => !entries.has(id))) for (const id of reads(p)) lost.add(id)
-  const keep = places.filter((p) => reads(p).some((id) => !lost.has(id)))
+  for (const p of places) {
+    p.at = packPath(p.astPath)
+    if (p.at === null) for (const id of reads(p)) lost.add(id)
+  }
+  const keep = places.filter((p) => p.at !== null && reads(p).some((id) => !lost.has(id)))
   if (!keep.length) return { derived: null, lost }
   const exprs = []
   const at = new Map()
   const out = keep.map((p) => {
     const k = JSON.stringify(p.expr)
     if (!at.has(k)) { at.set(k, exprs.length); exprs.push(p.expr) }
-    return { treeIndex: p.treeIndex, astPath: p.astPath, e: at.get(k), ...(p.whole ? { whole: true } : {}) }
+    return { treeIndex: p.treeIndex, at: p.at, e: at.get(k), ...(p.whole ? { whole: true } : {}) }
   })
   const params = {}
   for (const id of new Set(keep.flatMap(reads))) {

@@ -169,6 +169,19 @@ export function shiftNode(value, arg, parts) {
   return carryParam(node, held.length === 1 ? held[0] : { type: 'op', name: '+', args: held })
 }
 
+/** A tree path as a place keeps it: the argument at each step, `v` for an offset's own count (`0.1.0`, `0.v`). A document names
+ *  hundreds of them, so they are short. null for a path that is anything else. */
+export function packPath(path) {
+  const out = []
+  for (let i = 0; i < path.length; i += 1) {
+    if (path[i] === 'value' && i === path.length - 1) out.push('v')
+    else if (path[i] === 'args' && Number.isInteger(path[i + 1])) { out.push(path[i + 1]); i += 1 } else return null
+  }
+  return out.join('.')
+}
+export const unpackPath = (at) => (typeof at !== 'string' || at === '' ? []
+  : at.split('.').flatMap((s) => (s === 'v' ? ['value'] : ['args', Number(s)])))
+
 /** An offset node's own count as a literal carrying the same marks (the child `args` are not its count). */
 export function countOf(offset) {
   const n = { type: 'num', value: offset.value }

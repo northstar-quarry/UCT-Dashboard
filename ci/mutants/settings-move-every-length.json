@@ -141,10 +141,37 @@
       "id": "SL-16",
       "mutant": "an alert does not see a worked-out shift",
       "file": "api/services/alert_user_series.py",
-      "from": "{\"locators\": places}]",
+      "from": "{\"locators\": [{\"astPath\": param_derived.path_of(p)} for p in places or []]}]",
       "to": "{\"locators\": None}]",
       "rail": "python -m pytest -q tests/test_param_derived.py",
       "expectRed": "test_the_alert_lane_sees_a_shift_worked_out_from_a_setting"
+    },
+    {
+      "id": "SL-17",
+      "mutant": "a copy stored as a shared graph is alerted at the author's settings",
+      "file": "api/services/param_inputs.py",
+      "from": "    stored_as, definition = definition, as_trees(definition)\n",
+      "to": "    stored_as = definition\n",
+      "rail": "python -m pytest -q tests/test_param_derived.py",
+      "expectRed": "test_a_copy_stored_as_a_shared_graph_moves_the_same"
+    },
+    {
+      "id": "SL-18",
+      "mutant": "a shared graph keeps its worked-out places as tree paths",
+      "file": "app/src/components/chart/engine/ast/graphDocument.js",
+      "from": "places: workedNodes }",
+      "to": "places: compute.paramDerived.places }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "a saved copy (the shared graph, read back) moves the same"
+    },
+    {
+      "id": "SL-19",
+      "mutant": "the scan formula's twin stays at the author's number",
+      "file": "app/src/components/chart/engine/paramInputs.js",
+      "from": "if (loc.treeIndex === scan && sameLiteralAt(",
+      "to": "if (false && sameLiteralAt(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "the fixture both sides read"
     }
   ]
 }

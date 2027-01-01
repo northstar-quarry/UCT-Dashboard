@@ -32,6 +32,21 @@ def test_a_moved_setting_writes_the_same_formulas(case):
     assert json.loads(json.dumps(out["compute"]["ast"])) == case["ast"]
 
 
+@pytest.mark.parametrize("case", FIX["cases"], ids=lambda c: str(c["v"]))
+def test_a_copy_stored_as_a_shared_graph_moves_the_same(case):
+    """(2027-01-01) its settings were read by nothing here, so an alert on it ran at the author's own"""
+    from api.services import user_definitions
+    doc = user_definitions.materialize(json.loads(json.dumps(FIX["graph"])))
+    assert "paramManifest" not in doc["compute"] and FIX["key"] in [s["key"] for s in param_inputs.param_input_specs(doc)]
+    out, why = param_inputs.specialize(doc, {FIX["key"]: case["v"]})
+    if "refused" in case:
+        assert out is None and why == case["refused"]
+        return
+    assert why is None and json.loads(json.dumps(out["compute"]["trees"])) == case["trees"]
+    assert json.loads(json.dumps(out["compute"]["ast"])) == case["ast"]
+    assert param_inputs.specialize(doc, {})[0] is doc
+
+
 def test_the_stored_document_is_never_written():
     before = json.dumps(FIX["stored"])
     param_inputs.specialize(FIX["stored"], {FIX["key"]: 30})
@@ -43,7 +58,7 @@ def test_a_length_edited_by_hand_takes_the_setting_away():
     assert FIX["key"] in [s["key"] for s in param_inputs.param_input_specs(doc)]
     place = doc["compute"]["paramDerived"]["places"][-1]
     tree = doc["compute"]["trees"][place["treeIndex"]]
-    param_inputs._write(tree, place["astPath"], 999)
+    param_inputs._write(tree, param_derived.path_of(place), 999)
     assert FIX["key"] not in [s["key"] for s in param_inputs.param_input_specs(doc)]
 
 
@@ -56,7 +71,7 @@ def test_a_plotted_level_is_written():
 
 def test_the_alert_lane_sees_a_shift_worked_out_from_a_setting():
     compute = FIX["stored"]["compute"]
-    place = next(p for p in compute["paramDerived"]["places"] if p["astPath"][-1:] == ["value"])
+    place = next(p for p in compute["paramDerived"]["places"] if p["at"].endswith("v"))
     tree = compute["trees"][place["treeIndex"]]
     assert alert_user_series._param_offset_ids(tree, compute)
     assert not alert_user_series._param_offset_ids(tree, {**compute, "paramDerived": None})
@@ -69,3 +84,18 @@ def test_a_malformed_block_is_no_setting_and_no_crash(junk):
     doc["compute"]["paramDerived"] = junk
     param_inputs.param_input_specs(doc)
     param_inputs.specialize(doc, {FIX["key"]: 30})
+
+
+@pytest.mark.parametrize("form", ["stored", "graph"])
+def test_a_saved_copy_keeps_its_places_through_the_store(tmp_path, monkeypatch, form):
+    """Saved, saved again and read back by the real store, in both shapes a document is kept in, the setting still moves every length."""
+    from api.services import user_definitions as svc
+    monkeypatch.setattr(svc, "_DB_PATH", str(tmp_path / "user_definitions.db"))
+    monkeypatch.setenv("AUTH_DB_PATH", str(tmp_path / "auth.db"))
+    doc = json.loads(json.dumps(FIX[form]))
+    assert svc.save("u1", doc["id"], doc)["version"] == 1
+    svc.save("u1", doc["id"], json.loads(json.dumps(doc)))
+    held = svc.get("u1", doc["id"])["definition"]
+    case = next(c for c in FIX["cases"] if c["v"] == 30)
+    out, why = param_inputs.specialize(held, {FIX["key"]: 30})
+    assert why is None and json.loads(json.dumps(out["compute"]["trees"])) == case["trees"]

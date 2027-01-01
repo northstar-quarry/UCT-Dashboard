@@ -134,8 +134,18 @@ def _expr_of(d: Mapping, loc: Any) -> Any:
     return d["exprs"][e] if ok else None
 
 
-def _path(loc: Mapping) -> list:
-    return list(loc.get("astPath") or []) if isinstance(loc.get("astPath"), list) else []
+def path_of(loc: Any) -> list:
+    """A place's tree path (``paramMarks.js::unpackPath``): ``0.1.v`` -> ``["args", 0, "args", 1, "value"]``."""
+    at = loc.get("at") if isinstance(loc, Mapping) else None
+    out: list = []
+    for s in (at.split(".") if isinstance(at, str) and at else []):
+        if s == "v":
+            out.append("value")
+        elif s.isdigit():
+            out += ["args", int(s)]
+        else:
+            return ["value", "value"]                       # no such place: nothing is held there
+    return out
 
 
 def broken(definition: Mapping, held_at: Callable[[Mapping], Any], value_of: Callable[[str], Any]) -> set:
@@ -162,16 +172,13 @@ def writes(definition: Mapping, moved: Mapping, held_at: Callable[[Mapping], Any
         v = eval_derived(expr, value_of)
         if v is None or not _fits(loc, v, held_at(loc)):
             return None, "a length worked out from it would not be a whole number of bars"
-        # (the scan plot's tree is written as its null-addressed locators are: in both places a document keeps it)
-        named = loc.get("treeIndex")
-        named = None if named == definition["compute"].get("scanPlot") else named
-        out.append(({"treeIndex": named, "astPath": _path(loc)}, int(v) if float(v).is_integer() else v))
+        out.append(({"treeIndex": loc.get("treeIndex"), "astPath": path_of(loc)}, int(v) if float(v).is_integer() else v))
     return out, None
 
 
 def _fits(loc: Mapping, v: float, was: Any) -> bool:
     if loc.get("whole") is not True:
         return True
-    path = _path(loc)
+    path = path_of(loc)
     least = 0 if was == 0 or (path and path[-1] == "value") else 1
     return float(v).is_integer() and v >= least

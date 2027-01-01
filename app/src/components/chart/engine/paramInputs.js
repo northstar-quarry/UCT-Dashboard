@@ -207,7 +207,11 @@ export function specializeParams(def, inputs) {
     if (loc.treeIndex === null || loc.treeIndex === undefined) {
       if (scan !== null && sameLiteralAt(trees[scan], ast, path)) trees[scan] = writeLiteral(trees[scan], path, v)
       ast = writeLiteral(ast, path, v)
-    } else trees[loc.treeIndex] = writeLiteral(trees[loc.treeIndex], path, v)
+    } else {
+      // …and the other way round: the scan plot's own tree by name moves `ast` with it (a fresh translation names it so)
+      if (loc.treeIndex === scan && sameLiteralAt(ast, trees[scan], path)) ast = writeLiteral(ast, path, v)
+      trees[loc.treeIndex] = writeLiteral(trees[loc.treeIndex], path, v)
+    }
   }
   const entries = paramEntries(def)
   const now = new Map(moved.map(([spec, v]) => [spec.fromParam, v]))
