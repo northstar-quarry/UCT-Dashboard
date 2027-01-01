@@ -3735,12 +3735,18 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
           // Other clusters for this ticker (exclude current contract)
           // Capped so the row FITS instead of scrolling (owner, 2027-01-01). Measured
           // against the panel's own width: min(900px,96vw) less its 32px padding = 868px
-          // at desktop, and a card is minWidth 92 + a 4px gap, so 9 is the true ceiling
-          // there. 8 leaves a margin, and `flex:"1 0 auto"` spends the spare width on the
-          // cards rather than leaving the row ragged (8 cards land at ~105px each).
+          // at desktop, and a card is minWidth 104 + a 4px gap, so 8 is the ceiling there
+          // and 7 leaves a margin. `flex:"1 0 auto"` spends the spare width on the cards
+          // rather than leaving the row ragged (7 cards land at ~120px each).
+          // ⛔⛔ 104, NOT the 92 this started at, and the cap is 7, NOT 8, because the
+          // cards cannot go below 10px type: `--text-xs` in tokens.css is a design-system
+          // FLOOR and `flowPalette.tokens.test.js` scans this file for it. 9px text fit
+          // nine cards, passed every guard written here, and broke that rail in CI. The
+          // type floor sets the card width, and the card width sets the cap -- in that
+          // order. Do not "reclaim" the row by stepping the type back down.
           // ⚠️ The row KEEPS overflowX:auto behind this. A narrow window still overflows
-          // -- at a 700px viewport only ~6 fit -- and a cap is not a substitute for that.
-          const OTHER_MAX = 8;
+          // -- at a 700px viewport only ~5 fit -- and a cap is not a substitute for that.
+          const OTHER_MAX = 7;
           const otherAll = (tk.c||[]).filter(c => !(c.CP===cp && Math.abs(c.K-K)<0.01 && c.E===exp));
           const otherClusters = otherAll.slice(0, OTHER_MAX);
           // Nothing is hidden silently: the count of what the cap dropped is shown.
@@ -3763,18 +3769,18 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     return (
                       <div key={i} onClick={e=>{e.stopPropagation(); fetchContractHistory(cl.S,cl.CP,cl.K,cl.E); setSelectedItem({sym:cl.S,cp:cl.CP,K:cl.K,exp:cl.E}); if(onClose) onClose();}}
                         style={{ background:P.al, border:"1px solid "+P.bd, borderRadius:6, padding:"5px 8px", cursor:"pointer",
-                          borderLeft:"3px solid "+clC, minWidth:92, flex:"1 0 auto", flexShrink:0, transition:"border-color 0.15s" }}
+                          borderLeft:"3px solid "+clC, minWidth:104, flex:"1 0 auto", flexShrink:0, transition:"border-color 0.15s" }}
                         onMouseEnter={e=>e.currentTarget.style.borderColor=P.ac}
                         onMouseLeave={e=>e.currentTarget.style.borderColor=P.bd}>
                         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:5, marginBottom:1 }}>
                           <span style={{ fontSize:10, fontWeight:800, color:clC }}>${cl.K}{cl.CP}</span>
                           <Tag c={gc}>{cl.grade}</Tag>
                         </div>
-                        <div style={{ fontSize:9, fontWeight:700, color:P.wh }}>{cl.E}</div>
+                        <div style={{ fontSize:10, fontWeight:700, color:P.wh }}>{cl.E}</div>
                         <div style={{ display:"flex", gap:4, alignItems:"center", marginTop:2 }}>
-                          <span style={{ fontSize:9, fontWeight:800, color:cl.H>=5?P.ac:cl.H>=3?P.ye:P.dm }}>{cl.H}x</span>
-                          <span style={{ fontSize:9, fontWeight:700, color:premC(cl.P) }}>{fmt(cl.P)}</span>
-                          {cl.clean && <span style={{ fontSize:9, color:P.bu, fontWeight:700 }}>CLEAN</span>}
+                          <span style={{ fontSize:10, fontWeight:800, color:cl.H>=5?P.ac:cl.H>=3?P.ye:P.dm }}>{cl.H}x</span>
+                          <span style={{ fontSize:10, fontWeight:700, color:premC(cl.P) }}>{fmt(cl.P)}</span>
+                          {cl.clean && <span style={{ fontSize:10, color:P.bu, fontWeight:700 }}>CLEAN</span>}
                         </div>
                       </div>
                     );
@@ -3782,7 +3788,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   {otherHidden > 0 && (
                     <div title={`${otherHidden} more contract${otherHidden>1?"s":""} with flow, not shown`}
                       style={{ display:"flex", alignItems:"center", padding:"5px 8px", flexShrink:0,
-                        fontSize:9, fontWeight:700, color:P.dm, whiteSpace:"nowrap" }}>
+                        fontSize:10, fontWeight:700, color:P.dm, whiteSpace:"nowrap" }}>
                       +{otherHidden} more
                     </div>
                   )}
