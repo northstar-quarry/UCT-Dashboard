@@ -60,7 +60,7 @@
       "id": "RT-7",
       "mutant": "the run's count of drawings is never read",
       "file": "api/services/reply_claims.py",
-      "from": "                    if drawn and drawn.get(kind) == 0",
+      "from": "                    if not told and drawn and drawn.get(kind) == 0",
       "to": "                    if False and drawn.get(kind) == 0",
       "rail": "python -m pytest tests/test_reply_truth_dec11.py -q -p no:cacheprovider -k \"test_THE_FINDING_a_box_the_run_drew_none_of_is_cut\"",
       "expectRed": "test_THE_FINDING_a_box_the_run_drew_none_of_is_cut"

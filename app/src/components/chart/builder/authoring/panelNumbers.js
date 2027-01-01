@@ -156,7 +156,10 @@ function nameFor(setting, at, labelOf) {
     // (2026-12-31, alerts-022: "Bars since length of Up 20% from buy point") how far back it looks for the event
     if (String(parent.name).toLowerCase() === 'barssince') return `Bars to look back for ${brief(others[0]) || 'it'}`
     const src = parent.args.find((a) => isObj(a) && a.type !== 'num' && !(a.type === 'series' && ['close', 'high', 'low'].includes(a.name)))
-    const of = src && !BAND[fn] ? bare(brief(src)) : null
+    // ⚰️ (2027-01-01, lane_specific-010) an average of a long unnamed expression has no words for what it is of: `bare(null)`
+    // threw, the panel caught it, and the indicator showed no number at all though its reply promised them
+    const words = src && !BAND[fn] ? brief(src) : null
+    const of = words ? bare(words) : null
     if (setting.whole && LOOKS_BACK.has(String(parent.name).toLowerCase())) {
       return of ? `Lookback for ${fn.toLowerCase()} ${of}` : `${fn} lookback`
     }

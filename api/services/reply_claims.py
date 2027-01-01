@@ -1317,6 +1317,10 @@ def run_drawn(record: Any) -> Dict[str, int]:
     return out
 
 
+#: (2027-01-01, state_machine-030) the check's own line that the drawings met no bar here (`door_self_verify`: `drawings-none`)
+_NONE_DREW_SAID = re.compile(r"\bdraws? nothing on any of these bars\b", re.I)
+
+
 def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mapping[str, int]] = None,
                  ran: Optional[frozenset] = None) -> List[Dict[str, Any]]:
     """Each drawn thing the reply CLAIMS (not offers, denies or asks) that the build does not declare (``visuals``), or
@@ -1326,6 +1330,9 @@ def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mappi
     try:
         if not isinstance(reply, str) or not reply.strip() or (visuals is None and not drawn):
             return out
+        # ⚰️ A rule no bar of this chart met drew no label, so the sentence that says what the rule IS was cut, and the reply
+        # opened on "That day's gain must also be ...". When the reply already says nothing drew here, a zero is no lie.
+        told = bool(_NONE_DREW_SAID.search(reply))
         from api.services import reply_voice              # noqa: PLC0415
         for sentence in reply_voice.sentences(reply):
             s = sentence.strip()
@@ -1349,7 +1356,7 @@ def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mappi
                     # the run's zero settles it only when the drawing family is all that backs the claim (a label
                     # claim over a marker with text is drawn by the marker, which the run counts elsewhere)
                     only = (visuals & backers) if visuals is not None else frozenset({kind})
-                    if drawn and drawn.get(kind) == 0 and kind in _RUN_FAMILIES and only <= {kind}:
+                    if not told and drawn and drawn.get(kind) == 0 and kind in _RUN_FAMILIES and only <= {kind}:
                         out.append({"sentence": s, "start": m.start(), "end": m.end(), "kind": kind,
                                     "why": f"draws no {kind.replace('_', ' ')} on this chart"})
                         break

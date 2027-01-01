@@ -1,0 +1,113 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "SV-1",
+   "mutant": "the axis of a tiny value keeps two decimals",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "(isPineDocument(b.def) ? null : smallFormatOf(",
+   "to": "(true ? null : smallFormatOf(",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/binder.smallValues.test.js",
+   "expectRed": "the legend prints the value with the decimals of its axis"
+  },
+  {
+   "id": "SV-2",
+   "mutant": "the binding does not say its decimals",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "(smallDecimalsOf(p.options.priceFormat) ?",
+   "to": "(false ?",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/binder.smallValues.test.js",
+   "expectRed": "the legend prints the value with the decimals of its axis"
+  },
+  {
+   "id": "SV-3",
+   "mutant": "the legend list drops them",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "(Number.isInteger(b.smallDecimals) ?",
+   "to": "(false ?",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/binder.smallValues.test.js",
+   "expectRed": "the legend prints the value with the decimals of its axis"
+  },
+  {
+   "id": "SV-4",
+   "mutant": "an ordinary value is given decimals too",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": "top > 0 && top < SMALL ? Math.min",
+   "to": "top > 0 ? Math.min",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/memberReadings.test.js",
+   "expectRed": "a value that reaches a tenth"
+  },
+  {
+   "id": "SV-5",
+   "mutant": "decimals someone chose are overruled",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": "plot.valueFormat !== undefined || plot.precision !== undefined",
+   "to": "plot.valueFormat !== undefined",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/memberReadings.test.js",
+   "expectRed": "decimals or a format that someone chose are kept"
+  },
+  {
+   "id": "SV-6",
+   "mutant": "a long unnamed reading hides every number",
+   "file": "app/src/components/chart/builder/authoring/panelNumbers.js",
+   "from": "const of = words ? bare(words) : null",
+   "to": "const of = src && !BAND[fn] ? bare(words) : null",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/authoring/panelNumbers.test.js",
+   "expectRed": "the average of it still shows its length"
+  },
+  {
+   "id": "SV-7",
+   "mutant": "two tables that do not fit still pile up",
+   "file": "app/src/components/chart/engine/objectTableStack.js",
+   "from": "const plan = room && columnsPlan(",
+   "to": "const plan = false && columnsPlan(",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableStack.test.js",
+   "expectRed": "the second stands beside the first"
+  },
+  {
+   "id": "SV-8",
+   "mutant": "a table that went beside stays beside",
+   "file": "app/src/components/chart/engine/objectTableStack.js",
+   "from": "{ setIf(el, side, `${margin}px`); el.removeAttribute('data-uct-table-beside') }",
+   "to": "{ el.removeAttribute(\"zz\") }",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableStack.test.js",
+   "expectRed": "it goes back under the first"
+  },
+  {
+   "id": "SV-9",
+   "mutant": "a second column is drawn off a narrow chart",
+   "file": "app/src/components/chart/engine/objectTableStack.js",
+   "from": "across + widest <= roomW ? out",
+   "to": "across + widest <= Infinity ? out",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableStack.test.js",
+   "expectRed": "a chart too narrow for two columns"
+  },
+  {
+   "id": "SV-10",
+   "mutant": "a row of dots tags its level on the axis",
+   "file": "app/src/components/chart/engine/binder.js",
+   "from": "(ownPrice || rowOfDots || newestBarEmpty(",
+   "to": "(ownPrice || newestBarEmpty(",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/binder.smallValues.test.js",
+   "expectRed": "no value in the legend and no tag on the axis"
+  },
+  {
+   "id": "SV-11",
+   "mutant": "a row of dots prints its level in the legend",
+   "file": "app/src/components/chart/engine/readout.js",
+   "from": "|| e.rowOfDots === true",
+   "to": "|| false",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/binder.smallValues.test.js",
+   "expectRed": "no value in the legend and no tag on the axis"
+  },
+  {
+   "id": "SV-12",
+   "mutant": "dots that move lose their value",
+   "file": "app/src/components/chart/engine/memberReadings.js",
+   "from": "if (at !== null && v !== at) { n = 0; break }",
+   "to": "",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/binder.smallValues.test.js",
+   "expectRed": "dots that move with the chart, and a line on one level, keep both"
+  }
+ ]
+}

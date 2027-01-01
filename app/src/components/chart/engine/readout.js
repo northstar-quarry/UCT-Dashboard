@@ -685,7 +685,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     // same way the binder resolves it — through this lane's own inputs, never the
     // definition default alone.
     const resolved = resolvePlotColor(plot, inputs, def, chipThemeOf(opts))
-    const decimals = Number.isInteger(plot.legend.decimals) ? plot.legend.decimals : DEFAULT_DECIMALS
+    const decimals = Number.isInteger(e.smallDecimals) ? e.smallDecimals : Number.isInteger(plot.legend.decimals) ? plot.legend.decimals : DEFAULT_DECIMALS
     // ⭐ THE DECLARATION TRAVELS WITH THE CHIP — see `chipValueText`.
     const compact = plot.legend.compact === true || e.millions === true
     const percent = plot.legend.percent === true
@@ -693,7 +693,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
     // ⭐ F3 — and so does `showValue: false` (`valueHidden`): the chip keeps its
     // `value` (the line-end tag and the info-value reader still read the number),
     // and every surface that prints through `chipValueText` prints nothing.
-    const valueHidden = plot.legend.showValue === false
+    const valueHidden = plot.legend.showValue === false || e.rowOfDots === true
     // ⭐ By INSTANCE, so an MA of a fundamental reads in the fundamental's unit.
     const format = fundamentalFormatOfInstance(
       (Array.isArray(instances) ? instances : []).find((i) => i && i.instanceId === e.instanceId) || { inputs },
@@ -1077,6 +1077,8 @@ export function engineChips(bindings, seriesData, registry, instances, opts) {
       // in the legend (three slope-coloured averages read yellow, purple and cyan beside green and red lines).
       ...(typeof b.lastColor === 'string' && b.lastColor ? { lastColor: b.lastColor } : {}),
       ...(b.millions === true ? { millions: true } : {}),
+      ...(b.rowOfDots === true ? { rowOfDots: true } : {}),
+      ...(Number.isInteger(b.smallDecimals) ? { smallDecimals: b.smallDecimals } : {}),
       ...(typeof b.valueAt === 'function' ? { valueAt: b.valueAt } : {}),
       ...(typeof b.carryAt === 'function' ? { carryAt: b.carryAt } : {}),
       ...(typeof b.carryColorAt === 'function' ? { carryColorAt: b.carryColorAt } : {}),

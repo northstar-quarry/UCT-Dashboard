@@ -258,3 +258,40 @@ describe('a named table and the chart\'s own controls', () => {
     expect(styles(container)).toEqual([['bottom_left', '', `${TABLE_MARGIN}px`, '0px', '0px', null]])
   })
 })
+
+describe('two tables that do not fit above each other', () => {
+  /** A layer of 800 x `roomH`, with both tables in one corner of it. */
+  const both = (position, roomH, roomW = 800) => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const { layer } = mount(container, 'i1')
+    layer.set(state({ id: 1, position, cells: cells('a Window') }, { id: 2, position, cells: cells('b January') }), 's1')
+    const root = container.querySelector('[data-uct-table-layer]')
+    const size = (h, w = roomW) => { root.getBoundingClientRect = () => ({ height: h, width: w, top: 0, left: 0 }); measure(root); restackTables(container) }
+    size(roomH)
+    return { container, size }
+  }
+  const ROOM = 2 * TABLE_MARGIN
+  it('⚰️ the second stands beside the first, at the corner\'s own height: no row of it leaves the chart', () => {
+    for (const [position, v, side] of [['bottom_right', 'bottom', 'right'], ['top_left', 'top', 'left']]) {
+      const { container } = both(position, H.a + H.b + ROOM)
+      expect(topOf(container, 'b')[v]).toBe(`${TABLE_MARGIN}px`)
+      expect(topOf(container, 'b')[side]).toBe(`${TABLE_MARGIN + 100 + TABLE_STACK_GAP}px`)
+      expect(topOf(container, 'a')[side]).toBe(`${TABLE_MARGIN}px`)
+      document.body.innerHTML = ''
+    }
+  })
+  it('it goes back under the first when the chart is tall enough again', () => {
+    const { container, size } = both('top_right', H.b + ROOM)
+    size(H.a + H.b + TABLE_STACK_GAP + ROOM)
+    expect(topOf(container, 'b').top).toBe(`${TABLE_MARGIN + H.a + TABLE_STACK_GAP}px`)
+    expect(topOf(container, 'b').right).toBe(`${TABLE_MARGIN}px`)
+  })
+  it('⛔ CONTROLS: a chart too narrow for two columns, and a corner that is centred, stack as they did', () => {
+    const narrow = both('top_right', H.b + ROOM, 190)
+    expect(topOf(narrow.container, 'b').top).toBe(`${TABLE_MARGIN + H.a + TABLE_STACK_GAP}px`)
+    document.body.innerHTML = ''
+    const centred = both('top_center', H.b + ROOM)
+    expect(topOf(centred.container, 'b').top).toBe(`${TABLE_MARGIN + H.a + TABLE_STACK_GAP}px`)
+  })
+})

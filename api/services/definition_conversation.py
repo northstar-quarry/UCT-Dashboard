@@ -2194,7 +2194,8 @@ PICTURE_CLEAN_ROOM = (
     "UCT's own work, not a copy of anyone's code. Never repeat the original's name, author or branding in the "
     "indicator's name, its outputs' names or the reply: name it for what it does ('Trend ribbon', 'Volume "
     "pressure histogram'). Keep every colour the picture shows, as many as it has: never cut them to a few; when "
-    "your lane cannot hold that many, say so as your lane's limit")
+    "your lane cannot hold that many, say so as your lane's limit. What it draws in black or nearly black on a light "
+    "background cannot be seen on UCT's dark chart: draw it in grey (#9aa0a6), and say so once")
 
 #: ⭐⭐ (2026-12-10, recreate-from-a-picture run) A VOLUME PROFILE IS THE BARS' OWN VOLUME, BINNED BY PRICE. A picture of a
 #: sideways volume-by-price histogram was declined as "volume at price is data UCT does not hold": the NOT SERVED order
