@@ -700,8 +700,8 @@ describe('R10 no view lock, a whole series shorter than the view: the prepared f
   // for it). It does so whatever the number of candles, so the short series and the one that covers the view hold the same number here, and the hidden
   // chart stands at the pin in both
   const OFF = { D: [0], W: [1, 1], M: [0, 1], 60: [0] }   // [this period's bar in the rows, not traded yet]
-  for (const [A, B, n, slot = 0] of [['15', 'D', 36], ['60', 'D', 5], ['1', 'W', 13], ['5', 'W', 4], ['60', 'M', 9], ['1', 'M', 52], ['15', 'D', 300], ['1', 'W', 120], ['60', 'M', 140], ['5', '60', 11],
-    ['1', 'W', 13, 1], ['60', 'M', 9, 1], ['1', 'W', 120, 1], ['60', 'M', 140, 1]]) {
+  for (const [A, B, n, slot = 0] of [['15', 'D', 36], ['60', 'D', 5], ['1', 'W', 13], ['5', 'W', 4], ['60', 'M', 9], ['1', 'M', 52], ['15', 'D', 300], ['5', 'W', 120], ['60', 'M', 140], ['5', '60', 11],
+    ['1', 'W', 13, 1], ['5', 'W', 4, 1], ['60', 'M', 9, 1], ['5', 'W', 120, 1], ['60', 'M', 140, 1]]) {
     it(`${A} -> ${B}, ${n} candles in all${slot ? ', the period now running without a trade yet' : ''}`, async () => {
       priorDays = B === '60' ? 0 : 6
       const r = (slot ? before : rows)[B](n)
@@ -722,6 +722,7 @@ describe('R10 no view lock, a whole series shorter than the view: the prepared f
       cleanup()
       const width = normal.frontAtA.frame.fromRight - normal.frontAtA.frame.toRight
       expect(m.pinReserve, 'the slot kept').toBe(slot)
+      expect(n < width, 'the long ones cover the view, the others do not').toBe(n < 100)
       expect([flip.parity, flip.atPin], `${n} candles under a view of ${r3(width)}`).toEqual([n < width ? 'view-short' : 'ok', true])
       const off = OFF[B][slot]
       expect({ fromRight: r3(flip.view.fromRight + off), toRight: r3(flip.view.toRight + off) }, 'the visible range').toEqual({ fromRight: r3(normal.view.fromRight), toRight: r3(normal.view.toRight) })
