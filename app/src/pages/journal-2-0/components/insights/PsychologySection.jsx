@@ -15,7 +15,7 @@ import { journalStylesEnabled } from '../../lib/journalStylesFlag'
 import { lazyLeaf } from '../../lib/lazyChunk'
 import tagWords from '../../lib/tagWords'
 import { tier3Enabled } from '../../lib/tier3Flag'
-import { plural, rateText } from '../analytics/partWords'
+import { EXPECTANCY, plural, rateOf } from '../analytics/partWords'
 import { Figure, Figures, Nothing, Part, StatTable } from '../analytics/parts'
 import p from '../analytics/parts.module.css'
 import RapidTagFlow from '../psychology/RapidTagFlow'
@@ -87,16 +87,16 @@ const byResult = (a, b) => (b.avgPnl ?? -Infinity) - (a.avgPnl ?? -Infinity)
 
 function Feelings({ rows, right }) {
   return (
-    <Part title="How trades felt" help="Your average result, after fees, for each feeling you tagged. A trade with two feelings counts for both." right={right}>
+    <Part title="How trades felt" help="Expectancy is what an average trade made, after fees, here for each feeling you tagged. A trade with two feelings counts for both." right={right}>
       {rows.length
         ? (
           <StatTable
             label="Results by feeling" rows={[...rows].sort(byResult)} keyOf={(r) => r.emotion} countOf={(r) => r.tradeCount || 0}
             columns={[
               { key: 'name', label: 'Feeling', cell: (r) => tagWords(r.emotion) },
-              { key: 'avg', label: 'Average result', main: true, money: true, bar: (r) => r.avgPnl, sign: (r) => r.avgPnl, cell: (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)) }, // privacy: a money column (StatTable)
+              { key: 'avg', label: 'Expectancy', title: EXPECTANCY, main: true, said: true, money: true, bar: (r) => r.avgPnl, sign: (r) => r.avgPnl, cell: (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)) }, // privacy: a money column (StatTable)
               { key: 'n', label: 'Trades', cell: (r) => r.tradeCount || 0 },
-              { key: 'rate', label: 'Win rate', cell: (r) => rateText(r.winRate, r.tradeCount) },
+              { key: 'rate', label: 'Win rate', cell: rateOf },
             ]}
           />
         )
@@ -117,7 +117,7 @@ function Mistakes({ total, rows, accountId }) {
                 label="Results by mistake" rows={rows} keyOf={(r) => r.mistake}
                 columns={[
                   { key: 'name', label: 'Mistake', cell: (r) => tagWords(r.mistake) },
-                  { key: 'sum', label: 'Result', main: true, money: true, bar: (r) => r.total, sign: (r) => r.total, cell: (r) => fmtSignedDollar(r.total || 0) }, // privacy: a money column (StatTable)
+                  { key: 'sum', label: 'Net P&L', main: true, money: true, bar: (r) => r.total, sign: (r) => r.total, cell: (r) => fmtSignedDollar(r.total || 0) }, // privacy: a money column (StatTable)
                   { key: 'n', label: 'Trades', cell: (r) => r.count },
                   { key: 'rule', label: 'Rule', blank: true, cell: (r) => <MakeRuleButton mistake={r.mistake} count={r.count} total={r.total || 0} accountId={accountId} /> },
                 ]}

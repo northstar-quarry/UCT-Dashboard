@@ -74,7 +74,7 @@ export default function TradeJournalTab({ settings }) {
   // A board's range has a name ("90 days", "Last 20 trades"); the server answers with the days it came to. The closed options are added
   // here, so they are held to the same days; "the last 20" are the newest 20 of both kinds together (trade_log.py, for the file).
   const scope = useMemo(
-    () => (onBoard ? { ...ownScope, exact: true, from: days?.from ?? null, to: days?.to ?? null } : ownScope),
+    () => (onBoard ? { ...ownScope, from: days?.from ?? null, to: days?.to ?? null } : ownScope),
     [onBoard, ownScope, days],
   )
   const options = useMemo(() => strategies.map(optionClosedToRow), [strategies])
@@ -127,7 +127,8 @@ export default function TradeJournalTab({ settings }) {
   const query = useMemo(() => {
     if (!onBoard) return location.search
     const since = lastN && all.length ? tradeDay(all[all.length - 1].exitDate) : null
-    return `?${scopeToSearchParams(since ? { ...scope, from: since } : scope)}`
+    const text = scopeToSearchParams(since ? { ...scope, from: since } : scope).toString()
+    return text && `?${text}`
   }, [onBoard, location.search, lastN, all, scope])
   const hrefOf = useCallback((t) => `/journal-2-0/trade/${t.id}${query}`, [query])
 

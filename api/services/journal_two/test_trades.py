@@ -328,6 +328,59 @@ def test_close_within_be_range_classifies_as_be(db_conn):
     assert result["trade"]["result"] == "BE"
 
 
+# ── What was written at opening goes along (2026-12-31) ──────────────────────
+
+
+@pytest.mark.parametrize("opening, closing, note", [
+    ("Breakout over 29", "scale out", "Breakout over 29\n\n---\nClose: scale out"),
+    ("Breakout over 29", None, "Breakout over 29"),
+    ("Breakout over 29", "  ", "Breakout over 29"),
+    (None, " scale out ", "Close: scale out"),
+    (None, None, None),
+])
+def test_a_trade_keeps_what_was_written_at_opening_and_at_closing(db_conn, opening, closing, note):
+    """A part and the rest alike, in what is stored and in what is answered. The words of the opening used to stay on the position, and once
+    that was closed nothing showed them any more."""
+    from api.services.journal_two import trades as svc
+
+    pid = _seed_yss(db_conn, "u1")
+    db_conn.execute("UPDATE j2_positions SET notes = ? WHERE id = ?", (opening, pid))
+    db_conn.commit()
+    for shares in (100, 150):
+        payload = {"shares": shares, "exitPrice": 34.50, "exitDate": "2026-04-10", "notes": closing}
+        assert svc.close_position("u1", pid, payload, SETTINGS_BE_20, conn=db_conn)["trade"]["notes"] == note
+    assert [r["notes"] for r in db_conn.execute("SELECT notes FROM j2_trades")] == [note, note]
+    assert db_conn.execute("SELECT notes FROM j2_positions WHERE id = ?", (pid,)).fetchone()["notes"] == opening
+
+
+# ── Closed on the day it was opened (2026-12-31) ─────────────────────────────
+
+
+@pytest.mark.parametrize("opened, closed, fits", [
+    ("2026-04-09T14:31:00+00:00", "2026-04-09", True),       # at 10:31 in the morning; the form sends the day alone
+    ("2026-04-09T14:31:00+00:00", "2026-04-08", False),
+    ("2026-04-10T00:30:00+00:00", "2026-04-09", True),       # at 8:30 in the evening: the 9th in New York, the 10th in UTC
+    ("2026-04-10T00:30:00+00:00", "2026-04-08", False),
+    ("2026-04-09T00:00:00+00:00", "2026-04-09", True),       # neither has a time
+    ("2026-04-09T00:00:00+00:00", "2026-04-09T13:45:00+00:00", True),
+    ("2026-04-09T14:31:00+00:00", "2026-04-09T15:00:00+00:00", True),
+    ("2026-04-09T14:31:00+00:00", "2026-04-09T14:00:00+00:00", False),      # two moments, the wrong way round
+])
+def test_a_position_can_be_closed_on_the_day_it_was_opened(db_conn, opened, closed, fits):
+    from api.services.journal_two import trades as svc
+
+    pid = _seed_yss(db_conn, "u1")
+    db_conn.execute("UPDATE j2_positions SET entry_date = ? WHERE id = ?", (opened, pid))
+    db_conn.commit()
+    payload = {"shares": 100, "exitPrice": 34.50, "exitDate": closed}
+    if not fits:
+        with pytest.raises(svc.CloseValidationError, match="before entryDate"):
+            svc.close_position("u1", pid, payload, SETTINGS_BE_20, conn=db_conn)
+        return
+    assert svc.close_position("u1", pid, payload, SETTINGS_BE_20, conn=db_conn)["trade"]["holdDays"] == 0
+    assert db_conn.execute("SELECT trading_day_et FROM j2_trades").fetchone()[0] == "2026-04-09"
+
+
 # ── list_trades_for_user ─────────────────────────────────────────────────────
 
 

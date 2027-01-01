@@ -12,7 +12,7 @@
 import { useEffect, useMemo, useRef, useContext } from 'react'
 import { VoiceContext } from '../../../context/VoiceContext'
 import UIcon from '../../../components/ui/UIcon'
-import { plainWords, renderMarkdown } from '../lib/coachMarkdown'
+import { plainWords, renderInline, renderMarkdown } from '../lib/coachMarkdown'
 import styles from './CoachNote.module.css'
 
 const WORDS = { GO: 'Go', HOLD: 'Hold', SKIP: 'Skip' }
@@ -108,7 +108,7 @@ export default function PreTradeVerdictCard({ verdict, isLoading, error }) {
       {factors.length > 0 && (
         <details className={styles.more}>
           <summary><UIcon name="chevronRight" size={11} gold={false} />What Compass weighed</summary>
-          <ul>{factors.map((f) => <li key={f}>{f}</li>)}</ul>
+          <ul>{factors.map((f) => <li key={f}>{renderInline(f)}</li>)}</ul>      {/* privacy mode hides the amounts in them ("down $250 today") */}
         </details>
       )}
       <p className={styles.small}>For learning, not investment advice. Every trade is your own decision.</p>

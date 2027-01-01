@@ -75,6 +75,10 @@ describe('CalendarHeader: the figures', () => {
     rerender(<CalendarHeader {...base} totals={totals} unread />)
     expect(figures(container)).toEqual(dashes)
   })
+  it('a period whose trades had no R has a dash there, as the trade log has; the rest is known', () => {
+    const { container } = render(<CalendarHeader {...base} totals={{ ...totals, rSum: null }} />)
+    expect(figures(container)).toEqual(['Net P&L+$1,974.10', 'Trades22', 'Win rate50%(11 of 22)', 'R—'])
+  })
   it('CONTROL: a month that was read and holds nothing says 0', () => {
     const { container } = render(<CalendarHeader {...base} totals={{ netPnlDollar: 0, tradeCount: 0, winners: 0, losers: 0, winRate: null, rSum: 0 }} />)
     expect(figures(container)).toEqual(['Net P&L$0', 'Trades0', 'Win rate—', 'R0R'])

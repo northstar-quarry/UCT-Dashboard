@@ -82,8 +82,8 @@ function ModelBookHub({ onPick }) {
             <path d="M50 0H0V50" stroke="#c9a84c" strokeWidth="0.5" fill="none" />
           </pattern>
           <radialGradient id="mbVig" cx="50%" cy="40%" r="72%">
-            <stop offset="52%" stopColor="#000" stopOpacity="0" />
-            <stop offset="100%" stopColor="#000" stopOpacity="0.78" />
+            <stop className={styles.hubEdge} offset="52%" stopColor="#000" stopOpacity="0" />
+            <stop className={styles.hubEdge} offset="100%" stopColor="#000" stopOpacity="0.78" />
           </radialGradient>
         </defs>
         {/* faint map grid */}

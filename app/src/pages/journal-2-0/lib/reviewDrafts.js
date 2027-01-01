@@ -270,11 +270,11 @@ function chartsSection(bestTrade, worstTrade) {
 }
 
 /** One leak finding as a toggle: collapsed ("behind the reveal") below n=10,
- *  open otherwise. The summary always carries the label and the R3 wording/n. */
+ *  open otherwise. The summary always carries the label, the R3 wording and how many trades. */
 function leakToggle(finding) {
   const s = finding.sample || {}
   const tooFew = s.band === 'too_few'
-  const nPart = s.wording ? ` — ${s.wording} (n=${s.n})` : ` (n=${s.n})`
+  const nPart = `${s.wording ? ` — ${s.wording}` : ''} (${s.n} trade${s.n === 1 ? '' : 's'})`
   const summary = `${finding.label}${nPart}`
   const di = finding.dollarImpact || {}
   const body = [

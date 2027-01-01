@@ -19,6 +19,18 @@ from api.services.auth_db import get_connection
 #: the member's. Either way it has the name that the broker gave it.
 FROM_A_BROKER = ("broker", "moved")
 
+#: Between what was written while a trade ran and what was written as it closed.
+CLOSING_WORDS = "\n\n---\nClose: "
+
+
+def with_closing_words(notes: str | None, closing) -> str | None:
+    """The note of a trade that closes, an option's (options.close_strategy) or that of shares (trades.close_position): what was there, then the
+    words it was closed with. It stands here because the price server runs trades.py, and options.py is not among its files (railway.bars.json)."""
+    words = closing.strip() if isinstance(closing, str) else ""
+    if not words:
+        return notes
+    return f"{notes}{CLOSING_WORDS}{words}" if notes else f"Close: {words}"
+
 
 def trade_ref_for_row(row) -> str:
     # sqlite3.Row raises IndexError (not KeyError) on a missing key, so guard

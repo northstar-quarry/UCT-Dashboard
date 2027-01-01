@@ -16,7 +16,6 @@ Each confirm function:
 """
 
 import logging
-from datetime import date as _date
 
 from api.services.voice_action_signer import sign_action
 
@@ -24,7 +23,10 @@ _log = logging.getLogger(__name__)
 
 
 def _today_iso() -> str:
-    return _date.today().isoformat()
+    """Today in New York, the day the Journal's notes and trades stand under and the voice reads them from (voice_journal_tools). (Until
+    2026-12-31 it was the server's own day, UTC: what was said in the evening stood under the next one.)"""
+    from api.services.journal_two.calendar import et_today
+    return et_today()
 
 
 def _find_open_j2_position_by_symbol(user_id: str, sym: str) -> dict | None:
@@ -318,7 +320,8 @@ def confirm_add_daily_note(payload_args: dict) -> dict:
         return {"ok": False, "error": "Journal 2.0 not available"}
 
     user_id = payload_args["user_id"]
-    date_iso = payload_args.get("date") or _today_iso()
+    from api.services.voice_journal_tools import _norm_date
+    date_iso = _norm_date(payload_args.get("date"))      # "yesterday" is a day, as where it is read back
     new_text = payload_args["text"]
     emotion = (payload_args.get("emotion") or "").strip()
 

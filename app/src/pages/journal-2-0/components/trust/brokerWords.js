@@ -23,6 +23,12 @@ export const isCut = (a) => a.tokenState === 'broken' || a.status === 'broken' |
 
 const gapOf = (a) => (a.mirror?.checkedAt && Number.isFinite(a.mirror.driftDollar) ? Math.abs(a.mirror.driftDollar) : 0)
 
+// Between two syncs the broker is asked for new trades alone, every few minutes while the market is open. A broker that has no answer
+// to that has no such time, and its last sync is said.
+const syncedAt = (a) => toMs(a.lastSyncAt) || 0
+const lookedAt = (a) => toMs(a.fillsCheckedAt) || 0
+const lookWords = (a) => `Trades checked ${ago(a.fillsCheckedAt)}`
+
 /** { level, words, money?, connect? }. `level`: 3 needs the member, 2 is worth knowing, 1 is on its way, 0 is fine. */
 export function brokerState(a) {
   if (a.status === 'disabled') return { level: 3, words: 'The connection was removed. Connect it again to get new trades', connect: true }
@@ -36,12 +42,12 @@ export function brokerState(a) {
   if (a.mirror?.checkedAt && !a.mirror.ok) return { level: 2, words: 'Does not quite match your broker yet' }
   if (a.live?.checkedAt && a.live.verdict === 'structural') return { level: 2, words: 'The balance does not add up yet and is being checked' }
   if ((Date.now() - toMs(a.lastSyncAt)) / 36e5 > LATE_HOURS) return { level: 2, words: `Last synced ${ago(a.lastSyncAt)}` }
-  return { level: 0, words: `Up to date, ${ago(a.lastSyncAt)}` }
+  return { level: 0, words: lookedAt(a) > syncedAt(a) ? lookWords(a) : `Up to date, ${ago(a.lastSyncAt)}` }
 }
 
-/** The account that needs attention most, or, when all is well, the one that synced longest ago: { name, ...brokerState }. */
+/** The account that needs attention most, or, when all is well, the one heard from longest ago: { name, ...brokerState }. */
 export function brokersState(accounts) {
-  const all = accounts.map((a) => ({ name: brokerName(a), at: toMs(a.lastSyncAt) || 0, ...brokerState(a) }))
+  const all = accounts.map((a) => ({ name: brokerName(a), at: Math.max(syncedAt(a), lookedAt(a)), ...brokerState(a) }))
   const worst = Math.max(...all.map((s) => s.level))
   if (worst > 0) return all.find((s) => s.level === worst)
   const on = all.filter((_, i) => accounts[i].syncEnabled !== false)
@@ -62,6 +68,8 @@ export function brokerFacts(a) {
     if (a.live.verdict === 'book_lag') facts.push({ words: n === 1 ? '1 trade from today shows with the next sync' : `${n || 'New'} trades from today show with the next sync` })
     if (a.live.verdict === 'structural') facts.push({ words: 'The balance does not add up yet and is being checked' })
   }
+  // Where the line tells of something else ("The last sync did not work"), new trades may still have been asked for since.
+  if (lookedAt(a) > syncedAt(a)) facts.push({ words: lookWords(a) })
   return facts
 }
 

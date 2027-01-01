@@ -69,9 +69,15 @@
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
 .noteBlank { margin-bottom: var(--space-md); }
+/* What the day's page in the calendar says for today: one line, which opens it. */
+.inCalendar { display: flex; align-items: center; gap: var(--space-sm); margin-bottom: var(--space-md); color: var(--set-dim); font-size: 13px; line-height: 1.5; text-decoration: none; }
+.inCalendar > :first-child { flex: none; }
+.inCalendar > :last-child { min-width: 0; overflow: hidden; color: var(--set-text); text-decoration: underline; text-decoration-color: var(--set-faint); text-underline-offset: 3px; text-overflow: ellipsis; white-space: nowrap; }
+.inCalendar:hover > :last-child { color: var(--set-bright); text-decoration-color: currentColor; }
 .noteSaid { margin-top: var(--space-sm); }
 .noteSaid > button { margin-top: var(--space-sm); }
 
 @media (max-width: 1024px) {
   .addRule > input { height: var(--tap-min); }
+  .inCalendar { min-height: var(--tap-min); margin-block: calc(-1 * var(--space-md)) 0; }
 }

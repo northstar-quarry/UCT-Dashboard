@@ -11,6 +11,7 @@
 // that opens at the pointer goes through here, and hooks/pointerMenusStayOnScreen.test.js holds them to it.
 // A menu opened at the pointer has no anchor: it slides up just enough to be whole.
 import { useLayoutEffect } from 'react'
+import still from './still'
 
 const EDGE = 8
 const GAP = 4
@@ -54,20 +55,22 @@ export default function useKeepOnScreen(ref, open, anchorRef = null, { inside = 
   useLayoutEffect(() => {
     const el = ref?.current
     if (!open || !el || typeof window === 'undefined') return
-    el.style.translate = ''
-    let r = el.getBoundingClientRect()
-    if (!r.width && !r.height) return
-    const win = el.ownerDocument?.defaultView || window   // a chart can stand in a window of its own
-    const room = inside ? seenThrough(el) : { left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight }
-    const [vw, vh] = [room.right - room.left, room.bottom - room.top]
-    if (r.height > vh - 16) {   // taller than the screen: cap it first, then place it
-      el.style.maxHeight = `${vh - 16}px`
-      el.style.overflowY = 'auto'
-      r = el.getBoundingClientRect()
-    }
-    const a = anchorRef?.current?.getBoundingClientRect?.() || null
-    const at = (x) => x && { left: x.left - room.left, right: x.right - room.left, top: x.top - room.top, bottom: x.bottom - room.top, height: x.height }
-    const { dx, dy } = keepOnScreenShift(at(r), at(a), vw, vh)
-    if (dx || dy) el.style.translate = `${dx}px ${dy}px`
+    still(el, () => {
+      el.style.translate = ''
+      let r = el.getBoundingClientRect()
+      if (!r.width && !r.height) return
+      const win = el.ownerDocument?.defaultView || window   // a chart can stand in a window of its own
+      const room = inside ? seenThrough(el) : { left: 0, top: 0, right: win.innerWidth, bottom: win.innerHeight }
+      const [vw, vh] = [room.right - room.left, room.bottom - room.top]
+      if (r.height > vh - 16) {   // taller than the screen: cap it first, then place it
+        el.style.maxHeight = `${vh - 16}px`
+        el.style.overflowY = 'auto'
+        r = el.getBoundingClientRect()
+      }
+      const a = anchorRef?.current?.getBoundingClientRect?.() || null
+      const at = (x) => x && { left: x.left - room.left, right: x.right - room.left, top: x.top - room.top, bottom: x.bottom - room.top, height: x.height }
+      const { dx, dy } = keepOnScreenShift(at(r), at(a), vw, vh)
+      if (dx || dy) el.style.translate = `${dx}px ${dy}px`
+    })
   })
 }

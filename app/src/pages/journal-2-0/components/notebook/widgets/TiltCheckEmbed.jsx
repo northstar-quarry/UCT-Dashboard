@@ -3,7 +3,7 @@
 // "Show as table".
 import { fmtRatioPct, snapshotStyles as s } from './SnapshotFrame'
 import {
-  BAR_W, BAR_H, DedicatedShell, Lines, NoData, SmallBadge, isNum, moneyCell, useTableToggle, dedicatedStyles as d,
+  BAR_W, BAR_H, DedicatedShell, Lines, NoData, SmallBadge, isNum, moneyCell, sentence, useTableToggle, dedicatedStyles as d,
 } from './DedicatedParts'
 
 export const KIND = 'myTiltCheck'
@@ -19,7 +19,7 @@ function RateBar({ label, group }) {
     <div className={d.barRow} data-testid={`tilt-bar-${label}`}>
       <span className={d.barLabel}>
         <span>{label}</span>
-        <span className={d.barValue}>{rate === null ? group?.text : rate === 0 ? 'no wins' : <>{rateCell(rate)} win rate</>}</span>
+        <span className={d.barValue}>{rate === null ? sentence(group?.text || '', true) : rate === 0 ? 'no wins' : <>{rateCell(rate)} win rate</>}</span>
         {group?.sample === 'small' && <SmallBadge />}
       </span>
       {rate !== null && (
@@ -55,7 +55,7 @@ function TiltTable({ p }) {
             // the figures the server withheld (review M-8).
             if (!g || g.sample === 'hide') {
               return (
-                <tr key={key}><th scope="row">{label}</th><td colSpan={4}>{g?.text || <NoData />}</td></tr>
+                <tr key={key}><th scope="row">{label}</th><td colSpan={4}>{g?.text ? sentence(g.text, true) : <NoData />}</td></tr>
               )
             }
             return (
@@ -82,7 +82,7 @@ export default function TiltCheckEmbed({ attrs, height = 340, editable = false, 
   return (
     <DedicatedShell kind={KIND} attrs={attrs} height={height} editable={editable} onUpdateParams={onUpdateParams}
       uid={uid} testId="tilt-check-embed">
-      <Lines lines={p.lines} testId="tilt-lines" />
+      <Lines lines={p.lines} testId="tilt-lines" money />
       {charted && (asTable ? <TiltTable p={p} /> : (
         <div className={d.section} data-testid="tilt-chart">
           {TILT_GROUPS.map(([key, label]) => <RateBar key={key} label={label} group={groupOf(p, key)} />)}

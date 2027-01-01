@@ -38,7 +38,7 @@ export default function WrappedDoor({ accountId }) {
   if (!latest) return null
 
   return (
-    <nav className={styles.door} aria-label="Your trading year" data-testid="wrapped-door">
+    <nav className={styles.door} data-list={others.length > 0 || undefined} aria-label="Your trading year" data-testid="wrapped-door">
       <Link className={p.quiet} to={wrappedHref(latest, accountId)}>{`Your ${latest} in trading`}</Link>
       <MenuButton
         label="Earlier years" title="Earlier years" className={p.icon} icon="chevronDown" size={12} testId="wrapped-years"

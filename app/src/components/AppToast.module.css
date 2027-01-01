@@ -1,5 +1,6 @@
 /* The look of AppUpdateToast, one row higher again so all three bottom toasts can show at once. Above every window
-   (the Journal's stand at 8800): "Could not save the file" was said under the import window it was about. */
+   (the Journal's stand at 8800): "Could not save the file" was said under the import window it was about.
+   Its frame is the quiet one: "Trade deleted." is no place the member is at, and gold is kept for that. */
 .toast {
   position: fixed;
   left: 50%;
@@ -15,7 +16,7 @@
   max-width: min(560px, calc(100vw - 24px));
   padding: 10px 8px 10px 14px;
   background: var(--bg-elevated, var(--bg));
-  border: 1px solid var(--accent);
+  border: 1px solid var(--border-accent);
   border-radius: 8px;
   color: var(--text);
   font-size: 13px;

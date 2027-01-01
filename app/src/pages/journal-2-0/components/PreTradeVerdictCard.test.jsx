@@ -46,6 +46,15 @@ describe('PreTradeVerdictCard', () => {
     expect(more.open).toBe(true)
   })
 
+  it('an amount in what it weighed carries privacy mode\'s mark, as those in its answer do', () => {
+    show({ label: 'HOLD', source: 'llm', paragraph: 'You are down $250 today.', factors: ['down $250 today', 'Backdrop AMBER fit'] })
+    const [first, second] = screen.getByText('What Compass weighed').closest('details').querySelectorAll('li')
+    expect(first.textContent).toBe('down $250 today')
+    expect(first.querySelector('[data-private]').textContent).toBe('$250')
+    expect(second.querySelector('[data-private]')).toBeNull()
+    expect(block().querySelectorAll('[data-private]')).toHaveLength(2)
+  })
+
   it('a limit is one fact: nothing is listed under it', () => {
     show({ label: 'SKIP', source: 'hard_check', paragraph: 'Risk exceeds your 1% cap.', factors: ['risk 2.0% > cap 1%'] })
     expect(block()).toHaveTextContent('Risk exceeds your 1% cap.')

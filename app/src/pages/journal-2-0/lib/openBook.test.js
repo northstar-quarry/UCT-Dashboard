@@ -18,6 +18,10 @@ describe('the board\'s filter bar on what is open', () => {
     expect(syms(narrowBook(P, S, { setups: ['VCP', 'Flag'], sides: ['Long'] }))).toEqual(['NVDA', 'PLTR'])
     expect(syms(narrowBook(P, S, { symbol: 'NVD' }))).toEqual(['NVD'])
   })
+  it('BRK.B in the filter finds the shares, which stand here as BRK-B, and an option typed either way', () => {
+    const left = narrowBook([...P, { symbol: 'BRK-B', side: 'Long' }], [...S, { underlying: 'BRK.B', strategyType: 'long_call' }, { underlying: 'BRK-B', strategyType: 'long_call' }], { symbol: 'BRK.B' })
+    expect([syms(left), left.strategies.map((o) => o.underlying)]).toEqual([['BRK-B'], ['BRK.B', 'BRK-B']])
+  })
   it('narrows the options by the same three: a put that was bought is long, a spread that brought money in is short', () => {
     const left = (scope) => narrowBook(P, S, scope).strategies.map((o) => o.underlying)
     expect([left({ sides: ['Short'] }), left({ sides: ['Long'] }), left({ setups: ['VCP'] }), left({ symbol: 'TEM' }), left({ symbol: 'TE' })])

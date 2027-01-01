@@ -192,8 +192,9 @@ def filter_fragment(fld: Any, op: str, values: list) -> tuple[str, list] | None:
         return (f" AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid({expr})"
                 f" THEN {expr} ELSE '[]' END) WHERE value IN ({_marks(len(vals))}))", vals)
     if op == "in":
-        if ci:
-            return (f" AND UPPER({expr}) IN ({','.join(['UPPER(?)'] * len(vals))})", vals)
+        if ci:      # a ticker: BRK.B and BRK-B are one stock (filters.one_symbol)
+            one = "REPLACE(UPPER({}), '.', '-')".format
+            return (f" AND {one(expr)} IN ({','.join([one('?')] * len(vals))})", vals)
         return f" AND {expr} IN ({_marks(len(vals))})", vals
     if op == "not_in":
         return f" AND ({expr} IS NULL OR {expr} NOT IN ({_marks(len(vals))}))", vals

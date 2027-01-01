@@ -2057,6 +2057,9 @@ _PHASE_2_ALTERS = [
     "ALTER TABLE j2_broker_accounts ADD COLUMN holdings_seen TEXT",
     "ALTER TABLE j2_broker_accounts ADD COLUMN brokerage_authorization_id TEXT",
     "ALTER TABLE j2_broker_accounts ADD COLUMN last_manual_refresh_at TEXT",
+    # When the broker was last asked for new trades alone and what it said is in (broker/recent_orders.py: every few minutes
+    # while the market is open). `last_sync_at` is the full sync; the broker line says the later of the two. NULL = never.
+    "ALTER TABLE j2_broker_accounts ADD COLUMN fills_checked_at TEXT",
     # SnapTrade sync_status.transactions (2026-07-17) — deterministic backfill
     # completeness: initial_sync_completed replaces the stable-ticks warming
     # heuristic; last_successful_sync (a DATE: synced-through day) +

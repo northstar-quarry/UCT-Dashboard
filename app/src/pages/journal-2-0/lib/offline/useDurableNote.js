@@ -820,8 +820,12 @@ export function useDurableNote({
    * Which of the three copies is the member's newest work, on reopen.
    * ⛔ Returns a DECISION; it never applies one. The banner offers, the member
    * chooses — silently preferring a local copy can clobber a real sync.
+   * ⭐ 2026-12-31: `view` is the edit lineage of the editor that asks. A record THAT
+   * view wrote is no candidate: its words are on the page. The question to the server
+   * about other devices' drafts may take 1.5 s, and what was typed (or ticked) in that
+   * time came back as "Unsaved changes from a previous session".
    */
-  const recover = useCallback(async ({ server, lsDraft = null } = {}) => {
+  const recover = useCallback(async ({ server, lsDraft = null, view = null } = {}) => {
     let idbRecord = null
     let queued = null
     let refusedCopies = []
@@ -830,7 +834,8 @@ export function useDurableNote({
         const db = await connect(accountId)
         const rec = await getNote(db, noteId)
         // ⛔ See the header: a clean record is not a candidate.
-        idbRecord = rec && rec.dirty ? rec : null
+        const own = Boolean(view) && rec?.editorLineage?.id === view
+        idbRecord = rec && rec.dirty && !own ? rec : null
         const entries = await listOutbox(db)
         if (!wroteRef.current) setHeld(Boolean(rec?.dirty) || entries.some((e) => e?.noteId === noteId))
         // ⭐ D3 / F5P-1: the queued entry is the evidence that these words were

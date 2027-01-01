@@ -11,7 +11,6 @@ import { Link } from 'react-router-dom'
 import UIcon from '../../../../components/ui/UIcon'
 import usePlacedTheme from '../../../../hooks/usePlacedTheme'
 import { menuThemeVars } from '../../../../utils/dividerColor'
-import { relativeTime } from '../../../../lib/presentation/relativeTime'
 import { FooterShotButton } from '../../share/WidgetShotButton'
 import { useWidgetShotSource } from '../../share/widgetShotContext'
 import { useDockedSettingsState } from '../../density/widgetDock'
@@ -143,7 +142,7 @@ export default function PortfolioWidget({ color, opts, onOptsChange }) {
         <b>{book.rows.length} position{book.rows.length === 1 ? '' : 's'}</b>
         {data.status && data.status.level >= 2
           ? <Link className={s.warn} to={CONNECTIONS} title={`${data.status.name}: ${data.status.words}`}>· {data.status.words}</Link>
-          : <span className={s.when}>· {data.lastSync ? `Synced ${relativeTime(data.lastSync)}` : book.linked ? 'From your broker' : 'Typed in by you'}</span>}
+          : <span className={s.when}>· {data.status ? data.status.words : book.linked ? 'From your broker' : 'Typed in by you'}</span>}
         <FooterShotButton />
         <button type="button" className={s.ctrl} disabled={data.busy} aria-label="Sync now" title="Sync now" onClick={syncNow}><UIcon name="refresh" size={14} gold={false} className={data.busy ? s.spin : undefined} /></button>
         <button type="button" className={s.ctrl} aria-haspopup="menu" aria-label="Portfolio options" title="Portfolio options" onClick={(e) => openMenu('more', e.currentTarget)}><UIcon name="more" size={15} gold={false} /></button>

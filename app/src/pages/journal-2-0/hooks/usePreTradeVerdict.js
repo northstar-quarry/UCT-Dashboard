@@ -6,9 +6,12 @@
  * A 429 is the member's daily verdict limit, and its `detail` is a sentence
  * written for them ("You've hit today's limit ... resets at midnight ET"), so
  * it is shown verbatim. Every other failure keeps the generic line: a 4xx/5xx
- * detail is not guaranteed to be member-readable.
+ * detail is not guaranteed to be member-readable. "Not now" to the question
+ * about AI is no failure: nothing is said.
  */
 import { useState, useCallback } from 'react'
+import { isNotNow } from '../../../lib/aiConsent'
+import { OFF_WHERE } from '../lib/coachWords'
 
 export default function usePreTradeVerdict(accountId) {
   const [verdict, setVerdict] = useState(null)
@@ -29,7 +32,9 @@ export default function usePreTradeVerdict(accountId) {
       if (!r.ok) {
         let msg = `${r.status}`
         try { const j = await r.json(); if (j?.detail) msg = j.detail } catch {}
+        if (isNotNow(msg)) return null
         const err = new Error(msg)
+        err.status = r.status
         err.memberFacing = r.status === 429 && typeof msg === 'string' && msg !== `${r.status}`
         throw err
       }
@@ -38,7 +43,7 @@ export default function usePreTradeVerdict(accountId) {
       return data
     } catch (e) {
       console.error('Failed to get pre-trade verdict:', e)
-      setError(e?.memberFacing ? e.message : "Compass couldn't grade this trade. Try again.")
+      setError(e?.memberFacing ? e.message : e?.status === 403 ? OFF_WHERE : "Compass couldn't grade this trade. Try again.")
       return null
     } finally {
       setIsLoading(false)

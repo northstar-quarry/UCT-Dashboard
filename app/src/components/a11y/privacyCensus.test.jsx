@@ -33,7 +33,8 @@ const FIELDS = new Set(['NumberField', 'NumberBox', 'NumberSetting'])
 /** Where a component used in file `p` is written: the file itself, or the one its import names. */
 function sourceOf(p, src, name) {
   if (new RegExp(`function ${name}\\(`).test(src)) return src
-  const from = new RegExp(`import (?:${name}\\b|[^'\\n]*\\{[^}]*\\b${name}\\b)[^'\\n]*'(\\.[^']*)'`).exec(src)?.[1]
+  // (the list between the braces may run over several lines)
+  const from = new RegExp(`import (?:${name}\\b|[^'\\n]*\\{[^}]*\\b${name}\\b)[^']*'(\\.[^']*)'`).exec(src)?.[1]
   const at = from && ['', '.jsx'].map((end) => join(SRC, dirname(p), from + end)).find((f) => existsSync(f) && statSync(f).isFile())
   return at ? readFileSync(at, 'utf8') : ''
 }
@@ -53,6 +54,11 @@ describe('privacy census: every member-money figure is masked when privacy mode 
       for (const hit of uncovered(readFileSync(join(SRC, p), 'utf8'))) leaks.push(`${p}:${hit}`)
     }
     expect(leaks).toEqual([])
+  })
+
+  it('`numCell` marks the figures of a note\'s widgets itself, so handing it a formatter by name is enough', () => {
+    const frame = readFileSync(join(SRC, 'pages/journal-2-0/components/notebook/widgets/SnapshotFrame.jsx'), 'utf8')
+    expect(frame).toMatch(/export function numCell\([^]*?return fmt === fmtMoneySigned \? <span data-private>\{fmt\(value\)\}<\/span> : fmt\(value\)\n\}/)
   })
 
   it('every image or file export of the member\'s money is held behind PrivacyShareNote while the mode is on', () => {
@@ -141,6 +147,14 @@ describe('privacy census: every member-money figure is masked when privacy mode 
       expect(uncovered('<span data-private>{a}</span> @ {money(t.pnl)}')).toHaveLength(1)
       expect(uncovered('<Stat label="P&L" value={moneySigned(x)} />')).toHaveLength(1)
       expect(uncovered('const s = `P&L $${x.toFixed(2)}`')).toHaveLength(1)
+    })
+    it('flags a formatter that is handed on by its name, and only then', () => {
+      expect(uncovered('<td>{whole(money, x)}</td>')).toHaveLength(1)
+      expect(uncovered("<td>{numCell(x, fmtSignedDollar, 'why')}</td>")).toHaveLength(1)
+      expect(uncovered('<td data-private>{whole(money, x)}</td>')).toEqual([])
+      expect(uncovered("<td>{numCell(x, fmtMoneySigned, 'why')}</td>")).toEqual([])
+      expect(uncovered("import {\n  numCell, fmtMoneySigned, money, fmtDay,\n} from './SnapshotFrame'")).toEqual([])
+      expect(uncovered('function Stat({ label, money, tone }) {')).toEqual([])
     })
     it('accepts a marked element, a marked ancestor, a private prop, a stated reason, a blurred chart', () => {
       expect(uncovered('<td data-private>{fmtSignedDollar(t.pnl)}</td>')).toEqual([])

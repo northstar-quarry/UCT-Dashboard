@@ -172,7 +172,8 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-.uctProse ul[data-type="taskList"] li[data-checked="true"] > div {
+/* A finished task's own words, not the tasks under it: until 2026-12-31 an open one there was crossed out too. */
+.uctProse ul[data-type="taskList"] li[data-checked="true"] > div > :not(ul):not(ol) {
   color: var(--set-dim);
   text-decoration: line-through;
 }
@@ -749,6 +750,8 @@ mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, tra
   background: transparent;
   color: var(--set-faint);
   cursor: grab;
+  /* Its width is read right after it was reset (blockHandle.js): with "reduce motion" on, a transition would still show the one before. */
+  transition: none;
 }
 .uctBlockHandle[hidden] { display: none; }
 .uctBlockHandle:hover { color: var(--set-bright); background: var(--set-raised); }
@@ -784,6 +787,8 @@ mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, tra
 
 /* ── Touch tier: the 44px floor, and 16px so iOS does not zoom on focus ───── */
 @media (max-width: 1024px) {
+  /* A task's box: the press area reaches over the gap to its words and into the margin, and the box and the lines stay where they are. */
+  .ProseMirror ul[data-type="taskList"] li > label { box-sizing: content-box; padding: 8px 8px 8px 24px; margin: -8px -8px -8px -24px; }
   .ProseMirror .uctCodeLang { height: 28px; font-size: var(--text-lg); }
   .ProseMirror .uctMathInput {
     min-height: var(--tap-min);

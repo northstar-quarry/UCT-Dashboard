@@ -94,11 +94,17 @@ export function useRouteFocus(ref) {
   const location = useLocation()
   const navType = useNavigationType()
   const lastPath = useRef(null)
+  // What still has to happen for the page arrived at. A change of the address behind it does not call it off: a board takes the filter out
+  // of its address a frame after the arrival. Until 2026-12-31 the focus then stayed on a button of the page that was gone.
+  const pending = useRef(null)
+  useEffect(() => () => pending.current?.(), [])
 
   useEffect(() => {
     const prev = lastPath.current
     lastPath.current = location.pathname
     if (prev === location.pathname) return undefined        // query-only or hash-only
+    pending.current?.()
+    pending.current = null
     if (location.key === 'default') return undefined        // a fresh page load
     if (navType === 'POP') return undefined                 // Back / Forward
     if (location.state && location.state.keepFocus) return undefined
@@ -131,7 +137,8 @@ export function useRouteFocus(ref) {
       mo.observe(document.body, { childList: true, subtree: true })
       timer = setTimeout(stopWatching, LATE_LANDING_MS)
     })
-    return () => { cancelAnimationFrame(raf); stopWatching() }
+    pending.current = () => { cancelAnimationFrame(raf); stopWatching() }
+    return undefined
   }, [location.pathname, location.key, location.state, navType, ref])
 }
 

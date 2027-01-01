@@ -22,7 +22,8 @@ import ProgressView from './builtViews/ProgressView'
 import DrillPanel from './builtViews/DrillPanel'
 import HowMadeSheet, { UPDATED_VERSION } from './builtViews/HowMadeSheet'
 import { CoverageNote, Footnotes, FigureNote, SmallKey } from './builtViews/Counts'
-import { LOG_TRADE_HREF, progressNoticeOf, w10Of, VIEWS_WITH_STOP, tableCarriesStop } from './builtViews/builtModel'
+import { DRAWN, LOG_TRADE_HREF, progressNoticeOf, w10Of, VIEWS_WITH_STOP, tableCarriesStop } from './builtViews/builtModel'
+import usePrivatePayload from './builtViews/usePrivatePayload'
 import { widgetsWaveOn } from '../../../lib/notebookWidgetsFlags'
 import styles from './BuiltWidgetEmbed.module.css'
 
@@ -189,6 +190,7 @@ export default function BuiltWidgetEmbed({
   chartWidth,
 }) {
   const p = attrs?.params || {}
+  const { shown, masked } = usePrivatePayload(p, shareView)      // what is drawn; everything that is kept or asked for is `p`
   const frame = useSnapshotFrame(BUILT_KIND, attrs, { editable, onUpdateParams, uid })
   const [asTable, setAsTable] = useState(false)
   const [drill, setDrill] = useState(null)        // {cell, what, opener, n}
@@ -264,10 +266,11 @@ export default function BuiltWidgetEmbed({
     )
   } else if (asTable && canToggle) {
     drawn = 'table'
-    body = <TableAlt params={p} onDrill={onDrill} board />
+    body = <TableAlt params={shown} onDrill={onDrill} board />
   } else {
     drawn = 'view'
-    body = <View params={p} onDrill={onDrill} width={chartWidth} title={period > 0 ? title.slice(0, period) : title} board />
+    body = <View params={shown} onDrill={onDrill} width={chartWidth} title={period > 0 ? title.slice(0, period) : title} board />
+    if (masked && DRAWN.has(view)) body = <div data-private-chart="">{body}</div>
   }
   // Wave 10 (Task 10.18): each server sentence is said ONCE. A goal widget with no goal shows its notice in place of
   // the bar; a number or compare view puts the stop-after line under its figure, and their table carries it as a
@@ -280,7 +283,7 @@ export default function BuiltWidgetEmbed({
   return (
     <div style={{ height }} role="figure" aria-label={embedAutoCaption(attrs)} data-testid="built-widget-embed">
       <SnapshotFrame {...frame} share={frame.share && !shareView} sourceDetail={null} sourceLine={sourceLine}>
-        <div className={styles.wrap} data-jboard="">
+        <div className={styles.wrap} data-jboard="" data-masked={masked ? '' : undefined}>
           <BuiltRows params={p} editor={editor} getPos={getPos} onApplyLatest={applyLatest}
             table={canToggle ? asTable : null} onTable={setAsTable} mine={frame.editable && !shared && !shareView} />
           {subtitle && <p className={styles.subtitle}>{subtitle}</p>}

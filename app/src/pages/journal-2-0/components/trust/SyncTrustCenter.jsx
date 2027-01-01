@@ -14,6 +14,7 @@ import { formatET } from '../../../../utils/timeAgo'
 import { useIsPaid } from '../../../../context/AuthContext'
 import { canSellOnWeb } from '../../../../lib/billingMode'
 import LoadFailed from '../LoadFailed'
+import Waiting from '../../board/Waiting'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useSyncTrust from '../../hooks/useSyncTrust'
 import LostScreenshots from './LostScreenshots'
@@ -27,7 +28,7 @@ const statusFetcher = (url) =>
 
 export default function SyncTrustCenter({ onSynced, everywhere = false }) {
   const { account } = useJ2SelectedAccount()
-  const { trust, syncLog, orphans, reattach, syncNow, error, refresh } = useSyncTrust()
+  const { trust, syncLog, orphans, reattach, syncNow, error, refresh, logLoading, logError, refreshLog } = useSyncTrust()
   const { data: statusData } = useSWR('/api/j2/broker/status', statusFetcher, { revalidateOnFocus: false, shouldRetryOnError: false })
   const isPaid = useIsPaid()
   const [open, setOpen] = useState(false)
@@ -114,7 +115,8 @@ export default function SyncTrustCenter({ onSynced, everywhere = false }) {
           )}
           <div>
             <h4 className={s.label}>Past syncs</h4>
-            {syncLog.length === 0 ? <p className={p.quiet}>No sync has run yet.</p> : (
+            {logError ? <LoadFailed compact what="the past syncs" error={logError} onRetry={refreshLog} /> : logLoading ? <Waiting kind="line" />
+              : syncLog.length === 0 ? <p className={p.quiet}>No sync has run yet.</p> : (
               <ul className={s.past}>
                 {(allPast ? syncLog : syncLog.slice(0, PAST)).map((row, i) => (
                   <li key={`${row.startedAt}-${i}`}><time dateTime={row.startedAt}>{formatET(row.startedAt) || '—'}</time><span data-level={row.status === 'error' ? 2 : undefined}>{syncWords(row)}</span></li>

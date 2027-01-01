@@ -57,6 +57,48 @@ describe('CaptureMenu — Wave 1 (P1-1) destination + comment picker', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it.each([
+    ['at a desk', false, 'Capture failed — try again'],
+    ['on a phone', true, 'This note is still syncing — try again in a moment.'],
+  ])('one that was not saved stays open with what was typed, and says why: %s', async (_where, onTouch, line) => {
+    touch.on = onTouch
+    const onClose = vi.fn(), onSent = vi.fn()
+    const keyboardIsOn = (name) => (onTouch ? null : waitFor(() => expect(document.activeElement).toBe(screen.getByText(name))))      // Enter tries again
+    sendMock.mockResolvedValueOnce(line)
+    render(<CaptureMenu open onClose={onClose} onSent={onSent} anchor={{ x: 0, y: 0 }} widgetId="chart" capture={{ symbol: 'AMD' }} label="AMD" />)
+    fireEvent.change(screen.getByLabelText('Comment'), { target: { value: 'watching for a breakout' } })
+    fireEvent.click(screen.getByText('Current note'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(line)
+    expect(screen.getByLabelText('Comment')).toHaveValue('watching for a breakout')
+    await keyboardIsOn('Current note')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(onSent).not.toHaveBeenCalled()             // nothing was sent
+    // the same one again, or another destination
+    sendMock.mockResolvedValueOnce(line)
+    fireEvent.click(screen.getByText('New entry'))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(line))
+    await keyboardIsOn('New entry')
+    fireEvent.click(screen.getByText('Notebook inbox'))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(onSent.mock.calls).toEqual([['AMD sent to “Tuesday”']])
+    expect(sendMock.mock.calls.map(([, , o]) => [o.target, o.comment])).toEqual(['note', 'newNote', 'inbox'].map((t) => [t, 'watching for a breakout']))
+  })
+
+  it('an answer that comes after the member has closed it is for the page, and never for the menu of the next capture', async () => {
+    const onClose = vi.fn(), onSent = vi.fn()
+    let answer
+    sendMock.mockReturnValueOnce(new Promise((r) => { answer = r }))
+    const menu = (open, symbol) => <CaptureMenu open={open} onClose={onClose} onSent={onSent} anchor={{ x: 0, y: 0 }} widgetId="chart" capture={{ symbol }} label={symbol} />
+    const { rerender } = render(menu(true, 'AMD'))
+    fireEvent.click(screen.getByText('Notebook inbox'))
+    rerender(menu(false, 'AMD'))
+    rerender(menu(true, 'MSFT'))
+    await act(async () => { answer('Capture failed — try again') })
+    expect(onSent.mock.calls).toEqual([['Capture failed — try again']])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it('an empty/whitespace-only comment is sent as undefined, not a blank string', async () => {
     render(
       <CaptureMenu open onClose={() => {}} anchor={{ x: 0, y: 0 }}

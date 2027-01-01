@@ -37,7 +37,7 @@ vi.mock('../../hooks/useJ2NoteFolders', () => ({ default: () => ({ folders: [] }
 const STARTS = []
 vi.mock('../VoiceInputButton', async () => {
   const React = await import('react')
-  const Stub = React.forwardRef(function StubMic({ onTranscript, disabled }, ref) {
+  const Stub = React.forwardRef(function StubMic({ onTranscript, disabled, inBar }, ref) {
     const btn = React.useRef(null)
     React.useImperativeHandle(ref, () => ({
       available: true,
@@ -47,7 +47,7 @@ vi.mock('../VoiceInputButton', async () => {
       },
     }))
     return (
-      <button ref={btn} type="button" aria-label="Start voice input" data-disabled={String(Boolean(disabled))}
+      <button ref={btn} type="button" aria-label="Start voice input" data-disabled={String(Boolean(disabled))} data-in-bar={String(Boolean(inBar))}
               onClick={() => onTranscript('spoken words')} />
     )
   })
@@ -88,6 +88,8 @@ describe('NoteEditorPage — dictation (wave 7 H1)', () => {
     const { root } = await mountEditorInPane('main', 'n1')
     const mic = await micIn(root)
     expect(mic.closest('[role="toolbar"]')).toBeTruthy()
+    // The toolbar slides sideways and cuts off what hangs below it: what the mic says must be placed against the window.
+    expect(mic.dataset.inBar).toBe('true')
   })
 
   it('an UNPAID member gets no mic and no "Dictate" slash item — nothing dead', async () => {

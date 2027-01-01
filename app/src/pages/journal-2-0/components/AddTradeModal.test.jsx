@@ -135,6 +135,25 @@ describe('AddTradeModal', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/can’t be before the entry/)
   })
 
+  // 02:30 AM for 02:30 PM on a day trade: the server refused it, and the form said "try again" on every press (until 2026-12-31).
+  it('an exit time before the entry time on the same day is said at its field; on another day it is fine', async () => {
+    const onSave = vi.fn().mockResolvedValue({})
+    render(<AddTradeModal settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
+    const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    fireEvent.change(screen.getByPlaceholderText('e.g. NVDA'), { target: { value: 'NVDA' } })
+    fill('Shares *', '10'); fill(/^Entry price/, '100'); fill(/^Exit price/, '110')
+    fill('Entry date *', '2026-04-10'); fill('Exit date *', '2026-04-10')
+    fill('Entry time (ET)', '09:45'); fill('Exit time (ET)', '02:30')
+    fireEvent.click(screen.getByRole('button', { name: 'Save trade' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('The exit can’t be before the entry.')
+    expect(screen.getByLabelText('Exit time (ET)')).toHaveFocus()
+    expect(screen.getByLabelText('Exit time (ET)')).toHaveAttribute('aria-invalid', 'true')
+    expect(onSave).not.toHaveBeenCalled()
+    fill('Exit date *', '2026-04-11')
+    fireEvent.click(screen.getByRole('button', { name: 'Save trade' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+  })
+
   it('shows live preview of P&L and R-multiple', async () => {
     const user = userEvent.setup({ delay: null })
     render(<AddTradeModal settings={SETTINGS} onSave={vi.fn()} onClose={vi.fn()} />)

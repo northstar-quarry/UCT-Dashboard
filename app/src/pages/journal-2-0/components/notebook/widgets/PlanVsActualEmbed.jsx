@@ -4,6 +4,8 @@
 import { rMultiple } from '../../../../../lib/journal-2-0/format'
 import { fmtPrice, snapshotStyles as s } from './SnapshotFrame'
 import { DedicatedShell, Lines, isNum, strings, dedicatedStyles as d } from './DedicatedParts'
+import { PRIVACY_MASK } from '../../../../../lib/privacyMode'
+import usePrivacyOn from '../../../../../components/a11y/usePrivacyOn'
 
 export const KIND = 'myPlanVsActual'
 /** A figure the plan or the trade does not have: the words "not set", visible, never a dash or the other column's
@@ -18,11 +20,16 @@ function figure(row, v) {
 /** A row's sentence without the name the row already carries ("Stop: Planned $96.00..."). */
 const rowWords = (r) => (typeof r.text === 'string' && r.label && r.text.startsWith(`${r.label}: `) ? r.text.slice(r.label.length + 2) : r.text)
 
+/** The one line of it with share counts ("Size: planned 20 shares, entered 10."). Beside a trade's prices they give the result away, so privacy
+ *  mode hides them, as on the trade's own page (lib/planGradeText.js `saysShares`). Its prices stay. */
+const SIZE = 'Size: '
+
 export default function PlanVsActualEmbed({ attrs, height = 320, editable = false, onUpdateParams, uid }) {
   const p = attrs?.params || {}
+  const hide = usePrivacyOn()
   const rows = Array.isArray(p.rows) ? p.rows.filter((r) => r && typeof r === 'object') : []
   const rowTexts = new Set(rows.map((r) => r.text))
-  const rest = strings(p.lines).filter((t) => !rowTexts.has(t))
+  const rest = strings(p.lines).filter((t) => !rowTexts.has(t)).map((t) => (hide && t.startsWith(SIZE) ? `${SIZE}${PRIVACY_MASK}` : t))
   return (
     <DedicatedShell kind={KIND} attrs={attrs} height={height} editable={editable} onUpdateParams={onUpdateParams}
       uid={uid} testId="plan-vs-actual-embed">

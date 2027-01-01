@@ -11,6 +11,7 @@
  * @property {string|null} from     ISO date (exit/trading-day spine) — inclusive lower bound
  * @property {string|null} to       ISO date — inclusive upper bound
  * @property {string|null} symbol   starts-with symbol filter
+ * @property {boolean}     [exact]  the symbol is meant whole, not as the beginning of one: a board's always is
  * @property {string[]}    sides    e.g. ['Long','Short']
  * @property {string[]}    setups   e.g. ['VCP']
  * @property {string[]}    tags     mistake + emotion tags, OR-matched
@@ -18,7 +19,8 @@
  * ── URL keys ────────────────────────────────────────────────────────────────
  * Namespaced with `sc_` so they can NEVER collide with the calendar's
  * `view/y/m/w` nav params or the permanent `j2tab` deep-link contract:
- *   sc_acct · sc_from · sc_to · sc_sym · sc_side · sc_setup · sc_tag · sc_v
+ *   sc_acct · sc_from · sc_to · sc_sym · sc_exact · sc_side · sc_setup · sc_tag · sc_v
+ * and one that only the boards read (pages/journal-2-0/lib/filterAddress.js): sc_all
  *
  * ── comma / encoding decision (do NOT double-encode) ─────────────────────────
  * Multi-value facets are comma-joined; each member is `encodeURIComponent`'d
@@ -35,6 +37,15 @@
 
 /** Contract version marker so a future schema change can migrate old URLs. */
 export const SCOPE_VERSION = 1
+
+/** Every key a filter can put into an address. Whoever writes a filter takes all of them out first. */
+export const SCOPE_KEYS = Object.freeze(['sc_acct', 'sc_from', 'sc_to', 'sc_sym', 'sc_exact', 'sc_side', 'sc_setup', 'sc_tag', 'sc_v', 'sc_all'])
+
+/**
+ * A symbol as two are compared: a share class has a hyphen in the Journal (BRK-B), and a dot at many brokers and in a member's own typing.
+ * The server's rule: api/services/journal_two/filters.py `one_symbol`.
+ */
+export const symbolKey = (v) => String(v || '').trim().toUpperCase().replace(/\./g, '-')
 
 /**
  * Default server page size for the paginated closed-trades list. `scopeToApiParams`
@@ -99,6 +110,7 @@ export function scopeToSearchParams(scope) {
   if (scalarSet(s.from)) params.set('sc_from', String(s.from))
   if (scalarSet(s.to)) params.set('sc_to', String(s.to))
   if (scalarSet(s.symbol)) params.set('sc_sym', String(s.symbol))
+  if (scalarSet(s.symbol) && s.exact) params.set('sc_exact', '1')
   if (arraySet(s.sides)) params.set('sc_side', joinMulti(s.sides))
   if (arraySet(s.setups)) params.set('sc_setup', joinMulti(s.setups))
   if (arraySet(s.tags)) params.set('sc_tag', joinMulti(s.tags))
@@ -127,6 +139,7 @@ export function scopeFromSearchParams(params) {
     from: scalar('sc_from'),
     to: scalar('sc_to'),
     symbol: scalar('sc_sym'),
+    ...(scalar('sc_sym') && scalar('sc_exact') ? { exact: true } : {}),
     sides: splitMulti(get('sc_side')),
     setups: splitMulti(get('sc_setup')),
     tags: splitMulti(get('sc_tag')),
@@ -156,6 +169,7 @@ export function scopeToApiParams(scope) {
   if (scalarSet(s.from)) out.date_from = s.from
   if (scalarSet(s.to)) out.date_to = s.to
   if (scalarSet(s.symbol)) out.symbol = s.symbol
+  if (scalarSet(s.symbol) && s.exact) out.symbol_exact = 'true'
   if (arraySet(s.sides)) out.sides = joinMulti(s.sides)
   if (arraySet(s.setups)) out.setups = joinMulti(s.setups)
   if (arraySet(s.tags)) out.tags = joinMulti(s.tags)
