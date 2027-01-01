@@ -204,13 +204,15 @@ function weeks(n = 120) {
   return out
 }
 let served = {}   // (R3) a test's own D / W rows, served as well as cached
+let deepWhole = false   // (R10) the deep history holds the served rows and nothing more: a young ticker
 const rowsOf = (tf) => (served[tf] || (tf === 'D' ? days() : tf === 'W' ? weeks() : agg(truth1m(), tf)))
 let latency = 30   // (R1) the network's answer time: slow enough that the switch's settling commit lands after the axis layout
 function serve() {
   vi.stubGlobal('fetch', vi.fn((url) => {
     const u = String(url)
     const ok = (body) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => body }; r.clone = () => r; return r }
-    if (/\/api\/bars-history\//.test(u)) return Promise.resolve(ok({ ticker: 'SYN', tf: 'D', sealed: true, bars: days() }))
+    const deepTf = (u.match(/[?&]tf=([^&]+)/) || [])[1] || 'D'
+    if (/\/api\/bars-history\//.test(u)) return Promise.resolve(ok({ ticker: 'SYN', tf: deepWhole ? deepTf : 'D', sealed: true, bars: deepWhole ? rowsOf(deepTf) : days() }))
     if (!u.includes('/api/bars/')) return new Promise((res) => setTimeout(() => res(ok({})), latency))   // (R1) metadata lands late too
     const m = u.match(/\/api\/bars\/([^?]+)\?tf=([^&]+)/)
     const since = (u.match(/[?&]since=(\d+)/) || [])[1]
@@ -221,7 +223,7 @@ function serve() {
   }))
 }
 
-const { tfMirrorFrameFor, tfViewParity, mirrorFrameFor } = await import('./chart/doubleBuffer')
+const { tfMirrorFrameFor, tfViewParity, tfAtPin, mirrorFrameFor } = await import('./chart/doubleBuffer')
 
 const KEY = 'uct.charts.viewLock.t1-rail'
 const r3 = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : v)
@@ -241,6 +243,7 @@ beforeEach(() => {
   T.ts.points = []; T.ts.base = null; T.ts.rightOffset = 0; T.ts.barSpacing = 6
   T.baseW = 600; T.axisOf = null; T.lag = false; T.ts.W = 600
   served = {}
+  deepWhole = false
   latency = 30
   priorDays = 0
   caseSettings = null
@@ -679,4 +682,51 @@ describe('R9 an intraday timeframe -> D under a view lock: the prepared frame is
     expect(tfViewParity(frontAt, m, { tf: 'D', fromTf: '5' })).toBe('view-reserve')
     cleanup()
   }, 20000)
+})
+
+// ─── (2027-01-01, `uct.press.tfShort`) NO VIEW LOCK, A YOUNG TICKER: THE PRESSED TIMEFRAME'S WHOLE SERIES IS SHORTER THAN THE VIEW. Five stored runs: 79 of
+// 581 timeframe presses found such a hidden chart finished and were drawn anew (4 to 71 candles under a view of 77), 34 of the 256 on the slow PC, all
+// 34 late. The ordinary switch pins the newest bar at the outgoing width however few rows there are; the hidden chart is prepared
+// at that pin (mirrorFrameFor, as useDoubleBuffer's mirror does it). Proved here bar for bar, each pair beside a series that covers the view, which
+// swaps today. Mutation proof: a default frame in the `tfChanged` arm for a series shorter than the width -> red.
+describe('R10 no view lock, a whole series shorter than the view: the prepared frame is the normal switch frame', () => {
+  const now = { D: { t: '2026-11-11', o: 50.2, h: 51.1, l: 49.7, c: 50.6, v: 900 }, W: { t: '2026-11-09', o: 50.4, h: 52.3, l: 48.6, c: 51.2, v: 4000 } }
+  const months = (n) => Array.from({ length: n }, (_, i) => { const k = (n - 1 - i) % 7; return { t: new Date(Date.UTC(2026, 10 - (n - 1 - i), 1)).toISOString().slice(0, 10), o: 50 + k * 0.3, h: 53 + k * 0.3, l: 47 + k * 0.2, c: 51 + k * 0.2, v: 9000 + k } })
+  const rows = { D: (n) => [...days(n - 1), now.D], W: (n) => [...weeks(n - 1), now.W], M: months, 60: () => agg(truth1m(), '60') }
+  // before the first trade of a week, a month: the rows end with the one before, one slot is kept for it. (A daily chart without today's candle is held
+  // by the ordinary switch itself while the session runs: nothing to compare here)
+  const before = { W: (n) => weeks(n), M: (n) => months(n + 1).slice(0, -1) }
+  // how many candles right of its own pin the ordinary switch ends (R3 above measured it for W: this week's bar lands after the pin, in the slot kept
+  // for it). It does so whatever the number of candles, so the short series and the one that covers the view hold the same number here, and the hidden
+  // chart stands at the pin in both
+  const OFF = { D: [0], W: [1, 1], M: [0, 1], 60: [0] }   // [this period's bar in the rows, not traded yet]
+  for (const [A, B, n, slot = 0] of [['15', 'D', 36], ['60', 'D', 5], ['1', 'W', 13], ['5', 'W', 4], ['60', 'M', 9], ['1', 'M', 52], ['15', 'D', 300], ['1', 'W', 120], ['60', 'M', 140], ['5', '60', 11],
+    ['1', 'W', 13, 1], ['60', 'M', 9, 1], ['1', 'W', 120, 1], ['60', 'M', 140, 1]]) {
+    it(`${A} -> ${B}, ${n} candles in all${slot ? ', the period now running without a trade yet' : ''}`, async () => {
+      priorDays = B === '60' ? 0 : 6
+      const r = (slot ? before : rows)[B](n)
+      expect(r.length).toBe(n)
+      served = { [B]: r }; deepWhole = true
+      memPut('SYN', B, r, { savedAt: Date.now() })
+      const normal = await normalSwitch(A, B, null)
+      expect(normal.frontAtA.frame.locked, 'the front holds no lock').toBe(false)
+      memPut('SYN', B, r, { savedAt: Date.now() })
+      T.series.length = 0; T.ts.points = []; T.ts.base = null; T.ts.W = T.baseW
+      const h = await mount(B, null)
+      await wait(600)
+      const f = mirrorFrameFor(normal.frontAtA, h.api().getDateMeta(), { tf: A })
+      if (f) act(() => { h.api().restoreView(f) })
+      await wait(50)
+      const m = h.api().getDateMeta()
+      const flip = { parity: tfViewParity(normal.frontAtA, m, { tf: B, fromTf: A }), atPin: tfAtPin(normal.frontAtA, m), view: viewOf(h.api()), data: seriesData() }
+      cleanup()
+      const width = normal.frontAtA.frame.fromRight - normal.frontAtA.frame.toRight
+      expect(m.pinReserve, 'the slot kept').toBe(slot)
+      expect([flip.parity, flip.atPin], `${n} candles under a view of ${r3(width)}`).toEqual([n < width ? 'view-short' : 'ok', true])
+      const off = OFF[B][slot]
+      expect({ fromRight: r3(flip.view.fromRight + off), toRight: r3(flip.view.toRight + off) }, 'the visible range').toEqual({ fromRight: r3(normal.view.fromRight), toRight: r3(normal.view.toRight) })
+      expect({ locked: flip.view.locked, lock: flip.view.lock }, 'the locks').toEqual({ locked: normal.view.locked, lock: normal.view.lock })
+      expect(flip.data, 'every series\' values').toEqual(normal.data)
+    }, 20000)
+  }
 })
