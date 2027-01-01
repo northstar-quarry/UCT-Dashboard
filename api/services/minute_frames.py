@@ -503,6 +503,43 @@ def _read_records(buf, pos: int, n: int, symbols: list, with_av: bool):
     return rows, pos
 
 
+def today_outline(data: bytes) -> dict:
+    """RAW (or gzip) today bytes -> {"day", "seq", "epoch", "n"}: proven whole, no row unpacked. What a restart needs before
+    it carries the day's frames on as they are. `decode_today` makes a tuple of every row of the day for the same answer:
+    plain Python, a minute of it in the afternoon, in the process that has the live prices to read. The CRC over the whole
+    file is the proof; each frame's own CRC and header are looked at too, so what `decode_today` refuses is refused here."""
+    buf = maybe_gunzip(bytes(data))
+    if len(buf) < _TODAY_HDR.size + _TODAY_TRAILER.size + 4:
+        raise FrameError("truncated")
+    magic, version, _a, _b, day, epoch = _TODAY_HDR.unpack_from(buf, 0)
+    if magic != TODAY_MAGIC:
+        raise FrameError("not a today file")
+    if version != VERSION:
+        raise FrameError(f"unsupported version {version}")
+    _check_crc(buf)
+    end = len(buf) - 4 - _TODAY_TRAILER.size
+    n, seq = _TODAY_TRAILER.unpack_from(buf, end)
+    pos, got = _TODAY_HDR.size, 0
+    while pos < end:
+        if pos + 4 > end:
+            raise FrameError("truncated")
+        (ln,) = struct.unpack_from("<I", buf, pos)
+        pos += 4
+        if pos + ln > end or ln < _HDR.size + 4:
+            raise FrameError("truncated")
+        frame = buf[pos:pos + ln]
+        if frame[:4] != MAGIC:
+            raise FrameError("not a minute frame")
+        if frame[4] != VERSION:
+            raise FrameError(f"unsupported version {frame[4]}")
+        _check_crc(frame)
+        pos += ln
+        got += 1
+    if got != n:
+        raise FrameError("frame count mismatch")
+    return {"day": day, "seq": seq, "epoch": epoch, "n": n}
+
+
 def decode_today(data: bytes) -> dict:
     """RAW (or gzip) today bytes -> {"day", "seq", "epoch", "frames": [decoded frame, ...]}."""
     buf = maybe_gunzip(bytes(data))
