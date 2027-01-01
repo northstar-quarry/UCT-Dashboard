@@ -91,6 +91,17 @@ class TestRollBrokerMarks:
         assert m["broker_price_prev"] == 5.335, "prev must still be Thursday's"
         assert m["broker_price_prev_session"] == "2026-08-27"
 
+    def test_a_sync_on_a_holiday_leaves_the_last_sessions_move_standing(self, env, monkeypatch):
+        # Until 2027-01-01 a holiday was a session of its own. The first sync after 9:30 made Thursday's close the prior
+        # mark, and Today read 0.00 from then until Monday's open. At a weekend the last session's move has always stood.
+        for now, price in (("2026-12-30T22:00:00+00:00", 100.0), ("2026-12-31T22:00:00+00:00", 95.0),
+                           ("2027-01-01T16:00:00+00:00", 95.0), ("2027-01-02T16:00:00+00:00", 95.0)):
+            monkeypatch.setattr(balances, "_now_iso", lambda: now)
+            balances.reconcile_positions("u1", env["ba"], [_pos("SNAP", 2000, price)], fifo_open_positions=[])
+        m = _marks()
+        assert (m["broker_price"], m["broker_price_session"]) == (95.0, "2026-12-31")
+        assert (m["broker_price_prev"], m["broker_price_prev_session"]) == (100.0, "2026-12-30")
+
     def test_three_sessions_keep_only_the_immediately_prior_one(self, env, monkeypatch):
         _sync(env, monkeypatch, "2026-08-26", 5.20)
         _sync(env, monkeypatch, "2026-08-27", 5.335)

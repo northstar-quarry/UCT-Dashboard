@@ -10558,8 +10558,8 @@ async def lifespan(app: FastAPI):
                       "(set AWARENESS_ENGINE_ENABLED=1 alongside COMPASS_AUTOMATION_ENABLED=1)")
                 return
             try:
-                from api.services.awareness.engine import run_awareness_scan
-                result = run_awareness_scan()
+                from api.services.awareness.engine import run_scheduled_scan
+                result = run_scheduled_scan()
                 print(f"[awareness] scan complete: {result}")
             except Exception as e:
                 print(f"[awareness] scan failed: {e}")
