@@ -10,8 +10,8 @@
 //   A2 the daily copy of a name that did not trade on the last day keeps the build's word: the chart is not refused. CONTROL: refused
 //   A3 its candles below the copy's first one stay, with their seals cut there, in both orders: the next request asks from there. So stays what it holds after
 //      the copy's stamp
-//   A4 what stays as it was, entry for entry: an answer saved after the build, at an unknown time, or against a copy of unknown build; the two margins; an
-//      entry the server has answered; a saved answer on another price basis. (W and M: their own rule, persist.wmSavedBeforeBuild.test.js)
+//   A4 what stays as it was, entry for entry: an answer saved after the build, at an unknown time, or against a copy of unknown build; the two margins; a
+//      copy that names no span (the switches of #7172 and #7174); an entry the server has answered; a saved answer on another price basis. (W and M: their own rule, persist.wmSavedBeforeBuild.test.js)
 //   A5 one with no candle in common with the copy never takes its place (CONTROL: it did, older as it is)
 //   A6 a candle of this page's live feed stays; no copy on the device, or no device store: the saved answer as before
 //   A7 (the live side's question) the daily chart, a newer copy beside a running candle that the live feed or a live price moved: the candle is never
@@ -32,7 +32,7 @@ import { setViewShowExtended } from '../../utils/viewSession'
 import { _resetExtHours } from '../deviceStore/extHours'
 import { __resetChartSpeedForTests } from '../../lib/chartSpeed'
 import { isRthBar } from '../../components/chart/barTime'
-import { __setPressDeviceSavedForTests } from '../../components/chart/pressSwitch'
+import { __setPressDeviceRegularForTests, __setPressDeviceSavedForTests, __setPressDeviceSpanForTests } from '../../components/chart/pressSwitch'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -86,7 +86,7 @@ beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers() })
 afterEach(() => {
   for (const s of open.splice(0)) s.dispose()
-  vi.useRealTimers(); _resetExtHours(); setViewShowExtended(false); __setPressDeviceSavedForTests(null)
+  vi.useRealTimers(); _resetExtHours(); setViewShowExtended(false); __setPressDeviceSavedForTests(null); __setPressDeviceRegularForTests(null); __setPressDeviceSpanForTests(null)
   document.cookie = `${KILL}=; Max-Age=0; path=/`; __resetChartSpeedForTests()
 })
 
@@ -231,6 +231,13 @@ describe('A4 as it was, entry for entry', () => {
       // (the saved one first: the copy takes its place at once, and the second landing is what the switch is about)
       expect([await t({ at: BUILT + 10 * MIN }), await t({ at: null }), await t({}, { copy: copyOf(c, OPEN, { built: null }) }), await t({ at: BUILT - 4 * MIN }), await t({ at: BUILT - 59 * MIN, own: true })], first).toEqual([true, true, true, true, true])
       expect([await t({}), await t({ at: BUILT - 6 * MIN }), await t({ at: BUILT - 61 * MIN, own: true })], `CONTROL ${first}`).toEqual([false, false, false])
+    }
+  })
+  it.each(['5m', '1h', 'D', '5m extended'])('a copy that names no span: its own switch off (%s)', async (name) => {
+    const c = CHARTS[name]
+    for (const off of [false, true]) {
+      if (off) (c.ext ? __setPressDeviceSpanForTests : __setPressDeviceRegularForTests)(false)
+      for (const first of FIRST) expect(await same(c, { at: OPEN, first }), `${off ? '' : 'CONTROL '}${first}`).toBe(off)
     }
   })
   it.each(['5m', '1h', 'D', '5m extended'])('an entry the server has answered; a saved answer on another price basis (%s)', async (name) => {
