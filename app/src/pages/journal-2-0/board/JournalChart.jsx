@@ -61,7 +61,7 @@ export default function JournalChart({ id, pinned = false, chrome = null, phone 
   useEffect(() => { if (first && !groupSymsStore.get()[GROUP]) setGroupSym(GROUP, first) }, [first, groupSymsStore, setGroupSym])
   const pick = pinned ? null : picked
   useEffect(() => { if (pick) setGroupSym(GROUP, pick.sym) }, [pick, setGroupSym])
-  // The row a mouse rests on is drawn ahead of its click, with that trade's lines (components/chart/boardRows.js; off until its switch is on). A chart
+  // The row a mouse rests on is drawn ahead of its click, with that trade's lines (components/chart/boardRows.js; its switch at '0' turns it off). A chart
   // that is pinned, and a phone's, is named nothing.
   const [named] = useState(() => listPressOn('journal'))
   const rows = named && !phone && !pinned && store !== EMPTY ? boardRowsOf(store) : null
