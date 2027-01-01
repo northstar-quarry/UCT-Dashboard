@@ -41,7 +41,7 @@ const TRADES = DAYS.flatMap((d) => steady(et(d, 4, 0), et(d, 19, 50), 10))
 const ABOVE = { AAA: 0, QQ: 100, MM: 25, ZZ: 50, KK: 75 }
 const MARKET = Object.fromEntries(Object.entries(ABOVE).map(([n, d]) => [n, TRADES.map(([t, p]) => [t, p + d])]))
 const nameAt = (px) => Object.keys(ABOVE).find((n) => Math.abs(px - 10 - ABOVE[n]) < 5)
-const own = (n) => ABOVE[n] + 10.21   // its last extended price
+const own = (n) => (ABOVE[n] * 100 + 1021) / 100   // its last extended price
 const EXT = '#f5a623'
 const quote = (px) => ({ price: px - 1, ext_session: 'post', ext_price: px })
 const CLOSED = [20, 30]
@@ -152,7 +152,7 @@ describe('PT the orange tag after a ticker change, 1h with extended hours', () =
     const w = await page(TRADING, { live: { AAA: 10.5 } })
     await w.shows('AAA', 10.5)
     await w.press('QQ')
-    await w.shows('QQ', 110.21)
+    await w.shows('QQ', own('QQ'))
     await w.press('AAA')
     await w.shows('AAA', 10.5)
   }, 120_000)
