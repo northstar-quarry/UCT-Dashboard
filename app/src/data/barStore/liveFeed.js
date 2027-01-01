@@ -612,6 +612,12 @@ export function createLiveFeed({
       if (!p || p.window || !pushEnabled() || !liveSoonOn()) return
       try { stream.want?.(p.sym, streamTf(p), streamSession(p, session)) } catch { /* the regroup carries it */ }
     },
+    /** (2026-12-31) `key`'s chart is shown in this very task: a frame of its pair that waits for the page's pace lands now. */
+    takeNow(key) {
+      const p = parseKey(key)
+      if (!p || p.window || !pushEnabled()) return
+      try { stream.takeNow?.(p.sym, streamTf(p), streamSession(p)) } catch { /* its timer brings it */ }
+    },
     /** (2026-12-29) A PRESS waits for `key` from now on, its chart still hidden (prefetch.prepareForDisplay): its later candles
      *  wait from here as on screen (`_atMost`), and no longer. Asks the stream nothing: its subscribe did. */
     pressed(key) {
