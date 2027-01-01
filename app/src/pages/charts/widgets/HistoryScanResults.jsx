@@ -173,8 +173,9 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
     const held = (text) => text.replaceAll(' ', '\u00a0')
     const count = result.refused ? null
       : `${held(` · ${result.total.toLocaleString()} of ${result.universe.toLocaleString()}`)} stocks matched${result.total > rows.length ? ` ${held(`(first ${rows.length.toLocaleString()} shown)`)}` : ''}`
-    const closed = result.market_closed ? held(` · market closed ${fmtDay(result.requested)}, showing the day before`) : null
-    const inFull = count && `${[count, closed].filter(Boolean).join('').replaceAll('\u00a0', ' ').replace(' · ', '')}. ${notes}`
+    const closed = result.market_closed ? [held(` · market closed ${fmtDay(result.requested)}`), held(', showing the day before')] : null
+    const said = `${count || ''}${closed ? closed.join('') : ''}`.replaceAll('\u00a0', ' ').replace(' · ', '')
+    const inFull = said ? `${said}. ${count ? notes : ''}`.trim() : undefined
     banner = (
       <div className={styles.banner} role="status">
         <div className={styles.line}>
@@ -186,10 +187,10 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
                 aria-label="Next trading day" title={canNext ? `Scan ${fmtDay(nextDay)}` : 'No later day yet'}>›</button>
             </span>
           )}
-          <span className={styles.day} title={inFull || undefined}>{fmtLongDay(result.session)}</span>
+          <span className={styles.day} title={inFull}>{fmtLongDay(result.session)}</span>
           <span className={styles.rest}>
             {count && <><wbr /><span className={styles.count} title={notes}>{count}</span></>}
-            {closed && <><wbr /><span className={styles.count}>{closed}</span></>}
+            {closed && <><wbr /><span className={styles.count}>{closed[0]}<wbr />{closed[1]}</span></>}
           </span>
         </div>
         <span className={styles.actions}>

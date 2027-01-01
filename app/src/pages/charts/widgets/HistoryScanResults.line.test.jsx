@@ -34,30 +34,31 @@ const open = (date, given = {}) => {
   answer = given
   return render(<HistoryScanResults scanKey="s" scanName="Scan" spec={SPEC} date={date} metaByKey={{}} onToday={() => {}} />)
 }
-// the places where a line may break: an ordinary space, and a <wbr>
+// the places where a line may break: an ordinary space, and a <wbr>. What stands before the first one is listed, too: ''
+// there says the first piece has a place to break before it.
 const pieces = () => {
   const rest = document.querySelector(`.${styles.rest}`)
   const walk = (n) => (n.nodeType === 3 ? n.nodeValue : n.nodeName === 'WBR' ? ' ' : [...n.childNodes].map(walk).join(''))
-  return walk(rest).split(' ').filter(Boolean).map((t) => t.replaceAll('\u00a0', ' ').trim())
+  return walk(rest).split(' ').map((t) => t.replaceAll('\u00a0', ' ').trim())
 }
 
 describe('the line over a past day\u2019s list', () => {
   it('the numbers are one piece, the two words behind them go one by one', async () => {
     open('2020-10-21')
     await screen.findByText('Wednesday, October 21, 2020')
-    expect(pieces()).toEqual(['· 51 of 4,844', 'stocks', 'matched'])
+    expect(pieces()).toEqual(['', '· 51 of 4,844', 'stocks', 'matched'])
   })
 
   it('a long list: how many of them are shown is one piece', async () => {
     open('2020-10-20', { total: 1500 })
     await screen.findByText('Tuesday, October 20, 2020')
-    expect(pieces()).toEqual(['· 1,500 of 4,844', 'stocks', 'matched', '(first 51 shown)'])
+    expect(pieces()).toEqual(['', '· 1,500 of 4,844', 'stocks', 'matched', '(first 51 shown)'])
   })
 
-  it('a closed day\u2019s note is there as a whole or not at all', async () => {
+  it('a closed day\u2019s note: the day it names is one piece, and the comma goes with the words behind it', async () => {
     open('2024-11-28', { session: '2024-11-27', market_closed: true })
     await screen.findByText('Wednesday, November 27, 2024')
-    expect(pieces()).toEqual(['· 51 of 4,844', 'stocks', 'matched', '· market closed Nov 28, 2024, showing the day before'])
+    expect(pieces()).toEqual(['', '· 51 of 4,844', 'stocks', 'matched', '· market closed Nov 28, 2024', ', showing the day before'])
   })
 
   it('the day says all of it on hover, with the fine print behind it', async () => {
@@ -71,7 +72,13 @@ describe('the line over a past day\u2019s list', () => {
   it('a scan that cannot go back in time has no count, and the day no hover text', async () => {
     open('2018-06-15', { total: undefined, rows: undefined, refused: [{ key: 'x', label: 'Members', reason: 'we hold no history of it yet' }] })
     expect((await screen.findByText('Friday, June 15, 2018')).hasAttribute('title')).toBe(false)
-    expect(pieces()).toEqual([])
+    expect(pieces()).toEqual([''])
+  })
+
+  it('such a scan on a closed day still says why another day stands there', async () => {
+    open('2018-07-04', { session: '2018-07-03', market_closed: true, total: undefined, rows: undefined, refused: [{ key: 'x', label: 'Members', reason: 'we hold no history of it yet' }] })
+    expect((await screen.findByText('Tuesday, July 3, 2018')).title).toBe('market closed Jul 4, 2018, showing the day before.')
+    expect(pieces()).toEqual(['', '· market closed Jul 4, 2018', ', showing the day before'])
   })
 })
 
@@ -83,15 +90,15 @@ describe('what the stylesheet does with the pieces', () => {
   it('one line is as high as the line: what wraps to the second one is not seen', () => {
     const line = rule('.line'), rest = rule('.rest')
     expect(line).toMatch(/display:\s*flex/)
-    expect(px(line, 'line-height')).toBe(px(line, 'height'))
-    expect(px(rest, 'height')).toBe(px(line, 'line-height'))
+    expect([px(line, 'height'), px(line, 'line-height'), px(rest, 'height')]).toEqual(['22', '22', '22'])
     expect(rest).toMatch(/white-space:\s*normal/)
-    expect(rest).toMatch(/overflow:\s*hidden/)
+    expect(rest).toMatch(/overflow:\s*hidden;\s*overflow:\s*clip/)   // a browser without `clip` keeps `hidden`
     expect(rest).not.toMatch(/ellipsis/)
   })
 
   it('the first piece can go, too: something stands before it', () => {
-    expect(rule('.rest::before')).toMatch(/content:\s*''.*display:\s*inline-block/)
+    expect(rule('.rest::before')).toMatch(/content:\s*''/)
+    expect(rule('.rest::before')).toMatch(/display:\s*inline-block/)
   })
 
   it('the day takes its room first and ends in "…" only when the list is narrower than the day', () => {
@@ -99,7 +106,8 @@ describe('what the stylesheet does with the pieces', () => {
     expect(rule('.rest')).toMatch(/min-width:\s*0/)
     expect(rule('.day')).toMatch(/flex:\s*0 1 auto/)
     expect(rule('.day')).toMatch(/min-width:\s*0/)
-    expect(rule('.day')).toMatch(/white-space:\s*nowrap.*text-overflow:\s*ellipsis/)
+    expect(rule('.day')).toMatch(/white-space:\s*nowrap/)
+    expect(rule('.day')).toMatch(/text-overflow:\s*ellipsis/)
     expect(rule('.dayNav')).toMatch(/flex:\s*none/)
   })
 })
