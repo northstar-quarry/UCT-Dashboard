@@ -60,6 +60,11 @@ def test_an_ask_that_names_nothing_reads_the_core_only(monkeypatch):
     # (2026-12-20, P5564 long_conversation-D005 / P5564n capability-N041) one-bar events worded without "new" or "mark every"
     ("add a marker when OBV makes a 60 day high", "BAR_EVENT_RULE"),
     ("plus a separate mark for days that trade over 9 million shares", "BAR_EVENT_RULE"),
+    # (2027-01-01, arm F1)
+    ("lose VWAP", "EDIT_LEAVES_RULE"),
+    ("net advancers with their average", "SIGNED_COLUMNS_RULE"),
+    ("volume against its average for the same time", "TIME_SLOT_RULE"),
+    ("write it in Pine and JavaScript", "SEVERAL_LANGUAGES_RULE"),
 ])
 def test_a_named_rule_is_handed_over_uncached(monkeypatch, named, rule):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")

@@ -311,7 +311,11 @@ function structure(S, left, right) {
   return breaks(S, left, right).map(({ broke, hi, lo }) => { const was = trend; if (broke) trend = broke.up ? 1 : -1
     return { trend, bos: !!broke && was === trend, choch: !!broke && was === -trend, broke: broke ? broke.swing.price : null, swingHigh: hi ? hi.price : null, swingLow: lo ? lo.price : null } })
 }
-function orderBlocks(S, left, right, keep) {
+function orderBlocks(S, left, right, keep, minMove = 0) {
+  // the mean true range of the 14 bars ending on bar j, those with a high and a low
+  const range = (j) => { const tr = times(14, (k) => j - k).filter((q) => q >= 0 && S.high[q] !== null && S.low[q] !== null)
+    .map((q) => { const p = q > 0 ? S.close[q - 1] : null; return Math.max(S.high[q], p ?? -Infinity) - Math.min(S.low[q], p ?? Infinity) }); return tr.reduce((a, b) => a + b, 0) / tr.length }
+  const far = (up, j, c) => !minMove || (up ? c - S.high[j] : S.low[j] - c) >= minMove * range(j)
   let open = []; const at = breaksWhole(S, left, right)
   return times(S.n, (i) => {
     const c = S.close[i], h = S.high[i], l = S.low[i]; let created = null
@@ -319,7 +323,7 @@ function orderBlocks(S, left, right, keep) {
     open = open.filter((b) => (b.side === 'bull' ? c >= b.bottom : c <= b.top)).map((b) => ({ ...b, touched: b.touched || (b.side === 'bull' ? l <= b.top : h >= b.bottom) }))
     if (at[i]) {
       const a = at[i].up ? S.low : S.high, js = times(i - at[i].swing.index, (k) => i - 1 - k).filter((j) => a[j] !== null), ext = (at[i].up ? Math.min : Math.max)(...js.map((j) => a[j])), j = js.find((q) => a[q] === ext)
-      if (j !== undefined && S.high[j] !== null && S.low[j] !== null) { created = { side: at[i].up ? 'bull' : 'bear', top: S.high[j], bottom: S.low[j], bar: j, touched: false }; open = [{ ...created }, ...open].slice(0, keep) }
+      if (j !== undefined && S.high[j] !== null && S.low[j] !== null && far(at[i].up, j, c)) { created = { side: at[i].up ? 'bull' : 'bear', top: S.high[j], bottom: S.low[j], bar: j, touched: false }; open = [{ ...created }, ...open].slice(0, keep) }
     }
     return { created, open: open.map((b) => ({ ...b })) } })
 }
@@ -623,7 +627,7 @@ export const STRUCTURES = [
   asked('seasonality', { '': (S) => seasonality(S, 'month'), "'quarter'": (S) => seasonality(S, 'quarter'), "'weekday'": (S) => seasonality(S, 'weekday') }, () => 1e-8),
   asked('volumeProfile', { '': (S) => volumeProfile(S, 100, 24, 70), '20, 7, 50': (S) => volumeProfile(S, 20, 7, 50) }, () => 1e-9),
   asked('swings', { '': (S) => swingsBy(S, 5, 5).map((l) => l.slice().reverse().slice(0, 20)), '2, 1, 3': (S) => swingsBy(S, 2, 1).map((l) => l.slice().reverse().slice(0, 3)) }),
-  asked('structure', { '': (S) => structure(S, 5, 5), '2, 1': (S) => structure(S, 2, 1) }), asked('orderBlocks', { '': (S) => orderBlocks(S, 5, 5, 10), '2, 1, 3': (S) => orderBlocks(S, 2, 1, 3) }),
+  asked('structure', { '': (S) => structure(S, 5, 5), '2, 1': (S) => structure(S, 2, 1) }), asked('orderBlocks', { '3, 2, 6, 1.5': (S) => orderBlocks(S, 3, 2, 6, 1.5), '': (S) => orderBlocks(S, 5, 5, 10), '2, 1, 3': (S) => orderBlocks(S, 2, 1, 3) }),
   asked('fvg', { '': (S) => fvg(S, 0, 10), '0.5, 2': (S) => fvg(S, 0.5, 2) }, () => 1e-9),
   asked('divergence', { "'x'": (S) => divergence(S, S.x, DIV), "'x', { left: 2, right: 3, minBars: 1, maxBars: 30, on: 'osc' }": (S) => divergence(S, S.x, { left: 2, right: 3, minBars: 1, maxBars: 30, on: 'osc' }), "'g', { left: 2 }": (S) => divergence(S, S.g, { ...DIV, left: 2, right: 2 }) }),
   asked('chartPatterns', { '': (S) => chartPatterns(S, 5, 5, 3), '2, 2, 6': (S) => chartPatterns(S, 2, 2, 6) }, price),

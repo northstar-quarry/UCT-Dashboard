@@ -4074,10 +4074,14 @@ var __lib = (function () {
   // its far side (under a bullish block's bottom, over a bearish block's top); 'touched' once a later bar trades back
   // into it. Returns { created: the block made on THIS bar or null, open: [the open blocks, newest first] }; a block is
   // { side: 'bull' | 'bear', top, bottom, bar, touched }.
-  function orderBlocks(left, right, keep) {
+  // (2027-01-01, drawing_set-016: a strong move with no strength to set) minMove: how far past the block's near side the
+  // breaking close must be, in average true ranges of the 14 bars ending on the base bar; 0: every break, as before.
+  function orderBlocks(left, right, keep, minMove) {
     left = whole(left === undefined ? 5 : left, "orderBlocks", 1); right = whole(right === undefined ? left : right, "orderBlocks", 1);
     keep = whole(keep === undefined ? 10 : keep, "orderBlocks", 1);
-    var r = walk("__ob|" + left + "|" + right + "|" + keep, __i, function () { return { hi: null, lo: null, open: [] }; }, function (st, t) {
+    minMove = minMove === undefined || minMove === null ? 0 : Number(minMove);
+    if (!(minMove >= 0)) throw new Error("bar.ta.orderBlocks: minMove is a number of average ranges, 0 or more");
+    var r = walk("__ob|" + left + "|" + right + "|" + keep + "|" + minMove, __i, function () { return { hi: null, lo: null, open: [] }; }, function (st, t) {
       var j = t - right, created = null;
       if (j >= 0) {
         var ph = swingAt(j, true, left, right), pl = swingAt(j, false, left, right);
@@ -4100,7 +4104,7 @@ var __lib = (function () {
           if (x !== null && (ext === null || (up ? x <= ext : x >= ext))) { ext = x; at = q; }
         }
         var bh = at < 0 ? null : __at("high", at), bl = at < 0 ? null : __at("low", at);
-        if (bh !== null && bl !== null) {
+        if (bh !== null && bl !== null && (minMove === 0 || (up ? c - bh : bl - c) >= minMove * rangeTo(at))) {
           created = { side: up ? "bull" : "bear", top: bh, bottom: bl, bar: at, touched: false };
           st.open.unshift(created); if (st.open.length > keep) st.open.length = keep;
         }
@@ -4109,6 +4113,16 @@ var __lib = (function () {
     });
     if (!r) return { created: null, open: [] };
     return { created: r.created ? copy(r.created) : null, open: r.open.map(copy) };
+  }
+  // the average true range of the (up to) 14 bars ending on bar j; Infinity when none can be read, so nothing is that far
+  function rangeTo(j) {
+    var sum = 0, n = 0;
+    for (var q = Math.max(0, j - 13); q <= j; q++) {
+      var h = __at("high", q), l = __at("low", q), p = q > 0 ? __at("close", q - 1) : null;
+      if (h === null || l === null) continue;
+      sum += p === null ? h - l : Math.max(h - l, Math.abs(h - p), Math.abs(l - p)); n++;
+    }
+    return n ? sum / n : Infinity;
   }
   // ── SWING POINTS: each confirmed pivot high / low (the bar whose high is above the 'left' bars before it and the 'right'
   // bars after it -- an equal earlier bar allowed -- known 'right' bars later), newest first:

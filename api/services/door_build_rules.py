@@ -660,12 +660,15 @@ EDIT_LEAVES_RULE = (
     "of swings a setting\" over a setting labelled Lines per side): rename that setting's label to the member's own "
     "words in the program, and say it was already adjustable and what it is called now; never answer only that it "
     "exists. (2) When the member removes a part (\"only show the changes of character\"), delete that part's outputs, "
-    "settings and code (never leave it hidden), and rename the indicator when its name still names the removed part.")
+    "settings and code (never leave it hidden), and rename the indicator when its name still names the removed part. "
+    "(3) What was built FROM the removed part goes with it or is made to stand alone: its average goes, and a line that was "
+    "scaled to fit it is drawn at its own values with its own guide. Never keep a line fitted to one no longer drawn.")
 ONLY_IN["js"] += (EDIT_LEAVES_RULE,)
 #: its trigger reads the member's words and the working program, so it is phrases a program does not hold
 _EDIT_LEAVES_WORDS = (r"\ba setting\b|\bas (a |an )?(setting|option)s?\b|\b(adjustable|configurable|editable)\b|"
                       r"\blet me (pick|choose|set|change)\b|\b(only|just) (show|keep|draw|plot)\b|"
-                      r"\b(remove|drop|hide|delete|get rid of|take out|lose) (the|those|that|all|both)\b")
+                      # (2027-01-01, multi_part-023) a part named without an article ("lose VWAP")
+                      r"\b(remove|drop|hide|delete|get rid of|take out|lose|ditch|scrap) (?!(?:it|below|under|from|in|to|of)\b)[a-z0-9]")
 
 #: ⭐⭐ (2026-12-17, dev sets K and J at wave 10: 14 notes over 9 asks) two things a grader, and a member, kept missing.
 #: (1) A mark or a count with nothing on the chart to check it against: a cross backtest that drew neither average (K001),
@@ -770,6 +773,22 @@ ONLY_IN["js"] += (TABLE_HIGHLIGHT_RULE,)
 _TABLE_HIGHLIGHT_WORDS = r"(?s)\A(?=.*(?:\btables?\b|\bdashboard|bar\.(?:table|rows)\())(?=.*\bhighlight)"
 
 
+#: ⭐⭐ (2027-01-01, the 117 fresh ideas of arm F1) three things a grader and a member both missed, each handed only to the
+#: asks that word it. SIGNED: net new highs were one teal above and below zero. SLOT: a 20-session average by time of day was
+#: blank on a chart that held 17. LANGUAGES: an ask for three was answered with one and "the others are written separately".
+SIGNED_COLUMNS_RULE = (
+    "COLUMNS OF A NUMBER THAT GOES ABOVE AND BELOW ZERO (net highs, a difference, a spread, a histogram) ARE TWO COLOURS, "
+    "green above and red below, each a colour setting, unless the member names a colour. Return `{ value, color }` per bar.")
+TIME_SLOT_RULE = (
+    "AN AVERAGE BY TIME OF DAY OVER N SESSIONS USES THE SESSIONS HELD: an intraday chart may hold fewer than N, so average "
+    "those it has (from 5 up) until N are there, and say so in the reply. Never a blank line while it waits for N.")
+SEVERAL_LANGUAGES_RULE = (
+    "ONE ANSWER WRITES ONE PROGRAM. Asked for the same indicator in several languages (Pine, JavaScript, a formula), write this "
+    "one and say that in one plain sentence, with the words that get the next: \"Ask for the Pine version next and I will "
+    "write it with the same settings.\" Never say another version exists, is written or is coming by itself.")
+ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE)
+
+
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""
     own = OWN_IN.get(lane, ())
@@ -811,6 +830,12 @@ JS_GATES = (
     (ROLLING_STAT_RULE, r"beta|correlat|z.?score|percentile|normali|rebase|rank|ratio|relative|\bvs\b|versus|compar"),
     (EDIT_LEAVES_RULE, _EDIT_LEAVES_WORDS),
     (BAR_EVENT_RULE, _BAR_EVENT_WORDS),
+    (SIGNED_COLUMNS_RULE, r"\bnet\b|difference|minus|\bspread\b|histogram|columns?\b|oscillator|\bless\b"),
+    (TIME_SLOT_RULE, r"time.of.day|same (time|minute|hour|slot)|time slot|by (the )?(hour|minute)\b|each (hour|minute)\b|"
+                     r"relative volume|\brvol\b|seasonal"),
+    (SEVERAL_LANGUAGES_RULE, r"\b(all|three|both|each|every) (of the )?(three |two )?(lanes?|languages?)\b|"
+                             r"\b(pine|javascript|js|formula)( script)?( version)?,? (and|&) (also )?(in )?(a |the )?"
+                             r"(pine|javascript|js|formula)\b"),
 ) + tuple((r, _STATE_WORDS) for r in (SEQUENCE_RULE, STAGE_ORDER_RULE, STAGE_REENTRY_RULE, NAMED_STATES_RULE,
                                       STATE_NAME_RULE, STAGE_COUNTER_RULE)) \
   + tuple((r, _SESSION_WORDS) for r in (regular_session_rule("js"), day_range_rule("js"), SESSION_SETTING_RULE))
