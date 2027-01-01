@@ -817,7 +817,7 @@ const WatchRow = React.memo(function WatchRow({
     if (key === 'rsexit') {
       if (isGroup) return <span key="rsexit" className={styles.metaCell} />
       const b = rsExitBadge(rsExitLast ? { last: rsExitLast, bars_ago: rsExitAgo } : null)
-      if (!b.recent) return <span key="rsexit" className={styles.metaCell} title={b.title} style={{ opacity: 0.4 }}>—</span>
+      if (!b.recent) return <span key="rsexit" className={styles.textCell} title={b.title} style={{ opacity: 0.4 }}>—</span>
       return (
         <span key="rsexit" className={`${styles.textCell} ${styles.rsExitCell}`} title={b.title} data-rs-exit={b.tone}>
           <span className={`${styles.rsExitDot} ${styles['rsExit_' + b.tone]}`} aria-hidden="true" />
@@ -3734,6 +3734,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     )
     const active = colSort?.key === key
     const label = labelFor(key)
+    const full = scanColumns?.[key]?.label || COL_LABELS[key]?.[0]
     return (
       <span
         key={key}
@@ -3744,7 +3745,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         role="button"
         tabIndex={0}
         aria-label={`Sort by ${label}`}
-        title={key === 'rvol' ? RVOL_TOOLTIP : scanColumns?.[key]?.label}
+        title={key === 'rvol' ? RVOL_TOOLTIP : scanColumns?.[key] || full !== label ? full : undefined}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleColSort(key) }
         }}

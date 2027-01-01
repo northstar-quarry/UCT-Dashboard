@@ -103,8 +103,8 @@ const COLUMNS = {
   'sc:rs_new_high_before_price': { label: 'RS New High Before Price', short: 'RS New High Before Price', check: true, width: 132, cells: { AAPL: true } },
   'sc:beta': { label: 'Beta to SPY', short: 'Beta', text: false, width: 80, cells: { AAPL: { v: 1.2, t: '1.20' } } },
 }
-const show = async () => {
-  localStorage.setItem('uct.watchlist.cols', JSON.stringify({ order: ['flag', 'sym', 'price', 'chg', 'sector', ...Object.keys(COLUMNS)] }))
+const show = async (widths = {}) => {
+  localStorage.setItem('uct.watchlist.cols', JSON.stringify({ order: ['flag', 'sym', 'price', 'chg', 'mcap', 'sector', 'rsexit', 'mastack', ...Object.keys(COLUMNS)], widths }))
   render(<Watchlists embedded pickList="user:wl1" pickName="Momentum Plays" listView={{ type: 'scanner', color: 'N', key: 'x' }} scanColumns={COLUMNS} />)
   await waitFor(() => expect(head('sc:beta')).toBeTruthy())
 }
@@ -114,7 +114,14 @@ describe("the headings of a scan's own columns", () => {
   test('a column of words is marked as one, so its heading stands left like its values; a number and a check are not', async () => {
     await show()
     const words = [...document.querySelectorAll('[data-col-key]')].filter((h) => h.hasAttribute('data-text')).map((h) => h.dataset.colKey)
-    expect(words).toEqual(['sector', 'sc:base_structure'])
+    expect(words).toEqual(['sector', 'rsexit', 'mastack', 'sc:base_structure'])
+  })
+
+  test('a column of words keeps to the left without a word, too: no exit warning', async () => {
+    await show()
+    const dashes = [...document.querySelectorAll('span')].filter((e) => e.textContent === '—' && e.style.opacity === '0.4')
+    expect(dashes.length).toBe(2)
+    for (const dash of dashes) expect(dash.className).toMatch(/textCell/)
   })
 
   test('the words of a heading are a part of their own, the whole name is said on hover', async () => {
@@ -124,6 +131,13 @@ describe("the headings of a scan's own columns", () => {
     expect(long.getAttribute('title')).toBe('RS New High Before Price')
     expect(head('sc:base_structure').getAttribute('title')).toBe('Base Structure')
     expect(head('price').hasAttribute('title')).toBe(false)
+  })
+
+  test("a list's own heading in its short form says the long one on hover, in its long form nothing", async () => {
+    await show({ mcap: 50 })
+    expect([head('mcap').textContent, head('mcap').getAttribute('title')]).toEqual(['Mkt Cap', 'Market Cap'])
+    cleanup(); await show({ mcap: 90 })
+    expect([head('mcap').textContent, head('mcap').getAttribute('title')]).toEqual(['Market Cap', null])
   })
 
   test('a long value is one line of text with the whole of it on hover', async () => {
@@ -149,6 +163,13 @@ describe('what the stylesheet says about them', () => {
     }
     expect(of('textCell')).toMatch(/display:\s*block/)
     expect(of('textCell')).toMatch(/white-space:\s*nowrap/)
+  })
+
+  test('what fits its column stays whole: the "…" comes where the padding begins, so there is none on the far side', () => {
+    const own = (sel) => rules.filter(([s]) => s === sel).map(([, body]) => body).join(';')
+    expect(own('.gridHead > span')).toMatch(/padding:\s*0\s*;/)
+    expect(own('.textCell')).toMatch(/padding-right:\s*0\s*;/)
+    expect(own(':global(.uct-frame) .gridHead > .hCol[data-text]')).toMatch(/padding:\s*0 0 0 7px\s*;/)
   })
 
   test('the exit warning, a dot beside its words, stays a row of two', () => {

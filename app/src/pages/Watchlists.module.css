@@ -167,7 +167,7 @@
   display: flex;
   align-items: center;
   justify-content: center;   /* label centered in its column (vertically + horizontally) */
-  padding: 0 7px;
+  padding: 0;   /* the "…" comes where the padding begins: a heading keeps the whole column (the board sets its own side below) */
   border-right: 1px solid var(--widget-divider-strong, var(--wl-divider-strong, var(--border)));   /* gridline on every column's right */
   /* Labels match the ticker symbol EXACTLY (font, size, weight, color). */
   font-family: var(--font-sans);
@@ -334,9 +334,10 @@
   font-variant-numeric: tabular-nums;
 }
 /* Sector / Industry / Theme — left-aligned text, ellipsized (full value on hover). */
-/* A block, not a flex box: only a block writes the "…" of a long text (the row itself centres its cells). */
+/* A block, not a flex box: only a block writes the "…" of a long text (the row itself centres its cells).
+   No padding on its right: the "…" would come 7px early, and the next cell brings its own 7px. */
 .textCell {
-  display: block; text-align: left;
+  display: block; text-align: left; padding-right: 0;
   font-family: var(--font-sans); font-size: calc(11px * var(--wl-font-scale, 1)); font-weight: 500;
   color: var(--wl-price, var(--text-bright));
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -1815,7 +1816,7 @@
 :global(.uct-frame) .changeCell,
 :global(.uct-frame) .metaCell { justify-content: flex-end; text-align: right; }
 :global(.uct-frame) .gridHead > .hCol { justify-content: flex-end; padding-right: 7px; }
-:global(.uct-frame) .gridHead > .hCol[data-text] { justify-content: flex-start; padding-left: 7px; }
+:global(.uct-frame) .gridHead > .hCol[data-text] { justify-content: flex-start; padding: 0 0 0 7px; }
 :global(.uct-frame) .gridHead > .hSym { justify-content: flex-start; padding-left: 7px; }
 /* Add-a-ticker row (owner 11-13): roomier, and its ✕ a quiet icon button. */
 :global(.uct-frame) .inlineAddRow { gap: 6px; padding: 8px 10px; }

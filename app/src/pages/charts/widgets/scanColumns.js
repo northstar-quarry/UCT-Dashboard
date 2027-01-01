@@ -43,8 +43,9 @@ const fmtGeneric = (unit) => (v) => {
   return Number.isInteger(n) ? String(n) : fixed(n, 2)
 }
 
-/** As wide as its heading (about 5.8px a letter); past 132px the heading ends in "…" and says the rest on hover. */
-const wideFor = (heading, least) => Math.min(132, Math.max(least, Math.round(String(heading).length * 5.8) + 18))
+/** As wide as its heading (about 5.8px a letter, and room for the bold type and the arrow of a sorted column); past
+ *  132px the heading ends in "…" and says the rest on hover. */
+const wideFor = (heading, least) => Math.min(132, Math.max(least, Math.round(String(heading).length * 5.8) + 23))
 
 /** A criterion's own column: the value the scan read, as the screener's column of it writes it. */
 const ownColumn = (f, m) => {

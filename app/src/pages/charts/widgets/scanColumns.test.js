@@ -114,13 +114,13 @@ describe('a heading fits its column', () => {
   const widths = (...fs) => criteriaColumns({ filters: fs.map((f) => ({ key: f.key, op: 'eq', value: 1, ...f.asked })) }, Object.fromEntries(fs.map((f) => [f.key, { column: f.key, ...f }]))).map((c) => [c.scan.short, c.scan.width])
   it('a short one keeps the usual width, a longer one gets its room, past 132px it ends in "…"', () => {
     expect(widths(
-      { key: 'zz_inside', label: 'Inside Day', type: 'bool' }, { key: 'zz_sma', label: 'SMA200 Rising', type: 'bool' }, { key: 'zz_before', label: 'RS New High Before Price', type: 'bool' },
+      { key: 'zz_up', label: 'RS Up', type: 'bool' }, { key: 'zz_inside', label: 'Inside Day', type: 'bool' }, { key: 'zz_sma', label: 'SMA200 Rising', type: 'bool' }, { key: 'zz_before', label: 'RS New High Before Price', type: 'bool' },
       { key: 'zz_n', label: 'Beta', type: 'range' }, { key: 'zz_cycle', label: 'Cash Conversion Cycle', type: 'range' },
       { key: 'zz_word', label: 'Mood', type: 'enum' }, { key: 'zz_words', label: 'The Mood of the Next Open', type: 'enum' },
-    )).toEqual([['Inside Day', 78], ['SMA200 Rising', 93], ['RS New High Before Price', 132], ['Beta', 80], ['Cash Conversion Cycle', 132], ['Mood', 110], ['The Mood of the Next Open', 132]])
+    )).toEqual([['RS Up', 78], ['Inside Day', 81], ['SMA200 Rising', 98], ['RS New High Before Price', 132], ['Beta', 80], ['Cash Conversion Cycle', 132], ['Mood', 110], ['The Mood of the Next Open', 132]])
   })
   it('one measure against another is named by the first; a list of shapes keeps its 150', () => {
-    expect(widths({ key: 'zz_atr', label: 'Average True Range', type: 'range', asked: { op: 'lt_col', other: 'zz_b' } })).toEqual([['Average True Range', 122]])
+    expect(widths({ key: 'zz_atr', label: 'Average True Range', type: 'range', asked: { op: 'lt_col', other: 'zz_b' } })).toEqual([['Average True Range', 127]])
     expect(widths({ key: 'zz_shape', label: 'Shape', type: 'enum', presets: [{ op: 'contains', value: ',a,' }] })).toEqual([['Shape', 150]])
   })
 })
