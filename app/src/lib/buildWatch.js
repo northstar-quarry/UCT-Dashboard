@@ -18,15 +18,18 @@ import { watchFieldInput } from './reloadHolds'
 // stayed on its old build until the member clicked Reload (browsers and the desktop app alike). So it is fetched once the
 // page has been open WARM_AFTER_MS, at idle and never within a press (`warmIn`), asked again WARM_RETRY_MS after a failure,
 // WARM_TRIES times at most, and armed from memory when the release comes. The name is hashed: the copy is always this
-// page's own build's, on the entry already running here.
+// page's own build's, on the entry already running here. ⛔ A browser remembers a failed import() by its address and never asks
+// for that one again (measured in Chromium: journal-2-0/lib/lazyChunk.js), so each further try has a new one: another `#` after the
+// same file, which stays in the browser, so that a copy the edge still holds is found too (a `?` would ask for another file there).
 export const WARM_AFTER_MS = 60_000
 export const WARM_RETRY_MS = 5 * 60_000
 export const WARM_TRIES = 12
 /** Looked at again after this long when the member has just pressed something. */
 export const WARM_PRESS_MS = 5000
 let restoreLooked = false
-const fromBuild = () => import('./quietReload')
+const fromBuild = (again) => (again ? import(/* @vite-ignore */ again) : import('./quietReload'))
 let load = fromBuild
+let address = ''                                               // the file's own, from the browser's word of the failure (Safari names none)
 let quiet = null                                               // the module, once it is here
 let asking = false
 let failed = 0
@@ -52,7 +55,10 @@ function warmIn(ms) {
 async function fetchQuiet() {
   if (quiet || asking) return quiet
   asking = true
-  try { quiet = await load() } catch { failed += 1 }
+  try { quiet = await load(address && `${address}#${Date.now()}`) } catch (e) {
+    failed += 1
+    address ||= /https?:[^\s?'"]+\.js/.exec(e?.message)?.[0] || ''
+  }
   asking = false
   if (quiet) { if (wanted) arm() } else if (watcher && failed < WARM_TRIES) warmIn(WARM_RETRY_MS)
   return quiet
@@ -130,5 +136,6 @@ export function __resetBuildWatchForTests() {
   quiet = null
   asking = false
   failed = 0
+  address = ''
   wanted = null
 }

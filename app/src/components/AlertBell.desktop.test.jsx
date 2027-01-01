@@ -11,7 +11,7 @@ import { mutate as swrMutate } from 'swr'
 import { AuthContext } from '../context/AuthContext'
 import AlertBell from './AlertBell'
 import { pollWhileHidden } from '../hooks/useAlertVoice'
-import { BEGAN_AT, OWN_RELOAD_KEY, keepAlertsSeen } from '../lib/ownReload'
+import { BEGAN_AT, OWN_RELOAD_KEY, __newPageForTests, keepAlertsSeen } from '../lib/ownReload'
 
 const playAlertSound = vi.fn()
 const showBrowserNotification = vi.fn()
@@ -97,7 +97,7 @@ describe('AlertBell in the desktop app', () => {
     for (const own of [true, false]) {
       desktopShell()
       const user = nextUser()
-      keepAlertsSeen(user, ['old'])
+      __newPageForTests(); keepAlertsSeen(user, ['old'])
       sessionStorage.setItem(OWN_RELOAD_KEY, JSON.stringify({ target: 'x', at: own ? BEGAN_AT - 1500 : BEGAN_AT - 3600_000 }))
       feed = [row('missed'), row('gone', { read: true }), row('old')]
       const page = renderAs(user)
@@ -107,6 +107,7 @@ describe('AlertBell in the desktop app', () => {
       page.unmount()
       sessionStorage.clear()
     }
+    __newPageForTests()
   })
 
   it('hands the shell the row\'s notification buttons (the server\'s `actions`, as on the phones)', async () => {

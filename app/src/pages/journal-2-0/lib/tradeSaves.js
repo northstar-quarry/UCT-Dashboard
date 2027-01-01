@@ -8,6 +8,7 @@
 //
 // ⛔ A save that hangs lets the next one past after a while (lib/inLine.js), so answers can come in the wrong order. What was made LAST counts:
 // it stays on the page, and when an older one is answered after it, it is sent once more, because the older one may have landed on top of it.
+import { addReloadCheck } from '../../../lib/reloadHolds'
 import { createLine } from './inLine'
 import { invalidateJournal } from './invalidateJournal'
 import { sendJson } from './sendJson'
@@ -18,6 +19,7 @@ const unsent = new Map()       // trade id -> { n, text, known, failed, both }: 
                                // that is in these words already; whether sending it has failed before; whether they hold somebody else's too
 const notes = new Map()        // trade id -> the note's save that is on its way
 const stored = new Map()       // trade id -> { n, text }: the newest words of it that were saved from here
+addReloadCheck(() => (unsent.size || open.size ? 'a trade being saved' : null))      // the page never reloads itself over these (lib/quietReload.js)
 let made = 0                   // the notes in the order they were written
 
 export const tradeUrl = (id) => `/api/j2/trades/${encodeURIComponent(id)}`

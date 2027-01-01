@@ -14,8 +14,7 @@ let n = 0
 
 /** One part of a page with a timer of its own: what it shows, and how often its route was asked. `beside`: another part, shown
  *  first, reads the same route without a timer. */
-function part({ every = MIN, options = {}, rule = true, random = () => 0, beside = false, answer = () => 'old' } = {}) {
-  const key = `/api/part-${++n}`
+function part({ every = MIN, options = {}, rule = true, random = () => 0, beside = false, answer = () => 'old', key = `/api/part-${++n}` } = {}) {
   const it = { key, answer, asked: 0, seen: true, shown: () => hook.result.current }
   const isVisible = () => it.seen
   const keep = createKeepAsking({ ask: k => { mutate(k) }, read: k => cache.get(k), quick: onErrorRetry, isVisible, random })
@@ -145,6 +144,28 @@ describe('while nothing answers', () => {
     it.seen = true; it.answer = () => 'new'
     await pass(MIN)
     expect([it.asked, it.shown()]).toEqual([1, 'new'])
+  })
+  test('but what is asked where nobody looks (the alerts behind the desktop app\'s tray) is asked again there too', async () => {
+    const it = part({ options: { shouldRetryOnError: false, refreshWhenHidden: true } })
+    await pass(0)
+    it.seen = false; it.answer = nothing
+    await pass(MIN); it.asked = 0
+    await pass(10 * MIN)
+    expect(it.asked).toBe(10)
+    it.answer = () => 'new'; it.asked = 0
+    await pass(5 * MIN)
+    expect([it.asked, it.shown()]).toEqual([5, 'new'])             // its own timer again
+  })
+  test.each([401, 403, 404])('the alert feed is asked again even after a refusal (%s); nothing else of its address is', async code => {
+    const feed = part({ key: ['/api/alerts?limit=20', `member-${code}`] }), other = part({ key: ['/api/alerts/health', `member-${code}`] })
+    await pass(0)
+    for (const it of [feed, other]) { it.answer = () => refused(code); it.asked = 0 }
+    await pass(MIN)
+    expect([feed.asked, other.asked]).toEqual([1, 1])              // each one's own timer: refused
+    for (const it of [feed, other]) it.answer = () => 'new'
+    await pass(5 * MIN)
+    expect([feed.shown(), other.shown()]).toEqual(['new', 'old'])
+    expect([feed.asked, other.asked]).toEqual([1 + 5, 1])
   })
   test('a part that has gone, and one without a timer, are left alone', async () => {
     const gone = part(), once = part({ every: 0 })

@@ -97,7 +97,7 @@ describe('build watcher singleton', () => {
 //   L4 the first fetches fail: asked again every WARM_RETRY_MS, WARM_TRIES times at most
 //   L5 first open: nothing asked for in the first minute, and nothing at all by a page closed before; remounts are one page
 //   L6 never within a press, and at idle
-//   L7 the release is confirmed before the file could be fetched: armed as soon as it comes, for the newest build only
+//   L4c ...each time under a new address   L7 the release is confirmed before the file could be fetched: armed as soon as it comes, for the newest build only
 //   L8 a page in use, or loaded hours ago: the ten quiet minutes begin when the release is confirmed
 //   L9 release after release: a hidden page moves once in two hours
 //   L10 a browser whose alerts might no longer ring after it (Safari, Firefox): the note stays, no reload
@@ -237,6 +237,30 @@ describe('the quiet reload is fetched before the release', () => {
     server.files = true                                                    // ...and again, should an edge still have it
     await run(WARM_RETRY_MS)
     expect(quietReload.armedBuild()).toBe(NEW)
+  })
+
+  it('L4c a browser remembers an import() that failed by its address: each further try has a new one, of the same file', async () => {
+    open()
+    const FILE = 'https://site.test/assets/quietReload-Ab_12.js', dead = new Set()
+    const words = ['Failed to fetch dynamically imported module: ', 'error loading dynamically imported module: ']      // Chrome's, Firefox's
+    load = vi.fn(async (address) => {
+      const at = address || FILE
+      if (server.files && !dead.has(at)) return quietReload
+      dead.add(at)
+      throw new TypeError(`${words[dead.size % 2]}${at}`)
+    })
+    server.files = false
+    await run(WARM_AFTER_MS + 1 + 2 * WARM_RETRY_MS)
+    server.files = true
+    await run(WARM_RETRY_MS)
+    const asked = load.mock.calls.map(([address]) => address || FILE)
+    expect(asked[0]).toBe(FILE)
+    expect(new Set(asked).size).toBe(4)
+    expect(asked.map((a) => a.split('#')[0])).toEqual([FILE, FILE, FILE, FILE])
+    ship()
+    await run(11 * MIN)
+    expect(quietReload.armedBuild()).toBe(NEW)
+    expect(load).toHaveBeenCalledTimes(4)
   })
 
   it('L5 first open: nothing is asked for in the first minute; a page closed before never asks', async () => {

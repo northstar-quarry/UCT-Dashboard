@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import useSWR, { SWRConfig } from 'swr'
 import { __resetDeskVisibility, isAppVisible, isDeskHidden, onDeskHiddenChange, setDeskHidden } from './deskVisibility'
+import { BEGAN_AT, OWN_RELOAD_KEY } from './ownReload'
 import DesktopBridgeSync from '../components/DesktopBridgeSync'
 
 beforeEach(() => { __resetDeskVisibility(); delete window.uctDesktop })
@@ -33,6 +34,43 @@ describe('deskVisibility', () => {
     off()
     setDeskHidden(true)
     expect(seen).toEqual([true, false])
+  })
+})
+
+// (review of #7040) The shell tells a new page once, after its load: until then, or for good when nothing listened yet, a page that had
+// reloaded ITSELF in the tray took itself for visible, showed an alert's card to nobody and polled at full rate.
+describe('a page that reloaded itself in the tray', () => {
+  /** A page begins, and finds this note of the page before it. */
+  const begins = (note) => { sessionStorage.setItem(OWN_RELOAD_KEY, JSON.stringify({ target: 'x', at: BEGAN_AT - 1500, ...note })); __resetDeskVisibility() }
+  afterEach(() => { sessionStorage.clear(); vi.restoreAllMocks() })
+
+  it('is as hidden as the page before it, until the shell says otherwise', () => {
+    begins({ desk: true })
+    expect([isDeskHidden(), isAppVisible()]).toEqual([true, false])
+    const seen = []
+    onDeskHiddenChange((h) => seen.push(h))
+    setDeskHidden(true)                                            // the shell's own word, when it comes
+    expect(seen).toEqual([])
+    setDeskHidden(false)
+    expect([seen, isAppVisible()]).toEqual([[false], true])
+  })
+
+  it.each(['focus', 'pointermove', 'pointerdown'])('or until the member is there (%s)', (type) => {
+    begins({ desk: true })
+    const seen = []
+    onDeskHiddenChange((h) => seen.push(h))
+    window.dispatchEvent(new Event(type))
+    expect([seen, isAppVisible()]).toEqual([[false], true])
+  })
+
+  it('any other page begins visible: a visible one, one the member loaded, one that has the focus', () => {
+    for (const note of [{ desk: false }, {}, { desk: true, at: BEGAN_AT - 3600_000 }]) {
+      begins(note)
+      expect(isDeskHidden(), JSON.stringify(note)).toBe(false)
+    }
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    begins({ desk: true })
+    expect(isDeskHidden()).toBe(false)
   })
 })
 

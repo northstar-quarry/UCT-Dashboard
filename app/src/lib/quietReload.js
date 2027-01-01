@@ -18,12 +18,17 @@
 //      that register by hand), no dialog or modal is open, no text is being typed into a focused field, no <video> or
 //      <audio> is playing, no pop-out window is open (a reload closes it) and this page is not a Terminal pop-out child
 //      (lib/reloadGuard.shouldDeferReload), and the alerts can still RING afterwards (`keepsSound`: Chrome, Edge and the
-//      desktop app; in any other browser the toast stays);
+//      desktop app; in any other browser the toast stays). AND THE PAGE WOULD COME BACK AS IT IS (`boardsAsShown`): the
+//      charts board, its linked tickers and the grid are stored once for a member, and the last window that saved them wins.
+//      Where another window or device has saved other ones since, the reload would bring those here (owner decision D1: the
+//      chart never moves by itself), so this page waits, and the toast stays;
 //   3. NEVER DURING INPUT OR A SWITCH: no input (pointer, key, wheel, touch) in the last INPUT_SETTLE_MS, even hidden
 //      (so the debounced saves an input starts, the charts layout's included, have gone out and come back);
 //   4. QUIET: the app is HIDDEN (the tab, or every window of the desktop app: lib/deskVisibility.isAppVisible), at any
 //      hour; or, visible, no input for QUIET_IDLE_MS OUTSIDE the regular session (a visible chart during the session
-//      is being watched, mouse or not). Coming back to a hidden page counts as input;
+//      is being watched, mouse or not). The half hour before the open and the first 15 to 25 minutes after the close, in
+//      each page its own (`spread`), count as the session too: else every page that nobody touches went in the same 30
+//      seconds at the closing bell. Coming back to a hidden page counts as input;
 //   5. THE SERVER HAS NOT TURNED IT OFF: /api/health `quiet_reload` is true, read fresh right before the reload (at
 //      most once per KILL_CHECK_MS). Anything else, an error or a missing field included, is off (FAIL CLOSED): the
 //      server's QUIET_RELOAD_ENABLED (api/main.py) stops every open page at its next look, with no deploy.
@@ -50,9 +55,10 @@
 // files are still served, or to restore after a quiet reload), so first open pays nothing for it.
 
 import { reloadHolds } from './reloadHolds'
-import { preferenceWritesOpen } from '../hooks/usePreferences'
+import { PREFS_URL, boardOpen, preferenceWritesOpen, shownPref } from '../hooks/usePreferences'
+import { anyWorkspaceConflict } from './workspaceConflict'
 import { shouldDeferReload, reloadNow } from './reloadGuard'
-import { isAppVisible, onDeskHiddenChange } from './deskVisibility'
+import { isAppVisible, isDeskHidden, onDeskHiddenChange } from './deskVisibility'
 import { inRegularSession } from '../data/deviceStore/fresh'
 import { serverNow } from './serverClock'
 import { captureViewDates, seedRestoredViewDates } from './restoredView'
@@ -69,12 +75,20 @@ export const QUIET_IDLE_MS = 10 * 60_000
 export const INPUT_SETTLE_MS = 30_000
 /** How often the rules are looked at while a newer build waits (and at once when the app becomes hidden). */
 export const CHECK_MS = 30_000
+/** For a visible page the session begins this long before the open and ends this long after the close, and up to SPREAD_MS later, each
+ *  page at its own moment (rule 4). */
+export const BEFORE_OPEN_MS = 30 * 60_000
+export const AFTER_CLOSE_MS = 15 * 60_000
+export const SPREAD_MS = 10 * 60_000
 /** The cap: this long after the build was confirmed, a quiet visible page reloads during the session too. */
 export const FORCE_AFTER_MS = 24 * 3600_000
-/** A page that reloaded toward a build does not reload toward the SAME build again within this long. */
-export const LOOP_GUARD_MS = 60 * 60_000
-/** The server's switch is asked at most this often. */
+/** A page that reloaded toward a build does not reload toward the SAME build again within this long. ⛔ Longer than MIN_OPEN_MS: a shorter
+ *  one is over before that page may go again, and holds nothing. */
+export const LOOP_GUARD_MS = 12 * 3600_000
+/** The server's switch is asked at most this often, and so is the server's board once another window's was found there. */
 export const KILL_CHECK_MS = 5 * 60_000
+/** What is stored once for a member, whichever window saves it: the charts board, the layout it came from, its linked tickers, the grid. */
+export const BOARD_KEYS = ['charts_workspace_layout', 'charts_active_template', 'charts_workspace_groups', 'multichart_state']
 /** Does a page keep the right to play a sound (an alert's ring) over its own reload? A browser refuses sound to a page nobody
  *  has clicked. Checked 2026-12-31: Chrome and Edge 159 keep the right when a page reloads itself, hidden or not, twice in a
  *  row too; the desktop app's engine always allows sound. Not known of Safari and Firefox (neither has `userAgentData`). */
@@ -118,6 +132,7 @@ const TEXT_INPUT = /^(text|search|email|url|tel|number|password|date|time|dateti
  * @param {number} s.openMs            how long this page has been open (`openFor`)
  * @param {boolean} s.sound            its alerts can still ring after the reload (`keepsSound`)
  * @param {boolean|null} s.allowed     the server's switch (true: on; anything else: off). Asked LAST, by the caller.
+ * @param {boolean} s.board            the page would come back with the board it shows (`boardsAsShown`). Asked last too.
  */
 export function decide(s) {
   if (!s.target) return { go: false, why: 'no newer build' }
@@ -133,7 +148,19 @@ export function decide(s) {
     if (s.rth && !capped) return { go: false, why: 'visible during the session' }
   }
   if (s.allowed !== true) return { go: false, why: 'off on the server' }
+  if (s.board !== true) return { go: false, why: 'another window saved another board' }
   return { go: true }
+}
+
+const plain = (v) => { try { return JSON.stringify(typeof v === 'string' ? JSON.parse(v) : v) } catch { return v } }
+/** Would this page come back with the board it shows? True: no charts board is open here, or the server holds what this window was built from or
+ *  saved last (as text, or the same JSON written with other spacing). Anything else, no answer included: no. */
+export async function boardsAsShown() {
+  if (!boardOpen()) return true
+  const r = await fetch(`${PREFS_URL}?keys=${BOARD_KEYS.join(',')}`, { cache: 'no-store' })
+  if (!r.ok) return false
+  const stored = await r.json()
+  return BOARD_KEYS.every((k) => plain(stored[k]) === plain(shownPref(k)))
 }
 
 /** What open on the PAGE itself would be lost (beside the registered holds): an open dialog, text being typed, media
@@ -324,11 +351,13 @@ export function armQuietReload(target, {
   store = _session(),
   visible = isAppVisible,
   onDeskChange = onDeskHiddenChange,
-  holds = () => [...reloadHolds(), ...[preferenceWritesOpen()].filter(Boolean)],
+  holds = () => [...reloadHolds(), ...[preferenceWritesOpen()].filter(Boolean), ...(anyWorkspaceConflict() ? ['a board change the server refused'] : [])],
   page = pageHolds,
   deferred = shouldDeferReload,
   rth = inRegularSession,
   fetchHealth = _fetchHealth,
+  board = boardsAsShown,
+  spread = Math.random() * SPREAD_MS,
   reload = () => reloadNow(),
   capture = () => captureScroll(win, doc),
   held = () => captureHeld(),
@@ -345,6 +374,7 @@ export function armQuietReload(target, {
   let lastInputAt = now()
   let allowed = null
   let allowedAt = -Infinity
+  let elsewhereAt = -Infinity                                // another window's board was found on the server then
   let busy = false
   let done = false
   let last = { go: false, why: 'not looked yet' }
@@ -363,9 +393,11 @@ export function armQuietReload(target, {
     return !!l && l.target === target && now() - l.at >= 0 && now() - l.at < LOOP_GUARD_MS
   }
 
+  const session = (t) => rth(t) || rth(t + BEFORE_OPEN_MS) || rth(t - AFTER_CLOSE_MS - spread)
+
   function state() {
     return {
-      target, announcedAt, now: now(), lastInputAt, hidden: !visible(), rth: rth(sessionNow()),
+      target, announcedAt, now: now(), lastInputAt, hidden: !visible(), rth: session(sessionNow()),
       holds: [...holds(), ...page(doc)], popouts: deferred(), looped: looped(), openMs: open(), sound: sound(), allowed,
     }
   }
@@ -375,18 +407,24 @@ export function armQuietReload(target, {
     busy = true
     try {
       let s = state()
-      last = decide({ ...s, allowed: true })                  // every rule but the server's switch
+      last = decide({ ...s, allowed: true, board: now() - elsewhereAt >= KILL_CHECK_MS })      // every rule but what the server says
       if (!last.go) return last
       if (now() - allowedAt >= KILL_CHECK_MS || allowed !== true) {
         allowed = await fetchHealth().then((b) => b?.quiet_reload === true, () => false)
         allowedAt = now()
       }
+      const same = allowed === true && await Promise.resolve().then(board).then((yes) => yes === true, () => false)
+      if (allowed === true && !same) elsewhereAt = now()
       s = state()                                             // the world again, after the wait
-      last = decide(s)
+      last = decide({ ...s, board: same })
       if (!last.go || done) return last
+      // ⛔ Without its note the next page would know of no reload: it would go again and again, and what went off meanwhile would count as seen
+      try { store.setItem(LAST_KEY, JSON.stringify({ target, at: now(), desk: isDeskHidden() })) } catch {
+        last = { go: false, why: 'the next page could not be told' }
+        return last
+      }
       done = true
       try {
-        store?.setItem(LAST_KEY, JSON.stringify({ target, at: now() }))
         const here = win?.location ? `${win.location.pathname}${win.location.search}${win.location.hash}` : null
         store?.setItem(RESTORE_KEY, JSON.stringify({ at: now(), url: here, target, scroll: capture(), warm: held(), views: views() }))
       } catch { /* a reload without its restore is still a reload */ }

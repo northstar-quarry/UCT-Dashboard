@@ -5,6 +5,7 @@
 //                                 Q10 the server's switch, fail closed   Q11 opened less than MIN_OPEN_MS ago
 //                                 Q12 how long a page has been open (its own load; a clock set back; a sleep)
 //                                 Q13 a browser whose alerts might no longer ring after it
+//                                 Q14 another window or device saved another board: the reload would bring that one here
 //   PAGE        P1 an open dialog holds, a hidden one does not   P2 typed text holds, an empty focused field does not
 //               P3 a <video> or <audio> playing holds; paused or ended does not
 //   HOLDS       H1 holdReload / release   H2 a check that throws holds   H3 a preference write in flight or failed holds
@@ -19,6 +20,10 @@
 //               A6 the page's age is read at every look, before the server is asked
 //               A7 coming back to a hidden page counts as input   A8 hiding it: looked at at once
 //               A9 the page asks its own browser about the sound
+//               A10 the hour around the session's two ends, for a visible page   A11 the server's board: asked last, and seldom again
+//               A12 no note, no reload
+//   BOARD       B1 no charts board here: nothing is asked   B2 what this window was built from or saved last, in any spacing
+//               B3 another window's ticker, grid or layout   B4 no answer: no
 //   RESTORE     R1 scroll back on the same URL, warm set always, once   R2 stale or another URL: no scroll
 //               R3 captureHeld: newest first, regular keys only   R4 rewarm waits for the store's warmers, at IDLE
 //               R4b one chunk per idle callback, the next only after the last one's reads
@@ -34,7 +39,10 @@ import {
   decide, pageHolds, armQuietReload, restoreAfterQuietReload, captureHeld, rewarm, captureScroll, armForBuild,
   QUIET_IDLE_MS, INPUT_SETTLE_MS, FORCE_AFTER_MS, LOOP_GUARD_MS, KILL_CHECK_MS, RESTORE_KEY, LAST_KEY,
   RESTORE_MAX_AGE_MS, HELD_KEYS_GLOBAL, WARMERS_GLOBAL, MAX_WARM, WARM_CHUNK, MIN_OPEN_MS, openFor, keepsSound,
+  BEFORE_OPEN_MS, AFTER_CLOSE_MS, SPREAD_MS,
 } from './quietReload'
+import { setDeskHidden } from './deskVisibility'
+import { emitWorkspaceConflict, __resetWorkspaceConflictsForTests } from './workspaceConflict'
 import {
   holdReload, addReloadCheck, reloadHolds, __resetReloadHoldsForTests, watchFieldInput, markFieldsSaved, fieldOf,
 } from './reloadHolds'
@@ -47,7 +55,7 @@ afterEach(() => { __resetReloadHoldsForTests(); document.body.innerHTML = ''; vi
 const H = 3600_000
 const base = {
   target: 'assets/index-new.js', announcedAt: 0, now: 2 * H, lastInputAt: 0, hidden: false, rth: false, openMs: MIN_OPEN_MS,
-  holds: [], popouts: false, looped: false, allowed: true, sound: true,
+  holds: [], popouts: false, looped: false, allowed: true, sound: true, board: true,
 }
 const d = (o) => decide({ ...base, ...o })
 
@@ -99,6 +107,11 @@ describe('Q the rules', () => {
     for (const sound of [false, undefined]) expect(d({ sound, hidden: true, now: FORCE_AFTER_MS * 3 }).go).toBe(false)
     expect(keepsSound({ userAgentData: { brands: [] } })).toBe(true)       // Chrome, Edge, the desktop app
     for (const nav of [{ userAgent: 'Mozilla/5.0 (Macintosh) Version/26.0 Safari/605.1.15' }, null]) expect(keepsSound(nav)).toBe(false)
+  })
+  it('Q14 another window or device saved another board: never, past the cap too', () => {
+    for (const board of [false, null, undefined]) {
+      expect(d({ board, hidden: true, now: FORCE_AFTER_MS * 3 })).toMatchObject({ go: false, why: 'another window saved another board' })
+    }
   })
 })
 
@@ -320,14 +333,14 @@ describe('H4 the generic hold: any field typed into', () => {
 function armed({ justNow = false, ...o } = {}) {
   const w = {
     t: 10 * H, visible: false, rth: false, holds: [], page: [], popouts: false,
-    health: vi.fn(async () => ({ quiet_reload: true })), reloads: 0, store: new Map(), openMs: 10 * H,
+    health: vi.fn(async () => ({ quiet_reload: true })), board: vi.fn(async () => true), reloads: 0, store: new Map(), openMs: 10 * H,
   }
   const store = { getItem: (k) => w.store.get(k) ?? null, setItem: (k, v) => w.store.set(k, v), removeItem: (k) => w.store.delete(k) }
   const win = { location: { pathname: '/charts', search: '?x=1', hash: '' }, addEventListener: vi.fn(), removeEventListener: vi.fn() }
   const ctl = armQuietReload('assets/index-new.js', {
     announcedAt: 9 * H, now: () => w.t, sessionNow: () => w.t, win, doc: null, store,
     visible: () => w.visible, onDeskChange: () => () => {}, holds: () => w.holds, page: () => w.page,
-    deferred: () => w.popouts, rth: () => w.rth, fetchHealth: (...a) => w.health(...a),
+    deferred: () => w.popouts, rth: () => w.rth, fetchHealth: (...a) => w.health(...a), board: (...a) => w.board(...a), spread: 0,
     reload: () => { w.reloads++ }, capture: () => ({ x: 0, y: 120, els: [] }), held: () => [['NVDA', '5']],
     views: () => ({ c1: { date: '2026-03-02', width: 120 } }), open: () => w.openMs, sound: () => true,
     setTimer: () => 0, clearTimer: () => {}, presses: () => () => {}, ...o,
@@ -353,13 +366,17 @@ describe('A armed', () => {
     expect(await ctl.check()).toEqual({ go: true })
     expect(w.health).toHaveBeenCalledTimes(1)
     expect(w.reloads).toBe(1)
-    expect(JSON.parse(w.store.get(LAST_KEY))).toEqual({ target: 'assets/index-new.js', at: w.t })
+    expect(JSON.parse(w.store.get(LAST_KEY))).toEqual({ target: 'assets/index-new.js', at: w.t, desk: false })
     expect(JSON.parse(w.store.get(RESTORE_KEY))).toEqual({
       at: w.t, url: '/charts?x=1', target: 'assets/index-new.js', scroll: { x: 0, y: 120, els: [] }, warm: [['NVDA', '5']],
       views: { c1: { date: '2026-03-02', width: 120 } },
     })
     await ctl.check()
     expect(w.reloads).toBe(1)
+    const tray = armed()                                                   // nobody can see the desktop app: the next page knows it at once
+    setDeskHidden(true)
+    try { await tray.ctl.check() } finally { setDeskHidden(false) }
+    expect(JSON.parse(tray.w.store.get(LAST_KEY)).desk).toBe(true)
   })
 
   it('A2 the server says no, or does not answer: no reload; asked again only after KILL_CHECK_MS, and then it may go', async () => {
@@ -505,6 +522,74 @@ describe('A armed', () => {
     expect(w.health).not.toHaveBeenCalled()
     vi.stubGlobal('navigator', { userAgentData: { brands: [] } })
     expect((await ctl.check()).go).toBe(true)
+  })
+
+  it('A10 a visible page: the session begins half an hour before the open and ends 15 minutes after the close, later in some pages', async () => {
+    expect([BEFORE_OPEN_MS, AFTER_CLOSE_MS, SPREAD_MS]).toEqual([30 * 60_000, 15 * 60_000, 10 * 60_000])
+    const MIN = 60_000, open = Date.parse('2026-12-09T14:30:00Z'), close = Date.parse('2026-12-09T21:00:00Z')
+    const at = async (t, { spread = 0, visible = true } = {}) => {
+      const { ctl, w } = armed({ rth: undefined, spread, announcedAt: t - H })      // (the real calendar)
+      w.visible = visible
+      w.t = t
+      return (await ctl.check()).go
+    }
+    const goes = async (when, o) => Object.fromEntries(await Promise.all(Object.entries(when).map(async ([k, t]) => [k, await at(t, o)])))
+    const moments = { early: open - 31 * MIN, soon: open - 30 * MIN, open, noon: open + 3 * H, last: close - 1, bell: close, after: close + 15 * MIN - 1, free: close + 15 * MIN }
+    expect(await goes(moments)).toEqual({ early: true, soon: false, open: false, noon: false, last: false, bell: false, after: false, free: true })
+    expect(await goes({ a: close + 24 * MIN, b: close + 25 * MIN }, { spread: SPREAD_MS })).toEqual({ a: false, b: true })
+    expect(Object.values(await goes(moments, { visible: false }))).not.toContain(false)      // hidden: at any hour, as before
+    const saturday = { bell: close + 72 * H }
+    expect(await goes(saturday)).toEqual({ bell: true })
+  })
+
+  it('A10b each page has its own moment after the close', async () => {
+    const close = Date.parse('2026-12-09T21:00:00Z')
+    const leaves = []
+    for (const r of [0, 0.5, 0.99]) {
+      vi.spyOn(Math, 'random').mockReturnValue(r)
+      const { ctl, w } = armed({ rth: undefined, spread: undefined, announcedAt: close - H })
+      vi.mocked(Math.random).mockRestore()
+      w.visible = true
+      for (let m = 0; m < 30 && !w.reloads; m++) { w.t = close + m * 60_000; await ctl.check() }
+      leaves.push((w.t - close) / 60_000)
+    }
+    expect(leaves).toEqual([15, 20, 25])
+  })
+
+  it('A11 the server holds another window\'s board: no reload; asked again only after KILL_CHECK_MS, and then it may go', async () => {
+    const { ctl, w } = armed()
+    w.board = vi.fn(async () => false)
+    expect((await ctl.check()).why).toBe('another window saved another board')
+    w.t += KILL_CHECK_MS - 1
+    expect((await ctl.check()).why).toBe('another window saved another board')
+    expect(w.board).toHaveBeenCalledTimes(1)
+    w.board = vi.fn(async () => { throw new Error('502') })                // no answer is no yes
+    w.t += 1
+    expect((await ctl.check()).go).toBe(false)
+    w.board = vi.fn(async () => true)
+    w.t += KILL_CHECK_MS
+    expect((await ctl.check()).go).toBe(true)
+    expect([w.board.mock.calls.length, w.reloads]).toEqual([1, 1])
+    const held = armed()                                                   // nothing is asked while another rule holds it, or the switch is off
+    held.w.holds = ['an agent run']; await held.ctl.check()
+    held.w.holds = []; held.w.health = vi.fn(async () => ({ quiet_reload: false })); await held.ctl.check()
+    expect(held.w.board).not.toHaveBeenCalled()
+  })
+
+  it('A11b input while the board is asked for stops it', async () => {
+    const { ctl, w } = armed()
+    w.board = vi.fn(async () => { w.holds = ['a drawing in progress']; return true })
+    expect((await ctl.check()).why).toBe('would lose: a drawing in progress')
+    expect(w.reloads).toBe(0)
+  })
+
+  it('A12 the next page cannot be told (storage blocked or full): no reload, or it would go again and again', async () => {
+    for (const store of [null, { getItem: () => null, setItem: () => { throw new Error('full') }, removeItem: () => {} }]) {
+      const { ctl, w } = armed({ store })
+      expect((await ctl.check()).why).toBe('the next page could not be told')
+      expect(w.reloads).toBe(0)
+    }
+    expect(LOOP_GUARD_MS).toBeGreaterThan(MIN_OPEN_MS)                     // (a shorter one is over before the next page may go at all)
   })
 
   it('A4b armForBuild: one watch per build, a new build replaces it, null disarms', () => {
@@ -720,6 +805,14 @@ describe('W wired', () => {
       '../pages/journal-2-0/lib/useVoiceRecorder.js': "useReloadHold(state === 'recording' || state === 'paused', 'a recording in progress')",
       '../components/video/videoStore.js': "addReloadCheck(() => (state.mode !== 'closed' ? 'a Desk video open' : null))",
       '../hooks/useRealtimeSession.js': "addReloadCheck(() => (pcRef.current ? 'a live voice conversation' : null))",
+      // #7040's review: an answer being written, and what is kept in memory only (each store's own test shows when it holds)
+      '../pages/charts/widgets/AiSearchWidget.jsx': "useReloadHold(loading, 'an answer being written')",
+      '../pages/journal-2-0/components/notebook/AskPanel.jsx': "useReloadHold(status === 'asking' || status === 'done', 'an answer in the notebook')",
+      '../pages/journal-2-0/components/notebook/WritingHelpPanel.jsx': "useReloadHold(status === 'writing' || status === 'ready', 'a draft in the notebook')",
+      '../pages/journal-2-0/hooks/useOutliving.js': "'words or an answer in the journal'",
+      '../pages/journal-2-0/lib/tradeSaves.js': "addReloadCheck(() => (unsent.size || open.size ? 'a trade being saved' : null))",
+      '../components/help/reportDraft.js': "'a report not sent yet'",
+      '../components/help/reportOutbox.js': "'a report on its way'",
       // ...and the autosaving editors say when their typed fields are saved (the generic hold)
       '../pages/journal-2-0/components/notebook/NoteEditorPage.jsx#saved': "useFieldsSaved(pageRef, saveStatus === 'saved')",
       '../pages/journal-2-0/components/calendar/DayReflection.jsx#saved': "useFieldsSaved(sectionRef, status === 'saved' || status === 'idle')",
@@ -728,7 +821,75 @@ describe('W wired', () => {
       expect(fs.readFileSync(path.resolve(HERE, rel.split('#')[0]), 'utf8').replace(/\r\n/g, '\n'), rel).toContain(call)
     }
     expect(fs.readFileSync(path.resolve(HERE, './quietReload.js'), 'utf8'))
-      .toContain('holds = () => [...reloadHolds(), ...[preferenceWritesOpen()].filter(Boolean)]')
+      .toContain("holds = () => [...reloadHolds(), ...[preferenceWritesOpen()].filter(Boolean), ...(anyWorkspaceConflict() ? ['a board change the server refused'] : [])]")
+  })
+
+  it('H7 a board change the server refused holds it: what is on the screen is stored nowhere', async () => {
+    const { ctl } = armed({ holds: undefined })
+    try {
+      emitWorkspaceConflict({ key: 'multichart_state', code: 'workspace_conflict' })
+      expect((await ctl.check()).why).toBe('would lose: a board change the server refused')
+    } finally { __resetWorkspaceConflictsForTests() }
+    expect((await ctl.check()).go).toBe(true)
+  })
+})
+
+// (owner decision D1: the chart never moves by itself) One copy of these per MEMBER: a second window, the desktop app or the phone saves over it.
+describe('B the board the page would come back with', () => {
+  const layout = { widgets: [{ id: 'c1', type: 'chart' }] }, groups = { A: 'NVDA' }, grid = { mode: 'grid', cells: [{ id: 'g1', sym: 'NVDA', tf: '5' }] }
+  const mine = { charts_workspace_layout: JSON.stringify(layout), charts_active_template: 'tpl_1', charts_workspace_groups: JSON.stringify(groups), multichart_state: JSON.stringify(grid) }
+  /** This window read `first`, its charts board stands (or not), and the server holds `now`. */
+  async function page(first, now, { board = true, ok = true } = {}) {
+    vi.resetModules()
+    const asked = []
+    let answer = first
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      asked.push(String(url))
+      const wanted = new URL(String(url), 'http://x').searchParams.get('keys')?.split(',')
+      const body = wanted ? Object.fromEntries(Object.entries(answer).filter(([k]) => wanted.includes(k))) : answer
+      return { ok, status: ok ? 200 : 502, headers: new Headers({ 'X-Workspace-Doc': 'document; v=7' }), json: async () => structuredClone(body) }
+    }))
+    const prefs = await import('../hooks/usePreferences')
+    const { boardsAsShown: would } = await import('./quietReload')
+    await prefs.refreshPreferences()
+    const holder = {}
+    if (board) prefs.noteBoardSeeded(holder, first)
+    answer = now; asked.length = 0
+    return { would, asked, prefs, holder }
+  }
+
+  it('B1 no charts board in this window: true, and nothing is asked', async () => {
+    const { would, asked } = await page(mine, { ...mine, charts_workspace_groups: '{"A":"TSLA"}' }, { board: false })
+    expect([await would(), asked]).toEqual([true, []])
+    const gone = await page(mine, { ...mine, charts_workspace_groups: '{"A":"TSLA"}' })
+    gone.prefs.releaseBoardSeeds(gone.holder)                              // the member went to another page
+    expect([await gone.would(), gone.asked]).toEqual([true, []])
+  })
+
+  it('B2 the server holds what this window was built from, in any spacing, and one that was never saved on either side', async () => {
+    const same = await page(mine, { ...mine, charts_workspace_layout: JSON.stringify(layout, null, 2) })
+    expect(await same.would()).toBe(true)
+    expect(same.asked).toEqual(['/api/auth/preferences?keys=charts_workspace_layout,charts_active_template,charts_workspace_groups,multichart_state'])
+    const { multichart_state: _, ...noGrid } = mine
+    expect(await (await page(noGrid, noGrid)).would()).toBe(true)
+  })
+
+  it('B3 another window\'s ticker, grid, layout or open template: no', async () => {
+    for (const other of [
+      { charts_workspace_groups: '{"A":"TSLA"}' }, { multichart_state: JSON.stringify({ ...grid, mode: 'workspace' }) },
+      { charts_workspace_layout: '{"widgets":[]}' }, { charts_active_template: 'tpl_2' },
+    ]) expect(await (await page(mine, { ...mine, ...other })).would(), JSON.stringify(other)).toBe(false)
+    const { multichart_state: _, ...noGrid } = mine
+    expect(await (await page(noGrid, mine)).would()).toBe(false)           // one that is new there
+  })
+
+  it('B4 no answer is no yes', async () => {
+    const p = await page(mine, mine)
+    fetch.mockResolvedValueOnce({ ok: false, status: 502, json: async () => mine })
+    expect(await p.would()).toBe(false)
+    expect(await p.would()).toBe(true)
+    fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(p.would()).rejects.toThrow()                              // (the watch takes it as a no: A11)
   })
 })
 

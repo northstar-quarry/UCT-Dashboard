@@ -11,6 +11,7 @@
 // ⭐ (2026-12-31) A page that reloaded ITSELF (lib/quietReload.js) is no page the member loaded: it goes on where the page before it
 // stood (lib/ownReload.js). A hidden page asks for no alerts, so what went off since its last look is in the new page's first
 // answer: silent, it would never pop and never ring. It waits until the member is back and is shown then, as without the reload.
+// (And until the member's settings are here: by the defaults, a group that is turned off would pop, and ring in the quiet hours.)
 import { useContext, useEffect, useRef, useState, useCallback } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import useSWR from 'swr'
@@ -23,7 +24,7 @@ import { claimRing } from './ringClaim'
 import { menusOfPage } from '../components/chart/menusOf'
 import { isMutedRow } from './inboxKinds'
 import { isAppVisible, onDeskHiddenChange } from '../lib/deskVisibility'
-import { alertsSeenBefore, keepAlertsSeen } from '../lib/ownReload'
+import { alertsSeenBefore, forgetSeenBefore, keepAlertsSeen } from '../lib/ownReload'
 import jsonFetcher from '../utils/jsonFetcher'
 import styles from './AlertPop.module.css'
 
@@ -32,7 +33,7 @@ export default function AlertPopHost() {
   const userId = auth?.user?.id ?? null
   const navigate = useNavigate()
   const location = useLocation()
-  const { settings, soundOn, defaultSound } = useAlertSettings()
+  const { settings, soundOn, defaultSound, loading } = useAlertSettings()
   const settingsRef = useRef({ settings, soundOn, defaultSound })
   useEffect(() => { settingsRef.current = { settings, soundOn, defaultSound } }, [settings, soundOn, defaultSound])
   const pathRef = useRef(location.pathname)
@@ -82,7 +83,10 @@ export default function AlertPopHost() {
     keepAlertsSeen(whoRef.current, [...seenRef.current].filter((id) => !missedRef.current.has(id)))
   }, [])
   useEffect(() => {
-    if (whoRef.current !== userId) { whoRef.current = userId; seenRef.current = null; missedRef.current = new Set() }
+    if (whoRef.current !== userId) {
+      if (whoRef.current) forgetSeenBefore()      // (before the bell looks: its effect comes after this one)
+      whoRef.current = userId; seenRef.current = null; missedRef.current = new Set()
+    }
     if (!userId || !Array.isArray(feed)) return
     const first = seenRef.current === null
     const before = first ? alertsSeenBefore(userId) : seenRef.current
@@ -95,7 +99,7 @@ export default function AlertPopHost() {
   useEffect(() => {
     const back = () => {
       const missed = missedRef.current
-      if (!missed.size || !isAppVisible()) return
+      if (!missed.size || loading || !isAppVisible()) return
       missedRef.current = new Set()
       keep()
       // asked once more: one of them may have been dismissed on another device meanwhile (no answer: the rows it has)
@@ -105,7 +109,7 @@ export default function AlertPopHost() {
     document.addEventListener('visibilitychange', back)
     const off = onDeskHiddenChange(back)
     return () => { document.removeEventListener('visibilitychange', back); off() }
-  }, [feed, mutate, show, keep])
+  }, [feed, mutate, show, keep, loading])
 
   const next = useCallback(() => setQueue((q) => q.slice(1)), [])
   const toastTimer = useRef(null)

@@ -11,17 +11,21 @@
 //   P7 one that comes after the reload while this tab goes on asking behind a hidden desk (the desktop app's voice tab): at once
 //   P8 the feed cannot be asked again on the return: what is known is shown
 //   P9 an answer the server could not give (it restarts at a release) is no empty feed: no old alert comes back as new after it
+//   P10 the member's settings are not here yet: it waits for them, and a group that is turned off stays silent
+//   P11 signed out and in again on that page: silent, as on a page just loaded
+// The card AND the bell on one page, the desktop app in the tray, a refused answer: AlertPopHost.withBell.test.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import useSWR, { SWRConfig } from 'swr'
 import { AuthContext } from '../context/AuthContext'
-import { isAppVisible, setDeskHidden, __resetDeskVisibility } from '../lib/deskVisibility'
-import { BEGAN_AT, OWN_RELOAD_KEY } from '../lib/ownReload'
+import { isAppVisible, isDeskHidden, setDeskHidden, __resetDeskVisibility } from '../lib/deskVisibility'
+import { BEGAN_AT, OWN_RELOAD_KEY, __newPageForTests } from '../lib/ownReload'
 
 vi.mock('./alertSounds', () => ({ playSound: vi.fn(), NO_SOUND: 'none' }))
+const member = vi.hoisted(() => ({ prefs: {}, loading: false }))
 vi.mock('../hooks/usePreferences', () => ({
-  default: () => ({ prefs: {}, setPref: vi.fn(), setPrefMerged: vi.fn() }),
+  default: () => ({ prefs: member.prefs, loading: member.loading, setPref: vi.fn(), setPrefMerged: vi.fn() }),
   parsePref: (raw, fb) => (raw == null ? fb : raw),
 }))
 import { playSound } from './alertSounds'
@@ -48,11 +52,14 @@ const page = (user = 'm1', voice = false) => render(ui(user, voice))
 const pass = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 const tab = async (v) => { vis = v; await act(async () => { document.dispatchEvent(new Event('visibilitychange')) }); await pass() }
 const desk = async (hidden) => { act(() => setDeskHidden(hidden)); await pass() }
-/** The page reloads: by itself (its note, written the moment before the new page began) or, `at` another time or null, by the member. */
+/** The page reloads: by itself (its note, written the moment before the new page began, as quietReload.js writes it) or, `at` another
+ *  time or null, by the member. */
 const reload = (at = BEGAN_AT - 1500) => {
+  const gone = isDeskHidden()
   cleanup()
   if (at === null) sessionStorage.removeItem(OWN_RELOAD_KEY)
-  else sessionStorage.setItem(OWN_RELOAD_KEY, JSON.stringify({ target: 'assets/index-new.js', at }))
+  else sessionStorage.setItem(OWN_RELOAD_KEY, JSON.stringify({ target: 'assets/index-new.js', at, desk: gone }))
+  __newPageForTests(); __resetDeskVisibility()
 }
 /** What the member is shown, one card after the other (each is dismissed), oldest first. */
 const cards = async () => {
@@ -67,8 +74,8 @@ const rings = () => { const n = playSound.mock.calls.length; playSound.mockClear
 
 beforeEach(() => {
   vi.useFakeTimers()
-  localStorage.clear(); sessionStorage.clear(); __resetDeskVisibility(); playSound.mockClear()
-  feed = [row('AAA')]; down = false; status = 200; vis = 'visible'
+  localStorage.clear(); sessionStorage.clear(); __newPageForTests(); __resetDeskVisibility(); playSound.mockClear()
+  feed = [row('AAA')]; down = false; status = 200; vis = 'visible'; member.prefs = {}; member.loading = false
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => vis })
   vi.stubGlobal('fetch', vi.fn(async () => { if (down) throw new Error('offline'); return { ok: status === 200, status, json: async () => feed.map((r) => ({ ...r })) } }))
 })
@@ -134,7 +141,7 @@ describe('an alert that went off around the page\'s own reload', () => {
     feed = [row('BBB'), row('AAA')]
     reload(); page('m2'); await pass(); await tab('visible')
     expect(await cards()).toEqual([])
-    cleanup(); sessionStorage.clear(); feed = [row('AAA')]
+    cleanup(); sessionStorage.clear(); __newPageForTests(); feed = [row('AAA')]
     page('m1'); await pass(); await tab('hidden')
     feed = [row('BBB'), row('AAA')]
     reload(); const { rerender } = page('m1'); await pass()
@@ -186,5 +193,30 @@ describe('an alert that went off around the page\'s own reload', () => {
     feed = [row('CCC'), row('BBB'), row('AAA')]
     await pass(MIN)
     expect(await cards()).toEqual(['CCC'])                                 // (it still looks)
+  })
+
+  it('P10 before the member\'s settings are here nothing missed is shown; then only what they let through', async () => {
+    page(); await pass()
+    feed = [row('CCC', { type: 'catalyst' }), row('BBB'), row('AAA')]
+    reload()
+    member.loading = true                                                  // the new page reads them as it reads the feed
+    const { rerender } = page(); await pass(5000)
+    expect([await cards(), rings()]).toEqual([[], 0])
+    member.loading = false
+    member.prefs = { alert_center_settings: { inboxMuted: ['catalysts'] } }
+    rerender(ui('m1')); await pass()
+    expect([await cards(), rings()]).toEqual([['BBB'], 1])
+  })
+
+  it('P11 signed out and in again on a page that reloaded itself: silent', async () => {
+    page(); await pass()
+    feed = [row('BBB'), row('AAA')]
+    reload()
+    const { rerender } = page('m1'); await pass()
+    expect(await cards()).toEqual(['BBB'])
+    rerender(ui(null)); await pass()
+    feed = [row('CCC'), row('BBB'), row('AAA')]
+    rerender(ui('m1')); await pass(5 * MIN)
+    expect(await cards()).toEqual([])
   })
 })

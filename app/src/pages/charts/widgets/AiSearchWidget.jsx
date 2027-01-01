@@ -21,6 +21,7 @@ import Provenance from '../../../components/provenance/Provenance'
 import { resolveCashtags } from '../../../lib/tickerResolver'
 import { failureDetail, readSuccessBody } from '../../../lib/responseBody'
 import { OWNER_KEY } from '../../../lib/persistence/memberOwner'
+import { useReloadHold } from '../../../lib/useReloadHold'
 import UctCtrlPortal from '../UctCtrlPortal'  // owner 11-14: the ⚙ goes top-right on the board
 
 // TERM-087: the editable-object card (and, behind it, the builder) load only when
@@ -632,6 +633,7 @@ export default function AiSearchWidget({
   const label = thread[thread.length - 1]?.q ? `"${String(thread[thread.length - 1].q).slice(0, 32)}"` : 'AI answer'
   useWidgetDoor(() => ({ capture: () => (chrome && !readOnly && thread.length > 0 ? { kind: 'aisearch', capture: buildAiSearchCapture(), label } : null) }))
   const [loading, setLoading] = useState(false)
+  useReloadHold(loading, 'an answer being written')      // (a finished one is stored: `persistTimerRef`)
   const [error, setError] = useState(null)
   const [limitMsg, setLimitMsg] = useState(null)
   const [phase, setPhase] = useState(0)
