@@ -2265,7 +2265,7 @@ function __readCol(sym, tf, field, back) {
   return r.v;
 }
 var __READ_FIELDS = ["open", "high", "low", "close", "volume"];
-var __READ_BACK_MAX = 200;   // crossContext.json::scriptReadBackMax (held equal by jsLaneTfBack.test.js)
+var __READ_BACK_MAX = 260;   // crossContext.json::scriptReadBackMax (held equal by jsLaneTfBack.test.js)
 // (2026-12-13) the helpers bar.tfTa computes on a higher timeframe: crossContext.json::scriptReadHelpers, the same table
 // (held equal by jsLaneTfTa.test.js); "src" takes a source and a length, "len" a length
 var __READ_HELPERS = { sma: "src", ema: "src", rma: "src", wma: "src", hma: "src", rsi: "src", highest: "src", lowest: "src",
@@ -5480,10 +5480,21 @@ function __run(IN) {
       if (!known) throw new Error("bar.use('" + a + "') is not declared in the indicator's uses list");
       var col = data[__USE_KEY + a]; return col ? __num(col[__i]) : null;
     },
-    symbol: function (key, src, tf) {
+    symbol: function (key, src, tf, back) {
       var k = String(key).trim().toUpperCase();
       if (__syms.indexOf(k) < 0) throw new Error("bar.symbol('" + k + "') is not declared in the indicator's symbols list");
-      return __readAt(k, __tfOf(tf, "bar.symbol('" + k + "')"), src);
+      var f = __tfOf(tf, "bar.symbol('" + k + "')"), ago = back === undefined || back === null ? 0 : back;
+      if (ago === 0) return __readAt(k, f, src);
+      // ⭐⭐ (2026-12-31, multi_timeframe-029: a performance table on a 5 minute chart showed the chart's own year and 'n/a' for
+      // every row of the symbol beside it) bar.symbol(sym, src, tf, k): k closed periods back, as bar.tf reads the chart's own.
+      // With no tf, k of this chart's bars back.
+      if (typeof ago !== "number" || Math.floor(ago) !== ago || ago < 0 || (f && ago > __READ_BACK_MAX)) {
+        __refuse("script:tf-back", "bar.symbol(" + JSON.stringify(k) + ", " + JSON.stringify(src === undefined ? "close" : src) + ", " + JSON.stringify(f) + ", " + JSON.stringify(ago) + "): the count back is a whole number from 0 (the last closed period)" + (f ? " to " + __READ_BACK_MAX : ""));
+      }
+      if (f) return __readAt(k, f, src, ago);
+      var at = __i;
+      if (at - ago < 0) { __readAt(k, f, src); return null; }
+      try { __i = at - ago; return __readAt(k, f, src); } finally { __i = at; }
     },
     // ⭐⭐ (2026-12-13, path 69-99 M3) bar.tf(code, src, k): k closed periods BEFORE the last one (the formula lane's
     // tf(src[k], code)), so a daily ATR on a 5 minute chart reads its 15 days at once, never 15 sessions of the chart's bars

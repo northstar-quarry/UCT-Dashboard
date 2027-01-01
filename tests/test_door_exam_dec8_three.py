@@ -70,7 +70,7 @@ def test_CONTROL_an_input_cap_already_said_or_no_removal_is_unchanged():
 @pytest.mark.parametrize("tf", ["5", "60"])
 def test_THE_FINDING_the_daily_only_sentence_is_in_the_reply(tf):
     said = dc.with_daily_only_note("Built.", ["ADD"], {"sym": "AAPL", "tf": tf})
-    assert "updates once per day" in said and said.startswith("Built.")
+    assert "once-a-day figure" in said and said.startswith("Built.")
     assert dc.with_daily_only_note(said, ["ADD"], {"tf": tf}) == said          # never twice
 
 
