@@ -864,8 +864,9 @@ def test_H3_what_the_job_keeps_and_logs_of_a_reused_symbol(asked, monkeypatch, c
 def test_H14_a_reused_symbols_start_is_named_again_by_a_later_turn(asked, monkeypatch, caplog):
     v, clock, _ = asked
     monkeypatch.setenv(frp.ENV, "dry")
-    turn(clock)
     with caplog.at_level("WARNING"):
+        turn(clock)
+        caplog.clear()
         assert turn(clock)["asked"] == 0
     assert named(caplog) == ["starts kept earlier 2 of 2: LEDR 2026-11-06, SONN 2026-11-20"]
 
