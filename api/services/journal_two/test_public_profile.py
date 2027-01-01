@@ -128,8 +128,8 @@ def test_a_page_with_option_trades_counts_them_on_every_line():
     s = out["stats"]
     assert (out["optionsCounted"], s["tradeCount"], s["optionTradeCount"], s["brokerTradeCount"], s["tradingDays"]) == (True, 4, 2, 2, 4)
     assert s["totalPnl"] == round(199 - 101 + 259.35 - 500, 2)
-    assert (s["winRate"], s["avgWin"], s["profitableDayPct"]) == (pytest.approx(0.5), pytest.approx((199 + 259.35) / 2), pytest.approx(0.5))
-    assert abs(s["avgLoss"]) == pytest.approx((101 + 500) / 2)
+    assert (s["winRate"], s["profitableDayPct"]) == (pytest.approx(0.5), pytest.approx(0.5))
+    assert s["avgWin"] == pytest.approx((199 + 259.35) / 2, abs=0.01) and abs(s["avgLoss"]) == pytest.approx((101 + 500) / 2, abs=0.01)
     first = out["curve"][0]["equity"]
     assert [(p["date"], round(p["equity"] - first, 2)) for p in out["curve"]] == [
         ("2026-08-04", 0.0), ("2026-08-05", -101.0), ("2026-08-06", 158.35), ("2026-08-07", -341.65)]

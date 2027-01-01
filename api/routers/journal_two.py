@@ -24,7 +24,7 @@ import logging
 import hmac
 import os
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -1470,6 +1470,17 @@ def trading_day_backfill_route(
     legacy rows. Returns which trades' calendar day MOVES vs the old
     to_et_date bucketing. Run OFF-HOURS (writer locks auth.db)."""
     return trading_day_backfill.run_backfill(force=force)
+
+
+@router.post("/admin/opening-words")
+def opening_words_route(
+    step: Literal["count", "give", "take-back"] = "count",
+    user: dict = Depends(require_admin),
+) -> dict[str, Any]:
+    """Admin-only. Trades closed by hand before 2027-01-01 lost what was written at their opening: say how many, put it back on those
+    without a word of their own, or undo that. Answers with numbers only. Nothing is written unless `step` says so."""
+    from api.services.journal_two import opening_words
+    return opening_words.STEPS[step]()
 
 
 @router.post("/admin/regime-backfill")

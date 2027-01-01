@@ -1822,6 +1822,15 @@ CREATE TABLE IF NOT EXISTS j2_broker_links_gone (
     PRIMARY KEY (user_id, broker_account_id)
 );
 
+-- The trades closed by hand that got back what was written at their opening (opening_words.py): what stood there before and what was given.
+CREATE TABLE IF NOT EXISTS j2_trades_given_words (
+    trade_id           TEXT PRIMARY KEY,
+    user_id            TEXT NOT NULL,
+    had                TEXT,
+    given              TEXT NOT NULL,
+    given_at           TEXT NOT NULL
+);
+
 -- The names a trade went by before (trade_refs.rename): a note or a review written meanwhile still finds it.
 CREATE TABLE IF NOT EXISTS j2_trade_former_refs (
     user_id            TEXT NOT NULL,
