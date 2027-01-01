@@ -24,7 +24,8 @@
   }
 }
 
-.bellIcon { font-size: 18px; }
+/* a box, not a line of text: under the icon stood the room for letters that hang below a line, and the bell sat 3px higher than its neighbours */
+.bellIcon { display: flex; font-size: 18px; }
 
 .badge {
   position: absolute;

@@ -103,6 +103,23 @@ describe('the strip on a board', () => {
     // where it takes two lines it breaks between the two, never inside one
     expect([...under('avg_win').children].map(x => x.textContent)).toEqual(['17 trades,', 'small sample'])
   })
+  it('the days of a drawdown stand under it in January too; the years are on the figure (2027-01-01: nothing stood there)', () => {
+    const one = strip({ figs: ['net_pnl', 'max_drawdown'] })
+    const dates = (drawdown, asOf) => {
+      cleanup()
+      draw(one, { 'w-1:net-pnl': answer('net-pnl', [640]), 'w-1:max-drawdown': answer('max-drawdown', [-1735], { asOf, drawdown }) })
+      return under('max_drawdown').textContent.trim()
+    }
+    const last = { peak: '2026-08-17', trough: '2026-08-25', recovered: null, line: 'From Aug 17, 2026 to Aug 25, 2026; not recovered yet.' }
+    expect(dates(last, '2027-01-01T06:25:00Z')).toBe('Aug 17 to Aug 25')
+    expect(screen.getByTestId('results-strip').querySelector('[data-figure="max_drawdown"]').title).toContain('From Aug 17, 2026 to Aug 25, 2026')
+    expect(dates({ ...last, trough: '2027-01-05', line: 'From Aug 17, 2026 to Jan 5; not recovered yet.' }, '2027-01-08T15:00:00Z')).toBe('Aug 17 to Jan 5')
+    // in its own year it is said as the server says it
+    expect(dates({ ...last, line: 'From Aug 17 to Aug 25; not recovered yet.' }, '2026-12-31T15:00:00Z')).toBe('Aug 17 to Aug 25')
+    // more than a year ago a day without its year would be read as the newest one: the year stays, or the line does not fit
+    expect(dates({ ...last, peak: '2025-08-05', trough: '2025-08-09', line: 'From Aug 5, 2025 to Aug 9, 2025; not recovered yet.' }, '2027-01-01T06:25:00Z')).toBe('Aug 5, 2025 to Aug 9, 2025')
+    expect(dates({ ...last, peak: '2025-12-30', trough: '2026-02-25', line: 'From Dec 30, 2025 to Feb 25, 2026; not recovered yet.' }, '2027-01-01T06:25:00Z')).toBe('')
+  })
   it('its settings explain the figures it shows', () => {
     expect(explained(cardOf(cards, two), two).payload.measures.map(x => x.label)).toEqual(['Net P&L', 'Win rate'])
     expect(explained(null, two)).toBeNull()
