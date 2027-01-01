@@ -17270,6 +17270,12 @@ function StockChartBody({
   // pre-market pan/crosshair stutter. Here a price move is a single applyOptions on
   // an existing price line: no teardown, no axis rebuild, no bar-array work.
   // (a function: `_onLiveTick` applies a new ext price through it between renders, the effect on a render)
+  /** The close of the newest candle the intraday Extended-hours tag is glued to: this ticker's own live one, or null. */
+  const _tagCloseRef = useRef(null)
+  _tagCloseRef.current = () => {
+    const px = _ovTailCloseRef.current ?? (devOnScreen.sym() === sym ? devOnScreen.dev()?.close : null)   // 24-hour view at night: the overnight candle's close
+    return Number.isFinite(px) && px > 0 ? px : null
+  }
   const _applySessionTags = (activeSessionTags) => {
     const series = candleSeriesRef.current
     if (!chartReady || !series) return
@@ -17320,7 +17326,9 @@ function StockChartBody({
         // -hours mode there is no ext candle — the developing bar is the frozen RTH
         // close — so the rAF is inert and the chip MUST track the seeded ext price
         // here (else it would sit at yesterday's RTH close, not the pre/post price).
-        if (sessionTagsIntraday && t._sessionTag === 'ext' && showExtended) delete o.price
+        // ⛔ (2027-01-01) AND ONLY WHILE THERE IS SUCH A CANDLE, OF THIS TICKER. With none (the market closed, a name that
+        // has not traded) nobody moved the line, and after a ticker change it stood at the PREVIOUS ticker's price.
+        if (sessionTagsIntraday && t._sessionTag === 'ext' && showExtended && _tagCloseRef.current() != null) delete o.price
         try { sessionTagRefs.current[i].applyOptions(o) } catch { /* series gone */ }
       })
       return
@@ -17331,7 +17339,7 @@ function StockChartBody({
     sessionTagRefs.current = tags.map((t) => series.createPriceLine(opts(t)))
   }
   useEffect(() => { _applySessionTags(activeSessionTags) },
-    [chartReady, activeSessionTags, cs.textColor, sessionTagsIntraday, showExtended, cs.showPriceLabels, lastBarOff, extTagInline])  // eslint-disable-line react-hooks/exhaustive-deps
+    [chartReady, sym, activeSessionTags, cs.textColor, sessionTagsIntraday, showExtended, cs.showPriceLabels, lastBarOff, extTagInline])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ⭐ A PUBLISH BETWEEN RENDERS (2026-11-20, `useQuietRealtimePrices`): what it changes that this chart shows without a render.
   // The newest render's function, so it reads that render's settings; the quote is read fresh.
@@ -17369,16 +17377,13 @@ function StockChartBody({
   // price, so this loop must stay off.
   useEffect(() => {
     if (!sessionTagsIntraday || !showExtended) return
-    let lastPx = null
     // Adaptive, not every frame forever (see createAdaptiveFrameLoop): the candle's own
     // data-change event wakes it, so the chip still moves on the frame the candle does.
     const tick = () => {
       const line = sessionTagRefs.current?.[0]
-      const px = _ovTailCloseRef.current ?? devOnScreen.dev()?.close   // 24-hour view at night: the overnight candle's close
-      if (line && Number.isFinite(px) && px > 0 && px !== lastPx) {
-        lastPx = px
-        try { line.applyOptions({ price: px }) } catch { /* series gone */ }
-      }
+      const px = _tagCloseRef.current()
+      // (against the line's own price: the applier above may have placed it since)
+      try { if (line && px != null && px !== line.options().price) line.applyOptions({ price: px }) } catch { /* series gone */ }
       return String(px)
     }
     const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current) })
