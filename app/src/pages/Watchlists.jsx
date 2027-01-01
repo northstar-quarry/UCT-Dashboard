@@ -37,6 +37,7 @@ import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useRowPress } from '../components/chart/useRowPress'
+import { pressRowAfterOn } from '../components/chart/pressSwitch'
 import { rowsBeside } from '../components/chart/useRowAsk'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 
@@ -3819,7 +3820,12 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     clickCame()   // (first: a press's pre-render still waiting is dropped, whether or not the switch has committed yet)
     clickSelectRef.current = sym
     clickNudgeRef.current = sym
-    setSelectedSym(sym)
+    // ⚡ (2027-01-01) THE ROW IS MARKED RIGHT AFTER THE CHARTS' PICTURE, AS AN ARROW KEY'S IS (the transition in the keydown above). Picked
+    // outright, the two rows were rendered and painted, and their fades begun, in the frame that shows the charts. The store holds the pick
+    // at once (`selection.get()`, what the next key steps from); only the drawing of it waits. Only beside the /charts board (a store host): a
+    // host that renders this list for the symbol draws both in one pass, as before. Switch: pressSwitch.js pressRowAfterOn.
+    if (hubStore && pressRowAfterOn()) startTransition(() => { setSelectedSym(sym) })
+    else setSelectedSym(sym)
     rowStateRef.current.setHubSym(sym)
     try {
       const flat = rowStateRef.current.visibleSymsFlat || []
@@ -3830,7 +3836,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         symbol: sym,
       }))
     } catch { /* a review is a convenience; the chart is not */ }
-  }, [clickCame])
+  }, [clickCame, hubStore])   // (the host's store is one object for the list's life)
   const onRowFlag = useCallback((sym) => rowStateRef.current.toggleFlag(sym), [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
