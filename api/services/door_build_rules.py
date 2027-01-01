@@ -787,7 +787,7 @@ SEVERAL_LANGUAGES_RULE = (
     "one and say that in one plain sentence, with the words that get the next: \"Ask for the Pine version next and I will "
     "write it with the same settings.\" Never say another version exists, is written or is coming by itself.")
 #: NICKNAME (ambiguous_clarify-004): the answer to "which one?" was a nickname of none of the offered builds, and its digits were
-#: read as two averages. MISSING DAY (breadth-010): one unrecorded day blanked a 10-day average of new highs for two weeks
+#: read as two averages. MISSING DAY (breadth-010): one unrecorded day left a market count's short average blank for two weeks
 NICKNAME_RULE = (
     "A NICKNAME YOU CANNOT DEFINE IS ASKED ABOUT, NEVER GUESSED FROM ITS DIGITS: when the member names a tool by a nickname or a "
     "person's name and you do not know its published rule, set disposition clarify and ask what it measures or when it marks a "
