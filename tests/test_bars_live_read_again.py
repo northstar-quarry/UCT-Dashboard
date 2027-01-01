@@ -43,8 +43,10 @@ The same world as in tests/test_bars_live_half_candle.py: the real forwarder's p
   R22 the vendor's last word counts also where it has less than was sent
   R23 a chart's answer has replaced a candle from before the gap: the repair puts it together again
   R24 two minutes of one candle, two workers, at once: where each leaves the candle to the other, the one that ends last asks again
-  R25 the vendor's own 5m candle has more than its minutes, which came from a machine that is behind: all of it is asked for again
-  R26 a ticker's first 1m chart after a new socket: what the old one had sent is not written over the vendor's word
+  R25 the vendor's own 5m candle has more than its minutes, which came from a machine that is behind: all of it is asked for again, also
+      where the stream sent its last minute. The shares lost where each bar is cut to whole ones do not count
+  R26 a ticker's first 1m chart after a new socket: what the old one had sent is not written over the vendor's word; its repair looks
+      a minute further back than that chart's answer, also where it comes minutes later
   R27 a ticker whose 1m minute was still to come when the process ended is repaired at once, not at the loop's next turn
 """
 from __future__ import annotations
@@ -1541,6 +1543,19 @@ def test_R24_it_does_not_stay_noted_for_ever(w, monkeypatch):
     assert bls._again_at == {} and len(asked) > 40 and max(asked) < M1 + bls.RECENT1_S
 
 
+def _minutes_from_a_slow_machine(w, monkeypatch, behind=70, fetch=None):
+    """AAA's repair: its 5m candle comes from a machine of the vendor's that is 2 s late, its minutes from one that is `behind`."""
+    def two(sym, mult, frm, to):
+        half.LAG_S = behind if mult == 1 else 2
+        try:
+            return (fetch or w.fetch)(sym, mult, frm, to)
+        finally:
+            half.LAG_S = 2
+    with monkeypatch.context() as mp:
+        mp.setattr(bls, "_fetch", two)
+        w.repair("AAA")
+
+
 @pytest.mark.parametrize("behind,restarted", [(70, False), (400, True)])
 def test_R25_the_minutes_come_from_a_machine_that_is_behind(w, monkeypatch, behind, restarted):
     """12:18 and 12:19 were never sent. Six seconds after the candle's end the vendor's 5m answer has all of it, and its 1m answer, from a
@@ -1553,16 +1568,7 @@ def test_R25_the_minutes_come_from_a_machine_that_is_behind(w, monkeypatch, behi
         w.restart()
     w.pushes()
     w.now = B0 + 6
-
-    def two(sym, mult, frm, to):
-        half.LAG_S = behind if mult == 1 else 2
-        try:
-            return w.fetch(sym, mult, frm, to)
-        finally:
-            half.LAG_S = 2
-    with monkeypatch.context() as mp:
-        mp.setattr(bls, "_fetch", two)
-        w.repair("AAA")
+    _minutes_from_a_slow_machine(w, monkeypatch, behind)
     assert list(bls._again_at) == [("AAA", B0 - 60)] and bls._again_mins == {}, "NON-VACUITY: nobody asks for 12:18 by its name"
     w.repair("BBB")
     assert set(bls._again_mins) == {("BBB", B0 - 300)}, "CONTROL: as a rule the other minutes are at hand, and one is asked for"
@@ -1595,6 +1601,73 @@ def test_R25_a_second_socket_while_it_waits(w, monkeypatch):
     monkeypatch.setattr(bls, "_fetch", real)
     _ask_again(w, B0 + 60)
     assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0)) and bls._again_at == {} == bls._again_mins
+
+
+def test_R25_the_stream_sent_its_last_minute(w, monkeypatch):
+    """12:18 was sent to nobody, 12:19 by a socket that was gone again before AAA's turn came. So 12:19 is known, and nothing was asked for
+    again: the candle stayed without 12:18."""
+    monkeypatch.setattr(half, "LAG_S", 2)
+    _feed_until(w, -3)
+    w.connect(B0 - 55, new_process=False)
+    w.pushes()
+    w.minute(-1)
+    w.pushes()
+    w.connect(B0 + 5, new_process=False)
+    w.pushes()
+    w.now = B0 + 6
+    _minutes_from_a_slow_machine(w, monkeypatch)
+    assert "AAA" in bls._recent1[B0 - 60] and _stored("AAA", B0 - 300) == _whole(w, "AAA", (-5, -4, -3, -1)), "NON-VACUITY"
+    assert list(bls._again_at) == [("AAA", B0 - 60)]
+    _ask_again(w, B0 + 45)
+    assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0)) and bls._again_at == {}
+
+
+def _with_fractions(w, monkeypatch):
+    """Nine tenths of a share more in every minute, and a vendor whose every bar is cut to whole shares (`_fetch_intraday_range`)."""
+    for s in NAMES:
+        w.bars[s] = {m: (*r[:4], r[4] + 0.9) for m, r in w.bars[s].items()}
+
+    def cut(sym, mult, frm, to):
+        return [{**b, "v": int(b["v"])} for b in w.fetch(sym, mult, frm, to)]
+    monkeypatch.setattr(bls, "_fetch", cut)
+    return cut
+
+
+def test_R25_shares_lost_in_the_cut_are_no_machine_that_is_behind(w, monkeypatch):
+    """Nearly every one of the vendor's candles has a few shares more than its minutes add up to; four are the most. All of each such candle
+    was asked for again: two calls a ticker in place of one, after a break at the open some 4,000 more."""
+    monkeypatch.setattr(half, "LAG_S", 2)
+    cut = _with_fractions(w, monkeypatch)
+    _feed_until(w, -2)
+    w.connect(B0 + 5, new_process=False)                          # 12:19 was sent to nobody; the vendor has it
+    w.pushes()
+    w.now = B0 + 6
+    five, ones = (cut("AAA", mult, (B0 - 300) * 1000, B0 * 1000 - 1) for mult in (5, 1))
+    assert [b["v"] for b in five] == [39] and [b["v"] for b in ones] == [7] * 5, "NON-VACUITY: four more, and no minute is missing"
+    for s in NAMES:
+        w.repair(s)
+    assert set(bls._again_at) == {(s, B0 - 60) for s in NAMES} and set(bls._again_mins) == {(s, B0 - 300) for s in NAMES}
+    assert _ask_again(w, B0 + 45)["failed"] == 0 and sorted(w.calls) == [("AAA", 1), ("BBB", 1)], "one small call a ticker"
+    assert [_stored(s, B0 - 300)[4] for s in NAMES] == [35, 35] and bls._again_at == {} == bls._again_mins
+
+
+def test_R25_one_share_more_than_that_is_a_missing_minute(w, monkeypatch):
+    """12:18 had one share, at a price the candle had seen, 12:19 no trade. With three minutes known two shares are the most that are lost,
+    the vendor's own candle has three more: nothing else tells."""
+    monkeypatch.setattr(half, "LAG_S", 2)
+    cut, c = _with_fractions(w, monkeypatch), MINUTES[-3][3]
+    for s in NAMES:
+        w.bars[s][B0 - 120] = (c, c, c, c, 1)
+        del w.bars[s][B0 - 60]
+    _feed_until(w, -3)
+    w.connect(B0 + 5, new_process=False)                          # 12:18 was sent to nobody
+    w.pushes()
+    w.now = B0 + 6
+    assert cut("AAA", 5, (B0 - 300) * 1000, B0 * 1000 - 1)[0]["v"] == 24, "NON-VACUITY: 21 and three"
+    _minutes_from_a_slow_machine(w, monkeypatch, fetch=cut)
+    assert list(bls._again_at) == [("AAA", B0 - 60)] and bls._again_mins == {} and _stored("AAA", B0 - 300)[4] == 21
+    _ask_again(w, B0 + 45)
+    assert _stored("AAA", B0 - 300)[4] == 22 and bls._again_at == {}
 
 
 def test_R26_a_1m_chart_whose_answer_had_the_running_minute(w):
@@ -1644,6 +1717,39 @@ def test_R26_the_first_1m_chart_after_a_new_socket(w, monkeypatch, later):
         bls._rewrite1("BBB", bls._state["epoch_ms"])
         assert _stored("BBB", B0 - 60, "1") == MINUTES[-1], "NON-VACUITY: what this socket sends is written"
     assert _stored("BBB", old, "1") == right
+
+
+@pytest.mark.parametrize("who", ["the old socket", "this socket", "asked for again", "nobody"])
+def test_R26_its_repair_comes_minutes_after_the_charts_answer(w, who):
+    """A 1m chart of BBB opened at 12:22:03 stored 12:21 in part and the running 12:22. Its repair comes at 12:23:20 (its turn in the night's
+    list), looked back to 12:22 only, and 12:21 stayed as it was. `who` gave this process BBB's 12:21 ("this socket": the old one had sent
+    AAA's already; "asked for again": the same, but BBB's was lost and came with the second asking; "nobody": and the 5m repair came so late
+    that it asked for nothing again)."""
+    o, h, l, c, v = MINUTES[1]
+    bar = {"t": M1 * 1000, "o": o, "h": h, "l": l, "c": c, "v": v}
+    _feed_until(w, 0)
+    w.now = B0 + 121
+    for s in {"the old socket": NAMES, "nobody": ()}.get(who, ("AAA",)):
+        ing.on_am(s, bar)
+    w.pushes()
+    w.connect(B0 + 122, new_process=False)
+    w.pushes()
+    w.now = B0 + 123
+    if who == "this socket":
+        ing.on_am("BBB", bar)
+        w.pushes()
+    sq.put_bars("BBB", "1", [{"t": M1, "o": o, "h": o, "l": o, "c": o, "v": 1}, {"t": M1 + 60, "o": c, "h": c, "l": c, "c": c, "v": 1}])
+    w.now = B0 + (170 if who == "nobody" else 123)
+    for s in NAMES:
+        w.repair(s)
+    _ask_again(w, max(w.now, B0 + 165))
+    assert ("BBB" in (bls._recent1.get(M1) or ())) is (who != "nobody") and bls._again_at == {}, "NON-VACUITY: at hand, or not"
+    w.minute(2)
+    w.pushes()
+    w.now = B0 + 200
+    assert sq.get_last_ts("BBB", "1") == M1 + 60 and "BBB" not in bls._gap1_from, "NON-VACUITY: it begins behind what is stored"
+    assert bls._repair1_one("BBB", bls._state["epoch_ms"])
+    assert _stored("BBB", M1, "1") == MINUTES[1]
 
 
 def test_R26_what_its_repair_asked_for_is_written(w):

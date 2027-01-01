@@ -2249,15 +2249,15 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
             _note_unread(sym, t + BUCKET_S - MINUTE_S, candle=True)
     # (the vendor's own 5m candle, asked for BEFORE its minutes, has more range or volume than they give: those came from one of its machines
     # that is behind. What is known of them is no last word then, so all of the candle is asked for again. A close of its own says nothing:
-    # a minute in part has one)
+    # a minute in part has one. Nor does a share less than there are minutes: volumes have fractions, and each bar is cut to whole shares)
     behind = {t for t in late if (b := theirs.get(t)) and (not known[t] or _has_more(
-        (t, b["o"], b["h"], b["l"], b["c"], b["v"]), t, known[t]))}
+        (t, b["o"], b["h"], b["l"], b["c"], int(b["v"] or 0) - len(known[t]) + 1), t, known[t]))}
     with _lock:
         for t in behind:
             _again_mins.pop((sym, t), None)
     for m in unread:
         t = m // BUCKET_S * BUCKET_S
-        _note_unread(sym, m, None if t in behind else known.get(t))
+        _note_unread(sym, m, None if t in behind else known.get(t), candle=t in behind)
     with _b0_write_lock:
         with _lock:
             if _state["epoch_ms"] != epoch:
@@ -2411,7 +2411,8 @@ def _repair1_inner(sym: str, epoch) -> bool:
         except Exception:  # noqa: BLE001
             last = None
         if last is not None and int(last) >= floor:
-            frm, kind = int(last), "repairs_tail"   # from the tail, inclusive (it may be partial)
+            # from the minute BEFORE the newest stored one: where a chart's answer stored that while it ran, this one may be there in part
+            frm, kind = int(last) - MINUTE_S, "repairs_tail"
         else:
             # Nothing usable stored: the bounded depth. It vouches for a short history
             # only when NOTHING was stored (an old tail would leave a hole behind it).
@@ -2421,9 +2422,6 @@ def _repair1_inner(sym: str, epoch) -> bool:
         start = (datetime.now(_ET) - timedelta(days=DEPTH1_DAYS)).strftime("%Y-%m-%d")
         bars = _fetch(sym, 1, start, end_ms)
     else:
-        # (the newest stored one may be the forming minute, from a chart's answer: the one before it may be there in part then, and is asked
-        # for, noted and written like the rest)
-        frm = min(frm, now_min - MINUTE_S)
         bars = _fetch(sym, 1, frm * 1000, end_ms)
     closed = [b for b in bars if int(b["t"]) < now_min]
     unread = [m for m in unread if frm is None or m >= frm]
