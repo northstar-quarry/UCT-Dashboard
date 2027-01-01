@@ -79,6 +79,10 @@
 //     were lost then, and the chart waited for the server: that an hour without a candle outside the day session is no hole (data/barStore/
 //     reducer `localHoleFrom`; on an extended chart nearly every stock has one), and, in the session, that the name has not traded since its
 //     newest candle (data/barStore/prefetch `_deviceSettled`; outside the session it held already).
+//   THE DEVICE'S COPY DECIDES ABOUT ITS OWN SPAN   localStorage 'uct.press.deviceSpan'   (no build variable)
+//     (2027-01-02) The next step of the one above: a candle that only the nightly file has (most are another vendor's of before 2026-12-11, without
+//     a trade) no longer joins the device's copy of both sessions where that copy, the server's own answer of last night, has none. It was
+//     drawn until the answer took it away, or it made the chart wait for that answer (data/barStore/reducer `withoutFileAlone`).
 //   WHILE NO SESSION RUNS, NO CHART WAITS FOR A CANDLE THAT CANNOT EXIST   localStorage 'uct.press.offHours'   (no build variable)
 //     (2026-12-31) In the first minutes after midnight in New York the clock took yesterday's 23:xx for the newest finished candle, so every
 //     copy counted as short and a timeframe press waited for the server (utils/marketSession expectedLatestCompletedBar). And a device copy
@@ -462,6 +466,24 @@ export function pressDeviceWordOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressDeviceWordForTests(v) { _deviceWord = v === null || v === undefined ? null : !!v }
+
+export const PRESS_DEVICE_SPAN_KEY = 'uct.press.deviceSpan'
+
+function _storedDeviceSpan() {
+  try { return globalThis.localStorage?.getItem(PRESS_DEVICE_SPAN_KEY) ?? null } catch { return null }
+}
+
+let _deviceSpan = null
+/** Does a candle that only the nightly file has stay out where the device's copy of both sessions speaks (data/barStore/reducer
+ *  `withoutFileAlone`)? Yes, unless the browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a
+ *  browser's own '1'. */
+export function pressDeviceSpanOn() {
+  if (chartSpeedKilled()) return false
+  if (_deviceSpan === null) _deviceSpan = resolvePressSwitchOn({ stored: _storedDeviceSpan() })
+  return _deviceSpan
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDeviceSpanForTests(v) { _deviceSpan = v === null || v === undefined ? null : !!v }
 
 export const PRESS_REFUSED_COPY_KEY = 'uct.press.refusedCopy'
 

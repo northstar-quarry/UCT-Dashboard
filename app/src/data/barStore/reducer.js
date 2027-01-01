@@ -797,7 +797,7 @@ const BASE_FIELDS = ['completeThrough', 'verifiedThrough', 'seriesRev', 'history
 // ⛔ (2026-12-10) `deviceThrough`: a newer device copy of a QUIET name holds the same rows and says they are complete further
 // on. Left out, that answer was "nothing changed", so persist put the old stamp back (_deviceHit) and the copy stayed
 // 'stale' until the stock traded again: every press of it waited for the server with a fresh copy in the browser.
-const META_FIELDS = ['deviceThrough', 'deviceDayOk', 'priceDispute', 'verifiedAt', 'refreshedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'fullFrom', 'keptFrom', 'seriesStart', 'extAnswered', 'extWhole', 'extCut']
+const META_FIELDS = ['deviceThrough', 'deviceFrom', 'deviceUntil', 'deviceDayOk', 'priceDispute', 'verifiedAt', 'refreshedAt', 'tailStatus', 'source', 'restSeen', 'needsFull', 'error', 'invalidatedFor', 'deltaFrom', 'gen', 'pendingHistoryRev', 'depthFloor', 'extGapFrom', 'localHoleFrom', 'liveGapFrom', 'lakeOnly', 'newestForming', 'awaitingClosed', 'stagedRise', 'serverFrom', 'absentProvisional', 'wholeFrom', 'fullFrom', 'keptFrom', 'seriesStart', 'extAnswered', 'extWhole', 'extCut']
 
 function _sameFields(a, b) {
   if (!a || !b) return false
@@ -2102,6 +2102,36 @@ function _stretchKnown(state, rows) {
   return true
 }
 
+/**
+ * ⭐⭐ (2027-01-02, `uct.press.deviceSpan`: persist `own_span`) THE DEVICE'S COPY OF BOTH SESSIONS DECIDES ABOUT ITS OWN SPAN. It is what the server
+ * answers an extended chart, read when its pack was built: from its first candle to that build it holds every candle there is. The nightly
+ * file's rows are the worker's store as it stands: among them candles of a second vendor, most of them without a trade. Joined, such a candle
+ * was drawn until the answer took it away again; and since the copy lacks it, it spoke against the copy (`_stretchKnown`, persist
+ * `_joinRefused` 'held-newer'), and the chart waited. `file` (ascending) without them: a saved row, not the lake's, of a bucket `copy`
+ * (ascending) lacks, in the span `from`..`until` (`ownSpanOf`). Everything else stays; `file` itself when there is no such row. One walk over
+ * the two at most. (The other way round, the file's rows landing on the copy, none of them is taken in that span: `_applyLocal`.)
+ */
+export function withoutFileAlone(file, copy, { from, until }, st) {
+  let out = null
+  let i = copy.length - 1
+  for (let k = file.length - 1; k >= 0 && file[k].t >= from; k--) {
+    const b = file[k]
+    while (i >= 0 && copy[i].t > b.t) i--
+    if (i >= 0 && copy[i].t === b.t) continue
+    if (b.src !== 'local' || b.lk === true || !(bucketEnd(b.t, st) <= until)) continue
+    (out ??= new Set()).add(b)
+  }
+  return out ? file.filter((b) => !out.has(b)) : file
+}
+/** The span a copy of both sessions speaks for: from its first candle (`first`) to its stamp (`through`) or its build (`builtAt`, ms), whichever
+ *  is earlier. What came after the build is this browser's own feed, which may have missed a minute. Null where it names one of the two not. */
+export function ownSpanOf(first, through, builtAt) {
+  const until = Math.min(numOrNull(through) ?? -Infinity, (numOrNull(builtAt) ?? -Infinity) / 1000)
+  return until > first ? { from: first, until } : null
+}
+/** Does nothing here (an entry, or a local copy's payload) name an answer of the server? Only then may its rows be the nightly file's. */
+export const namesNoAnswer = (s) => s.cacheKey == null && s.historyRev == null && s.seriesRev == null && s.adjBasis == null
+
 function _applyLocal(state, action, ctx, source) {
   const p = action.payload || {}
   if (isForeign(state, p)) return state
@@ -2258,8 +2288,20 @@ function _applyLocal(state, action, ctx, source) {
     if (state.restSeen && state.adjBasis != null) rows = rows.map((r) => (r.ab != null ? r : freezeBar({ ...r, ab: state.adjBasis })))
     return finalize(state, { bars: mergeRows(state, rows), ...(_regularCopy(state, p, source) ? { extWhole: false } : null) }, ctx)
   }
+  // (`withoutFileAlone`: first, so that such a candle neither stays nor speaks against the copy)
+  const word = source === 'device' && p.eth === true && joinProven
+  const span = word && p.own_span === true ? ownSpanOf(rows[0].t, p.through, p.built_at) : null
+  if (span && namesNoAnswer(state)) {
+    const held = withoutFileAlone(working.bars, rows, span, working)
+    if (held !== working.bars) working = { ...working, bars: Object.freeze(held) }
+  } else if (!_bulk(source) && state.deviceRows && state.deviceUntil != null && rev == null && ck == null && hist == null && ab == null) {
+    // ...and the file's rows that land on the copy, from the disk or once more from memory as the chart subscribes, bring nothing into its span:
+    // no candle and no other values of one (a7263: with a running candle the copy is not joined again, and the answer changed them back)
+    rows = rows.filter((b) => !(b.t >= state.deviceFrom && bucketEnd(b.t, working) <= state.deviceUntil))
+    if (!rows.length) return state
+  }
   // (before the copy takes the place of what it covers, below: judged on what was held)
-  const known = source === 'device' && p.eth === true && p.gaps_known === true && joinProven && finite(state.localHoleFrom) && _stretchKnown(state, rows)
+  const known = word && p.gaps_known === true && finite(state.localHoleFrom) && _stretchKnown(working, rows)
   // No server answer yet: the local copy is the best we have. Its last row is the forming
   // bucket when the clock says that bucket has not ended...
   // ⛔ ...OR WHEN THE DEVICE SAYS SO (review of #2537, M1). A device copy's last row may be the bucket in progress
@@ -2426,6 +2468,8 @@ function _applyLocal(state, action, ctx, source) {
     // `deviceThrough`: the copy's stamp (persist: the newest minute the device applied), what the first answer may keep of
     // the device's rows (applyRest, P4-L3). Set with the marker and gone with it.
     ...(source === 'device' ? { deviceRows: true, deviceThrough: numOrNull(p.through) } : {}),
+    // (2027-01-02) ...and the span it speaks for (`ownSpanOf`; read only while the entry holds device rows). Only on an entry that ever had one
+    ...(span || (source === 'device' && state.deviceUntil != null) ? { deviceFrom: span?.from ?? null, deviceUntil: span?.until ?? null } : {}),
     ...(dayOk != null || state.deviceDayOk != null ? { deviceDayOk: dayOk } : {}),
     // (extBand.js) a regular-hours copy's rows on a key both sessions share: the entry may hold a band (rule 1 looks);
     // ⛔ (review of #6538, F1) a saved copy restored WHOLE (persist decodeEntry `ext_whole`) says so, so a since= delta
