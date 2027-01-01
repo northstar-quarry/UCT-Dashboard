@@ -817,7 +817,7 @@ const WatchRow = React.memo(function WatchRow({
     if (key === 'rsexit') {
       if (isGroup) return <span key="rsexit" className={styles.metaCell} />
       const b = rsExitBadge(rsExitLast ? { last: rsExitLast, bars_ago: rsExitAgo } : null)
-      if (!b.recent) return <span key="rsexit" className={styles.metaCell} title={b.title} style={{ opacity: 0.4 }}>—</span>
+      if (!b.recent) return <span key="rsexit" className={styles.textCell} title={b.title} style={{ opacity: 0.4 }}>—</span>
       return (
         <span key="rsexit" className={`${styles.textCell} ${styles.rsExitCell}`} title={b.title} data-rs-exit={b.tone}>
           <span className={`${styles.rsExitDot} ${styles['rsExit_' + b.tone]}`} aria-hidden="true" />
@@ -3727,28 +3727,31 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const fullMin = COL_FULL_MINW[key] ?? (sc ? Math.round(sc.label.length * 6.6 + 20) : 0)
     return colWidth(key) >= fullMin ? full : abbr
   }
+  const isTextCol = (key) => SHARE_TEXT_COLS.has(key) || !!FACT_COLUMNS[key]?.text || !!scanColumns?.[key]?.text
   const renderHeaderCell = (key) => {
     if (key === 'flag') return (
       <span key="flag" className={styles.hFlag} {...headerDragProps('flag')} />
     )
     const active = colSort?.key === key
     const label = labelFor(key)
+    const full = scanColumns?.[key]?.label || COL_LABELS[key]?.[0]
     return (
       <span
         key={key}
         className={`${key === 'sym' ? styles.hSym : styles.hCol}${active ? ' ' + styles.hSortActive : ''}`}
         data-col-key={key}
+        data-text={isTextCol(key) ? '' : undefined}
         onClick={() => handleColSort(key)}
         role="button"
         tabIndex={0}
         aria-label={`Sort by ${label}`}
-        title={key === 'rvol' ? RVOL_TOOLTIP : undefined}
+        title={key === 'rvol' ? RVOL_TOOLTIP : scanColumns?.[key] || full !== label ? full : undefined}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleColSort(key) }
         }}
         {...headerDragProps(key)}
         data-sort-dir={active ? colSort.dir : undefined}
-      >{label}{active && <span className={styles.hSortArrow} aria-hidden="true">{colSort.dir === 'asc' ? '▲' : '▼'}</span>}</span>
+      ><span className={styles.hLabel}>{label}</span>{active && <span className={styles.hSortArrow} aria-hidden="true">{colSort.dir === 'asc' ? '▲' : '▼'}</span>}</span>
     )
   }
   const columnHeader = (
@@ -4006,7 +4009,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       note: all.length > SHARE_MAX_ROWS ? `First ${SHARE_MAX_ROWS} of ${all.length}` : null,
       columns: orderedKeys.map((key, index) => ({
         key, index, label: labelFor(key), sort: colSort?.key === key ? colSort.dir : null,
-        kind: key === 'sym' ? 'sym' : SHARE_TEXT_COLS.has(key) || FACT_COLUMNS[key]?.text || scanColumns?.[key]?.text ? 'text' : 'num',
+        kind: key === 'sym' ? 'sym' : isTextCol(key) ? 'text' : 'num',
       })).filter(c => c.key !== 'flag' && c.key !== 'attention' && !scanColumns?.[c.key]?.shareHidden),   // the member's own dollars stay out of a picture
       cleanup: () => setShareRows(null),
     }

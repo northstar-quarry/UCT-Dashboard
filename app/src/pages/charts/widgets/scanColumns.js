@@ -43,6 +43,10 @@ const fmtGeneric = (unit) => (v) => {
   return Number.isInteger(n) ? String(n) : fixed(n, 2)
 }
 
+/** As wide as its heading (about 5.8px a letter, and room for the bold type and the arrow of a sorted column); past
+ *  132px the heading ends in "…" and says the rest on hover. */
+const wideFor = (heading, least) => Math.min(132, Math.max(least, Math.round(String(heading).length * 5.8) + 23))
+
 /** A criterion's own column: the value the scan read, as the screener's column of it writes it. */
 const ownColumn = (f, m) => {
   const column = m.column || f.key
@@ -50,13 +54,14 @@ const ownColumn = (f, m) => {
   const label = m.label || f.key
   const fmt = def?.fmt || fmtGeneric(m.unit)
   const set = m.type === 'enum'
+  const short = def?.label || label
   const many = set && (m.presets || []).some((p) => p?.op === 'contains') // several answers in one cell
   return {
     key: `sc:${f.key}`,
     filterKey: f.key,
     column,
     scan: {
-      label, short: def?.label || label, text: set, width: many ? 150 : set ? 110 : 80,
+      label, short, text: set, width: many ? 150 : wideFor(short, set ? 110 : 80),
       signed: m.unit === '%' && /chg|growth|change|dist|pct_vs/.test(f.key),
       fmt: set ? answerSayer(m, fmt, [f.value, ...(Array.isArray(f.values) ? f.values : [])]) : fmt,
     },
@@ -78,12 +83,12 @@ export function criteriaColumns(spec, metaByKey = {}) {
     if (/_col$/.test(f.op || '')) {
       const other = metaByKey[f.other]?.label || f.other
       const word = { gt_col: 'above', gte_col: 'at least', lt_col: 'below', lte_col: 'at most' }[f.op] || 'vs'
-      add({ key: `sc:${f.key}:${f.op}:${f.other}`, scan: { label: `${label} ${word} ${other}`, short: label, check: true, width: 92 } })
+      add({ key: `sc:${f.key}:${f.op}:${f.other}`, scan: { label: `${label} ${word} ${other}`, short: label, check: true, width: wideFor(label, 92) } })
       continue
     }
     const lib = LIBRARY_COLUMN_FOR[f.key]
     if (lib) { add({ key: lib, filterKey: f.key }); continue }
-    if (m.type === 'bool') { add({ key: `sc:${f.key}`, scan: { label, short: label, check: true, width: 78 } }); continue }
+    if (m.type === 'bool') { add({ key: `sc:${f.key}`, scan: { label, short: label, check: true, width: wideFor(label, 78) } }); continue }
     add(ownColumn(f, m))
   }
   return out
