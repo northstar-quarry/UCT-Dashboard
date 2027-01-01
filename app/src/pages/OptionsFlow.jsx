@@ -89,6 +89,8 @@ import {
   isETFSymbol,
   makeIsETF,
   filterByCap,
+  buildCapLookup,
+  capOf,
   buildTopPickCandidates,
   chartsBuildStats,
 } from "./optionsFlow/flowCompute";  // moved out of this file 2026-07-25 — see that file
@@ -925,6 +927,34 @@ const TABS = ["Market Read","Top Flow","Market Tide","Leaderboard","Search","OI 
 // only after grepping the new consumer: a tab missing here gets an empty panel,
 // which is the failure this list exists to prevent.
 const FEATURE_DATA_TABS = ["Top Flow", "Tracker", "Watchlist"];
+// The keys the demand-driven feature effect fetches under. The Watchlist
+// auto-populate waits for ALL of them to settle before it builds a list —
+// see the comment on `wlAutoFilled` for why a partial wait is a silent bug.
+const FEATURE_FETCH_KEYS = ["thresholds", "wlDates", "topFlowPicks"];
+
+// ─── Watchlist DTE bands — ONE table ─────────────────────────────────────────
+// ⛔ The Watchlist render and the Scanner Suggestions block each carried their
+// own copy of this if-chain, and THEY DID NOT AGREE: the render let an
+// unparseable DTE through every band (`if (dte < 0) return true`), while
+// Suggestions coerced a missing DTE to 0 (`c.DTE || 0`), which passes "0-59d"
+// and fails "180+d". One chip, two readings, on the same screen. The fill path
+// was about to add a third copy -- the enumeration-beside-its-source defect
+// this repo keeps paying for -- so it is one function.
+// ⭐ Unknown DTE passes EVERY band: the render's reading wins, because hiding a
+// contract whose expiry we could not parse loses real flow to a data defect,
+// and the member has no way to tell that is what happened.
+const DTE_BANDS = {
+  "All":   () => true,
+  "1-2W":  d => d >= 5 && d <= 14,
+  "ST":    d => d < 60,
+  "LT":    d => d >= 60 && d < 180,
+  "LEAPS": d => d >= 180,
+};
+function dteInBand(dte, band) {
+  if (band === "All") return true;
+  if (dte == null || dte < 0) return true;
+  return (DTE_BANDS[band] || DTE_BANDS.All)(dte);
+}
 
 // TERMINAL-NEXT (2026-10-02): the UCT Terminal's GEX function opens this page on its GEX
 // view for one ticker (`/options-flow?view=gex&ticker=NVDA`, parsed by App.jsx's
@@ -1130,7 +1160,14 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
     if (!FD || !FD.TICKER_DB) return;
     const scored = tickerDb.filter(tk => {
       if (tk.b + tk.r <= 0 || tk.s.length > 5) return false;
-      if (capFilter !== "All" && capBand(tk.mktcap) !== capFilter) return false;
+      // ⛔ Was `capBand(tk.mktcap)`, with no lookup fallback, so a ticker whose
+      // own row carried mktcap=0 resolved "Unknown" and was dropped from EVERY
+      // band -- invisible under Mega, Large and Mid-Small alike, while the chip
+      // that filtered it counted it. Same resolver as the chips now.
+      // ⚠ TICKER_DB rows spell the symbol `s`, not `S`/`sym`, so capOf cannot
+      // read it off the row as-is; the mapping is explicit rather than silent.
+      if (capFilter !== "All" &&
+          capOf({ S: tk.s, mktcap: tk.mktcap }, capLookup) !== capFilter) return false;
       return true;
     }).map(tk => {
       const total = tk.b + tk.r;
@@ -2558,24 +2595,17 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   };
 
   // Build cap lookup from raw trade data — FD.clean_confirmed has mktcap on each trade
-  const capLookup = useMemo(() => {
-    if (!D || !D.clean_confirmed) return {};
-    const map = {};
-    D.clean_confirmed.forEach(t => {
-      const sym = (t.S || t.sym || "").toUpperCase();
-      const mc = t.mktcap || 0;
-      if (sym && mc > 0 && (!map[sym] || mc > map[sym])) map[sym] = mc;
-    });
-    return map;
-  }, [D]);
+  // ⛔ Both of these were written out here AND, in a different form, inside
+  // flowCompute's filterByCap -- the chips counted with the fallback and the
+  // filter ran without it, so a chip could promise rows the click then dropped.
+  // They are now the SAME two functions, imported, so the count and the filter
+  // cannot drift apart again. See the comment above filterByCap.
+  const capLookup = useMemo(
+    () => (D && D.clean_confirmed ? buildCapLookup(D.clean_confirmed) : {}),
+    [D]);
 
-  const wlCapCheck = (c) => {
-    const cap = capBand(c.mktcap);
-    if (cap !== "Unknown") return cap;
-    const lookup = capLookup[(c.sym||"").toUpperCase()];
-    if (lookup) return capBand(lookup);
-    return "Unknown";
-  };
+  // Accepts a CONV cluster ({sym, mktcap}) or a trade row ({S, mktcap}).
+  const wlCapCheck = (c) => capOf(c, capLookup);
 
   // Curated "best alerts" quality gate — SHARED by the Watchlist Auto-Fill AND
   // Scanner Suggestions so both match the Live Massive curated feed. Driven by
@@ -2846,10 +2876,17 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
     // still filled with AAPL/META/etc. Uses wlCapCheck which falls back to
     // capLookup for tickers with mktcap=0 (gap-fill rows).
     const capFilterOk = c => capFilter === "All" || wlCapCheck(c) === capFilter;
+    // DTE is a FILL filter now, not only a render filter (owner, 2027-01-01:
+    // "they can select the market cap and DTE's to fill from the list").
+    // Before this, picking "180+d" built the top 20 across ALL expiries and then
+    // hid the ones that did not match -- so a LEAPS view could show two names
+    // while eighteen qualifying LEAPS sat below the cut. The band now decides
+    // what is ranked, so the member gets the best twenty IN their selection.
+    const dteFillOk = c => dteInBand(c.DTE == null ? -1 : c.DTE, wlDteFilter);
     // Curated "best alerts" quality bar (component-scope passesCuratedGate, driven
     // by live curated thresholds) — same gate the Scanner Suggestions use, so the
     // Watchlist matches the Live Massive curated feed. Block-only excluded here.
-    const bulls = dedup(FD.CONV.filter(c=>c.dir==="BULL" && wlTabFilter(c) && capFilterOk(c) && passesCuratedGate(c))).slice(0,20).map(c=>{
+    const bulls = dedup(FD.CONV.filter(c=>c.dir==="BULL" && wlTabFilter(c) && capFilterOk(c) && dteFillOk(c) && passesCuratedGate(c))).slice(0,20).map(c=>{
       const ds = _extractDateSpot(c, dateMap);
       return {
         sym:c.sym, score:autoScore(c), autoScore:autoScore(c), tier:"WATCH",
@@ -2863,7 +2900,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
         convScore: c.score||0, rankScore: c._rankScore||c.score||0, isExit: !!c._isExit
       };
     });
-    const bears = dedup(FD.CONV.filter(c=>c.dir==="BEAR" && wlTabFilter(c) && capFilterOk(c) && passesCuratedGate(c))).slice(0,20).map(c=>{
+    const bears = dedup(FD.CONV.filter(c=>c.dir==="BEAR" && wlTabFilter(c) && capFilterOk(c) && dteFillOk(c) && passesCuratedGate(c))).slice(0,20).map(c=>{
       const ds = _extractDateSpot(c, dateMap);
       return {
         sym:c.sym, score:autoScore(c), autoScore:autoScore(c), tier:"WATCH",
@@ -3125,7 +3162,17 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
     const sorted = deduped.sort((a,b) => b.prem - a.prem);
     const tickerSeen = new Set();
     const uniqueTicker = (list) => list.filter(c => { if (tickerSeen.has(c.sym+"|"+c.dir)) return false; tickerSeen.add(c.sym+"|"+c.dir); return true; });
-    const bulls = uniqueTicker(sorted.filter(c=>c.dir==="BULL")).slice(0,20).map(c=>{
+    // ⛔ This honoured NEITHER selection until 2027-01-01: "Fill from Unusual"
+    // replaced a cap- and DTE-filtered list with an unfiltered one, so the chips
+    // above it silently stopped meaning anything the moment it was pressed. It
+    // is the same two predicates wlPopulate uses.
+    // ⚠️ It still does NOT apply the stocks-vs-indexes tab filter that
+    // wlPopulate's `wlTabFilter` applies -- a pre-existing gap, left alone here
+    // rather than widened into an untested change on the same pass.
+    const capFilterOkU = c => capFilter === "All" || wlCapCheck(c) === capFilter;
+    const dteFillOkU = c => dteInBand(c.DTE == null ? -1 : c.DTE, wlDteFilter);
+    const selectionOk = c => capFilterOkU(c) && dteFillOkU(c);
+    const bulls = uniqueTicker(sorted.filter(c=>c.dir==="BULL" && selectionOk(c))).slice(0,20).map(c=>{
       const ds = _extractDateSpot(c, dateMap);
       return {
         sym:c.sym, score:autoScore(c), autoScore:autoScore(c), tier:"WATCH",
@@ -3137,7 +3184,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
         convScore: c.score||0, rankScore: c.score||0, isExit: false
       };
     });
-    const bears = uniqueTicker(sorted.filter(c=>c.dir==="BEAR")).slice(0,20).map(c=>{
+    const bears = uniqueTicker(sorted.filter(c=>c.dir==="BEAR" && selectionOk(c))).slice(0,20).map(c=>{
       const ds = _extractDateSpot(c, dateMap);
       return {
         sym:c.sym, score:autoScore(c), autoScore:autoScore(c), tier:"WATCH",
@@ -3359,12 +3406,26 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   // failure so a dropped request retries on the next visit rather than leaving
   // the panel permanently empty.
   const _featureFetched = useRef({});
+  // Which of those fetches have FINISHED — success or failure, hence the
+  // `.finally`. The Watchlist auto-populate waits on this, and it has to count
+  // a failure as settled: a dead thresholds endpoint must not leave every
+  // member staring at an empty Watchlist forever. A failure still clears the
+  // retry flag above, so the next visit tries again.
+  const _featureSettled = useRef(new Set());
+  const [featureSettledN, setFeatureSettledN] = useState(0);
   useEffect(() => {
     if (!FEATURE_DATA_TABS.includes(tab)) return;
+    const markSettled = (key) => {
+      if (_featureSettled.current.has(key)) return;
+      _featureSettled.current.add(key);
+      setFeatureSettledN(_featureSettled.current.size);
+    };
     const once = (key, run) => {
       if (_featureFetched.current[key]) return;
       _featureFetched.current[key] = true;
-      run().catch(() => { _featureFetched.current[key] = false; });
+      run()
+        .catch(() => { _featureFetched.current[key] = false; })
+        .finally(() => markSettled(key));
     };
     once("thresholds", () => fetch("/api/live/massive/thresholds")
       .then(r => r.ok ? r.json() : null)
@@ -3376,6 +3437,53 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) setTopFlowPicks(data); }));
   }, [tab]);
+
+  // ─── Watchlist auto-populate ───────────────────────────────────────────────
+  // The Watchlist opened EMPTY for every role and told the reader to click
+  // "Auto-Fill from Scanner" — a button inside the `isAdmin` block, so a member
+  // was handed an instruction they could not follow, over two empty columns.
+  // Owner, 2027-01-01: "We want to find the best ones for them, what is the
+  // point of them adding them on their own." So it builds itself, on arrival,
+  // for everyone, from the SAME ranker the button runs.
+  //
+  // ⛔ ONCE PER MOUNT, by ref. `tab` flips on every tab click and the 60s
+  // market-hours version poll hands down a fresh `FD` — a plain dep array would
+  // rebuild the list under an admin mid-curation and silently throw away their
+  // removals, tier changes and notes.
+  // ⛔ It never overwrites rows that are already there, whoever put them there.
+  // A desk list pulled from /api/watchlist/load beats the scanner, so restoring
+  // the Save button later needs no change here.
+  // ⚠️ It waits for ALL THREE feature fetches, not just the flow data, and that
+  // is the whole reason `featureSettledN` exists. `thresholds` drives
+  // `passesCuratedGate` and `topFlowPicks` drives the EXIT penalty inside the
+  // dedup ranker, so firing early builds a DIFFERENT top 20 than the button
+  // does — two people comparing screens is how you would find out.
+  // ⛔ KEYED ON THE SELECTION, not a once-per-mount boolean. The two have to be
+  // told apart because only one of them is a member action:
+  //   - the member changes Cap Filter or a DTE chip -> the key changes -> REFILL.
+  //     That is the whole point: the chips drive what gets ranked, so a stale
+  //     list under a new selection would be a lie about what they picked.
+  //   - the 60s market-hours version poll hands down a fresh `FD` -> key is
+  //     unchanged -> NOTHING. A plain dep array here would rebuild the list
+  //     under an admin mid-curation and throw away their removals and notes.
+  // A boolean latch got the first case wrong; `[FD]` in the deps gets the
+  // second wrong. The key is what distinguishes them.
+  const wlAutoKey = useRef(null);
+  useEffect(() => {
+    if (tab !== "Watchlist") return;
+    if (featureSettledN < FEATURE_FETCH_KEYS.length) return;
+    if (!FD || !(FD.CONV || []).length) return;
+    const key = capFilter + "|" + dataMode + "|" + wlDteFilter;
+    if (wlAutoKey.current === key) return;
+    const firstFill = wlAutoKey.current === null;
+    wlAutoKey.current = key;
+    // ⛔ Only the FIRST fill yields to rows that are already there -- a desk list
+    // pulled from /api/watchlist/load beats the scanner on arrival, so restoring
+    // the Save button later needs no change here. A later selection change is an
+    // explicit member action and DOES replace the list.
+    if (firstFill && (wlBull.length || wlBear.length)) return;
+    wlPopulate();
+  }, [tab, featureSettledN, FD, capFilter, dataMode, wlDteFilter, wlBull.length, wlBear.length]);
 
   // NOTE: Auto-save of "top 20 per CSV date from D.CONV" was REMOVED. It
   // pulled from the broader confirmed-cluster list (D.CONV), which mixed in
@@ -9793,9 +9901,17 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       {wlDates.map(d=><option key={d} value={d}>{d}</option>)}
                     </select>
                   )}
-                  {/* Fill and Clear REBUILD the list, so they are admin-only for the
-                      same reason the row editor is: wlSave() POSTs to require_flow_admin. */}
-                  {isAdmin && (<>
+                  {/* The two FILLS are open to everyone (2027-01-01). They rebuild
+                      local state from the same ranker the auto-populate effect runs
+                      and issue no request -- `wlSave()` has had no caller since
+                      d2c1e4179a removed the Save button, so "they POST to
+                      require_flow_admin", the reason this block used to give, has not
+                      been true for months. A member who wants the unusual cut, or a
+                      fresh pull after the 60s poll, takes it.
+                      NOTE: Clear All stays admin-only and is NOT a copy-paste omission: a
+                      member who empties the list has no Save, no date dropdown and no
+                      second Auto-Fill habit to get it back -- they would have to guess
+                      that a reload restores it. An admin emptying it is curating. */}
                   <button onClick={wlPopulate}
                     style={{ padding:"5px 14px", borderRadius:4, border:"1px solid "+P.ac+"60", background:"transparent", color:P.ac, fontSize:10, fontWeight:700, fontFamily:"inherit", textAlign:"center", cursor:"pointer" }}>
                     ⟳ Auto-Fill from Scanner
@@ -9804,11 +9920,12 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     style={{ padding:"5px 14px", borderRadius:4, border:"1px solid #dcbb5e60", background:"transparent", color:"#dcbb5e", fontSize:10, fontWeight:700, fontFamily:"inherit", textAlign:"center", cursor:"pointer" }}>
                     ⟳ Fill from Unusual
                   </button>
+                  {isAdmin && (
                   <button onClick={()=>{setWlBull([]);setWlBear([]);setWlRemoved([]);}}
                     style={{ padding:"5px 14px", borderRadius:4, border:"1px solid "+P.be+"40", background:"transparent", color:P.be, fontSize:10, fontWeight:700, fontFamily:"inherit", cursor:"pointer" }}>
                     <FlowIcon name="trash"/> Clear All
                   </button>
-                  </>)}
+                  )}
                   {/* Discord push — admin-only. Preview Images is the single push
                       path (renders the branded card, previews, then posts). The old
                       text-push Watchlist/Unusual buttons were retired. */}
@@ -9920,15 +10037,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 const expDate = new Date(y, parts[0]-1, parts[1]);
                 return Math.max(0, Math.round((expDate - new Date()) / 86400000));
               };
-              const dteOk = (item) => {
-                if (wlDteFilter === "All") return true;
-                const dte = getDTE(item);
-                if (dte < 0) return true;
-                if (wlDteFilter === "1-2W") return dte >= 5 && dte <= 14;
-                if (wlDteFilter === "ST") return dte < 60;
-                if (wlDteFilter === "LT") return dte >= 60 && dte < 180;
-                return dte >= 180;
-              };
+              const dteOk = (item) => dteInBand(getDTE(item), wlDteFilter);
               const filtBull = wlBull.filter(dteOk);
               const filtBear = wlBear.filter(dteOk);
               const sortedBullIdx = filtBull.map((_,i)=>i).sort((a,b)=>(filtBull[b].score||0)-(filtBull[a].score||0));
@@ -9958,7 +10067,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   </div>
                   <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
                     {filtBull.length>0 ? capBullIdx.map(i=>renderItem(filtBull[i], wlBull.indexOf(filtBull[i]),"bull")) : (
-                      <div style={{ textAlign:"center", padding:20, color:P.dm, fontSize:11 }}>{wlBull.length>0?"No bull picks in this DTE range.":"No bull picks. Click \"Auto-Fill from Scanner\" to populate."}</div>
+                      <div style={{ textAlign:"center", padding:20, color:P.dm, fontSize:11 }}>{wlBull.length>0?"No bull picks in this DTE range.":"No bull picks cleared the quality bar for this date."}</div>
                     )}
                     <div style={{ display:"flex", gap:4, marginTop:4 }}>
                       <input aria-label="Add ticker to bull watchlist" value={wlAddBull} onChange={e=>setWlAddBull(e.target.value.toUpperCase())}
@@ -9979,7 +10088,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   </div>
                   <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
                     {filtBear.length>0 ? capBearIdx.map(i=>renderItem(filtBear[i], wlBear.indexOf(filtBear[i]),"bear")) : (
-                      <div style={{ textAlign:"center", padding:20, color:P.dm, fontSize:11 }}>{wlBear.length>0?"No bear picks in this DTE range.":"No bear picks. Click \"Auto-Fill from Scanner\" to populate."}</div>
+                      <div style={{ textAlign:"center", padding:20, color:P.dm, fontSize:11 }}>{wlBear.length>0?"No bear picks in this DTE range.":"No bear picks cleared the quality bar for this date."}</div>
                     )}
                     <div style={{ display:"flex", gap:4, marginTop:4 }}>
                       <input aria-label="Add ticker to bear watchlist" value={wlAddBear} onChange={e=>setWlAddBear(e.target.value.toUpperCase())}
@@ -10049,14 +10158,11 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
             {/* Scanner Suggestions — overflow picks not yet on watchlist */}
             {FD && FD.CONV && (() => {
               const existingSyms = new Set([...wlBull.map(i=>i.sym+"|"+i.exp+"|"+i.strike), ...wlBear.map(i=>i.sym+"|"+i.exp+"|"+i.strike)]);
-              const dteOkSugg = (c) => {
-                if (wlDteFilter === "All") return true;
-                const dte = c.DTE || 0;
-                if (wlDteFilter === "1-2W") return dte >= 5 && dte <= 14;
-                if (wlDteFilter === "ST") return dte < 60;
-                if (wlDteFilter === "LT") return dte >= 60 && dte < 180;
-                return dte >= 180;
-              };
+              // ⚠️ Behaviour CHANGE, deliberate: this used `c.DTE || 0`, so a cluster
+              // with no DTE was treated as expiring today -- shown under "0-59d",
+              // hidden under "180+d". It now passes every band, matching the
+              // Watchlist's own reading. See dteInBand.
+              const dteOkSugg = (c) => dteInBand(c.DTE == null ? -1 : c.DTE, wlDteFilter);
               // 2026-07-03: same ETF/INDEX filter as bulls/bears above -
               // scanner suggestions should honor the current tab. Uses
               // component-scope isETF().
