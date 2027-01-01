@@ -170,6 +170,22 @@ describe('a date press may swap', () => {
   refused('a hand-set price scale on the chart shown', () => { panes[0].m = meta({ priceAuto: false }) }, 'view-price')
   refused('its device copy may not be shown yet', () => { S.hold = 'behind' }, 'device-hold')
 
+  it('B1 CONTROL Enter in the very frame of the hidden chart\'s pass: the chart reads at the old frame and says the date\'s is stated, and it swaps', async () => {
+    const at = async (m) => {
+      const h = await typed()
+      report(h, 1)
+      panes[1].m = m
+      go(h, { anchor: KEY, dateDraft: null })
+      h.unmount()
+      return [now(h).front, log().at(-1).why]
+    }
+    const old = { fromRight: 152, toRight: -8, locked: false }
+    expect(await at(dated(KEY, { frame: old, anchorUndrawn: true }))).toEqual([1, 'flip'])
+    expect(await at(dated(KEY, { frame: old, anchorUndrawn: false })), 'not stated, or drawn and still there: refused').toEqual([0, 'view-frame'])
+    expect(await at({ ...dated('2026-10-14|160'), frame: old, anchorUndrawn: true }), 'another day is refused all the same').toEqual([0, 'view-anchor'])
+    expect(await at(dated(KEY, { frame: old, rows: 500, anchorUndrawn: true })), 'and rows that do not reach the date\'s own left edge').toEqual([0, 'view-short'])
+  })
+
   it('B1 CONTROL a daily chart of a young name, its whole history drawn and short of the view, swaps; an intraday window does not', async () => {
     for (const [tf, front] of [['D', 1], ['60', 0]]) {
       const h = await typed({ tf, tfBar: [tf] })

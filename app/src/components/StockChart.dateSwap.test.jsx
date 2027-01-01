@@ -6,6 +6,8 @@
 //      frame, that day's or the last earlier candle at the right edge, and the proof says 'ok'
 //   R2 ⛔ a date before the first candle: the earliest candles on both roads, and the proof refuses it ('view-anchor')
 //   R3 the date typed again as another day: the chart reports the new day on the same candles, and its frame is that day's
+//   R5 before the library has drawn the hidden pass the chart still reads at the old frame: the first frame it draws is the date's,
+//      as the chart says of it (`anchorUndrawn`, gone once it is drawn)
 //   R4 ⛔ a chart at the day before is not proved for the day typed, whatever candle both end at
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
@@ -172,8 +174,11 @@ async function road(hidden, tf, dates, sym = 'AAA') {
   for (const d of dates) {
     reports.length = 0
     view.rerender(el(sym, d))
+    // (the pass alone: no animation frame yet)
+    for (let k = 0; k < 40 && !reports.some((r) => r.anchor); k++) await act(async () => { await new Promise((r) => setTimeout(r, 5)) })
+    const early = api.getDateMeta(), mark = lw.drawn.length
     await settle()
-    out.push({ drawn: lw.drawn.at(-1), meta: api.getDateMeta(), report: reports.at(-1) })
+    out.push({ early, after: lw.drawn.slice(mark), drawn: lw.drawn.at(-1), meta: api.getDateMeta(), report: reports.at(-1) })
   }
   view.unmount()
   return { before, out }
@@ -209,6 +214,18 @@ describe('the real chart, hidden at a typed date and gone to it', () => {
     expect(h.out[0].meta.anchorEarliest).toBe(true)
     expect(dateViewParity(f.before, h.out[0].meta, { date: '2004-08-02', width: W })).toBe('view-anchor')
     expect(rowsThrough(ROWS.D.AAA, '2004-08-02')).toBe(0)
+  })
+
+  it.each([['D', '2006-01-08'], ['D', '2006-01-02'], ['5', '2006-11-24']])('R5 %s, %s: proved before the library drew the pass, and the first frame drawn is the date\'s', async (tf, date) => {
+    const h = await road(true, tf, [date])
+    const f = await road(false, tf, [date])
+    const { early, after } = h.out[0], want = { date, width: W }
+    expect(dateViewParity(f.before, { ...early, anchorUndrawn: false }, want), 'NON-VACUITY: it reads at the frame it left').toBe('view-frame')
+    expect(early.anchorUndrawn).toBe(true)
+    expect(dateViewParity(f.before, early, want)).toBe('ok')
+    expect(h.out[0].meta.anchorUndrawn, 'drawn').toBe(false)
+    expect(after.length).toBeGreaterThan(0)
+    for (const r of after) expect(round(r)).toEqual(round(f.out[0].drawn))
   })
 
   it('R3 another day typed: reported at that day on the same candles, framed there; R4 the day before is never proved for it', async () => {

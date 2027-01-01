@@ -12,7 +12,7 @@ import { isNativeTf } from './timeframes'
 import { afterPaint } from '../../utils/afterPaint'
 
 /** How often the page's memory is asked while the candles are on their way, and for how long. */
-export const DATE_BARS_POLL_MS = 20
+export const DATE_BARS_POLL_MS = 8
 export const DATE_BARS_GIVE_UP_MS = 15000
 
 /** How many of `bars` (ascending) are at or before `date` ('YYYY-MM-DD'): the chart's own day boundary, its end in UTC
