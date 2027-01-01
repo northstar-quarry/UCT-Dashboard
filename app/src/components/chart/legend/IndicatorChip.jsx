@@ -6,7 +6,7 @@ import styles from './IndicatorChip.module.css'
 import { chipValueText as formatChipValue, NAME_ONLY_KEY } from '../engine/readout'
 import { inkCssColour } from '../engine/objectColour'
 import { RowActs } from './LegendRow'
-import { LEGEND_ROW_VALUES_MAX, rowNamesItsValues, shortValueName } from './legendRows'
+import { LEGEND_ROW_VALUES_MAX, leadName, rowNamesItsValues, shortValueName } from './legendRows'
 import { rowMenuAnchor } from './legendMenuPlace'
 import rowStyles from './LegendRow.module.css'
 
@@ -249,8 +249,9 @@ export default function IndicatorChip({
   const moreVals = moreAll.slice(0, moreRoom)
   const moreOver = moreAll.length - moreVals.length
   // Which of the row's values say their own names (`legendRows.js::rowNamesItsValues`, the pane row's rule too).
-  const namedRow = rowNamesItsValues([typeof chip.plotName === 'string' ? chip.plotName : '', ...moreVals.map((m) => m.name)], chip.plotNameAlone)
-  const nameOf = (n) => (namedRow ? <><span className={styles.chipValName} data-value-name="" title={n}>{shortValueName(n)}</span>{' '}</> : null)
+  const ownName = leadName(chip.plotName, chip.label)
+  const namedRow = rowNamesItsValues([ownName, ...moreVals.map((m) => m.name)], chip.plotNameAlone)
+  const nameOf = (n) => (namedRow && n ? <><span className={styles.chipValName} data-value-name="" title={n}>{shortValueName(n)}</span>{' '}</> : null)
 
   // One sentence, both layouts.
   const chipTitle = chip.computed === false
@@ -387,7 +388,7 @@ export default function IndicatorChip({
     )
   } else {
     body = valueText
-      ? <>{chip.label}{' '}{nameOf(chip.plotName)}<span className={styles.chipVal}>{valueText}</span></>
+      ? <>{chip.label}{' '}{nameOf(ownName)}<span className={styles.chipVal}>{valueText}</span></>
       : (naCell ? <>{chip.text}{' '}{naCell}</> : chip.text)
   }
 
@@ -459,7 +460,7 @@ export default function IndicatorChip({
               member had picked. The label keeps the hue — it is the identity — and the
               number is always the same crisp white, so the eye lands on it first at
               every hue. */}
-        <span className={styles.chipGridVal}>{valueText ? nameOf(chip.plotName) : null}{valueText ? <StickyText k={chip.instanceId != null ? `${chip.instanceId}|v` : null}>{valueText}</StickyText> : (fallback
+        <span className={styles.chipGridVal}>{valueText ? nameOf(ownName) : null}{valueText ? <StickyText k={chip.instanceId != null ? `${chip.instanceId}|v` : null}>{valueText}</StickyText> : (fallback
           ? <span className={styles.chipValStale} data-stale-value="">{fallback.text}</span> : naCell)}</span>
         {/* ⭐ ONE ROW PER NAME — each sibling plot's value, in its own line's colour (its own
             `--chip-color`, so the value's lightness clamp reads this plot's colour, not the

@@ -869,6 +869,19 @@ ALERT_EACH_RULE = (
     "AN ALERT FOR EACH OF SEVERAL SIGNALS IS A `marker` OUTPUT FOR EACH: every marker is offered as an alert of its own, under its "
     "label, so the member arms one without the other. Say so in the reply, naming the labels. Add no `bar.alert` for them "
     "(it is one stream for the whole script) unless the member asks what the message should say.")
+#: ⭐⭐ (2027-01-01, a blind strategy ask) the curve beside the holding curve: one flat line under a steep one, a year apart at the start
+VERSUS_HOLDING_RULE = (
+    "RULES AGAINST HOLDING ARE COMPARED OVER ONE SPAN. Both start at 0% on the first bar the rules COULD have traded (every "
+    "average, high and filter it reads has a value), never on the chart's first bar: holding is the close against that bar's "
+    "close. Draw both as percent in one pane, name the start day in the table, and give each side's total and its deepest "
+    "drop. When one side is many times the other, the smaller curve is a flat line: draw the gap between them, or offer a "
+    "start date setting, and say so in one sentence.")
+#: (2027-01-01) a trailing line joined from under the candles to over them: a tall spike on every flip
+FLIPPING_LINE_RULE = (
+    "A TRAILING LINE THAT CHANGES SIDES IS TWO OUTPUTS, one for each side, each null on every bar of the other: one output joins "
+    "the two sides with a tall spike on the flip. Supertrend is `bar.ta.supertrend(factor, length)`, never written by hand: its "
+    "`value` goes to the output for its `dir`.")
+ONLY_IN["js"] += (VERSUS_HOLDING_RULE, FLIPPING_LINE_RULE)
 ONLY_IN["js"] += (OWN_MEASURE_RULE, STAGE_RULE, LEVEL_SET_RULE, LISTING_RULE, ALERT_EACH_RULE)
 ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE,
                   STATED_EXTREME_RULE, RETEST_RULE, HOW_MANY_RULE)
@@ -916,6 +929,9 @@ JS_GATES = (
     (VOLATILITY_UNITS_RULE, r"implied|\biv\b|realis|realiz|volatil"),
     (ZONE_BASE_RULE, r"supply|demand|zone|order.?block"),
     (STOP_RESTART_RULE, r"stop|trail"),
+    (FLIPPING_LINE_RULE, r"super.?trend|trail\w*|chandelier|\bsar\b|parabolic|atr (stop|line)|\bflips?\b"),
+    (VERSUS_HOLDING_RULE, r"buy.{0,5}hold|\bholding\b|just (hold|held)|benchmark|equity curve|(beat|versus|vs\.?|against|compared? (to|with)) (the )?(market|index|spy|qqq)|"
+                          r"backtest|strategy"),
     (LEVEL_GRID_RULE, r"round|level|ladder|grid|whole number"),
     (SWING_EXTREME_RULE, r"swing|pivot|zig.?zag|structure|higher high|lower low|higher low|lower high|wave|fractal"),
     (SHAPE_RULE, r"gap|fvg|imbalance|order.?block|channel|support|resistance|zone|level|box"),

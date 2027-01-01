@@ -3247,9 +3247,9 @@ def run_facts_text(facts: Any) -> str:
     try:
         if not isinstance(facts, Mapping) or not facts.get("bars") or not facts.get("sym") or not facts.get("tf"):
             return ""
-        to = _fact_day(facts.get("to"))
+        to, since = _fact_day(facts.get("to")), _fact_day(facts.get("from"))
         lines = [f"Checked on {facts['sym']} {tf_word(str(facts['tf']))}, {int(facts['bars']):,} bars"
-                 + (f" to {to}" if to else "") + "."]
+                 + (f" from {since}" if since and to else "") + (f" to {to}" if to else "") + "."]
         vals = []
         for row in (facts.get("last_values") or [])[:LAST_VALUES_MAX]:
             on = _fact_day(row.get("on")) if row.get("on") else ""

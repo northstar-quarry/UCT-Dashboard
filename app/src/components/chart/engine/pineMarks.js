@@ -140,6 +140,9 @@ function anchorOf(mk, m, side) {
 
 /** Paint one mark. `m`: `paintGlyphMarkers`' own view of the pane, with its `barSpacing`. `rows`: where a JavaScript indicator's words are
  *  kept off each other (`markerTextRows.js`); ⛔ a Pine script's stand where TradingView stands them, so it hands none in. */
+/** One symbol ("☀", "⛈", "D"), not a word: two characters at most, a joiner or a variation selector not counted. */
+const symbolOf = (char) => [...String(char).replace(/[\u200d\ufe0e\ufe0f]/g, '')].length <= 2
+
 export function paintPineMark(ctx, mk, m, rows = null) {
   const x = m.timeToX(mk.time)
   const s = pineMarkSide(mk, m.barSpacing)
@@ -159,7 +162,10 @@ export function paintPineMark(ctx, mk, m, rows = null) {
     const own = at.d ? at.y + at.d * 1.07 * f : at.y - 0.085 * f
     const tall = CAP * f
     // (one on its own value says where that value is: it is never moved off it)
-    const mid = own + (rows && at.d ? rows.offset(widthOf(ctx, mk.char, f), x, own - (at.d * tall) / 2, at.d > 0, tall) : 0)
+    // ⭐ (2027-01-01) nor is a SYMBOL on the top or bottom edge: a row of weather icons, one a day, was pushed into a ragged
+    // stack wherever two kinds stood side by side. The row is the reading; a word (three letters or more) still gives way
+    const strip = !!mk.edge && symbolOf(mk.char)
+    const mid = own + (rows && at.d && !strip ? rows.offset(widthOf(ctx, mk.char, f), x, own - (at.d * tall) / 2, at.d > 0, tall) : 0)
     ctx.fillText(mk.char, x, mid + (CAP * f) / 2)
     beside(ctx, mk, x, mid, f, at.d, words)
   } else if (mk.shape === 'labelUp' || mk.shape === 'labelDown') {

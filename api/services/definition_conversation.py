@@ -20014,7 +20014,7 @@ def unheld_market_turn(message: Any, image: Any = None) -> Optional[Dict[str, An
         if image is not None or not isinstance(message, str) or conversation_preflight.is_advisory(message):
             return None
         markets = data_catalogue.unheld_markets(message)
-        if not markets:
+        if not markets or data_catalogue.market_part(message):     # (2027-01-01) one part of a longer ask: the rest is built
             return None
         return {"ok": False, "gate": UNHELD_MARKET_GATE, "reason": data_catalogue.market_refusal(markets),
                 "disposition": "unsupported", "attempts": 0, "tokens": {"input": 0, "output": 0}, "cost_usd": 0.0,
@@ -20173,7 +20173,7 @@ def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str,
             return out
         if out.get("turn") == "patch" and out.get("disposition") != "change":
             return out
-        kinds = data_catalogue.served_where_asked(message)
+        kinds = data_catalogue.served_where_to_say(message, out.get("reply"))
         # ⭐⭐ (2026-12-31) a program that reads those hours INSIDE its bars draws on a daily chart: the line would deny what it did
         if not kinds or _READS_EXTENDED_INSIDE.search(str((out.get("script") or {}).get("source") or "")):
             return out

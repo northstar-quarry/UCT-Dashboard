@@ -124,7 +124,8 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   const shownOf = (o0) => {
     const o = withPercentOf(o0)
     const lg = { ...(PLOT_DECIMALS.includes(o.decimals) ? { decimals: o.decimals } : {}),
-      ...(o.format === 'volume' ? { compact: true } : {}), ...(o.format === 'percent' ? { percent: true } : {}) }
+      ...(o.format === 'volume' ? { compact: true } : {}), ...(o.format === 'percent' ? { percent: true } : {}),
+      ...(o.legend === false ? { hide: true } : {}) }
     // (`valueFormat`: the axis and the crosshair read it, `pool.seriesOptionsForPlot`, as they read a member's own choice)
     return Object.keys(lg).length ? { legend: lg, ...(lg.decimals !== undefined ? { precision: lg.decimals } : {}),
       ...(o.format === 'volume' || o.format === 'percent' ? { valueFormat: o.format } : {}) } : {}
@@ -245,7 +246,7 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       // marks) and is drawn at its price (`marker.at`, the `<key>__at` column); `size` the chart's multiplier
       const at = o.position === 'value' ? { at: `${key}__at` } : {}
       // (2026-12-16) a signal that names no size and carries no text is drawn at the caller's size (`jsScriptAnswer.MARKER_SIZE`)
-      const size = bare ? { size: Math.max(0.25, 0.5 * (Number.isFinite(o.size) ? o.size : 1)) } : Number.isFinite(o.size) ? { size: o.size }
+      const size = bare ? { size: Math.max(0.25, 0.5 * (Number.isFinite(o.size) ? o.size : 1)) } : Number.isFinite(o.size) ? { size: o.size, ...(Number.isFinite(o.px) ? {} : { sized: true }) }
         : Number.isFinite(marker.size) && !at.at && !char.text && !words.text && !from.textFrom ? { size: marker.size } : {}
       // ⭐ (2026-12-22) a ported Deepvue program's size in pixels (`prelude.js`, `m.px`): drawn at Deepvue's scale
       // (`markerPrimitive.dvSide`); a Pine or JavaScript size names a multiplier and never sets it

@@ -252,7 +252,8 @@ def later_parts(answer: Any) -> List[str]:
 #: words of an ask part that name nothing a build declares (articles, verbs of asking, chart words)
 _PART_STOP = frozenset("""a an the and or plus also then with of for to on in at by from as its it this that these those my me
 i want would like please add show plot draw mark make create give put display indicator chart pane line lines each every when
-whenever if is are be over under above below than into one all some any new same own their them there here just only""".split())
+whenever if is are be over under above below than into one all some any new same own their them there here just only
+tell know need wanna gimme let look see say think really actually maybe cool okay yeah thanks thank sure great""".split())
 #: words of a part about how something LOOKS (a width, a colour, a style): never judged against the program's words
 _STYLE_WORDS = re.compile(r"\b(?:thick\w*|thin\w*|bold\w*|wid(?:e|er|th)\w*|bigg?\w*|small\w*|larg\w*|dash\w*|dott\w*|solid|"
                           r"bright\w*|dark\w*|light\w*|faint\w*|transparen\w*|colou?r\w*|red|green|blue|orange|yellow|purple|"

@@ -1,7 +1,7 @@
 // (2026-12-21, rig ask capability N535) The words beside two marks on neighbouring bars do not lie on each other; a text
 // that overlaps nothing is written exactly where it was.
 import { describe, it, expect } from 'vitest'
-import { createTextRows, TEXT_ROW_PX, MAX_ROWS_OUT } from '../markerTextRows.js'
+import { createTextLedgers, createTextRows, TEXT_ROW_PX, MAX_ROWS_OUT } from '../markerTextRows.js'
 import { paintGlyphMarkers } from '../markerPrimitive'
 
 describe('where a mark\'s text goes', () => {
@@ -78,5 +78,33 @@ describe('drawn', () => {
     ctx.measureText = undefined
     paintGlyphMarkers(ctx, [loss(10, '-0.30'), loss(11, '-0.19')], { timeToX: (t) => t * 8, priceToY: (p) => 1000 - p, height: 600, margins: null, barAt: () => ({ high: 110, low: 90, value: 100 }) })
     expect(texts[0][2]).toBe(texts[1][2])
+  })
+})
+
+// ⭐⭐ (2027-01-01, a fresh blind set: a weather strip, one icon a day) a row of symbols along the edge is read AS a row
+describe('a symbol in a row along the top or bottom edge', () => {
+  const day = (time, char, more = {}) => ({ time, pine: 'small', char, edge: 'bottom', color: '#facc15', ...more })
+  const ys = (marks) => {
+    const texts = []
+    const ctx = new Proxy({ measureText: (t) => ({ width: [...String(t)].length * 20 }), fillText: (t, x, y) => texts.push(y) },
+      { get: (o, k) => (k in o ? o[k] : () => {}), set: (o, k, v) => { o[k] = v; return true } })
+    const seat = createTextLedgers()
+    for (const list of marks) {
+      paintGlyphMarkers(ctx, list, { timeToX: (t) => t * 8, priceToY: (p) => 1000 - p, height: 600, margins: null, barSpacing: 8,
+        barAt: () => ({ high: 110, low: 90, value: 100 }), seat: seat.seat('bottom') })
+    }
+    return texts
+  }
+  it('stays on the row beside another kind of symbol, so the strip is one line', () => {
+    const y = ys([[day(10, '☀'), day(12, '☀')], [day(11, '⛅')], [day(13, '⛈\ufe0f')]])
+    expect(y).toHaveLength(4)
+    expect(new Set(y).size).toBe(1)
+  })
+  it('⛔ CONTROL: a WORD on the edge still gives way to the one beside it', () => {
+    expect(new Set(ys([[day(10, 'EXP')], [day(11, 'BLD')]])).size).toBe(2)
+  })
+  it('⛔ CONTROL: a symbol that stands on its bar still gives way too', () => {
+    const on = (t, c) => day(t, c, { edge: undefined, position: 'belowBar' })
+    expect(new Set(ys([[on(10, '☀')], [on(11, '⛅')]])).size).toBe(2)
   })
 })
