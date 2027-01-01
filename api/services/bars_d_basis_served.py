@@ -418,11 +418,8 @@ def _busy(clock: Callable[[], datetime], sleep: Callable[[float], None], spent: 
 def _order(names: Iterable[str], unread: set) -> List[str]:
     """FIRST, then the names of the device's main list, then the others, each by the money traded in its last TURNOVER
     sessions. Those nobody answered for the last night come after all of them."""
-    from api.services import bars_sqlite as bs, ffseed
-    try:
-        main = set(ffseed.universe())
-    except Exception:  # noqa: BLE001 - an order only: never a reason for the pass not to run
-        main = set()
+    from api.services import bars_gap_sweep, bars_sqlite as bs
+    main = bars_gap_sweep.main_symbols()             # (unreadable: empty; it is only an order)
 
     def money(sym):
         return sum(float(c or 0) * float(v or 0) for c, v in bs._conn().execute(

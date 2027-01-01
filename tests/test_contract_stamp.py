@@ -532,10 +532,11 @@ ROLLBACK_LINE = re.compile(r'^\s*(?P<c>[\w.()]+?)\.(?:rollback\(\)|execute\("ROL
 #: 2026-12-19: + wm_basis_repair (#5486), the W/M basis repair and repair-held re-grain, same shape as bars_regrain.
 #: 2026-12-20: + bars_daily_settle, the daily rows of the last sessions settled to the vendor's grouped bar (phantom's shape).
 #: 2026-12-27: + pack_reconcile_repairs, the worker's writes of bars-api's store repairs (intraday_precision_heal's shape).
+#: 2027-01-01: + bars_d_basis_served: its way back for ONE ticker (`_take_back`) is bars_d_basis_repair.undo's shape.
 STORE_WRITERS = ("bars_sqlite", "data_sync", "bars_reconciliation", "intraday_grid",
                  "bars_split_repair", "junction_repair", "bars_fetch", "bars_vendor_check", "bars_regrain",
                  "intraday_precision_heal", "bars_junk_remove", "bars_d_basis_repair", "wm_basis_repair",
-                 "bars_daily_phantom", "bars_daily_settle", "pack_reconcile_repairs")
+                 "bars_daily_phantom", "bars_daily_settle", "pack_reconcile_repairs", "bars_d_basis_served")
 #: (module, function) -> why its commit owes the stamp nothing
 COMMIT_EXEMPT = {("data_sync", "_export_delta_db"): "writes an export FILE, never the live store",
                  ("data_sync", "_wait_for_own_today"): "takes rows out of a DOWNLOADED copy; the live store is attached read-only"}

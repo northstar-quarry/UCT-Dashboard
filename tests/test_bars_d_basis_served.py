@@ -8,7 +8,8 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from api.services import bars_corrections, bars_fetch as bf, bars_d_basis_repair as db, bars_d_basis_served as ds, bars_rebuild
-from api.services import bars_regrain as rg, bars_sqlite as bs, bars_vendor_check as vc, ffseed, ffseed_daily_start as dstart
+from api.services import bars_gap_sweep, bars_regrain as rg, bars_sqlite as bs, bars_vendor_check as vc, ffseed
+from api.services import ffseed_daily_start as dstart
 from api.services import ffseed_served as door, split_auto
 from tests.test_bars_d_basis_repair import held, put
 from tests.test_history_rev_corrections import store  # noqa: F401 -- fixture
@@ -39,7 +40,7 @@ def env(store, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(store))
     monkeypatch.setenv(ds.ENV, "1")
     monkeypatch.setenv("BARS_DROP_NO_TRADE_FILLERS", "1")               # as on both servers
-    monkeypatch.setattr(ffseed, "universe", lambda: [])                 # (the order of the names has its own test)
+    monkeypatch.setattr(bars_gap_sweep, "main_symbols", frozenset)      # (the order of the names has its own test)
     monkeypatch.setattr(vc, "_must_stop", lambda now: False)
     monkeypatch.setattr(rg, "_split_pending", lambda: set())
     monkeypatch.setattr(bars_rebuild, "active", lambda t: False)
@@ -618,10 +619,10 @@ def test_the_split_names_first_then_the_main_list_by_money_then_the_others(env):
         put(sym, [(t, (*SERVED[t][:4], v)) for t in DAYS])
     for sym, v in {"VRAX": 1, "AEI": 5, "MSML": 10, "MBIG": 900, "WBIG": 5000, "WSML": 20, "GONE": 9999}.items():
         money(sym, v)
-    env.setattr(ffseed, "universe", lambda: ["MSML", "MBIG", "GONE"])
+    env.setattr(bars_gap_sweep, "main_symbols", lambda: frozenset(["MSML", "MBIG", "GONE"]))
     names = ["WSML", "VRAX", "GONE", "MSML", "WBIG", "AEI", "MBIG", "NONE"]
     assert ds._order(names, {"GONE"}) == ["AEI", "VRAX", "MBIG", "MSML", "WBIG", "WSML", "NONE", "GONE"]
-    env.setattr(ffseed, "universe", lambda: 1 / 0)                     # an order only: the list unread ends nothing
+    env.setattr(bars_gap_sweep, "main_symbols", frozenset)             # (what it answers when the list cannot be read)
     assert ds._order(names, set()) == ["AEI", "VRAX", "GONE", "WBIG", "MBIG", "WSML", "MSML", "NONE"]
     assert set(ds.FIRST) <= set(json.loads(ds.LIST_FILE.read_text(encoding="utf-8"))["tickers"]) and len(ds.FIRST) == 12
 
