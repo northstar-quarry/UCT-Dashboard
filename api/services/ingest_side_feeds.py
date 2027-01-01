@@ -107,6 +107,7 @@ class SideFeeds:
         self.agg_interval_s = float(agg_interval_s)
         # per connected client: (client, vol_syms, tas_syms, nhnl_syms)
         self._views: dict = {}
+        self._synced: Optional[tuple] = None        # what `sync` last followed (`union.moves`)
         self._vol_routes: dict = {}
         self._tas_routes: dict = {}
         self._nhnl_routes: dict = {}
@@ -129,7 +130,13 @@ class SideFeeds:
     # ── control plane ─────────────────────────────────────────────────────────
 
     def sync(self, union: fp.DesiredUnion) -> None:
-        """Follow the union: the volume symbol set and the NH/NL seeds."""
+        """Follow the union: the volume symbol set and the NH/NL seeds.
+        (2026-12-31) Only when some client's have changed since the last time. Following the same ones again changes nothing (a
+        seed only ever raises the marks it raised already), and a chart opened elsewhere did it twice, for every seed."""
+        now = (union, union.moves(VOLUME_OWNER), union.moves(None))
+        if now[1] is not None and self._synced is not None and now == self._synced:
+            return
+        self._synced = now
         self._vol_syms = union.owner_syms(VOLUME_OWNER)
         for sym in [s for s in self._agg if s not in self._vol_syms]:
             del self._agg[sym]
@@ -194,6 +201,8 @@ class SideFeeds:
             o_vol = o_tas = o_nhnl = frozenset()
         else:
             _, o_vol, o_tas, o_nhnl = old
+            if union.by_change and (vol, tas, nhnl) == (o_vol, o_tas, o_nhnl):
+                return                               # its charts or lists changed, nothing of these
         self._views[cid] = (client, vol, tas, nhnl)
         self._reindex()
         buf = client.buffer
@@ -255,6 +264,36 @@ class SideFeeds:
             self._agg[sym] = a
             self._agg_dirty.add(sym)
 
+    def on_trades(self, sym: str, trades: list) -> None:
+        """`on_event` for one ticker's trades [(t, p, s, conditions: a tuple or None)], in the order they came
+        (ingest_core.apply_frames)."""
+        st = self._nh.get(sym)
+        if st is not None:
+            last, hi, lo = None, st["hod"] * (1 + _EPS), st["lod"] * (1 - _EPS)
+            at, judged = None, {}                            # the minute in hand: conditions -> may such a print move high / low?
+            for t, p, _s, c in trades:
+                if not 0 < p < math.inf:                     # (`_num`; a price that is none compares false)
+                    continue
+                if c:
+                    if t // 60_000 != at:
+                        at, judged = t // 60_000, {}
+                    hl_ok = judged.get(c)
+                    if hl_ok is None:
+                        hl_ok = judged[c] = trade_conditions.classify3(c, ts_ms=t)[0]
+                    if not hl_ok:
+                        continue
+                last = float(p)
+                if last > hi or last < lo:
+                    self._extreme(st, last, t)
+                    hi, lo = st["hod"] * (1 + _EPS), st["lod"] * (1 - _EPS)
+            if last is not None:
+                st["last"] = last
+                self._nh_dirty.add(sym)
+        targets = self._tas_routes.get(sym)
+        if targets:
+            for t, p, s, c in trades:
+                self._tas(sym, {"t": t, "p": p, "s": s, "c": c}, targets)
+
     def _count(self, sym: str, trade: dict) -> None:
         p = _num(trade.get("p"))
         if p is None or p <= 0:
@@ -266,7 +305,12 @@ class SideFeeds:
         if not hl_ok:
             return
         st = self._nh[sym]
-        ms = trade.get("t")
+        self._extreme(st, p, trade.get("t"))
+        st["last"] = p
+        self._nh_dirty.add(sym)
+
+    def _extreme(self, st: dict, p: float, ms) -> None:
+        """Is `p` a new high or low of its ticker's day? Then it counts."""
         if p > st["hod"] * (1 + _EPS):
             st["nh"] += 1
             st["hod"] = p
@@ -281,8 +325,6 @@ class SideFeeds:
             self.rt["lo"] += 1
             self._rt_dirty = True
             self.counters["nhnl_events"] += 1
-        st["last"] = p
-        self._nh_dirty.add(sym)
 
     def _tas(self, sym: str, trade: dict, targets) -> None:
         conds = trade.get("c")

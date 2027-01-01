@@ -292,3 +292,18 @@ def test_without_1m_the_flush_posts_exactly_as_before(monkeypatch):
     assert len(posts) == 1 and "json" in posts[0] and "content" not in posts[0]
     assert threads == []
     assert "m1" not in posts[0]["json"]
+
+
+@pytest.mark.parametrize("behind,named", [(0.0, True), (5.0, True), (5.1, False), (25.0, False)])
+def test_no_watermark_while_bars_wait_in_the_readers_memory(monkeypatch, behind, named):
+    """(2026-12-31, review by a76c) The tier takes a minute that closed 30 s ago without a bar of a ticker for one without a
+    trade, as soon as the watermark names it. Under load the first bars of a minute are here and the others still wait to be
+    worked off: the push goes, the watermark does not, and the next push after it names it."""
+    ing.mark_connected(now_ms=(T0 - 10) * 1000)
+    _am("AAA", T0, 10, 11, 9, 10, 100)
+    monkeypatch.setattr(bar_stream, "behind_s", lambda: behind)
+    p = ing.take_payload()
+    assert p["rows"][0][:2] == ["AAA", T0] and p["watermark_ms"] == (T0 * 1000 if named else None)
+    monkeypatch.setattr(bar_stream, "behind_s", lambda: 0.0)
+    _am("BBB", T0, 10, 11, 9, 10, 100)
+    assert ing.take_payload()["watermark_ms"] == T0 * 1000

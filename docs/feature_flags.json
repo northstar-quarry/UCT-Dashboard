@@ -5878,6 +5878,30 @@
       "owner_decision": "2026-12-21: on by default with the deploy of #5780 (coordinator: build it, default ON).",
       "note": "A REGULAR-SESSION minute whose burst of bars never came by its bound is NOT published: the next frame links past it, every device sees a not-published hole as after a restart, and the publisher's own repair patches it symbol by symbol (members' symbols first) and proves it from the vendor's 1m aggregates. Never an INCOMPLETE frame (its minute would never be patched) and never a complete empty one (12-18: 'no trade at 15:59' for every symbol, all evening). A stall's later minutes are decided at their grace. Never a pre- or post-market minute. Needs MINUTE_FRAMES_REPAIR (default on). Rollback: set 0 on stream-ingest."
     },
+    "INGEST_SEED_CHILD": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-31",
+      "read_at": "api/services/ingest_runtime.py::seed_child_enabled, read once when stream-ingest's runtime is built",
+      "kind": "switch",
+      "status": "armed",
+      "where": [],
+      "default": "unset = on",
+      "values": ["1 / unset = the vendor's answers for a ticker's first chart are asked for and read in a child process", "0 = by up to INGEST_SEED_WORKERS threads of stream-ingest, as before"],
+      "owner": "chart speed (live prices on time)",
+      "note": "WHERE a seed's three vendor requests are made and read. In threads of the process that reads the vendor's socket their Python held the GIL the live prices are read with. What is handed over is the same, less the minutes the minute map cannot keep. A child that died, hung or is not up yet: the threads ask, at once; after three lost within a day they do it for that day. Rollback: 0 on stream-ingest and a restart of it. Rails: tests/test_stream_seeds_child.py."
+    },
+    "INGEST_WISHES_BY_CHANGE": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-31",
+      "read_at": "api/services/ingest_feed_server.py::wishes_by_change_enabled, read once when stream-ingest's feed server is built",
+      "kind": "switch",
+      "status": "armed",
+      "where": [],
+      "default": "unset = on",
+      "values": ["1 / unset = one client's changed wish list is worked out from the tickers that changed", "0 = the union of every client's lists, its routes and its seeds are worked out again with every change, as before"],
+      "owner": "chart speed (live prices on time)",
+      "note": "HOW a change of a chart server's wish list is worked out (feed_protocol.DesiredUnion by_change). The same subscriptions, routes and messages either way; the server compares the kept result with a full one every minute and goes back to whole lists by itself, with an error in the log, if they ever differ. Rollback: 0 on stream-ingest and a restart of it. Rails: tests/test_stream_wishes_by_change.py."
+    },
     "MINUTE_FRAMES_REPAIR_MAX_BURST_PER_DAY": {
       "repo": "uct-dashboard",
       "read_at": "api/services/minute_frame_publisher.py::_burst_env, read once when the publisher starts (stream-ingest)",
@@ -5912,6 +5936,18 @@
       "values": ["1 = every minute (a device then reads at most the one or two minute files published since)", "N = every Nth frame (5 = with today.bin's roll): one upload in N, and each mid-session open reads up to N minute files more (~145 KB each)"],
       "owner": "chart speed (zero-network switch)",
       "note": "How often the publisher writes the day snapshot while MINUTE_FRAMES_SNAPSHOT is on. The trade is stream-ingest's upload (8.5 MB a snapshot at 14:30 ET, ~8 GB a day at 1) against the minute files every page open has to read on top of the snapshot. Unreadable values read as 1. Rails: tests/test_minute_snapshot.py (S3)."
+    },
+    "MINUTE_FRAMES_SNAP_CHILD": {
+      "repo": "uct-dashboard",
+      "since": "2026-12-31",
+      "read_at": "api/services/minute_frame_publisher.py::_snap_child_on, read once when stream-ingest's publisher is built",
+      "kind": "switch",
+      "status": "armed",
+      "where": [],
+      "default": "unset = on",
+      "values": ["1 / unset = the day snapshot is added to, joined, compressed and uploaded in a child process", "0 = by a thread of stream-ingest, as before"],
+      "owner": "chart speed (live prices on time)",
+      "note": "WHERE the day snapshot is made (MINUTE_FRAMES_SNAPSHOT says whether). A thread of the process that reads the vendor's socket holds the GIL for all of its pure Python (over 1 s a minute by the afternoon), and the live prices of those seconds came late. The object, its name and what head.json says are the same byte for byte. A child that dies or hangs costs that moment's snapshot; the next one is given the day again; after three in one day the thread does the rest of the day. Rollback: 0 on stream-ingest and a restart of it. Rails: tests/test_minute_snapshot_child.py."
     },
     "SUPPORT_DIGEST_POST": {
       "repo": "uct-dashboard",
