@@ -4,16 +4,18 @@
   C2  a cut week and month become the resample of all their days, whatever number of days was kept; no other row moves, the old rows are
       in the undo log, the history revs move, the daily stays
   C3  nothing CLOSE is taken for cut: a share, the last digit, the first days instead of the last, a day missing inside, the running period
-  C4  what stays and is counted: the daily lacks a day, begins on the same day, or is far apart; a correction in its place; taken back by hand
+  C4  what stays and is counted: the daily lacks a day or begins on the same day; the missing days stand on another price scale, or on one
+      nobody proved; quotes of days without a trade; a correction in its place; taken back by hand
   C5  a ticker whose daily cannot be judged is skipped and stays in the list
-  C6  the search: one line with rows by timeframe and the ten most traded; goes on where a night stopped; once a week
-  C7  the write: only what was found, judged anew; goes on the next evening
+  C6  the search: one line with rows by timeframe and three times ten examples; goes on where a night stopped; once a week
+  C7  the write: only what a whole look under `dry` found, judged anew; goes on the next evening
   C8  one undo takes back this job's rewrites and nobody else's
   C9  the clock: the evening of a session, after the store's final daily, over before the copies' rows are published
   C10 one thread, two jobs: each has its own switch, and neither's failure is the other's
 All data synthetic.
 """
 import json
+import math
 import random
 import time
 from datetime import date, datetime
@@ -31,11 +33,12 @@ TFS = wfd.TFS
 BEGIN = date(2026, 6, 1)           # a Monday: the first session of its week and of its month
 
 
-def _walk(seed=7, volume=True):
-    """A daily from BEGIN to LAST that goes up and down (every period's open, high, low and close come from different days)."""
+def _walk(seed=7, volume=True, night=0.02):
+    """A daily from BEGIN to LAST that goes up and down (every period's open, high, low and close come from different days); a night moves it
+    by `night` at most."""
     rnd, c, out = random.Random(seed), 50.0, []
     for d in (x for x in _sessions(160) if x >= BEGIN):
-        o = round(c * (1 + rnd.uniform(-0.02, 0.02)), 4)
+        o = round(c * (1 + rnd.uniform(-night, night)), 4)
         c = round(o * (1 + rnd.uniform(-0.04, 0.04)), 4)
         out.append({"t": d.isoformat(), "o": o, "h": round(max(o, c) * (1 + rnd.uniform(0.001, 0.02)), 4),
                     "l": round(min(o, c) * (1 - rnd.uniform(0.001, 0.02)), 4), "c": c, "v": rnd.randrange(1000, 9000) if volume else 0})
@@ -85,9 +88,12 @@ def _revs(sym="AAA"):
     return wfd._revs(bs._conn(), sym)
 
 
-def _find(**k):
+def _find(by="dry", **k):
+    """A look under the switch `by`. (only one under `dry` says what `_write` may write)"""
     k.setdefault("splits", lambda: {})
-    return wfd.cut_find(pause=0, **k)
+    with pytest.MonkeyPatch.context() as m:
+        m.setenv("BARS_WM_CUT", by)
+        return wfd.cut_find(pause=0, **k)
 
 
 def _write(**k):
@@ -257,20 +263,149 @@ def test_C4_one_taken_back_by_hand_stays(on):
     assert line["rows"] == {"W": 0, "M": 0} and line["left"] == {"taken back by hand": 1}
 
 
-@pytest.mark.parametrize("times, apart", [(2.2, True), (1.8, False), (0.45, True), (0.6, False)])
-def test_C4_missing_days_far_from_the_kept_ones_are_named_not_written(on, tmp_path, times, apart):
-    daily = _walk()
-    k = _keys("M", daily)[2]
-    days = _days("M", daily, k)
-    f = times * days[-7]["o"] / days[2]["o"]
-    for b in days[:3]:
+AUG = ("M", 2)             # August 2026 of `_walk`; cut to its last 7 sessions it begins on Friday the 21st
+
+
+def _august(daily):
+    k = _keys("M", daily)[AUG[1]]
+    return k, _days("M", daily, k)
+
+
+def _times(days, f):
+    for b in days:
         b.update({x: round(b[x] * f, 4) for x in "ohlc"})
-    _lay(daily=daily, cut={("M", 2): 7})
-    line = _find()
-    assert line["rows"]["M"] == (0 if apart else 1)
-    assert (line["left"], line["apart"]) == (({"apart": 1}, [f"AAA M {wfd._iso(k)}"]) if apart else ({}, []))
+
+
+def _stays(on, tmp_path, daily, kept, left, named, splits=lambda: {}):
+    """August, cut to its last `kept` days, is left for the reason `left` and named `named`, and nothing is written. (the line that named it)"""
+    k, _days_ = _august(daily)
+    _lay(daily=daily, cut={AUG: kept})
+    before = _all()
+    line = _find(splits=splits)
+    assert (line["rows"]["M"], line["left"], line["named"]) == (0, {left: 1}, [f"AAA M {wfd._iso(k)} {x}" for x in named])
+    _write(splits=splits)
+    assert _all() == before
+    return line
+
+
+def _lifted(tmp_path):
+    """Looked at by hand: this job's own list lifts the doubt, for the search and for the write; the nightly job's does not."""
     (tmp_path / "wm_from_daily_proven.txt").write_text("AAA\n")
-    assert _find()["rows"]["M"] == 1, "looked at by hand"
+    assert _find()["rows"]["M"] == 0
+    (tmp_path / wfd.CUT_PROVEN).write_text("AAA\n")
+    assert _find()["rows"]["M"] == 1 and _write()["rows"]["M"] == 1
+
+
+@pytest.mark.parametrize("times", [1.8, 0.5])
+def test_C4_a_missing_day_far_from_the_first_kept_one(on, tmp_path, times):
+    daily = _walk()
+    _k, days = _august(daily)
+    _times(days[:3], times * days[-7]["o"] / days[2]["o"])
+    _stays(on, tmp_path, daily, 7, "apart", ["a day far off"])
+    _lifted(tmp_path)
+
+
+@pytest.mark.parametrize("times", [1.4, 0.75])
+def test_C4_CONTROL_days_as_far_apart_as_a_month_may_be(on, times):
+    daily = _walk()
+    _k, days = _august(daily)
+    _times(days[:3], times * days[-7]["o"] / days[2]["o"])
+    _lay(daily=daily, cut={AUG: 7})
+    assert _find()["rows"]["M"] == 1
+
+
+@pytest.mark.parametrize("night, times", [(0.02, 2.0), (0.02, 1.5), (0.02, 1.16), (0.02, 0.86), (0.02, 0.5), (0.05, 1.16), (0.003, 1.04), (0.003, 0.96)])
+def test_C4_all_missing_days_on_another_scale(on, tmp_path, night, times):
+    """The seam, where the days of the second source are joined to the vendor's: a 2-for-1, a 3-for-2, four stock dividends of 4 % (CX), one of
+    them. That it is cut is as true as ever, but its other days are not on its scale."""
+    daily = _walk(night=night)
+    k, days = _august(daily)
+    _times(days[:-7], times)
+    _stays(on, tmp_path, daily, 7, "apart", [f"{days[-7]['o'] / days[-8]['c']:.3f} over the seam"])
+    _lifted(tmp_path)
+
+
+@pytest.mark.parametrize("night, times", [(0.003, 1.02), (0.02, 1.04), (0.02, 0.98)])
+def test_C4_CONTROL_a_step_as_large_as_the_stocks_own_nights(on, night, times):
+    daily = _walk(night=night)
+    _k, days = _august(daily)
+    _times(days[:-7], times)
+    _lay(daily=daily, cut={AUG: 7})
+    assert _find()["rows"]["M"] == 1
+
+
+def test_C4_a_scale_hidden_in_the_missing_days_own_course(on, tmp_path):
+    """(an independent reader's case) They traded 3 % or more under the first kept open and stand 1.16 times too high: every price of them lies
+    within 13 % of it, and a split of that size is even declared, on another date."""
+    daily = _walk()
+    _k, days = _august(daily)
+    _times(days[:-7], 1.16 * 0.97 * days[-7]["o"] / max(b["h"] for b in days[:-7]))
+    _stays(on, tmp_path, daily, 7, "apart", [f"{days[-7]['o'] / days[-8]['c']:.3f} over the seam"], lambda: {"AAA": [("2026-10-01", 1.16)]})
+
+
+def test_C4_the_seam_of_a_series_with_few_days(on):
+    daily = [{"t": f"2026-08-{d}", "o": o, "h": 11, "l": 9, "c": 10.0, "v": 1} for d, o in ((3, 10.0), (4, 10.2), (5, 10.4))]
+    assert wfd._seam(daily[:2], 1) == (pytest.approx(0.0198, abs=1e-4), 0.03), "no other night to go by"
+    assert wfd._seam(daily, 2) == (pytest.approx(0.0392, abs=1e-4), 0.10)
+    assert wfd._seam([{**daily[0], "c": 0}, daily[1]], 1)[0] == float("inf")
+
+
+def test_C4_the_nights_that_count_are_those_around_the_seam(on):
+    """Wild years before or after it say nothing about a calm stock."""
+    daily = [{"t": str(i), "o": 10.01 if 200 <= i < 300 else 10.5, "h": 11, "l": 9, "c": 10.0, "v": 1} for i in range(500)]
+    assert (wfd._seam(daily, 250)[1], wfd._seam(daily, 100)[1]) == (0.03, 0.10)
+
+
+@pytest.mark.parametrize("which", [slice(2, 4), slice(-7, -5)])
+def test_C4_a_missing_day_from_a_source_whose_scale_nobody_proved(on, tmp_path, which):
+    """`bars_sqlite.unjoined_writes`: days filled from the second source without a proven join. Among the days kept they change nothing."""
+    daily = _walk()
+    _k, days = _august(daily)
+    bs.put_bars("AAA", "D", [bs.AddOnlyBar(b) for b in days[which]], date_tf=True)
+    assert bs.unjoined_writes("AAA", "D"), "NON-VACUITY: noted"
+    if which.start > 0:
+        _stays(on, tmp_path, daily, 7, "unproven", ["unproven"])
+        _lifted(tmp_path)
+    else:
+        _lay(daily=daily, cut={AUG: 7})
+        assert _find()["rows"]["M"] == 1
+
+
+def _quotes(days):
+    """The second source has quotes for days on which nothing traded: four different prices, no volume."""
+    _times(days, 1.3)
+    for b in days:
+        b["v"] = 0
+
+
+def test_C4_quotes_before_traded_days_do_not_give_it_their_prices(on, tmp_path):
+    daily = _walk()
+    _quotes(_august(daily)[1][:3])
+    _stays(on, tmp_path, daily, 7, "quotes", [])
+
+
+def test_C4_a_month_that_lacks_nothing_but_quotes(on, tmp_path):
+    """Every share that traded is in the stored row. (the seam is the quotes' own here, so it is looked at with that doubt lifted)"""
+    daily = _walk()
+    _k, days = _august(daily)
+    _quotes(days[:3])
+    (tmp_path / wfd.CUT_PROVEN).write_text("AAA\n")
+    _stays(on, tmp_path, daily, len(days) - 3, "quotes", [])
+
+
+def test_C4_CONTROL_a_day_without_a_trade_that_gives_it_nothing(on):
+    daily = _walk()
+    _k, days = _august(daily)
+    days[3].update(v=0, o=days[2]["c"], h=days[2]["c"], l=days[2]["c"], c=days[2]["c"])
+    _lay(daily=daily, cut={AUG: 7})
+    assert _find()["rows"]["M"] == 1
+
+
+def test_C4_CONTROL_a_series_that_never_has_volume(on):
+    daily, was = _lay(daily=_walk(volume=False), cut={AUG: 7})
+    k, days = _august(daily)
+    _find()
+    assert _write()["rows"]["M"] == 1 and _rows("AAA", "M")[k] == _img("M", days)
 
 
 def test_C5_a_daily_that_cannot_be_judged(on):
@@ -311,14 +446,17 @@ def test_C6_one_line_and_ten_examples(on, caplog):
     assert _all("AAA", *NAMES) == before
     said = [r.getMessage() for r in caplog.records]
     assert len(said) == 1 and said[0].startswith("[wm-cut] found {") and "\n" not in said[0] and json.loads(said[0][15:]) == line
-    assert (line["until"], line["tickers"], line["with"], line["rows"]) == (None, 13, 12, {"W": 0, "M": 12})
+    assert (line["until"], line["tickers"], line["with"], line["rows"], line["to write"]) == (None, 13, 12, {"W": 0, "M": 12}, 12)
     k = sorted(before["ZZA", "M"])[2]
     daily = lambda s: [{"t": wfd._iso(ts), **dict(zip("ohlcv", r))} for ts, r in before[s, "D"].items()]       # noqa: E731
     want = {s: _img("M", _days("M", daily(s), k)) for s in NAMES}
-    traded = sorted(NAMES, key=lambda s: -want[s][3] * want[s][4])
     numbers = lambda text: tuple(map(float, text.split(",")))                                                  # noqa: E731
-    assert [x.split(" ")[0] for x in line["examples"]] == traded[:10], "the ten most traded, the biggest first"
-    for x in line["examples"]:
+    first = lambda s: _days("M", daily(s), k)[-7]["t"]                                                         # noqa: E731
+    night = lambda s: next(abs(math.log(b["o"] / a["c"])) for a, b in zip(daily(s), daily(s)[1:]) if b["t"] == first(s))      # noqa: E731
+    change = lambda s: max(abs(n / o - 1) for o, n in zip(before[s, "M"][k][:4], want[s][:4]))                 # noqa: E731
+    for what, size in (("most traded", lambda s: want[s][3] * want[s][4]), ("largest steps", night), ("largest changes", change)):
+        assert [x.split(" ")[0] for x in line[what]] == sorted(NAMES, key=size, reverse=True)[:10], f"{what}: ten, the biggest first"
+    for x in line["most traded"] + line["largest steps"] + line["largest changes"]:
         what, rows = x.split(" days ")
         sym = what.split(" ")[0]
         assert what == f"{sym} M {wfd._iso(k)} 7 of {len(_days('M', daily(sym), k))}"
@@ -383,7 +521,28 @@ def test_C7_only_what_was_found_and_as_it_is_now(on):
     res = _write()
     assert (res["tickers"], res["rows"], res["failed"], res["still"]) == (3, {"W": 3, "M": 2}, 1, 1)
     assert _rows("ZZA", "M") == before["ZZA", "M"] and _rows("ZZZ", "M") == before["ZZZ", "M"]
-    assert list(wfd._load_state(wfd.CUT_STATE)["found"]) == ["ZZB"], "one that failed is tried again the next evening"
+    assert list(wfd._load_state(wfd.CUT_STATE)["list"]) == ["ZZB"], "one that failed is tried again the next evening"
+
+
+def test_C7_only_what_a_whole_look_under_dry_found(on):
+    """The owner's yes is for the line they read. What is found later is told, and waits for a line of its own."""
+    _many(NAMES[:3])
+    before = _all(*NAMES[:3])
+    line = _find(by="1")
+    assert (line["with"], line["to write"]) == (3, 0) and _write()["tickers"] == 0 and _all(*NAMES[:3]) == before
+    stop = lambda left: lambda: left.append(1) or len(left) > 2                                                # noqa: E731
+    for first, then in (("dry", "1"), ("1", "dry")):
+        assert _find(by=first, stop=stop([]))["until"] == "ZZB"
+        assert _find(by=then)["to write"] == 0 and _write()["tickers"] == 0, f"begun under {first}, ended under {then}"
+    assert _find()["to write"] == 3
+    _lay("ZZX", cut=CUT)
+    line = _find(by="1", stop=stop([]))
+    assert (line["until"], line["to write"]) == ("ZZB", 3), "a look under way leaves the list alone"
+    line = _find(by="1")
+    assert (line["with"], line["to write"]) == (4, 3)
+    assert _write()["tickers"] == 3 and _rows("ZZX", "M")[_keys("M", _walk())[2]] != _img("M", _days("M", _walk(), _keys("M", _walk())[2]))
+    line = _find(by="1")
+    assert (line["with"], line["to write"]) == (1, 0) and _write()["tickers"] == 0
 
 
 def test_C7_an_evening_that_ends_goes_on_the_next(on):
@@ -413,7 +572,7 @@ def test_C7_an_evening_cut_short_keeps_what_it_did(on):
     on.setattr(wfd, "cut_symbol", dies)
     with pytest.raises(KeyboardInterrupt):
         _write()
-    assert list(wfd._load_state(wfd.CUT_STATE)["found"]) == ["ZZC", "ZZD"], "as it was saved, after two"
+    assert list(wfd._load_state(wfd.CUT_STATE)["list"]) == ["ZZC", "ZZD"], "as it was saved, after two"
     on.setattr(wfd, "cut_symbol", real)
     res = _write()
     assert (res["tickers"], res["rows"], res["still"]) == (1, {"W": 1, "M": 1}, 0), "one of the two was whole already"

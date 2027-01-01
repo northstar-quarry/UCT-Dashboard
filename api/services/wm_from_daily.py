@@ -61,6 +61,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import time
 import zlib
@@ -126,10 +127,10 @@ def universe() -> List[str]:
         "SELECT DISTINCT ticker FROM series_meta WHERE tf IN ('W', 'M')").fetchall()})
 
 
-def proven() -> frozenset:
+def proven(name: str = "wm_from_daily_proven.txt") -> frozenset:
     """Tickers whose daily was proven by hand (one a line): the `step` / `basis` / `disagree` doubts are lifted for them."""
     try:
-        with open(_path("wm_from_daily_proven.txt"), encoding="utf-8") as f:
+        with open(_path(name), encoding="utf-8") as f:
             return frozenset(x.strip().upper() for x in f if x.strip() and not x.startswith("#"))
     except OSError:
         return frozenset()
@@ -735,25 +736,40 @@ def tick(now: datetime, seen: dict, serves: bool) -> None:
 # ── weeks and months cut off at their START (2027-01-01) ──────────────────
 #
 # WHY. The vendor's history of a ticker begins in the middle of a month: on 2003-09-10 for the old ones, on the day of its change of
-# symbol or its listing for the others. Until 2026-12-26 a fetch that began there wrote that first, partial week and month over the
-# whole one (`bars_fetch._first_period_partial_add_only` ended that), and the rows written before it stayed. QQQ's March 2011 was its
-# last 7 of 23 days on bars-api: a rising month on the chart where the daily chart falls. The job above leaves them: they are more than
-# DISAGREE_PCT off, and the vendor, which has no earlier days, cannot confirm the daily (`wide`, the whole ticker skipped).
+# symbol or its listing for the others. A fetch that had days of that month from there on only wrote the partial week and month over the
+# whole one. Ended on 2026-12-26 where the fetch begins there (`bars_fetch._first_period_partial_add_only`), and together with this job
+# where it stands behind a hole (QQQ: the vendor has nothing for the years as QQQQ) or the second source refused (`_short_of_days_add_only`).
+# The rows written before that stayed. QQQ's March 2011 was its last 7 of 23 days on bars-api: a rising month on the chart where the
+# daily chart falls. The job above leaves them: they are more than DISAGREE_PCT off, and the vendor, which has no earlier days, cannot
+# confirm the daily (`wide`, the whole ticker skipped).
 #
 # THE RULE. A held, completed week or month that is, TO THE LAST DIGIT AND SHARE, the app's own resample of its LAST days, gets all its
 # days. Nothing close is taken for equal (45 of 45 such rows read on production on 2027-01-01 were equal), so no other row is touched.
-# It stays as it is, and is counted, where the daily lacks a day of it, begins at the same day, holds a missing day CUT_APART times
-# above or below the first kept one (named in the line; `wm_from_daily_proven.txt` lifts it), where a correction is served in its
-# place, and where somebody took a rewrite of it back by hand.
+# ⛔ That proves the row is CUT, not that the missing days are right: they come from the second source and are joined to the vendor's at
+# exactly this seam. So it stays as it is, and is counted, where
+#   begins there          the daily begins at the same day: there is nothing to mend with
+#   a day missing         the daily lacks a day of it
+#   apart                 the step over the night of the seam is larger than that stock's nights are (`_seam`), or a missing day's price lies
+#                         CUT_APART times above or below the first kept one: another price scale. Named in the line
+#   unproven              a missing day was filled from a source whose scale was never proven (`bars_sqlite.unjoined_writes`). Named too
+#   quotes                a missing day without a single trade would give the row its open, high or low
+#   corrected             a correction is served in its place
+#   taken back by hand    somebody took a rewrite of it back
+# `wm_cut_proven.txt` (a ticker a line, its daily looked at by hand) lifts `apart` and `unproven`.
 #
-# WHEN. `BARS_WM_CUT=dry`: found at night, once a week, ONE line `[wm-cut]`, nothing written. `1`: and written on the evening of a session,
-# after the store's final daily and BEFORE bars-api publishes the rows the copies are built from (`wm_served`), so a copy and the server
-# change in the same night. `undo`: every one of them taken back, at once after a restart. Unset = 0.
+# WHEN. `BARS_WM_CUT=dry`: found at night, once a week, ONE line `[wm-cut]`, nothing written. `1`: the rows THAT LINE WAS ABOUT are written, on
+# the evening of a session, after the store's final daily and BEFORE bars-api publishes the rows the copies are built from (`wm_served`), so a
+# copy and the server change in the same night. What a look under `1` finds is told and never written: that takes another `dry` line first.
+# `undo`: every one of them taken back, at once after a restart. Unset = 0.
 
 CUT_PREFIX = "[wm-cut]"
 CUT_STATE = "wm_cut.json"         # the pass under way and the tickers it found (never the bars store)
 CUT_AGAIN_DAYS = 7
-CUT_APART = 2.0
+CUT_APART = 1.6
+CUT_SEAM = (0.03, 0.10)           # the step over the seam's night is never too large under the first, always over the second (ln)...
+CUT_SEAM_TIMES, CUT_SEAM_NIGHTS = 6, 40        # ...and in between over 6 times the middle one of the 40 nights on each side
+CUT_PROVEN = "wm_cut_proven.txt"
+CUT_EXAMPLES = ("most traded", "largest steps", "largest changes")
 CUT_SAVE_EVERY = 50
 CUT_EVENING = (20 * 60 + 12, 20 * 60 + 42)        # ET; over before `wm_served.READY_MIN`
 
@@ -779,24 +795,38 @@ def _kept_days(held: tuple, days: list, image: Callable[[list], tuple]) -> Optio
     return None
 
 
+def _seam(daily: list, j: int) -> tuple:
+    """(the step over the night into day `j`, the largest the stock's own nights around it allow), both as |ln|. A stock whose nights move it
+    half a percent does not open 4 % away on the very day its history changes source; one that moves 2 % a night may."""
+    def step(i: int) -> float:
+        a, b = daily[i - 1]["c"], daily[i]["o"]
+        return abs(math.log(b / a)) if a and b and a > 0 and b > 0 else math.inf
+    near = sorted(step(i) for i in range(max(1, j - CUT_SEAM_NIGHTS), min(len(daily), j + CUT_SEAM_NIGHTS + 1)) if i != j)
+    usual = near[len(near) // 2] if near else 0.0
+    return step(j), min(CUT_SEAM[1], max(CUT_SEAM[0], CUT_SEAM_TIMES * usual))
+
+
 def cut_symbol(sym: str, splits: Optional[Dict[str, list]] = None, trusted: frozenset = frozenset()) -> dict:
-    """READ ONLY. {"sym", "suspect": reason | None, "tfs": {tf: [[key, new row, stored row, days kept, days]]}, "left": {reason: n},
-    "apart": [which]}. The daily and the W / M rows are judged as they are SERVED, as in `plan_symbol`."""
-    from api.services import bars_corrections, bars_fetch as bf, bars_sanitize
+    """READ ONLY. {"sym", "suspect": reason | None, "tfs": {tf: [[key, new row, stored row, days kept, days, step over the seam (ln)]]},
+    "left": {reason: n}, "named": [which and why]}. The daily and the W / M rows are judged as they are SERVED, as in `plan_symbol`."""
+    from api.services import bars_corrections, bars_fetch as bf, bars_sanitize, bars_sqlite
     from api.services.date_bar_keys import session_daily
     S = sym.upper()
-    out = {"sym": S, "suspect": None, "tfs": {}, "left": {}, "apart": []}
+    out = {"sym": S, "suspect": None, "tfs": {}, "left": {}, "named": []}
     if ledger(S) is None:
         return {**out, "suspect": "ledger-unread"}
 
-    def leave(why: str) -> None:
+    def leave(why: str, which: str = "") -> None:
         out["left"][why] = out["left"].get(why, 0) + 1
+        if which:
+            out["named"].append(which)
     with bars_sanitize.suppress_meta_warm():
         raw = bf.read_newest(S, "D", ROWS)
         daily = session_daily(bf._fmt_sqlite_bars(raw, "D", S), S) if raw else []
         if not daily:
             return out
         at = [_ymd(b) for b in daily]
+        unproven = None
         for tf in TFS:
             with bars_corrections.raw_reads():
                 stored = bf.read_newest(S, tf, ROWS) or []
@@ -817,22 +847,32 @@ def cut_symbol(sym: str, splits: Optional[Dict[str, list]] = None, trusted: froz
                     if k == k0 and at[0] != bf._wm_period_sessions(tf, k, at[-1])[0]:
                         leave("begins there")
                     continue
-                days = daily[bisect_left(at, bf._wm_period_start(tf, k)):bisect_right(at, bf._wm_period_end_ymd(tf, k))]
+                j0, j1 = bisect_left(at, bf._wm_period_start(tf, k)), bisect_right(at, bf._wm_period_end_ymd(tf, k))
+                days = daily[j0:j1]
                 n = _kept_days(held, days, lambda d: bf._wm_image(resample(d, S)[0]))
                 if n is None:
                     continue
-                first = days[-n]["o"]
+                missing, kept = days[:-n], days[-n:]
+                first, (step, most) = kept[0]["o"], _seam(daily, j1 - n)
+                if unproven is None:
+                    unproven = [(w["ts_min"], w["ts_max"]) for w in bars_sqlite.unjoined_writes(S, "D")]
+                which = f"{S} {tf} {_iso(k)}"
                 if k in reverted:
                     leave("taken back by hand")
                 elif served.get(k) != held:
                     leave("corrected")
                 elif not bf._wm_period_rows_complete(tf, k, [(_ymd(b),) for b in days], at[-1], starts if k == k0 else None):
                     leave("a day missing")
-                elif S not in trusted and any(not first / CUT_APART <= b[f] <= first * CUT_APART for b in days[:-n] for f in "ohlc"):
-                    leave("apart")
-                    out["apart"].append(f"{S} {tf} {_iso(k)}")
+                elif S not in trusted and any(lo <= _ymd(b) <= hi for b in missing for lo, hi in unproven):
+                    leave("unproven", f"{which} unproven")
+                elif S not in trusted and step > most:
+                    leave("apart", f"{which} {first / missing[-1]['c'] if missing[-1]['c'] else 0:.3f} over the seam")
+                elif S not in trusted and any(not first / CUT_APART <= b[f] <= first * CUT_APART for b in missing for f in "ohlc"):
+                    leave("apart", f"{which} a day far off")
+                elif any(b.get("v") for b in kept) and whole[k] != bf._wm_image(resample([b for b in missing if b.get("v")] + kept, S)[0]):
+                    leave("quotes")
                 else:
-                    rows.append([k, whole[k], tuple(r[1:6]), n, len(days)])
+                    rows.append([k, whole[k], tuple(r[1:6]), n, len(days), step])
             if rows:
                 out["tfs"][tf] = rows
         if out["tfs"]:
@@ -850,15 +890,16 @@ def _add(to: dict, more: dict) -> None:
 
 
 def cut_find(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits, pause: float = 0.02) -> dict:
-    """WRITES NOTHING to the bars store. One pass over every ticker, from where the last night stopped: the tickers with cut rows go into
-    the job's own file (`found`), and ONE line says what writing them would change, with the ten most traded as examples."""
+    """WRITES NOTHING to the bars store. One pass over every ticker, from where the last night stopped, and ONE line that says what writing the
+    cut rows would change, with ten examples each of the most traded, the largest steps over the seam and the largest changes of a price. Of a
+    whole pass under `dry`, begun and ended there, the tickers go into the job's own file as its list: `cut_write` knows no other."""
     from api.services import bars_api_roles
     bars_api_roles.leader_only("wm cut")
     st = _load_state(CUT_STATE)
     if not st.get("cursor"):
-        st = {"cursor": "", "found": {}, "read": 0, "rows": {tf: 0 for tf in TFS}, "left": {}, "skipped": {}, "failed": 0, "apart": [],
-              "top": []}
-    sp, trusted, done = splits(), proven(), True
+        st = {"cursor": "", "by": cut_mode(), "found": {}, "read": 0, "rows": {tf: 0 for tf in TFS}, "left": {}, "skipped": {}, "failed": 0,
+              "named": [], "top": {what: [] for what in CUT_EXAMPLES}, "list": st.get("list") or {}}
+    sp, trusted, done = splits(), proven(CUT_PROVEN), True
     for i, sym in enumerate((s for s in universe() if s > st["cursor"]), 1):
         if stop():
             done = False
@@ -871,13 +912,15 @@ def cut_find(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits, 
                 _add(st["skipped"], {p["suspect"]: 1})
             _add(st["left"], p["left"])
             _add(st["rows"], {tf: len(rows) for tf, rows in p["tfs"].items()})
-            st["apart"] += p["apart"]
+            st["named"] += p["named"]
             if p["tfs"]:
                 st["found"][p["sym"]] = {tf: len(rows) for tf, rows in p["tfs"].items()}
             for tf, rows in p["tfs"].items():
-                st["top"] += [[new[3] * new[4], f"{p['sym']} {tf} {_iso(k)} {n} of {of} days {','.join(f'{x:.10g}' for x in was)} -> "
-                                                f"{','.join(f'{x:.10g}' for x in new)}"] for k, new, was, n, of in rows]
-            st["top"] = sorted(st["top"], reverse=True)[:10]
+                for k, new, was, n, of, step in rows:
+                    text = (f"{p['sym']} {tf} {_iso(k)} {n} of {of} days {','.join(f'{x:.10g}' for x in was)} -> "
+                            f"{','.join(f'{x:.10g}' for x in new)}")
+                    for what, size in zip(CUT_EXAMPLES, (new[3] * new[4], round(step, 6), round(_pct(was, new), 6))):
+                        st["top"][what] = sorted([*st["top"][what], [size, text]], reverse=True)[:10]
         except Exception as e:  # noqa: BLE001 - one bad series never ends the pass
             _log.warning("%s %s: %s", CUT_PREFIX, sym, type(e).__name__)
             st["failed"] += 1
@@ -885,19 +928,21 @@ def cut_find(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits, 
         if i % CUT_SAVE_EVERY == 0:
             _save_state(st, CUT_STATE)
         _rest(since, pause)
-    line = {"until": None if done else st["cursor"], "tickers": st["read"], "with": len(st["found"]), "rows": st["rows"],
-            "left": st["left"], "skipped": st["skipped"], "failed": st["failed"], "apart": st["apart"][:40],
-            "examples": [text for _value, text in st["top"]]}
     if done:
+        if st["by"] == cut_mode() == "dry":
+            st["list"] = st["found"]
         st.update(cursor="", full=_today().isoformat())
+    line = {"until": st["cursor"] or None, "tickers": st["read"], "with": len(st["found"]), "rows": st["rows"], "to write": len(st["list"]),
+            "left": st["left"], "skipped": st["skipped"], "failed": st["failed"], "named": st["named"][:40],
+            **{what: [text for _size, text in st["top"][what]] for what in CUT_EXAMPLES}}
     _save_state(st, CUT_STATE)
     _log.warning("%s found %s", CUT_PREFIX, json.dumps(line, sort_keys=True))
     return line
 
 
 def cut_write(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits, pause: float = 0.02) -> dict:
-    """The tickers found, each judged ANEW, and its cut rows written (`_write`: the old row in the undo log, only while the stored row is still
-    the one judged). One that could not be judged tonight stays in the list."""
+    """The tickers of the last whole `dry` pass, each judged ANEW, and its cut rows written (`_write`: the old row in the undo log, only while the
+    stored row is still the one judged). One that could not be judged tonight stays in the list."""
     from api.services import bars_api_roles, bars_fetch as bf
     if cut_mode() != "1":
         return {"refused": "BARS_WM_CUT is not 1"}
@@ -906,10 +951,10 @@ def cut_write(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits,
     bars_api_roles.leader_only("wm cut")
     st = _load_state(CUT_STATE)
     res = {"tickers": 0, "rows": {tf: 0 for tf in TFS}, "skipped": {}, "failed": 0, "still": 0}
-    found = st.get("found") or {}
+    found = st.get("list") or {}
     if not found:
         return res
-    sp, trusted = splits(), proven()
+    sp, trusted = splits(), proven(CUT_PROVEN)
     for i, sym in enumerate(sorted(found), 1):
         if stop():
             break
@@ -917,7 +962,7 @@ def cut_write(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits,
         try:
             p = cut_symbol(sym, sp, trusted)
             for tf, rows in p["tfs"].items():
-                _add(res["rows"], {tf: _write(sym, tf, [(k, new, was) for k, new, was, _n, _of in rows], CUT_LOG)})
+                _add(res["rows"], {tf: _write(sym, tf, [(k, new, was) for k, new, was, *_ in rows], CUT_LOG)})
             if p["tfs"]:
                 res["tickers"] += 1
                 bf.cache.delete_prefix(f"bars_{sym}_")
