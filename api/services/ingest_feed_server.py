@@ -131,6 +131,12 @@ class FeedCounters:
     extra: dict = field(default_factory=dict)
 
 
+def wishes_by_change_enabled() -> bool:
+    """Kill switch (default on), read when the server is built: INGEST_WISHES_BY_CHANGE=0 works the whole union, its routes and
+    its seeds out again with every change of one client's list, as before (feed_protocol.DesiredUnion `by_change`)."""
+    return (os.environ.get("INGEST_WISHES_BY_CHANGE", "1") or "1").strip().lower() not in ("0", "false", "off", "no")
+
+
 class IngestFeedServer:
     """Protocol + lifecycle; the transport (websockets) is passed in per connection,
     so the logic is testable without a real socket."""
@@ -146,7 +152,7 @@ class IngestFeedServer:
         # A new epoch per boot: the web mirror resets on an epoch change (invariant 8).
         self.epoch = int(epoch if epoch is not None else time.time() * 1000)
         self._mono = monotonic
-        self.union = fp.DesiredUnion(lease_s=lease_s)
+        self.union = fp.DesiredUnion(lease_s=lease_s, by_change=wishes_by_change_enabled())
         self._on_delta = on_delta or (lambda d: None)
         # The data plane (ingest_runtime.IngestRuntime) or None (heartbeat only).
         self._data = data

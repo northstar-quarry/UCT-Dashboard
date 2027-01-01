@@ -236,6 +236,38 @@ def test_both_down_is_a_gap_again(world, monkeypatch):
     assert len(world["marks"]) == 2
 
 
+@pytest.mark.parametrize("first", ["primary", "standby"])
+def test_the_one_that_is_back_first_after_a_break_says_so(world, monkeypatch, first):
+    """A break ends with ONE connection: that one's policy is told, the other's is not. (2026-12-31, 14:30:07Z: it was
+    the standby, and nobody listened to it; tests/test_stream_ingest_runtime.py holds the listening.)"""
+    monkeypatch.setenv("INGEST_HOT_STANDBY", "1")
+    gap = {n: 0.05 if n == first else 1.5 for n in ("primary", "standby")}     # (a drop waits a second at least)
+    policy = {n: mr.MaxConnLadder(min_gap_s=g) for n, g in gap.items()}
+    told = []
+    for n, p in policy.items():
+        p.on_connected = lambda _, n=n: told.append(n)
+    S = world["sockets"]
+
+    async def go():
+        task = asyncio.create_task(bs._run_websocket(lambda *a: None, policy=policy["primary"],
+                                                     standby_policy=policy["standby"]))
+        try:
+            await _until(lambda: len(bs._live_sockets) == 2)
+            assert told == ["primary"], "the start: the second one joins a live first one"
+            await S[0].q.put("DROP"); await S[1].q.put("DROP")
+            await _until(lambda: len(S) >= 4 and len(bs._live_sockets) == 2)
+            await asyncio.sleep(0.05)
+        finally:
+            task.cancel()
+            try:
+                await task
+            except BaseException:
+                pass
+
+    asyncio.run(go())
+    assert told == ["primary", first]
+
+
 def test_flag_off_opens_exactly_one_socket(world, monkeypatch):
     monkeypatch.delenv("INGEST_HOT_STANDBY", raising=False)
     primary = mr.MaxConnLadder(min_gap_s=0.05)
