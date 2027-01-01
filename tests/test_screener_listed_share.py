@@ -364,14 +364,29 @@ def test_the_companys_value_is_that_of_the_share_its_rows_were_worked_out_at():
 def test_a_paper_of_a_company_asked_for_by_name_is_one_too():
     """Dillard's capital securities, $26.38: FMP divides that by the company's $43.72 a share, for a P/E of 0.6."""
     common, paper = by_name(BANK, now=13.5), by_name(BANK, now=2.7)
-    late = {"DDS": common[0][ls.CARRIER][ls.LATE], "DDT": {**paper[0][ls.CARRIER][ls.LATE], "price": 2.6, "listed_cap": 2.6 * 1_500}}
-    late["DDT"]["pb"], late["DDT"]["ps"] = (late["DDS"][k] * 2.6 / 13.5 for k in ("pb", "ps"))         # at its own price
+    late = {"DDS": common[0][ls.CARRIER][ls.LATE], "DDX": {**paper[0][ls.CARRIER][ls.LATE], "price": 2.6, "listed_cap": 2.6 * 1_500}}
+    late["DDX"]["pb"], late["DDX"]["ps"] = (late["DDS"][k] * 2.6 / 13.5 for k in ("pb", "ps"))         # at its own price
     company = ls.worth({sym: {ls.LATE: fields} for sym, fields in late.items()})
-    assert company == pytest.approx({"DDS": 13.5 * 1_500, "DDT": 13.5 * 1_500})
+    assert company == pytest.approx({"DDS": 13.5 * 1_500, "DDX": 13.5 * 1_500})
     rows = {sym: {**common[0], ls.CARRIER: {**common[0][ls.CARRIER], ls.LATE: late[sym], "company": company[sym]}} for sym in late}
-    bars = {"DDS": common[1], "DDT": [{**b, "c": b["c"] * 2.6 / 13.5} for b in common[1]]}
+    bars = {"DDS": common[1], "DDX": [{**b, "c": b["c"] * 2.6 / 13.5} for b in common[1]]}
     assert ls.settle("DDS", rows["DDS"], None, bars["DDS"])["eps_ttm"] == pytest.approx(1_860 / 1_500)
-    assert not set(ALL_OF_A_SHARE) & set(ls.settle("DDT", rows["DDT"], None, bars["DDT"]))
+    assert not set(ALL_OF_A_SHARE) & set(ls.settle("DDX", rows["DDX"], None, bars["DDX"]))
+
+
+def test_the_papers_of_dillards_trust_stay_blank_when_the_company_has_reported_again():
+    """🔴 2026-12-31: Dillard's had its own row again, a quarter newer, so nothing tied the trust's to it any more: a P/E of 0.6."""
+    row, bars = by_name(BANK, now=13.5)
+    fields = {**row[ls.CARRIER][ls.LATE], "price": 2.6, "listed_cap": 2.6 * 1_500}
+    fields["pb"], fields["ps"] = (fields[k] * 2.6 / 13.5 for k in ("pb", "ps"))                      # at its own price
+    held = {"DDT": {ls.LATE: fields}, "DDS": {"equity": fields["equity"] * 0.8, "price": 13.5, "listed_cap": 13.5 * 1_500}}
+    assert ls.worth(held) == {}
+    row = {**row, ls.CARRIER: {**row[ls.CARRIER], ls.LATE: fields}}
+    bars = [{**b, "c": b["c"] * 2.6 / 13.5} for b in bars]
+    paper, other = (ls.settle(sym, row, None, bars) for sym in ("DDT", "A COMPANY"))
+    company_s = {*ALL_OF_A_SHARE, *ls.OF_EV, "enterprise_value"} - {"dividend_yield"}
+    assert not company_s & set(paper) and company_s <= set(other)
+    assert paper["dividend_yield"] == pytest.approx(2.0) and paper["net_margin"] == other["net_margin"] and paper["reporting_currency"] == "USD"
 
 
 def test_a_second_common_class_is_worked_out_at_its_own_price():

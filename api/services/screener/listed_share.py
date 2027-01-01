@@ -68,6 +68,11 @@ MISSTATED = {"CNH": (1605.8e6, 1235.4e6), "FOX": (567.9e6, 421.0e6), "FOXA": (56
 #: gives them the count of Lumen, whose Qwest is: $15 to 18 billion apiece. They have no market value here, by day or by night.
 NOTES = ("CTGG", "CTHH")
 
+#: Papers of a company that neither their symbol nor their row gives away: the 7.5% securities of Dillard's trust. Since October
+#: 2026 FMP answers for both only when asked by name, for these at their own price and, since the company reported again, a quarter
+#: behind it: an EPS of $43.72 and a P/E of 0.6 at $26. Their dividend yield is their own.
+PAPERS = ("DDT",)
+
 #: The currency a country's companies report in when it is not dollars: only asked for a row FMP calls a dollar row (or
 #: does not know) whose own price says otherwise.
 HOME = {"AE": "AED", "AR": "ARS", "AU": "AUD", "BR": "BRL", "CA": "CAD", "CL": "CLP", "CN": "CNY", "CO": "COP", "DK": "DKK",
@@ -180,6 +185,8 @@ def _row_price(raw: dict) -> Optional[float]:
 def unit_of(sym: str, raw: dict) -> Unit:
     """What this row's money is worth."""
     rate, home, part = raw.get("rate"), raw.get("home_rate"), PARTS.get(sym, 1.0)
+    if sym in PAPERS:
+        return Unit(rate, None, None)
     price, row_price = raw.get("price"), _row_price(raw)
     if not price or not row_price or price / row_price <= 0:    # nothing to check FMP's word against
         return Unit(rate, rate and rate * part, 1.0)
@@ -233,7 +240,7 @@ def brought_up(late: dict, bars) -> Optional[float]:
     return since if _within(since, HALF_TO_DOUBLE) else None
 
 
-def counted(sym: str, market_cap: float, price: float, shares: Optional[float], raw: Optional[dict], splits, before, after=None) -> float:
+def counted(sym: str, market_cap: float, price: float, shares: Optional[float], raw: Optional[dict], splits, before, also=None) -> float:
     """The company's market value, put right where the source's count of its shares is not one.
 
     The source counts every share class, so it is usually the one to believe where it says more than the "Shares
@@ -245,8 +252,8 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
         then the one of the night before the split, to the share, and the source goes back to it on nights after it had the
         new one (Trident at $661 million, the night after one at $10 million). `splits()`: this stock's declared ones that
         took effect, [(day, new shares for one old)]; `before(day)`: its value on the last night before, moved by its price
-        since; `after(day)`: the same of the first night since, which has to agree where no count is printed (small foreign
-        companies: 707 Cayman at $36 million, the night after one at $2.6 million).
+        since; `also(day)`: the same of another night, an older one or the first since, which has to agree where no count is
+        printed (small foreign companies: 707 Cayman at $36 million, the night after one at $2.6 million).
         ⛔ Not by the printed count, which is the empty company's for months after a merger with one: Remix, counted right at
         $93 million, would be worth $16 million.
       * the listed class twice, as filed now and as filed before: Columbia Banking at $14.4 billion instead of $7.1 billion.
@@ -269,7 +276,7 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
     for _, ratio in since:
         factor *= ratio
         if was and market_cap * factor >= LEAST_WORTH and _within(market_cap * factor / was, UNMOVED) \
-                and _nearer(market_cap, factor, shares * price if shares else after and after(since[0][0])):
+                and _nearer(market_cap, factor, shares * price if shares else also and also(since[0][0])):
             return market_cap * factor
     if not shares:
         return market_cap
@@ -291,8 +298,9 @@ def as_printed(sym: str, shares: Optional[float], price: float) -> Optional[floa
 def _nearer(market_cap: float, factor: float, then: Optional[float]) -> bool:
     """Whether a witness is nearer to tonight's value with a split taken in than to the value as it came. The printed count at
     tonight's price: a count under it has taken a reverse split in already, perhaps before its day, and Ocean Power had sold so
-    many shares ten days after its 1 for 6.6 that the old count was the better one. Or the first night since, which still has
-    the size of the day before (`snapshot_builder._market_cap`) or the new count."""
+    many shares ten days after its 1 for 6.6 that the old count was the better one. Or another night: an older one before the
+    split, which had the old count when the last one had the new one too early, or the first since, which still has the size of
+    the day before (`snapshot_builder._market_cap`) or the new count."""
     return bool(then) and _off(market_cap * factor / then) < _off(market_cap / then)
 
 
@@ -365,7 +373,8 @@ def settle(sym: str, row: dict, market_cap: Optional[float] = None, bars=None) -
             put("enterprise_value", now and now * unit.rate)
 
     if unit.at is None:                                         # another security of the company
-        times(PER_SHARE + ("pb",) + OF_EARNINGS + OF_CAP + YIELDS, None)
+        own = ("enterprise_value", "earnings_yield", "fcf_yield") + OF_EV       # worked out at the paper's own price
+        times(PER_SHARE + ("pb",) + OF_EARNINGS + OF_CAP + (own if sym in PAPERS else YIELDS), None)
         return out
 
     # Whose shares do the per-share figures count?
