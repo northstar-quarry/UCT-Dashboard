@@ -15,7 +15,9 @@ All data synthetic.
 """
 import json
 import random
+import time
 from datetime import date, datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -191,7 +193,10 @@ def test_C3_nothing_close_is_taken_for_cut(on, row):
 
 def test_C3_the_running_period_is_the_read_overlays(on):
     daily, was = _lay(cut={("M", -1): 2, ("W", -1): 1})
-    assert len(was) == 2 and _find()["rows"] == {"W": 0, "M": 0}
+    before, line = _all(), _find()
+    assert len(was) == 2 and line["rows"] == {"W": 0, "M": 0} and line["left"] == {}, "not its own, so not even counted"
+    _write()
+    assert _all() == before
 
 
 def test_C4_a_day_missing_in_the_daily(on):
@@ -352,9 +357,11 @@ def test_C6_a_night_cut_short_keeps_its_place(on):
     on.setattr(wfd, "cut_symbol", dies)
     with pytest.raises(KeyboardInterrupt):
         _find()
-    on.setattr(wfd, "cut_symbol", real)
+    read = []
+    on.setattr(wfd, "cut_symbol", lambda s, *a: read.append(s) or real(s, *a))
     line = _find()
     assert (line["tickers"], line["with"], line["rows"]) == (5, 5, {"W": 5, "M": 5})
+    assert read == NAMES[2:5], "the two saved on the way are not read again"
 
 
 def test_C6_one_bad_series_never_ends_the_pass(on):
@@ -392,6 +399,28 @@ def test_C7_an_evening_that_ends_goes_on_the_next(on):
     assert _find()["with"] == 0
 
 
+def test_C7_an_evening_cut_short_keeps_what_it_did(on):
+    _many(NAMES[:4])
+    before = _all(*NAMES[:4])
+    _find()
+    on.setattr(wfd, "CUT_SAVE_EVERY", 2)
+    real = wfd.cut_symbol
+
+    def dies(s, *a):
+        if s == "ZZD":
+            raise KeyboardInterrupt
+        return real(s, *a)
+    on.setattr(wfd, "cut_symbol", dies)
+    with pytest.raises(KeyboardInterrupt):
+        _write()
+    assert list(wfd._load_state(wfd.CUT_STATE)["found"]) == ["ZZC", "ZZD"], "as it was saved, after two"
+    on.setattr(wfd, "cut_symbol", real)
+    res = _write()
+    assert (res["tickers"], res["rows"], res["still"]) == (1, {"W": 1, "M": 1}, 0), "one of the two was whole already"
+    assert _find()["with"] == 0
+    assert wfd.cut_undo(pause=0)["restored"] == 8 and _all(*NAMES[:4]) == before, "and every one of them is known to the undo"
+
+
 def test_C7_no_write_where_writing_back_is_off(on):
     _lay(cut=CUT)
     _find()
@@ -400,7 +429,14 @@ def test_C7_no_write_where_writing_back_is_off(on):
     assert _write() == {"refused": "BARS_WM_BACK_WRITE=0"} and _all() == before
 
 
-def test_C8_one_undo_takes_this_jobs_rewrites_back_and_no_others(on):
+@pytest.fixture
+def one_moment(on):
+    """The clock stands still: everything the jobs write is written in the same millisecond."""
+    on.setattr(wfd, "time", SimpleNamespace(time=lambda: 1_796_000_000.25, monotonic=time.monotonic, sleep=time.sleep))
+    return on
+
+
+def test_C8_one_undo_takes_this_jobs_rewrites_back_and_no_others(on, one_moment):
     daily, was = _lay(cut=CUT)
     _lay("BBB", cut={("W", 4): 3})
     spoiled = {}
@@ -412,6 +448,7 @@ def test_C8_one_undo_takes_this_jobs_rewrites_back_and_no_others(on):
     before = _all("AAA", "BBB")
     _find()
     _write()
+    assert not wfd._pass_due()
     on.setenv("BARS_WM_FROM_D", "1")
     assert wfd.run(pause=0, splits=lambda: {}, second=None)["rows"] >= 2
     after = _all("AAA", "BBB")
@@ -422,7 +459,26 @@ def test_C8_one_undo_takes_this_jobs_rewrites_back_and_no_others(on):
         assert now["AAA", tf].pop(k) == after["AAA", tf][k] != before["AAA", tf].pop(k), "the other job's stays"
     assert now == before
     assert wfd.cut_undo(pause=0)["rewrites"] == 0, "once"
+    assert wfd._pass_due() and _write()["tickers"] == 0, "nothing of the search is left: a new one comes first, and need not wait a week"
     assert _find()["rows"] == {"W": 2, "M": 1}, "and it may run again"
+
+
+def test_C8_the_other_jobs_undo_leaves_this_ones_alone(on, one_moment):
+    daily, was = _lay(cut=CUT)
+    k = _keys("M", daily)[3]
+    row = _bar(k, _rows("AAA", "M")[k])
+    _put("AAA", "M", [{**row, "h": round(row["h"] - 0.01, 4), "v": row["v"] - 5}])
+    spoiled = _rows("AAA", "M")[k]
+    _find()
+    _write()
+    mended = _all()
+    on.setenv("BARS_WM_FROM_D", "1")
+    assert wfd.run(pause=0, splits=lambda: {}, second=None)["rows"] == 1
+    records = lambda: bs._conn().execute("SELECT count(*) FROM wm_from_daily").fetchone()[0]                   # noqa: E731
+    assert records() and _rows("AAA", "M")[k] != spoiled
+    assert wfd.undo_all(pause=0)["restored"] == 1
+    assert _all() == mended and mended["AAA", "M"][k] == spoiled and records() == 0
+    assert all(mended["AAA", tf][key] != row for (tf, key), row in was.items()), "the cut ones keep all their days"
 
 
 def test_C9_the_evening_lies_between_the_final_daily_and_the_copies(on):
@@ -451,10 +507,14 @@ def test_C10_what_runs_when(on):
         assert ran == want, mode
         wfd.cut_tick(datetime(2026, 11, 19, 3, 30), seen)
         assert ran == want + (["find"] if mode != "0" else []), "the next night"
-    on.setattr(wfd, "_pass_due", lambda: False)
+    for due, want in ((False, []), (True, ["find"])):
+        on.setattr(wfd, "_pass_due", lambda due=due: due)
+        for mode in ("dry", "1"):
+            on.setenv("BARS_WM_CUT", mode)
+            ran.clear()
+            wfd.cut_tick(night, {})
+            assert ran == want, "a whole pass once a week, not every night"
     ran.clear()
-    wfd.cut_tick(night, {})
-    assert ran == []
     on.setenv("BARS_WM_CUT", "undo")
     seen = {}
     wfd.cut_tick(noon, seen)

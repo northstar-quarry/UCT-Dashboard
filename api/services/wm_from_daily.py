@@ -555,12 +555,15 @@ def _save_state(s: dict, name: str = "wm_from_daily.json") -> None:
 
 def _write(sym: str, tf: str, rows: list, log: str) -> int:
     """`rows` [(key, new row, stored row)] through the overlay's own write; how many were written. Named in the job's `log`
-    BEFORE it is made: no write of a job is ever unknown to its undo."""
+    BEFORE it is made: no write of a job is ever unknown to its undo. An undo finds a rewrite by its series and `at_ms`, so a
+    moment another rewrite of the series has already is not taken again (the clock's millisecond is not fine enough)."""
     from api.services import bars_fetch as bf, bars_sqlite
-    at_ms = int(time.time() * 1000)
     with bars_sqlite._WRITE_LOCK:
         c = bars_sqlite._conn()
         c.execute(_LOG_DDL.format(log))
+        c.execute(bf._WM_UNDO_DDL)
+        last = c.execute("SELECT MAX(at_ms) FROM wm_rewrite_undo WHERE ticker=? AND tf=?", (sym, tf)).fetchone()[0]
+        at_ms = max(int(time.time() * 1000), (last or 0) + 1)
         c.execute(f"INSERT OR IGNORE INTO {log} VALUES (?, ?, ?, NULL)", (sym, tf, at_ms))
         c.commit()
         bars_sqlite._committed(c)
