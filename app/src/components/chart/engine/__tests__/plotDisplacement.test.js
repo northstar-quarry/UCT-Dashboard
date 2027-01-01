@@ -267,17 +267,21 @@ describe('the member pane carries it onto the saved definition', () => {
     expect(at(4)).toBeUndefined()
   })
 
-  it('⛔⛔ a displacement read NON-affinely withholds its parameter, and says so', () => {
-    const d = memberPaneDefinition({ id: 'u_w', source: src(
-      'n = input.int(3, "N", minval = 1)\n'
+  it('⛔⛔ a displacement read NON-affinely is no number of the formulas: the script is read again for it', () => {
+    const at = (n) => memberPaneDefinition({ id: 'u_w', source: src(
+      `n = input.int(${n}, "N", minval = 1)\n`
       + 'plot(ta.sma(close, n), "s", offset = -(n * 2))') })
+    const d = at(3)
     expect(d.ok, d.reason).toBe(true)
     const plot = d.definition.plots.find((x) => x.key === 'value')
     expect(plot.displace).toBe(-6)
     expect(plot.displaceFrom).toBeUndefined()
     const names = Object.values(d.definition.compute.paramManifest || {}).map((e) => e.sourceName)
     expect(names).not.toContain('n')
-    expect(d.notes.map((x) => x.note).join(' ')).toMatch(/also sets where a plot is drawn/)
+    // (engine 165: until then it was not offered; a moved N draws the script at that N, length and place together)
+    expect(d.definition.meta.scriptSettings.settings.map((s) => s.key)).toEqual(['n'])
+    expect(d.notes.map((x) => x.note).join(' ')).not.toMatch(/also sets where a plot is drawn/)
+    expect(at(4).definition.plots.find((x) => x.key === 'value').displace).toBe(-8)
   })
 
   it('⭐ a band between plots displaced DIFFERENTLY is drawn, each edge where its own plot is (hist-check-471, 472)', () => {

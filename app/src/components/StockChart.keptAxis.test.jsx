@@ -17,6 +17,7 @@
 //   K9 standing still: no chart is told a width, and no picture moves
 //   K10 ...and settled, without one frame of the browser's, every column is what these three need
 //   K11 settled in front of somebody: one step, in the same frame for all, and none when less would be won than asked
+//   K12 (2027-01-01, seen on the live grid: 76, one frame at 60, then 66) ...also where the crosshair's own label is the widest one
 import { memo, useMemo } from 'react'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
@@ -47,14 +48,15 @@ const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
 const until = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(20) } return false }
 
 // the tickers, by the digits their prices take: the axis is as wide as its longest label
-const PRICE = { WIDEA: 482_000, WIDEB: 733_000, MIDA: 5200, LOWA: 80, LOWB: 61, LOWC: 45, LOWD: 72 }
-function rows(base) {
+const PRICE = { WIDEA: 482_000, WIDEB: 733_000, MIDA: 5200, LOWA: 80, LOWB: 61, LOWC: 45, LOWD: 72, BUSY: 52 }
+const VOLUME = { BUSY: 720_000_000 }   // (the room kept for the crosshair's label on its volume scale, "818.18M", is more than any label drawn here needs)
+function rows(base, v = 1000) {
   const out = []
   let i = 0
   for (const d of ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13']) {
     for (let m = 570; m < 960; m += 5, i++) {
       const c = base * (1 + Math.sin(i / 17) * 0.02)
-      out.push({ t: etUnix(d, m), o: c, h: c * 1.002, l: c * 0.998, c, v: 1000 })
+      out.push({ t: etUnix(d, m), o: c, h: c * 1.002, l: c * 0.998, c, v })
     }
   }
   return out
@@ -70,7 +72,7 @@ beforeEach(async () => {
     const T = /\/api\/bars\/(\w+)\?tf=5(&|$)/.exec(String(url))?.[1]
     if (!T || !PRICE[T]) return json({})
     if (/[?&](to|since)=/.test(String(url))) return json({ ticker: T, tf: '5', bars: [], newest_bar_is_forming: false })
-    return json({ ticker: T, tf: '5', bars: rows(PRICE[T]), newest_bar_is_forming: false })
+    return json({ ticker: T, tf: '5', bars: rows(PRICE[T], VOLUME[T]), newest_bar_is_forming: false })
   }))
   M = await loadWithBarStore(true, async () => ({
     StockChart: (await import('./StockChart')).default,
@@ -83,15 +85,15 @@ beforeEach(async () => {
     return new Proxy({}, { get: (_t, k) => { if (k !== 'canvas' && k !== 'measureText') S.ink.set(this, (S.ink.get(this) || 0) + 1); return ctx[k] }, set: (_t, k, v) => { ctx[k] = v; return true } })
   }
   // each chart a memo, as a grid's cell is: it renders for its own ticker, or for a context it reads
-  const Cell = memo(function Cell({ sym }) {
-    return <M.StockChart sym={sym} tf="5" backgroundWarm={false} forceExtendedHours={false} keepPresentOnSymbolChange carryDragPlacement={false} />
+  const Cell = memo(function Cell({ sym, vol }) {
+    return <M.StockChart sym={sym} tf="5" backgroundWarm={false} forceExtendedHours={false} keepPresentOnSymbolChange carryDragPlacement={false} {...(vol ? { showVolume: true, volumeSeparatePane: true } : null)} />
   })
-  Board = function Board({ syms, kept, still }) {
+  Board = function Board({ syms, kept, still, vol }) {
     const sig = kept ? 'one' : syms.join()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` is when the grid makes one
     const share = useMemo(() => (kept ? M.createKeptAxisShare({ still }) : M.createAxisShare()), [sig, kept, still])
     S.share = share
-    return <M.AxisFitContext.Provider value><M.AxisShareContext.Provider value={share}>{syms.map((s, i) => <Cell key={i} sym={s} />)}</M.AxisShareContext.Provider></M.AxisFitContext.Provider>
+    return <M.AxisFitContext.Provider value><M.AxisShareContext.Provider value={share}>{syms.map((s, i) => <Cell key={i} sym={s} vol={vol} />)}</M.AxisShareContext.Provider></M.AxisFitContext.Provider>
   }
 }, 90_000)
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -104,8 +106,8 @@ const priceOf = (i) => { const c = [...S.live.values()].filter((x) => x.kind ===
 const near = (i, sym) => { const p = priceOf(i); return p != null && Math.abs(p / PRICE[sym] - 1) < 0.05 }
 
 /** A board of charts up and at rest. `S.told[i]`: every width the library was given for chart i since. */
-async function open(syms, { kept = true, still = false, rest = 1200 } = {}) {
-  const view = render(<Board syms={syms} kept={kept} still={still} />)
+async function open(syms, { kept = true, still = false, vol = false, rest = 1200 } = {}) {
+  const view = render(<Board syms={syms} kept={kept} still={still} vol={vol} />)
   expect(await until(() => charts().length === syms.length && syms.every((s, i) => near(i, s)), 20_000), `up: ${syms}`).toBe(true)
   await wait(rest)
   S.told = syms.map(() => [])
@@ -115,7 +117,7 @@ async function open(syms, { kept = true, still = false, rest = 1200 } = {}) {
   })
   S.renders.length = 0; S.ink.clear()
   return {
-    async to(next, meanwhile = null) { await act(async () => { meanwhile?.(); view.rerender(<Board syms={next} kept={kept} still={still} />) }); expect(await until(() => next.every((s, i) => near(i, s)), 10_000), `shows ${next}`).toBe(true); await wait(1200) },
+    async to(next, meanwhile = null) { await act(async () => { meanwhile?.(); view.rerender(<Board syms={next} kept={kept} still={still} vol={vol} />) }); expect(await until(() => next.every((s, i) => near(i, s)), 10_000), `shows ${next}`).toBe(true); await wait(1200) },
     close: () => { view.unmount() },
   }
 }
@@ -124,8 +126,8 @@ const rendered = () => [...new Set(S.renders)].sort()
 const drew = () => charts().map((c) => [...c.chartElement().querySelectorAll('canvas')].some((el) => S.ink.has(el)))
 const LONG = 7000   // (past the first seconds in which every chart measures again and again)
 /** The one width of a board opened on these tickers. */
-async function widthOf(syms) {
-  const b = await open(syms)
+async function widthOf(syms, opts) {
+  const b = await open(syms, opts)
   const w = widths()
   b.close()
   expect(new Set(w).size, `one width: ${w}`).toBe(1)
@@ -292,5 +294,17 @@ describe('the column while somebody looks', () => {
     const stop = watchWidths()
     await act(async () => { await new Promise((r) => setTimeout(r, 100)); S.share.settle(w - want + 1); await new Promise((r) => setTimeout(r, 1000)) })
     expect(stop()).toEqual([[w, w, w]])
+  }, 120_000)
+
+  it('K12 one step also where the crosshair\'s own label needs the most room', async () => {
+    const want = await widthOf(['LOWC', 'LOWA', 'BUSY'], { vol: true })
+    expect(want, 'NON-VACUITY: wider than the prices need').toBeGreaterThan(await widthOf(['LOWC', 'LOWA', 'LOWB'], { vol: true }))
+    const b = await open(['WIDEA', 'LOWA', 'BUSY'], { still: true, vol: true })
+    const [w] = widths()
+    await b.to(['LOWC', 'LOWA', 'BUSY'])
+    await wait(LONG)
+    const seen = watchWidths()
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)); S.share.settle(4); await new Promise((r) => setTimeout(r, 1000)) })
+    expect(seen()).toEqual([[w, w, w], [want, want, want]])
   }, 120_000)
 })

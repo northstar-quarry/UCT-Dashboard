@@ -19,10 +19,16 @@ import { lookOf } from './widgetLook'
 import s from './Board.module.css'
 
 // A drawdown's dates under the figure: the server's own sentence up to its first stop, when that is short enough to stand there.
+// The server says the year of every day that is not in this one. Of the last twelve months "Aug 17" can only be one day, so the year
+// is left out here, as on the charts beside it: on 2027-01-01 the two years made the line too long, and no dates stood there at all.
+// The whole sentence, with its years, is on the figure.
 const UNDER_MAX = 26
+const lately = (day, asOf) => typeof day === 'string' && typeof asOf === 'string' && day.slice(0, 10) > `${Number(asOf.slice(0, 4)) - 1}${asOf.slice(4, 10)}`
 const datesOf = (p) => {
-  const line = typeof p?.drawdown?.line === 'string' ? p.drawdown.line : ''
-  const short = line.split(';')[0].replace(/^From /, '').replace(/\.$/, '')
+  const d = p?.drawdown
+  const line = typeof d?.line === 'string' ? d.line : ''
+  const said = line.split(';')[0].replace(/^From /, '').replace(/\.$/, '')
+  const short = lately(d?.peak || d?.trough, p?.asOf) ? said.replace(/, \d{4}(?= to |$)/g, '') : said
   return short && short.length <= UNDER_MAX ? short : ''
 }
 

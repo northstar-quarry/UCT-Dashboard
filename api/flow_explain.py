@@ -1,4 +1,27 @@
-"""AI Print Explainer — POST /api/flow-explain (competitive-roadmap T1-3).
+"""AI Print Explainer — the route is RETIRED; this module is NOT.
+
+⚰⚰ RETIRED 2027-01-01. Ravi, decluttering the contract-detail panel: "Retire it,
+we don't use that feature." The UI (FlowExplainButton.jsx + its two test files) was
+DELETED and `app.include_router(flow_explain_router)` was removed from api/main.py in
+the same commit, so POST /api/flow-explain no longer answers.
+
+⛔⛔ DO NOT DELETE THIS FILE. It is no longer a feature; it is a dependency of
+account deletion. api/services/member_store_erasure.py registers a Store over
+flow_explain.db and reaches THIS module, lazily at deletion time, for three things:
+`_db_path`, `_connect` and `_WRITE_LOCK` (see its `_flow_explain_*` helpers). The
+import is inside those functions, so deleting this file raises nothing at boot and
+then fails the FIRST member who deletes their account -- silent until the moment it
+matters most. flow_explain.db still holds real `flow_explain_user_requests` rows on
+the production volume; they must stay erasable. api/services/ai_meters.py imports it
+for the same reason, to report usage a member already spent.
+
+Retiring the file is a separate job: move `_db_path`/`_connect`/`_WRITE_LOCK` into the
+erasure module (or a shim it owns) FIRST, leave the table and its rows alone, and prove
+an end-to-end account deletion still erases them.
+
+Original docstring follows.
+
+AI Print Explainer — POST /api/flow-explain (competitive-roadmap T1-3).
 
 Claude explains any options-flow print in plain English at the point of
 confusion. The pipeline is deterministic-first: we compute the FACTS

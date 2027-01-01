@@ -499,7 +499,7 @@ export const PLOT_ROLES = Object.freeze(['primary', 'secondary', 'context', 'sig
  *  rating beside it does. Unlike `hide`, the chip is still emitted. */
 /** ⭐⭐ `names` JOINED THEM 2026-12-19 (dev asks M035, M037: "the legend shows the stage as a number instead of its name").
  *  It says "this value is a STATE": `{ '1': 'Accumulation', '2': 'Advance' }` prints the name where the value is that
- *  whole number, and the number everywhere else. At most 12 names of 1 to 24 characters, keyed by a whole number.
+ *  whole number, and the number everywhere else. At most 300 names of 1 to 24 characters, keyed by a whole number.
  *  `readout.chipValueText` is the one reader; the series and the column keep the number. */
 export const LEGEND_FIELDS = Object.freeze(['label', 'decimals', 'hide', 'compact', 'showValue', 'percent', 'names'])
 
@@ -3399,9 +3399,9 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
       if (plot.legend.names !== undefined) {
         const nm = plot.legend.names
         const keys = isPlainObject(nm) ? Object.keys(nm) : null
-        if (!keys || keys.length < 1 || keys.length > 12
+        if (!keys || keys.length < 1 || keys.length > 300
             || keys.some((k) => !/^-?\d{1,9}$/.test(k) || typeof nm[k] !== 'string' || nm[k].length < 1 || nm[k].length > 24)) {
-          errors.push(`${path}.legend.names: expected 1 to 12 names of 1 to 24 characters keyed by a whole number, got ${fmt(nm)}`)
+          errors.push(`${path}.legend.names: expected 1 to 300 names of 1 to 24 characters keyed by a whole number, got ${fmt(nm)}`)
         }
       }
 

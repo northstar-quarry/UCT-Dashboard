@@ -248,7 +248,7 @@ import { legendChips, siblingSuffixes, resolvedInputsOf, paneReadoutLabel, chipV
 // and Learn links resolve through the app's one Desk-video builder.
 import { scalarsFor } from './chart/engine/serverCompute'
 import { notifyColumnsLanded } from './chart/engine/serverCompute'
-import { registerOrdinaryFormBuilder } from './chart/engine/ordinaryForm'
+import { registerOrdinaryFormBuilder, registerScriptReader } from './chart/engine/ordinaryForm'
 import { chartShows, chartGone } from './chart/engine/serverCompute'
 // ⭐ UCT RS 3-09 — the server gate the chip menu reads (its Preset page, its readout actions).
 import { serverDeclares, subscribeServerDefinitions } from './chart/engine/serverCompute'
@@ -344,7 +344,7 @@ import {
 } from './chart/uctIntelligence'
 import UctIntelligencePanel, { useChartSetups } from './chart/UctIntelligencePanel'
 import { useSignatureIndicators } from '../hooks/useSignatureIndicators'
-import { useInstalledUserDefinitions, startUserDefinitionsBootRequest } from '../hooks/useUserDefinitions'
+import { useInstalledUserDefinitions, startUserDefinitionsBootRequest, readUserDefinition } from '../hooks/useUserDefinitions'
 import { useIsPaid } from '../context/AuthContext'
 import useHistoryUserId from './chart/useHistoryUserId'
 import IndicatorUndoToast from './chart/IndicatorUndoToast'
@@ -2236,6 +2236,12 @@ engineRegistry.registerRuntimeLaneLoader(() => (runtimePaneEnabled()
 registerOrdinaryFormBuilder(
   (source) => import('./chart/builder/memberPane/memberDoorAsync').then((m) => m.doorBuildOnce({ source })).then((landed) => landed && landed.built),
   () => notifyColumnsLanded('ordinary:form'))
+// (the script a saved formula came from, read from its own row when a setting only the script holds is changed: `engine/scriptSettings.js`)
+registerScriptReader((defId) => readUserDefinition(defId, { withSource: true }).then((r) => {
+  if (r.ok) return r.row.pine_source || null
+  if (r.status === 404 || r.status === 403) return null
+  throw new Error('the script was not read')
+}))
 
 // ⚡ PRELOAD (perf/pine-runtime-chunk-preload) — the same lane, WARMED: its loader chunk imported
 // and its worker spawned (`runtimeAsync.warmRuntimeLane`), so a saved per-bar script is drawn without
@@ -17276,6 +17282,18 @@ function StockChartBody({
   // pre-market pan/crosshair stutter. Here a price move is a single applyOptions on
   // an existing price line: no teardown, no axis rebuild, no bar-array work.
   // (a function: `_onLiveTick` applies a new ext price through it between renders, the effect on a render)
+  /** The close the intraday Extended-hours tag stands at: the newest candle drawn of THIS ticker when it is an extended-hours one of the session the
+   *  tag names, live or (between two slots, at night, on a closed day) closed. Null where there is none (a name whose newest candle is a regular-hours
+   *  one, or last evening's while the tag says "Pre"): then the tag stands at the quote's extended price. */
+  const _tagClose = () => {
+    const rows = __heavy.committed.filteredBars, last = rows?.length ? rows[rows.length - 1] : null
+    const px = _ovTailCloseRef.current   // 24-hour view at night: the overnight candle's close
+      ?? (devOnScreen.sym() === sym ? devOnScreen.dev()?.close : null)
+      ?? (last && typeof last.t === 'number' && !isRthBar(last.t) && etDateOf(last.t) >= _extSess.anchorDate ? last.c : null)
+    return Number.isFinite(px) && px > 0 ? px : null
+  }
+  const _tagCloseRef = useRef(null)
+  useLayoutEffect(() => { _tagCloseRef.current = _tagClose })   // (the committed render's, as `_applySessionTagsRef` below)
   const _applySessionTags = (activeSessionTags) => {
     const series = candleSeriesRef.current
     if (!chartReady || !series) return
@@ -17292,7 +17310,7 @@ function StockChartBody({
     sessionTagsInRef.current = activeSessionTags
     const tags = (cs.showPriceLabels === false || lastBarOffRef.current) ? [] : (activeSessionTags || [])
     const opts = (t) => ({
-      price: t.price,
+      price: (sessionTagsIntraday && showExtended && t._sessionTag === 'ext' ? _tagClose() : null) ?? t.price,
       color: t.color || cs.textColor,
       lineWidth: t.lineWidth || 1,
       lineStyle: t.lineStyle ?? 2,
@@ -17320,13 +17338,10 @@ function StockChartBody({
     if (sessionTagRefs.current.length === tags.length) {
       tags.forEach((t, i) => {
         const o = opts(t)
-        // The INTRADAY Pre/Post chip's live price is owned by the rAF sync effect
-        // below ONLY in Extended-hours mode, where it's glued to the developing ext
-        // candle; skip price here so the two feeds don't fight + flicker. In REGULAR
-        // -hours mode there is no ext candle — the developing bar is the frozen RTH
-        // close — so the rAF is inert and the chip MUST track the seeded ext price
-        // here (else it would sit at yesterday's RTH close, not the pre/post price).
-        if (sessionTagsIntraday && t._sessionTag === 'ext' && showExtended) delete o.price
+        // ⛔ (2027-01-01) AN INTRADAY EXTENDED-HOURS TAG STANDS AT ITS CANDLE HERE TOO (`_tagClose`, the follower's own answer below, so
+        // the two never fight). Left out here, the line kept the PREVIOUS ticker's price for the first frame of a press, and for good
+        // where no live candle came; placed at the quote instead, it left the candle whenever the slot of the live one ended. In
+        // REGULAR-hours mode there is no extended candle and the follower is off: the tag tracks the quote's extended price.
         try { sessionTagRefs.current[i].applyOptions(o) } catch { /* series gone */ }
       })
       return
@@ -17336,8 +17351,9 @@ function StockChartBody({
     }
     sessionTagRefs.current = tags.map((t) => series.createPriceLine(opts(t)))
   }
+  // (`filteredBars`: a chart behind the shown one gets its ticker first and the candles later, and its follower sleeps)
   useEffect(() => { _applySessionTags(activeSessionTags) },
-    [chartReady, activeSessionTags, cs.textColor, sessionTagsIntraday, showExtended, cs.showPriceLabels, lastBarOff, extTagInline])  // eslint-disable-line react-hooks/exhaustive-deps
+    [chartReady, sym, filteredBars, activeSessionTags, cs.textColor, sessionTagsIntraday, showExtended, cs.showPriceLabels, lastBarOff, extTagInline])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ⭐ A PUBLISH BETWEEN RENDERS (2026-11-20, `useQuietRealtimePrices`): what it changes that this chart shows without a render.
   // The newest render's function, so it reads that render's settings; the quote is read fresh.
@@ -17375,16 +17391,13 @@ function StockChartBody({
   // price, so this loop must stay off.
   useEffect(() => {
     if (!sessionTagsIntraday || !showExtended) return
-    let lastPx = null
     // Adaptive, not every frame forever (see createAdaptiveFrameLoop): the candle's own
     // data-change event wakes it, so the chip still moves on the frame the candle does.
     const tick = () => {
       const line = sessionTagRefs.current?.[0]
-      const px = _ovTailCloseRef.current ?? devOnScreen.dev()?.close   // 24-hour view at night: the overnight candle's close
-      if (line && Number.isFinite(px) && px > 0 && px !== lastPx) {
-        lastPx = px
-        try { line.applyOptions({ price: px }) } catch { /* series gone */ }
-      }
+      const px = _tagCloseRef.current()
+      // (against the line's own price: the applier above may have placed it since)
+      try { if (line && px != null && px !== line.options().price) line.applyOptions({ price: px }) } catch { /* series gone */ }
       return String(px)
     }
     const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current) })
@@ -19045,7 +19058,9 @@ function StockChartBody({
       try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
       try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
       // ('now': nobody sees the grid and no frame comes, so the library is made to draw, and measure, here)
-      if (again === 'now') { try { chart.takeScreenshot() } catch { /* nothing drawn yet */ } say() }
+      // ⛔ (`includeCrosshair`, 2027-01-01) a screenshot without it hides the crosshair while it draws, and the library then leaves the room of
+      // the crosshair's own label out of the width: the column narrowed a label too far and widened again in the next frame.
+      if (again === 'now') { try { chart.takeScreenshot(false, true) } catch { /* nothing drawn yet */ } say() }
       else if (again) watch()
     }
     applyW(axisShare.get())
@@ -19249,11 +19264,12 @@ function StockChartBody({
 
   // ── Go to date (Alt+G): a tiny date box that scrolls the chart to a session ──
   const [dateJumpOpen, setDateJumpOpen] = useState(false)
-  const jumpToDate = useCallback((dateStr) => {
+  /** `at`: a session's 'YYYY-MM-DD', or an intraday bar's own time in seconds (the Create Indicator window's "Show it"). */
+  const jumpToDate = useCallback((at) => {
     const chart = chartRef.current
     const arr = canvasBarsRef.current || []
-    if (!chart || !arr.length || !dateStr) return
-    const target = new Date(dateStr + 'T12:00:00').getTime() / 1000
+    if (!chart || !arr.length || !at) return
+    const target = typeof at === 'number' ? at : new Date(at + 'T12:00:00').getTime() / 1000
     let bestIdx = 0, bestDiff = Infinity
     for (let i = 0; i < arr.length; i++) {
       const t = arr[i].t
@@ -26130,6 +26146,7 @@ function StockChartBody({
             /* ⭐ THE WINDOW THE USER SEES (Phase D Task 13) — the concierge's
                compute stage runs on these. Same array the chart is drawing. */
             bars={bars}
+            onShowBar={jumpToDate}
             engineChart={engineChart}
             activeTool={activeTool}
             setActiveTool={setActiveTool}
@@ -26302,6 +26319,7 @@ function StockChartBody({
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
               bars={bars}
+              onShowBar={jumpToDate}
               engineChart={engineChart}
               activeTool={activeTool}
               setActiveTool={setActiveTool}
@@ -26405,6 +26423,7 @@ function StockChartBody({
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
               bars={bars}
+              onShowBar={jumpToDate}
               engineChart={engineChart}
               activeTool={indexActiveTool}
               setActiveTool={setIndexActiveTool}

@@ -73,6 +73,8 @@ import { defaultNumberText } from './objectRuntime'
 import { resolveInputs, treeScalars, historyFromListingFor, registerRuntimeErrorStop } from './astColumns.js'
 import { bindConstsFor } from './ast/bind'
 import { periodValuesDiffer } from './periodReads'
+import { paramEntries } from './paramDerived.js'
+import { paramInputKey } from './paramInputs.js'
 import { runtimeErrorWords } from './runtimeErrorText'
 import { semanticsOptsFor } from './definitionSemantics.js'
 import { clockFactsOf } from './clockMemo.js'
@@ -118,6 +120,15 @@ function notEvaluable(stop, def, inputs, ctx) {
         return `it reads the setting \`${f.name}\` at ${f.value === null ? 'a value this chart cannot compare' : f.value}, and this pane holds ${inputs[f.name]}`
       }
       continue
+    }
+    // a setting every use of which is worked out (`close[2 * len]`, `paramDerived.js`) has no literal of its own: what this
+    // copy was specialised for (`paramInputs.specializeParams`), else the author's
+    for (const [id, entry] of Object.entries(paramEntries(def))) {
+      if (!entry || entry.sourceName !== f.name || Array.isArray(entry.locators)) continue
+      const held = def.paramValues ? def.paramValues[paramInputKey(id)] : undefined
+      if (f.value === null || !Object.is(held === undefined ? entry.default : held, f.value)) {
+        return `it reads the setting \`${f.name}\` at ${f.value === null ? 'a value this chart cannot compare' : f.value}, and the document now holds ${held === undefined ? entry.default : held}`
+      }
     }
     for (const entry of Object.values(manifest)) {
       if (!entry || entry.sourceName !== f.name) continue

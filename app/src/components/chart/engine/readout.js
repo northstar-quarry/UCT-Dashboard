@@ -99,7 +99,7 @@ import { shownIndicatorName, untruncatedLabel } from './labelText'
 import { semanticName, namesItselfSemantically } from './semanticName'
 import { formatFundamentalValue, fundamentalFormatOfInstance } from './fundamentalFormat'
 import { tfLabel } from '../timeframes'
-import { parsePartId, wholeOfPart } from './paneParts.js'
+import { parsePartId, partDefId, wholeOfPart } from './paneParts.js'
 import { safeCssColour } from './objectColour'
 // ⭐ THE SECOND PURE IMPORT, AND IT KEEPS THE PURITY CLAIM TOO. `readoutSchema`
 // resolves a definition's `readout[]` over scalars handed to it — no registry,
@@ -1185,6 +1185,9 @@ export function legendChips(bindings, seriesData, registry, instances, opts) {
     const def = get(inst.defId)
     const inputs = (inst.inputs && typeof inst.inputs === 'object') ? inst.inputs : {}
     if (!def || !String(def.id).startsWith('u_') || (def.plots || []).some((p) => p && p.legend && !plotHiddenAt(p, def, inputs))) return false
+    // (2026-12-31) what it draws under the candles (`paneParts.js`) is listed in this same legend, by its name and value
+    const under = def.partOf && def.partOf.part === 'price' && def.partOf.home ? get(partDefId(def.partOf.defId, 'under')) : null
+    if (under && (under.plots || []).some((p) => p && p.legend && p.legend.hide !== true && !plotHiddenAt(p, under, inputs))) return true
     out.push(nameOnlyChip(inst, def, inputs))
     return true
   }

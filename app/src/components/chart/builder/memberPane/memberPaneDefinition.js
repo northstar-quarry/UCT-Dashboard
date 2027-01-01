@@ -77,7 +77,8 @@ import { DEFAULT_LIMITS, LIMIT_PLAIN } from '../../engine/runtime/limits'
 import { runHalfProgramDigest, isGraphForm, RUN_HALF_PROGRAM_STAMP, RUN_HALF_PROGRAM_GRAPH_STAMP } from '../../engine/runHalfProgram'
 import { objectsOnlyPaneEnabled } from '../../engine/objectsOnlyPaneGate'
 import { memberInputTranslation, pineLineWidth } from '../builderInputs'
-import { manifestFromPlacements, paramLocatorsIn } from '../pineParamManifest'
+import { derivedFromTrees, manifestFromPlacements, paramLocatorsIn } from '../pineParamManifest'
+import { paramIdsOf } from '../../engine/ast/paramMarks.js'
 import {
   alertNoteForOutput, foldNotesForOutput, REQUIREMENT_NOTES,
 } from '../../engine/ast/parse'
@@ -107,6 +108,8 @@ import { randomNotesFor } from '../../engine/ast/pineBuiltinSources'
 import { CALC_BARS_REQUEST_GUARD, calcBarsRequestSentence } from '../../engine/calcBarsWindow.js'
 import { intradayHtfAdmitted } from '../../engine/intradayHtfGate.js'
 import { pointInkFieldsOf } from '../../engine/pointInkPrimitive.js'
+import { inputLayoutOf, pineSourceOf } from '../../engine/pinePresentation.js'
+import { scriptSettingsFor } from './scriptSettingsFor.js'
 
 // ─── ⭐⭐ SERVE OR REFUSE BY NAME (owner ruling 2026-11-17, delegated): A STRATEGY DRAWN WITHOUT ITS BACKTEST ─────
 //
@@ -676,6 +679,29 @@ export function memberPaneDefinition(args = {}) {
   // runtime clock inside the call stands still (`withMemberDoorClock`), and a translation whose own window tripped
   // answers the whole script by name (`pine.js::tripWindow`).
   return doorAnswer(withDoorDeadline(budgetMs, () => withMemberDoorClock(() => memberPaneDefinitionWithin(args)), doorClockForTests), budgetMs)
+}
+
+/** What was added to a document, left off where it alone takes the document past what can be saved. */
+function keptWhereItFits(out, def) {
+  return storedBytesOf(out) > storeCapOf(out) && storedBytesOf(def) <= storeCapOf(def) ? def : out
+}
+
+/** ⭐ The script's own sections, rows and tooltips for its settings (`pinePresentation.inputLayoutOf`), for a document that
+ *  keeps no source to read them from. Put on before the store's size is counted, and left off where it alone would take the
+ *  document past what the store keeps: a plain form is better than a script that cannot be saved. */
+function withInputLayout(def, source) {
+  const layout = pineSourceOf(def) === null ? inputLayoutOf(source) : null
+  if (!layout) return def
+  const out = { ...def, meta: { ...(def.meta || {}), inputLayout: layout } }
+  return keptWhereItFits(out, def)
+}
+
+/** ⭐⭐ And the settings the formulas could not carry (`scriptSettingsFor.js`), under the same rule: never at the cost of a save. */
+function withScriptSettingsOf(def, source) {
+  const held = scriptSettingsFor(source, def)
+  if (!held) return def
+  const out = { ...def, meta: { ...(def.meta || {}), scriptSettings: held } }
+  return keptWhereItFits(out, def)
 }
 
 function memberPaneDefinitionWithin({ source, id, name, translation = null, enumInputs = true, routeHostPartial = true } = {}) {
@@ -1464,6 +1490,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     locators: paramLocatorsIn(t.inputParams || [], o.ast),
   }))
   const drawnParams = new Set(drawnPlacements.flatMap((p) => p.locators.map((l) => l.id)))
+  // (…or a length worked out from it: `close[2 * q]` reads `q` as surely as `close[q]` does)
+  const drawnTrees = drawable.map((o, i) => ({ treeIndex: singleTree ? null : keyAt(i), ast: o.ast }))
+  for (const o of drawable) for (const id of paramIdsOf(o.ast)) drawnParams.add(id)
   const manifest = manifestFromPlacements(t.inputParams || [], [
     ...drawnPlacements,
     ...conditionRows.map((cr) => ({
@@ -1500,10 +1529,17 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     const tracked = from && manifest[from.param] ? from.param : null
     if (tracked) rows[i].displaceFrom = { param: from.param, scale: from.scale, add: from.add }
     for (const pid of (o._displaceParams || [])) {
-      if (pid !== tracked && manifest[pid]) withheld.add(pid)
+      if (pid !== tracked && drawnParams.has(pid)) withheld.add(pid)
     }
   })
-  for (const pid of withheld) delete manifest[pid]
+  // ⭐⭐ 2027-01-01 — A LENGTH WORKED OUT FROM A SETTING (`len / 2`, `2 * q`) MOVES WITH IT (`engine/paramDerived.js`). ⛔ And a
+  // setting part of whose work no address can reach (a loop it counts, a window written out term by term) is not offered:
+  // moving it would move some of the line and leave the rest, a line nobody wrote.
+  const conditionTrees = conditionRows.map((cr) => ({ treeIndex: cr.key, ast: cr.ast }))
+    .filter((c) => [...paramIdsOf(c.ast)].some((id) => drawnParams.has(id)))
+  const { derived, lost } = derivedFromTrees(t.inputParams || [], [...drawnTrees, ...conditionTrees], withheld)
+  const notMoved = [...lost].filter((id) => !withheld.has(id) && drawnParams.has(id))
+  for (const pid of [...withheld, ...notMoved]) delete manifest[pid]
   // ⭐⭐ e98 E3 — a displacement a SETTING decides, settled once the document's inputs are known (`settleDisplaceInputs`)
   const displacePending = new Map()
   drawable.forEach((o, i) => { if (o && o.displaceSetting && rows[i]) displacePending.set(rows[i], o.displaceSetting) })
@@ -1739,6 +1775,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         ? { target: 'price', ...(joinsPriceScale(t) ? { joinPriceScale: true } : {}), ...((t.presentation || {}).inFront === true ? { inFront: true } : {}) }
         : { target: 'pane', pane: { height: MEMBER_PANE_HEIGHT } },
       paramManifest: Object.keys(manifest).length ? manifest : null,
+      paramDerived: derived,
       // ⭐⭐ R2 STEP 6 — THE OBJECT PROGRAM RIDES ON THE PANE DOCUMENT TOO, OR
       // THE TABLES CANNOT REACH A CHART.
       //
@@ -1937,7 +1974,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // ⭐ e97 U7 — and each level the translation could not read, as the runtime document already said it, and each band
   // whose `display` it could not read (withheld by name, never drawn)
   // ⭐ e97 U8 — and each enum setting the translator withheld for its size (`pine.js::enumSwitch`): not offered, and why
-  const withheldSettingNotes = ((t && t.withheldKnobs) || []).map((w) => ({
+  // (a setting the chart applies by reading the script again is offered, so nothing is said of it: `scriptSettingsFor.js`)
+  const reread = new Set(((scriptSettingsFor(source, definition) || {}).settings || []).map((s) => s.key))
+  const withheldSettingNotes = ((t && t.withheldKnobs) || []).filter((w) => !reread.has(w.name)).map((w) => ({
     // the title the member reads, and the script's own name for it (two settings may share a title: artemis's two "Smoothing")
     name: w.title ? `"${w.title}" (\`${w.name}\`)` : `\`${w.name}\``,
     note: `${w.title ? `"${w.title}" (\`${w.name}\`)` : `\`${w.name}\``} is not offered as a setting: ${w.sentence}.`,
@@ -1953,12 +1992,23 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // read as "this script has no such setting".
   for (const pid of withheld) {
     const p = (t.inputParams || []).find((x) => x && x.id === pid)
+    if (p && reread.has(p.sourceName)) continue
     const name = (p && (p.title || p.sourceName)) || pid
     notes.push({
       name,
       note: `\`${name}\` also sets where a plot is drawn (its \`offset\`), in a way this `
         + 'document cannot recompute from a new value — so it is not offered as an '
         + 'adjustable setting here. Change it in the script and paste it again.',
+    })
+  }
+  for (const pid of notMoved) {
+    const p = (t.inputParams || []).find((x) => x && x.id === pid)
+    if (p && reread.has(p.sourceName)) continue
+    const name = (p && (p.title || p.sourceName)) || pid
+    notes.push({
+      name,
+      note: `\`${name}\` decides how this formula is built, not only a number in it, so it is not offered as an `
+        + 'adjustable setting here: moving it would change part of the line and leave the rest. Change it in the script.',
     })
   }
   // ⭐⭐ T5b — THE DISCLOSURES RIDE ON THE SAVED DOCUMENT, OR THE MEMBER NEVER
@@ -2068,16 +2118,16 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // A run half re-embeds the whole script; over the cap it is taken out again, so a document
   // the door mints is one the store will save.
   let runHalfOut = runHalf
-  let docOut = definition
+  let docOut = withScriptSettingsOf(withInputLayout(definition, source), source)
   let notesOut = notes
   if (runHalf && runHalf.runtimeObjects) {
     // ⭐⭐ ENGINE 54 — the program the run half rides beside, stamped (`runHalfProgram.js`)
-    docOut = withRunHalfProgramStamps(definition)
+    docOut = withScriptSettingsOf(withRunHalfProgramStamps(definition), source)
     const bytes = storedBytesOf(docOut)
     // ⭐ engine 147 — the run half may take the document to a run document's 128 KiB; the host part keeps its 64
     const cap = storeCapOf(docOut)
     if (bytes > cap || hostPartBytesOf(docOut) > DOCUMENT_BYTE_BUDGET) {
-      docOut = withoutRunHalf(definition, t)
+      docOut = withScriptSettingsOf(withInputLayout(withoutRunHalf(definition, t), source), source)
       notesOut = notes.filter(notOnlyTheRunHalfs(definition, t)).map(withoutRunHalfSentence)
       // ⭐ A6 — THE SENTENCE NAMES THE TRUE CAUSE. ⚰️ It always blamed the run half: vdubus-pattern-gen-v2 read
       // "with the run half the document is 4095605 bytes", when its host document alone is 4,077,043 bytes (its

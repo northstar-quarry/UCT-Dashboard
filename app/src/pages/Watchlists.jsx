@@ -37,6 +37,7 @@ import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useRowPress } from '../components/chart/useRowPress'
+import { pressRowAfterOn } from '../components/chart/pressSwitch'
 import { rowsBeside } from '../components/chart/useRowAsk'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 
@@ -1164,6 +1165,7 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
   const followSelection = (scrollToSym) => {
     if (!scrollToSym) { scrolledForRef.current = null; return }
     if (scrolledForRef.current === scrollToSym) return   // already snapped to it — allow free scroll
+    if (noScrollRef?.current && noScrollRef.current !== scrollToSym) noScrollRef.current = null   // (a click the selection has left again before this ran)
     // ⚡ (2026-12-03, the owner's board: an S&P 500 list beside the Sunday Scans list he walks, 85-92% of arrows <= 40 ms
     // without it against 22-30% with it) A LIST THAT IS NOT THE ACTIVE ONE (`follow` false) MARKS THE SELECTION AND DOES
     // NOT SCROLL TO IT: each arrow in the other list re-centred this one on a far row, drew a new window of rows and
@@ -1669,8 +1671,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     <div className={styles.emptyCard} data-guide="watchlist.emptyList">
       <div className={styles.emptyCardTitle}>{name} is empty</div>
       <div className={styles.emptyCardText}>
-        {/* a key hint is for a keyboard: touch names the flag button (Lane AL, round 3 #10) */}
-        {flaggedHint ? (isTouch ? 'Add tickers here, or tap the flag button on any chart.' : <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</>) : 'Add tickers to start tracking them.'}
+        {/* a key hint is for a keyboard (Lane AL, round 3 #10); touch names the star in search, Today's words (FLAG_HINT_TOUCH): no touch chart has a flag button */}
+        {flaggedHint ? (isTouch ? 'Flag a ticker and it shows here with its price: tap the star beside it in search.' : <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</>) : 'Add tickers to start tracking them.'}
       </div>
       <div className={styles.emptyCardActions}>
         <button type="button" className={styles.emptyCardPrimary} onClick={() => {
@@ -2584,6 +2586,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const pageRef = useRef(null)
   const scrollSelectedIntoView = (selectedSym) => {
     if (!selectedSym || !pageRef.current) return
+    if (clickNudgeRef.current !== selectedSym) clickNudgeRef.current = null   // (as above)
     // Only the active widget scrolls — otherwise all 4 watchlists force a synchronous
     // reflow on every selection change (the big cost when scanning up / wrapping).
     if (!isActiveWidget()) return
@@ -3819,7 +3822,15 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     clickCame()   // (first: a press's pre-render still waiting is dropped, whether or not the switch has committed yet)
     clickSelectRef.current = sym
     clickNudgeRef.current = sym
-    setSelectedSym(sym)
+    // ⚡ (2027-01-01) THE ROW IS MARKED RIGHT AFTER THE CHARTS' PICTURE, AS AN ARROW KEY'S IS (the transition in the keydown above). Picked
+    // outright, the two rows were rendered and painted, and their fades begun, in the frame that shows the charts. The store holds the pick
+    // at once (`selection.get()`, what the next key steps from); only the drawing of it waits. Only beside the /charts board (a store host): a
+    // host that renders this list for the symbol draws both in one pass, as before. Switch: pressSwitch.js pressRowAfterOn.
+    // ⛔ A transition waits behind everything else a busy page does (measured: the mark 294 and 1,748 ms after the charts while other programs
+    // had the PC), so past the picture's own frame who still waits for it renders outright (`catchUp`; usually nobody does). In `flushSync`:
+    // React never lets a plain update of a timer interrupt a transition that is under way (react-dom getNextLanes).
+    if (hubStore && pressRowAfterOn()) { startTransition(() => { setSelectedSym(sym) }); afterPaint(() => flushSync(() => selection.catchUp())) }
+    else setSelectedSym(sym)
     rowStateRef.current.setHubSym(sym)
     try {
       const flat = rowStateRef.current.visibleSymsFlat || []
@@ -3830,7 +3841,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         symbol: sym,
       }))
     } catch { /* a review is a convenience; the chart is not */ }
-  }, [clickCame])
+  }, [clickCame, hubStore, selection])   // (the host's store and the list's own are one object each for the list's life)
   const onRowFlag = useCallback((sym) => rowStateRef.current.toggleFlag(sym), [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
@@ -4357,7 +4368,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               />
             ) : flagged.length === 0 ? (uctCtrlSlot
               ? emptyListCard({ name: flaggedName || 'Flagged', listId: 'flagged', flaggedHint: true })
-              : <div className={styles.wlEmpty}>No flagged tickers. {isTouch ? 'Tap the flag button on any chart.' : <>Press <strong>Shift+F</strong> on any chart.</>}</div>
+              : <div className={styles.wlEmpty}>No flagged tickers. {isTouch ? 'Flag a ticker and it shows here with its price: tap the star beside it in search.' : <>Press <strong>Shift+F</strong> on any chart.</>}</div>
             ) : applyColSort(flagged).map(sym => renderTickerRow({ sym, isOwner: true, wlId: 'flagged' }))}
           </div>
         )}

@@ -241,8 +241,10 @@ export function browserRefusalBlock(refusal) {
  * still running an older build never meets a field its own validator refuses.
  *   note.by: a note may say who wrote it (`by: "uct"`).
  *   offer:   an answer may carry one action to take with one tap (`builtInOffer.js`).
+ *   choice.long: a question's choice may be as long as today's schema lets it (it was 80 characters, and a choice over it
+ *            was cut: "... a tight base (at least 5 weeks").
  */
-export const ACCEPTS = Object.freeze(['note.by', 'offer'])
+export const ACCEPTS = Object.freeze(['note.by', 'offer', 'choice.long'])
 
 /**
  * ⭐ `script`: an answer may BE a Pine script. ⛔ NOT every sender of this build accepts one: only a

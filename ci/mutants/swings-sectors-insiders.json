@@ -1,0 +1,122 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "SW-1",
+      "mutant": "a swing is named against the wrong direction",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "(price > was ? \"H\" : price < was ? \"L\" : \"E\")",
+      "to": "(price < was ? \"H\" : price > was ? \"L\" : \"E\")",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/jsLaneStructure.test.js",
+      "expectRed": "against the one before it on its own side"
+    },
+    {
+      "id": "SW-2",
+      "mutant": "a swing that takes another's place is named against the one it replaced",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "st.list.shift(); n = top.n;",
+      "to": "st.was[up ? 0 : 1] = st.now[up ? 0 : 1]; st.list.shift(); n = top.n;",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/jsLaneStructure.test.js",
+      "expectRed": "taking turns"
+    },
+    {
+      "id": "SW-3",
+      "mutant": "labels that contradict their prices are not found",
+      "file": "api/services/door_swing_labels.py",
+      "from": "if said is not is_above)",
+      "to": "if False)",
+      "rail": "python -m pytest tests/test_door_swing_labels.py -q",
+      "expectRed": "test_lows_named_the_wrong_way_round_are_found"
+    },
+    {
+      "id": "SW-4",
+      "mutant": "highs and lows are compared with each other",
+      "file": "api/services/door_swing_labels.py",
+      "from": "if is_high is high and (",
+      "to": "if (",
+      "rail": "python -m pytest tests/test_door_swing_labels.py -q",
+      "expectRed": "test_lows_named_the_wrong_way_round_are_found"
+    },
+    {
+      "id": "SW-5",
+      "mutant": "the self-check does not read the labels",
+      "file": "api/services/door_self_verify.py",
+      "from": "    found += door_swing_labels.findings(drawings, bars)\n",
+      "to": "",
+      "rail": "python -m pytest tests/test_door_swing_labels.py -q",
+      "expectRed": "test_the_self_check_says_it"
+    },
+    {
+      "id": "SW-6",
+      "mutant": "unpainted bars are not counted as leaving a state",
+      "file": "api/services/door_self_verify.py",
+      "from": " and len(coloured) >= STATE_STUCK_SHARE * (len(column) - since):",
+      "to": ":",
+      "rail": "python -m pytest tests/test_door_verify_state_stuck.py -q",
+      "expectRed": "test_CONTROL_a_state_that_gives_way"
+    },
+    {
+      "id": "SF-1",
+      "mutant": "the fund read carries the newest sector back",
+      "file": "api/services/universe_pit.py",
+      "from": "first = segments[0]\n",
+      "to": "first = segments[-1]\n",
+      "rail": "python -m pytest tests/test_universe_pit.py -q",
+      "expectRed": "test_the_fund_read_carries"
+    },
+    {
+      "id": "SF-2",
+      "mutant": "the strict fund read is carried back too",
+      "file": "api/services/universe_pit.py",
+      "from": "if measure == \"fund\" and bars:",
+      "to": "if bars:",
+      "rail": "python -m pytest tests/test_universe_pit.py -q",
+      "expectRed": "test_a_stock_that_changed_sector"
+    },
+    {
+      "id": "IN-1",
+      "mutant": "the purchases read subtracts sales",
+      "file": "api/services/pine_financial_uct.py",
+      "from": "\"insider_buys\": {\"buy\": 1.0}",
+      "to": "\"insider_buys\": {\"buy\": 1.0, \"sell\": -1.0}",
+      "rail": "python -m pytest tests/test_pine_financial_units57.py -q",
+      "expectRed": "test_insider_buys_and_sells_are_each_read_alone"
+    },
+    {
+      "id": "IN-2",
+      "mutant": "the door serves the net for the purchases",
+      "file": "api/services/pine_financial_uct.py",
+      "from": "s if s in _INSIDER_SIGNS else \"insider_net\"",
+      "to": "\"insider_net\"",
+      "rail": "python -m pytest tests/test_pine_financial_units57.py -q",
+      "expectRed": "test_insider_buys_and_sells_are_each_read_alone"
+    },
+    {
+      "id": "RR-1",
+      "mutant": "a reply is not told when the data it reads begins",
+      "file": "api/services/definition_conversation.py",
+      "from": " + recorded_reads.lines(out.get(\"reply\"), built)",
+      "to": "",
+      "rail": "python -m pytest tests/test_recorded_reads.py -q",
+      "expectRed": "test_a_script_that_reads_the_screeners_history"
+    },
+    {
+      "id": "RR-2",
+      "mutant": "a record that covers the chart is spoken of too",
+      "file": "api/services/recorded_reads.py",
+      "from": "timedelta(days=RECENT_DAYS)",
+      "to": "timedelta(days=99999)",
+      "rail": "python -m pytest tests/test_recorded_reads.py -q",
+      "expectRed": "test_a_long_record_and_no_read_say_nothing"
+    },
+    {
+      "id": "RR-3",
+      "mutant": "the day is said again after a reply that names it",
+      "file": "api/services/recorded_reads.py",
+      "from": "if not _said(text, day):",
+      "to": "if True:",
+      "rail": "python -m pytest tests/test_recorded_reads.py -q",
+      "expectRed": "test_a_reply_that_names_the_day_is_untouched"
+    }
+  ]
+}

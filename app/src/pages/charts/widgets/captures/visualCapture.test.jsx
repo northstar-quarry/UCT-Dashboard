@@ -146,6 +146,7 @@ describe('the picture cards', () => {
     expect([day.VIX.tone, day.BTC.source, day.BTC.pts.length]).toEqual(['loss', 'CoinGecko', 4])
     expect(at('2026-12-23T13:00:00Z').SPY.pts).toEqual([])
     expect(at('2026-12-27T15:00:00Z').SPY.pts.length).toBe(3)
+    expect(at('2027-01-01T13:00:00Z').SPY.pts.length).toBe(3)        // a holiday has no "before the open"
   })
 
   it('today reads a pair as its net against the prior close, and leaves out a reading with no samples', () => {

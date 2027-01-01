@@ -105,9 +105,27 @@ describe('H2 — a subject-less `x := switch` is the ternary chain it spells', (
   })
 })
 
+describe('a `x := switch subject` is the chain of comparisons it spells (2026-12-31)', () => {
+  const KIND = 'kind = input.string("SMA", "MA type", options=["SMA", "EMA", "WMA"])\na = ta.sma(close, 10)\n'
+  it('⭐⭐ THE CASE: a dropdown that swaps the average of a line the script already had, the default arm keeping it', () => {
+    same(KIND + 'a := switch kind\n    "EMA" => ta.ema(close, 10)\n    "WMA" => ta.wma(close, 10)\n    => a\nplot(a)',
+      KIND + 'a := kind == "EMA" ? ta.ema(close, 10) : kind == "WMA" ? ta.wma(close, 10) : a\nplot(a)')
+    const tree = JSON.stringify(translatePine(src(KIND + 'a := switch kind\n    "EMA" => ta.ema(close, 10)\n    "WMA" => ta.wma(close, 10)\n    => a\nplot(a)'), { enumInputs: true, declareInputs: new Set(['kind']) }).outputs[0].ast)
+    for (const fn of ['ema', 'wma', 'sma']) expect(tree).toContain(`"${fn}"`)
+  })
+  it('a number that moves, with no default arm, and the same inside a helper', () => {
+    same('x = 0.0\nx := switch dayofweek\n    2 => high\n    6 => low\nplot(x)', 'x = 0.0\nx := dayofweek == 2 ? high : dayofweek == 6 ? low : na\nplot(x)')
+    same('f(n) =>\n    float x = na\n    x := switch n\n        1 => high\n        => low\n    x\nplot(f(1))',
+      'f(n) =>\n    float x = na\n    x := n == 1 ? high : low\n    x\nplot(f(1))')
+  })
+  it('a subject that is an expression is compared whole', () => {
+    same('x = 0.0\nx := switch bar_index % 2\n    0 => high\n    => low\nplot(x)', 'x = 0.0\nx := bar_index % 2 == 0 ? high : low\nplot(x)')
+  })
+})
+
 describe('H2 — what stays refused', () => {
-  it('⛔ a switch WITH a subject in `:=` keeps its refusal (not this reader)', () => {
-    expect(guardOf('m = "a"\nx = 0.0\nx := switch m\n    "a" => 1\n    => 2\nplot(x)')).toBe('pine:block')
+  it('⛔ a switch with a subject and an arm with a block beneath it keeps the refusal', () => {
+    expect(guardOf('m = input.string("a", options=["a", "b"])\nx = 0.0\nx := switch m\n    "a" =>\n        1\n    => 2\nplot(x)')).toBe('pine:block')
   })
 
   it('⛔ an arm with a block beneath it keeps the refusal', () => {

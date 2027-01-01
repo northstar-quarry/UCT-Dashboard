@@ -1068,7 +1068,27 @@
  *  ⭐⭐ SERVED, refused before: calendar periods on requested bars, and when they end (`time_close("M")`); the last bar of a requested day; helpers that end on the
  *  names they unpack, on a `var` line or on a loop; loops limited by a helper; a script's own names `barsAgo`, `change`, `max`; Heikin-Ashi inside a request; a
  *  clock's arguments by name; `US10Y`, `US02Y` and `TVC:US03MY`, read as the Treasury's own daily yields and said so. */
-export const SCRIPT_ENGINE_VERSION = 161
+/** 162 = A LINE WRITTEN OVER BY A DROPDOWN IS A FORMULA. ⭐⭐ SERVED as a formula, drawn bar by bar or refused before: `x := switch subject`, each arm one line, is the
+ *  chain of comparisons Pine defines it as (`x = switch subject` already was). Rail: h2BlockReassign.test.js.
+ *  ⭐⭐ THE SCRIPT'S OWN LAYOUT OF ITS SETTINGS (`group`, `inline`, `tooltip`) is kept on a formula's document too (`meta.inputLayout`), and is read when the
+ *  group's name is held in a variable. Nothing drawn moves. Rail: pinePresentation.test.js. */
+/** 163 = A LENGTH WORKED OUT FROM A SETTING MOVES WITH THE SETTING. No line drawn at the author's own settings moves.
+ *  ⚰️ `wma(2 * wma(close, n / 2) - wma(close, n), round(sqrt(n)))`: moving `n` moved one window of the three, and the line was one nobody wrote; the same for
+ *  `sma(close, n) - close[n]`, `close[2 * n]`, and `linreg`'s own weights (Squeeze Momentum). `roc`, `mom`, `change`, and a script whose every length is worked
+ *  out (the Hull Suite) had no setting to move; a line that IS a setting (`plot(level)`) stayed where it was.
+ *  ⛔ A setting that decides how a formula is BUILT (how many terms it has) is not offered, and the pane says so.
+ *  Rail: paramDerived.test.js; faults: settings-move-every-length.json.
+ *
+ *  164 (2027-01-01) — A BAR THAT OPENS EXACTLY HALF-WAY BETWEEN ITS HIGH AND LOW GOES TO ITS LOW FIRST in a strategy's run, as TradingView's
+ *  does (`s3-halfway-bars`, NASDAQ:AMD 1D: 4,384 trades of 4,384). It refused the run, or its drawdown. No indicator moves.
+ *  Rail: runtime/__tests__/engine164HalfwayBars.test.js.
+ *
+ *  165 (2027-01-01) — EVERY SETTING A SCRIPT DECLARES IS A SETTING. ⚰️ A switch that picks the timeframe, a menu of colours, a number that decides
+ *  how a formula is built: read once at the author's value and gone from the panel. The document lists them (`meta.scriptSettings`), and a chart that
+ *  moves one draws the script read again at that value (`scriptSettings.js`). Nothing drawn at the author's own settings moves.
+ *  Rail: memberPane/scriptSettings.test.js; faults: every-setting.json.
+ */
+export const SCRIPT_ENGINE_VERSION = 165
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

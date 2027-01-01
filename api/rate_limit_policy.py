@@ -357,9 +357,13 @@ FAMILIES: dict[str, Family] = {
     ),
     "ai": Family(
         TIER_COSTLY,
-        "Model-backed answers (AI search, flow explain, indicator vision, stock "
-        "brief, transcript summaries, UCT Agent): each call can spend tokens.",
-        ("/api/ai-search", "/api/flow-explain", "/api/indicator-vision", "/api/chart-picture",
+        "Model-backed answers (AI search, indicator vision, stock brief, "
+        "transcript summaries, UCT Agent): each call can spend tokens. "
+        "\u26b0 /api/flow-explain was declared here until 2027-01-01; the route is "
+        "retired and UNMOUNTED, and the census reds on a declared prefix that "
+        "matches nothing, so it came out with the route rather than being left "
+        "as a family that admits no traffic.",
+        ("/api/ai-search", "/api/indicator-vision", "/api/chart-picture",
          "/api/stock-brief", "/api/transcripts", "/api/agent"),
     ),
     "voice": Family(

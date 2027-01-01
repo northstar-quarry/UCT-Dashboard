@@ -686,3 +686,24 @@ def test_W10_an_empty_statement_sends_nothing(route):
         fake.stmt = {"e": 1, "m": T0, "since": {}}
         await asyncio.sleep(1.3)
     assert _events(route(_Mirror(), script), "through") == []
+
+
+def test_a_bar_that_waits_in_the_readers_memory_is_not_silence(monkeypatch):
+    """(2026-12-31, review by a76c) The first bars of a minute are worked off, ZZA's still waits: 31 s after the minute the
+    statement would have said that ZZA did not trade in it. It goes by what has been worked off, not by the clock."""
+    rig = Rig()
+
+    async def go():
+        c = FakeConn([hello("w1"), desired(1, OWN, frozenset({("ZZA", "1")}))])
+        t = await run_until(c, rig.srv, lambda: ("ZZA", "1") in rig.rt._key_routes)
+        client = rig.srv.clients["w1"]
+        rig.now[0] = T0 + MIN + 31_000                  # the minute T0 closed 31 s ago, and its first bar is here (`_watermark_ms`)
+        assert rig.rt.watermark_ext(client, force=True)["m"] == T0 + MIN
+        for behind, m in ((0.5, T0), (29.0, T0), (95.0, T0 - MIN)):
+            monkeypatch.setattr(bs, "behind_s", lambda: behind)
+            assert rig.rt.watermark_ext(client, force=True)["m"] == m, behind
+        monkeypatch.setattr(bs, "behind_s", lambda: 0.0)
+        assert rig.rt.watermark_ext(client, force=True)["m"] == T0 + MIN
+        await c.close()
+        await asyncio.wait_for(t, 2)
+    asyncio.run(go())

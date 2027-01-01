@@ -210,6 +210,7 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         "UCT_RS_RATING:D": "rs_rating", "UCT_UCT20_MEMBER:D": "uct20_member", "UCT_EXPOSURE:D": "uct_exposure",
         "UCT_EPS_ESTIMATE_NEXT_Q:D": "eps_est_next_q", "UCT_EPS_REVISION_30D:D": "eps_revision_30d",
         "UCT_INSIDER_NET:D": "insider_net", "UCT_NEWS_COUNT:D": "news_count",
+        "UCT_INSIDER_BUYS:D": "insider_buys", "UCT_INSIDER_SALES:D": "insider_sales",   # (2027-01-01) one side alone
         "UCT_GEX_CALL_WALL:D": "call_wall", "UCT_GEX_PUT_WALL:D": "put_wall", "UCT_GEX_ZERO_GAMMA:D": "zero_gamma",
         "UCT_DARK_POOL_LEVEL:D": "dark_pool_level", "UCT_DARK_POOL_ZONE_LOW:D": "dark_pool_zone_low",
         "UCT_DARK_POOL_ZONE_HIGH:D": "dark_pool_zone_high", "UCT_MAX_PAIN:D": "max_pain", "UCT_OPTIONS_NOW:D": "busiest_strike",

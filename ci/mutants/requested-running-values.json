@@ -600,7 +600,7 @@
       "id": "RV68",
       "mutant": "a v3 window chosen by the chart's kind is not read",
       "file": "app/src/components/chart/engine/ast/pine.js",
-      "from": "return n === null ? tree : cNum(n)",
+      "from": "return n === null ? tree : carryParam(cNum(n), tree)",
       "to": "return tree",
       "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/requestedRunningValues.test.js",
       "expectRed": "a v3 window chosen by the chart"

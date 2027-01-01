@@ -122,7 +122,8 @@ def test_the_js_lane_checks_a_written_reply_and_keeps_it_when_the_check_says_not
     assert src.index("script_reply.model_reply(") < at < src.index("said = reply or door_reply(source)")
     block = src[at:src.index("said = reply or door_reply(source)")]
     assert 'reply = got["reply"] or reply' in block and 'prior_code=(prior or {}).get("source")' in block
-    assert "elif reply and source and not held:" in src[at - 200:at]
+    branch = src[src.rindex("\n            el", 0, at):at]                 # the branch of `ship` the call stands in
+    assert branch.startswith("\n            elif reply and source and not held:")
 
 
 # ── the hard rule behind the check: candles are said coloured only when the program colours them ───────────────────────

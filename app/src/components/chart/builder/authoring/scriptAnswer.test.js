@@ -201,12 +201,12 @@ describe('the wire', () => {
     // ⚰️ 2026-11-19: the word was sent by every sender; the builder's own box got a script it cannot show
     expect(ACCEPTS).not.toContain('script')
     expect(ACCEPTS_SCRIPT).toBe('script')
-    expect(converseBody({ message: 'x', state }).accepts).toEqual(['note.by', 'offer'])
-    expect(converseBody({ message: 'x', state, gateCtx: { symbol: 'AAPL', tf: 'D' } }).accepts).toEqual(['note.by', 'offer'])
-    expect(converseBody({ message: 'x', state, gateCtx: { showsScripts: true } }).accepts).toEqual(['note.by', 'offer', 'script', 'js'])   // (2026-11-29) and it runs a JavaScript indicator
+    expect(converseBody({ message: 'x', state }).accepts).toEqual(['note.by', 'offer', 'choice.long'])
+    expect(converseBody({ message: 'x', state, gateCtx: { symbol: 'AAPL', tf: 'D' } }).accepts).toEqual(['note.by', 'offer', 'choice.long'])
+    expect(converseBody({ message: 'x', state, gateCtx: { showsScripts: true } }).accepts).toEqual(['note.by', 'offer', 'choice.long', 'script', 'js'])   // (2026-11-29) and it runs a JavaScript indicator
     // exactly true: a truthy word is not a yes
     for (const other of ['true', 1, {}, [], null, undefined, false]) {
-      expect(converseBody({ message: 'x', state, gateCtx: { showsScripts: other } }).accepts, String(other)).toEqual(['note.by', 'offer'])
+      expect(converseBody({ message: 'x', state, gateCtx: { showsScripts: other } }).accepts, String(other)).toEqual(['note.by', 'offer', 'choice.long'])
     }
   })
 

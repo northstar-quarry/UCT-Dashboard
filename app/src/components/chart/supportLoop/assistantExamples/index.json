@@ -82,7 +82,7 @@
   {
    "id": "simulated-backtest",
    "title": "A backtest simulated inside an indicator: entries, stop, target, trailing stop, a stats table and an equity line",
-   "shows": "for a strategy needing an unconfirmed broker behaviour (trailing stop, partial exit) or stats on the chart: var position state, next-open fills, STOP taken first when a bar hits both (say so), no costs unless asked, equity plotted, stats table",
+   "shows": "for trades simulated inside an INDICATOR (the member asks for an indicator, or a strategy needs a broker behaviour not confirmed; any other strategy is a strategy): var position state, next-open fills, STOP taken first when a bar hits both (say so), no costs unless asked, equity plotted, stats table",
    "file": "simulated-backtest.pine"
   },
   {

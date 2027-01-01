@@ -34,6 +34,7 @@ import { resetObjectRenderDrops } from '../../engine/objectRenderNotice'
 import AttachedPineDisclosures from '../../pane/AttachedPineDisclosures'
 import { RUN_HALF_SOURCE_STAMP } from './memberPaneDefinition'
 import { setRunHalfObjectEvidence } from '../../engine/runHalfRailSeam'
+import { inputLayoutOf } from '../../engine/pinePresentation'
 import { storedBytesOf, hostPartBytesOf, storeCapOf, RUNTIME_DOCUMENT_BYTE_BUDGET } from './storedBytes'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -245,6 +246,8 @@ describe('⭐⭐ the door mints a run half for a host-partial script', () => {
     expect(m, d.runHalfDeclined.why).toBeTruthy()
     expect(Number(m[3])).toBe(storedBytesOf(d.definition))
     expect(Number(m[3])).toBeLessThanOrEqual(Number(m[2]))
+    // (2027-01-01) the script went with the run half, so the document carries the sections of its settings itself
+    expect(d.definition.meta.inputLayout).toEqual(inputLayoutOf(committed('dual-view-htf-candlestick-patterns-theultimator5__e0385fb61b')))
     expect(Number(m[1])).toBe(Number(m[3]) + Number(m[4]))
   }, 240000)
 })

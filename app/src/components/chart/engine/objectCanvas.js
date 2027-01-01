@@ -75,6 +75,7 @@ import { drawingDash } from './tvDashes.js'
 import { spreadLabels, leftEdgeShift, paneEdgeShift, fitSideways } from './objectLabelSpread.js'
 import { AHEAD_ROOM_BARS as AHEAD_BARS_MAX } from '../labelRoom.js'
 import { staggerLabels, STAGGER_CAP } from './objectLabelStagger.js'
+import { placeBoxTexts } from './objectBoxText.js'
 import { POINT_SIZE_ANCHORS, pointSizeWord } from './objectPointSizes.js'
 import { paintTradeMarkers } from './tradeMarkerPaint.js'
 import { parseHex, contrastRatio } from './oklab.js'
@@ -810,7 +811,66 @@ export function paintObjects(ctx, state, m) {
   // ⭐⭐ ENGINE 152 (`hist-check-504`, `-513`, `-515`) — …BUT A PINE SCRIPT'S FAMILIES STAND, BOTTOM TO TOP: fills between lines, lines, polylines,
   // boxes, labels. ⚰️ Its lines crossed a box TradingView draws over them.
   const pine = state.pine === true
+  /** Where a box's words stand: the part of the box they may use (`from`..`to`), their anchor and their first line. */
+  const boxWords = (b, x1, x2, ya, yc) => {
+    const px = textSizePx(b.text_size, 'boxTable')
+    const lines = String(b.text).split('\n')
+    const left = Math.min(x1, x2)
+    const right = Math.max(x1, x2)
+    const top = Math.min(ya, yc)
+    const bottom = Math.max(ya, yc)
+    const font = `${fontStyleOf(b.text_formatting)}${px}px -apple-system, Segoe UI, sans-serif`
+    const side = b.text_halign === 'left' ? 'left' : b.text_halign === 'right' ? 'right' : 'center'
+    // ⭐⭐ (2026-12-22, a support zone from 504 bars back: its middle is off the screen, and the member saw a band with no name)
+    // THE CHART'S OWN SCRIPT'S TEXT IS PLACED IN THE PART OF ITS BOX ON SCREEN, by its own alignment. It slides with the edge; its
+    // height and size are the box's. Where that part is too narrow for it, it is drawn where the whole box puts it. ⛔ Not a Pine
+    // script's, nor a ported one's.
+    const widest = () => { ctx.font = font; return Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) }
+    let [from, to] = [left, right]
+    if (state.boxTextInView && (left < 0 || right > plotRight) && typeof ctx.measureText === 'function') {
+      const [l, r] = [Math.max(left, 0), Math.min(right, plotRight)]
+      const wide = r > l ? widest() + (side !== 'center' ? 4 : 0) : Infinity
+      if (wide <= r - l) { from = l; to = r }
+    }
+    const tx = side === 'left' ? from + 4 : side === 'right' ? to - 4 : (from + to) / 2
+    const lh = px + 2
+    const block = lh * lines.length
+    const y0 = b.text_valign === 'top' ? top + 2 + lh / 2
+      : b.text_valign === 'bottom' ? bottom - 2 - block + lh / 2
+        : (top + bottom) / 2 - block / 2 + lh / 2
+    return { px, lines, font, side, from, to, top, bottom, tx, y0, lh, block, widest }
+  }
+
+  /** (2027-01-01) Which of the boxes' texts move so that none lies on another (`objectBoxText.js`): a Map, or null. */
+  const boxTextMoves = () => {
+    if (!state.boxTextInView || typeof ctx.measureText !== 'function') return null
+    const of = []
+    for (const b of state.boxes || []) {
+      if (!b.text) continue
+      const a = xy(b.left, b.top, b.bleft)
+      const c = xy(b.right, b.bottom, b.bright)
+      if (!a || !c || a.y === null || c.y === null) continue
+      const w = boxWords(b, b.extend === 'left' || b.extend === 'both' ? LEFT : a.x, b.extend === 'right' || b.extend === 'both' ? RIGHT : c.x, a.y, c.y)
+      const most = Math.max(...w.lines.map((t) => t.length)) * w.px          // wider than any letter: only texts this near are measured
+      if (w.tx + most < 0 || w.tx - most > plotRight) continue
+      of.push({ b, w, most, y0: w.y0 - w.lh / 2, y1: w.y0 - w.lh / 2 + w.block })
+    }
+    const near = of.filter((p) => of.some((q) => q !== p && p.y0 < q.y1 && p.y1 > q.y0 && Math.abs(p.w.tx - q.w.tx) < p.most + q.most))
+    if (near.length < 2) return null
+    ctx.save()
+    const texts = near.map(({ w, y0, y1 }) => {
+      const wide = w.widest()
+      const x0 = w.side === 'left' ? w.tx : w.side === 'right' ? w.tx - wide : w.tx - wide / 2
+      return { x0, x1: x0 + wide, y0, y1, from: w.from + 4, to: w.to - 4, top: w.top, bottom: w.bottom }
+    })
+    ctx.restore()
+    const out = new Map()
+    placeBoxTexts(texts).forEach((m, i) => { if (m) out.set(near[i].b, m) })
+    return out.size ? out : null
+  }
+
   const paintBoxes = () => {
+    const moves = boxTextMoves()
     for (const b of state.boxes || []) {
       const a = xy(b.left, b.top, b.bleft)
       const c = xy(b.right, b.bottom, b.bright)
@@ -849,34 +909,14 @@ export function paintObjects(ctx, state, m) {
       // `text_valign`, centred unless said), one line per `\n`. It was carried into the
       // render state and never painted.
       if (b.text) {
-        const px = textSizePx(b.text_size, 'boxTable')
-        const lines = String(b.text).split('\n')
-        const left = Math.min(x1, x2)
-        const right = Math.max(x1, x2)
-        const top = Math.min(a.y, c.y)
-        const bottom = Math.max(a.y, c.y)
         ctx.setLineDash([])
-        ctx.font = `${fontStyleOf(b.text_formatting)}${px}px -apple-system, Segoe UI, sans-serif`
+        const { lines, font, side, tx, y0, lh } = boxWords(b, x1, x2, a.y, c.y)
+        ctx.font = font
         ctx.fillStyle = b.text_color || '#000000'
-        ctx.textAlign = b.text_halign === 'left' ? 'left' : b.text_halign === 'right' ? 'right' : 'center'
+        ctx.textAlign = side
         ctx.textBaseline = 'middle'
-        // ⭐⭐ (2026-12-22, a support zone from 504 bars back: its middle is off the screen, and the member saw a band with no name)
-        // THE CHART'S OWN SCRIPT'S TEXT IS PLACED IN THE PART OF ITS BOX ON SCREEN, by its own alignment. It slides with the edge; its
-        // height and size are the box's. Where that part is too narrow for it, it is drawn where the whole box puts it. ⛔ Not a Pine
-        // script's, nor a ported one's.
-        let [from, to] = [left, right]
-        if (state.boxTextInView && (left < 0 || right > plotRight) && typeof ctx.measureText === 'function') {
-          const [l, r] = [Math.max(left, 0), Math.min(right, plotRight)]
-          const wide = r > l ? Math.max(...lines.map((t) => (t ? ctx.measureText(t).width : 0))) + (b.text_halign === 'left' || b.text_halign === 'right' ? 4 : 0) : Infinity
-          if (wide <= r - l) { from = l; to = r }
-        }
-        const tx = b.text_halign === 'left' ? from + 4 : b.text_halign === 'right' ? to - 4 : (from + to) / 2
-        const lh = px + 2
-        const block = lh * lines.length
-        const y0 = b.text_valign === 'top' ? top + 2 + lh / 2
-          : b.text_valign === 'bottom' ? bottom - 2 - block + lh / 2
-            : (top + bottom) / 2 - block / 2 + lh / 2
-        lines.forEach((t, i) => ctx.fillText(t, tx, y0 + i * lh))
+        const by = (moves && moves.get(b)) || { dx: 0, dy: 0 }
+        lines.forEach((t, i) => ctx.fillText(t, tx + by.dx, y0 + by.dy + i * lh))
       }
       ctx.restore()
       seen(x1, a.y); seen(x2, c.y)
@@ -1179,7 +1219,11 @@ export function paintObjects(ctx, state, m) {
     const by = by0 + lift
     if (lb.color) {
       ctx.fillStyle = lb.color
-      ctx.fillRect(bx, by, w, h)
+      if (lb.pill === true && typeof ctx.roundRect === 'function') {
+        ctx.beginPath()
+        ctx.roundRect(bx, by, w, h, Math.min(w, h) / 2)
+        ctx.fill()
+      } else ctx.fillRect(bx, by, w, h)
       // a body moved off its bar stays joined to it, across the gap the move opened: a body moved towards its price, or
       // over it, opened none (2026-12-22, Deepvue 76: the line ran on past the price, away from its label)
       if (lift !== 0 && anchor.dy !== 0) {

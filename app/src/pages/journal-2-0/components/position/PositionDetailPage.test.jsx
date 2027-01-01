@@ -171,6 +171,7 @@ describe('combinePositions', () => {
     expect(rows[0].shares).toBe(20)
     expect(rows[0].entryPrice).toBe(150)
     expect(rows[0].entryDate).toBe('2026-06-01')
+    expect(rows[0].lots.map((p) => p.id)).toEqual([1, 2])       // what the day made is added up from these
   })
 
   it('keeps long and short separate', () => {

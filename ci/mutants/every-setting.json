@@ -1,0 +1,149 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "ES-1",
+      "mutant": "the numbers the formulas carry are not written into the script read again",
+      "file": "app/src/components/chart/engine/ordinaryForm.js",
+      "from": "Object.entries({ ...movedParams(def, inputs), ...moved })",
+      "to": "Object.entries({ ...moved })",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "with a length the formulas carry moved as well"
+    },
+    {
+      "id": "ES-2",
+      "mutant": "a stored script is taken without checking it is the one the document came from",
+      "file": "app/src/components/chart/engine/ordinaryForm.js",
+      "from": "typeof source === 'string' && runtimeSourceHash(source) === hash ? source : null",
+      "to": "typeof source === 'string' ? source : null",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "the row holds another script"
+    },
+    {
+      "id": "ES-3",
+      "mutant": "while a script is read the chart draws the author's value",
+      "file": "app/src/components/chart/engine/ordinaryForm.js",
+      "from": "if (a && a.pending) return {}",
+      "to": "if (a && a.pending) return registry.computeFor(def, bars, inputs, c)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "nothing is drawn at the author's value"
+    },
+    {
+      "id": "ES-4",
+      "mutant": "a setting that cannot be applied draws the author's value",
+      "file": "app/src/components/chart/engine/ordinaryForm.js",
+      "from": "if (a && a.refused) return",
+      "to": "if (false) return",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "no script is held"
+    },
+    {
+      "id": "ES-5",
+      "mutant": "a setting nothing reads is offered",
+      "file": "app/src/components/chart/builder/memberPane/scriptSettingsFor.js",
+      "from": "(times.get(name) || 0) > 1",
+      "to": "(times.get(name) || 0) > 0",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "one nothing reads is not"
+    },
+    {
+      "id": "ES-6",
+      "mutant": "the settings are written back with the document",
+      "file": "app/src/components/chart/engine/paramInputs.js",
+      "from": " || i.fromScript))",
+      "to": "))",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "none is written back"
+    },
+    {
+      "id": "ES-7",
+      "mutant": "a default written after the title is not found",
+      "file": "app/src/components/chart/engine/ordinaryForm.js",
+      "from": "if (named && named[1] === 'defval') return i + named[0].length",
+      "to": "",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "the default after the title"
+    },
+    {
+      "id": "ES-8",
+      "mutant": "an alert on a changed setting is computed at the author's",
+      "file": "api/services/alert_user_series.py",
+      "from": "sym_why = symbol_moved(params) or script_moved(params)",
+      "to": "sym_why = symbol_moved(params)",
+      "rail": "python -m pytest tests/test_script_settings_alert.py -q",
+      "expectRed": "test_an_alert_on_a_changed_one_is_withheld_by_name"
+    },
+    {
+      "id": "ES-9",
+      "mutant": "a copy edited by hand still offers the settings of the script it came from",
+      "file": "app/src/components/chart/engine/scriptSettings.js",
+      "from": "def.meta.scriptEdited === true",
+      "to": "false",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "edited by hand and saved"
+    },
+    {
+      "id": "ES-10",
+      "mutant": "a copy changed in a conversation keeps them",
+      "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+      "from": "if (def.meta && def.meta.scriptSettings)",
+      "to": "if (false)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "changed in a conversation"
+    },
+    {
+      "id": "ES-11",
+      "mutant": "a script whose read failed is never asked for again",
+      "file": "app/src/components/chart/engine/ordinaryForm.js",
+      "from": "{ _scripts.delete(hash); _landed() }",
+      "to": "{ _landed() }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "asked for again"
+    },
+    {
+      "id": "ES-12",
+      "mutant": "the chart does not ask for the moved setting's drawing",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "withSettingsForms({ ...asked, registry: registryForChart(asked.registry, asked) })",
+      "to": "{ ...asked, registry: registryForChart(asked.registry, asked) }",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "the line a member sees moves"
+    },
+    {
+      "id": "ES-13",
+      "mutant": "the chart loses the indicator's own id while a setting is moved",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "defId: memberDefIdOf(b.defId)",
+      "to": "defId: b.defId",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "the line a member sees moves"
+    },
+    {
+      "id": "ES-14",
+      "mutant": "a formula is handed a setting only the script carries, so one named `exp` shadows the function",
+      "file": "app/src/components/chart/engine/knobInputs.js",
+      "from": "if (input && input.fromScript) script.add(input.key)",
+      "to": "if (false) script.add(input.key)",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "stops nothing"
+    },
+    {
+      "id": "ES-15",
+      "mutant": "the repaint check takes such a setting for a name of the formula",
+      "file": "app/src/components/chart/engine/ast/lint.js",
+      "from": " && !spec.fromScript) {",
+      "to": ") {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "drawn as before"
+    },
+    {
+      "id": "ES-16",
+      "mutant": "a menu only the script carries reaches the formulas as its option's position",
+      "file": "app/src/components/chart/engine/knobInputs.js",
+      "from": "input.type !== 'enum' || input.fromScript ||",
+      "to": "input.type !== 'enum' ||",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "drawn as before"
+    }
+  ]
+}

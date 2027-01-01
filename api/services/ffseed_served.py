@@ -324,6 +324,7 @@ SLOW_S = 2.0                        # an answer slower than this...
 SLOW_REST_S = 30.0                  # ...rests every read this long,
 SLOW_AGAIN_REST_S = 120.0           # ...and this long when it is the second one
 SLOW_AGAIN_WITHIN_S = 180.0         # ...inside this window
+VENDOR_SLOW_MAX_S = 10.0            # the most FFSEED_SERVED_VENDOR_SLOW_S can say (`vendor_slow_s`)
 BREAKER_FAILS = 6                   # failed tries
 BREAKER_WINDOW_S = 600.0            # ...inside this window: the pace halves and every read rests BREAKER_REST_S
 BREAKER_REST_S = 120.0
@@ -588,6 +589,28 @@ def pace_cap() -> float:
     return max(PACE_FLOOR, min(PACE, v))
 
 
+def vendor_slow_s(default: float = SLOW_S) -> float:
+    """How long an answer that bars-api asked the vendor for (`asked_vendor`) may take before every read rests, seconds:
+    FFSEED_SERVED_VENDOR_SLOW_S, held between SLOW_S and VENDOR_SLOW_MAX_S. Unset, or no number: `default`, the reader's
+    own (`Reader.vendor_slow`: SLOW_S, so it rests them like any other slow answer; the older pages' pass has 5).
+
+    WHY (2027-01-01, the trial of the older pages, 04:44Z). bars-api waits 2.0 s for the vendor and then answers with what
+    it holds: such an answer takes 2.0 to 2.3 s, just past SLOW_S. Each made every read rest for 30 s, the next within three
+    minutes for 120 s: 415 reads took 863 s. That the vendor is slow says nothing of bars-api. Its OWN answers, and one
+    that names no layer, rest the reads at SLOW_S whatever is set here."""
+    try:
+        v = float(os.environ.get("FFSEED_SERVED_VENDOR_SLOW_S", "") or default)
+    except (TypeError, ValueError):
+        v = default
+    return max(SLOW_S, min(VENDOR_SLOW_MAX_S, v)) if math.isfinite(v) else default
+
+
+def asked_vendor(headers: Dict[str, str]) -> bool:
+    """Did bars-api ask the vendor before it gave this answer (the serve layer it names, FETCH_LAYERS)?"""
+    m = _LAYER.search(str((headers or {}).get("server-timing") or ""))
+    return m is not None and m.group(1) in FETCH_LAYERS
+
+
 def preopen_pace() -> float:
     """THE PRE-OPEN PASS'S RATE, ONE SETTING (FFSEED_SERVED_PREOPEN_PACE, reads a second; read when the pass begins its
     confirmations, `confirm_begin`): the rate of that run's reads inside the sweep's window (OVERLAP_UTC), where it
@@ -771,6 +794,9 @@ class Reader:
 
     `threads` 0 (tests): nothing runs in the background, `wait` makes the reads itself, with `sleep` as the only clock
     mover. `select(rows, tf)` cuts an answer's rows to the pack's window."""
+
+    #: what `vendor_slow_s` gives this reader while FFSEED_SERVED_VENDOR_SLOW_S is not set
+    vendor_slow = SLOW_S
 
     def __init__(self, jobs: Iterable[tuple], select: Callable[[list, str], List[dict]], *,
                  fetch: Optional[Callable[[str], Tuple[int, Dict[str, str], bytes]]] = None,
@@ -1029,7 +1055,8 @@ class Reader:
                 status, headers, body = self._fetch(path)
             except Exception:  # noqa: BLE001 - a network error is a failed try
                 status, headers, body = -1, {}, b""
-            if self._mono() - t0 > SLOW_S:
+            took = self._mono() - t0
+            if took > SLOW_S and not (took <= vendor_slow_s(self.vendor_slow) and asked_vendor(headers)):
                 self._slow()                              # never keep reading into a slow tier
             edge = str(headers.get("x-bars-edge") or "").strip().lower()
             if status == 200 and (edge == "tier" or self._direct):

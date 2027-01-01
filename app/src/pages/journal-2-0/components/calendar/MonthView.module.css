@@ -42,6 +42,8 @@
 /* A narrow weekend column has no room for a mark beside the day's number: it stands under it. */
 @container (max-width: 840px) {
   .wrap:not([data-weekends]) .grid > :is(:nth-child(7n), :nth-child(7n + 1)) > :first-child { flex-direction: column; align-items: flex-start; gap: 4px; }
+  /* the number keeps the line a weekday's has, or it stands 1 to 2px higher than its week */
+  .wrap:not([data-weekends]) .grid > :is(:nth-child(7n), :nth-child(7n + 1)) > :first-child > :first-child { display: flex; align-items: center; min-height: 15px; }
 }
 
 /* On a board the month fills the card, its weeks sharing the height (tabs/CalendarTab.module.css gives it the room). */
