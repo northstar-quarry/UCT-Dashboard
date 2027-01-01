@@ -109,6 +109,11 @@ def test_a_member_who_opens_a_ticker_of_the_seed_does_not_wait_for_its_turn(seed
     OPENS[where]("TOP2")
     OPENS[where]("HOT1")
     assert bls._urgent1 == [] and bls._repairing1 == {"HOT1", "TOP2"}, "in hand: not queued once more"
+    OPENS[where]("NEW")                                        # (neither in the seed nor covered before)
+    assert bls._urgent1 == ["NEW"] and bls._queued1 == {"AAPL", "TOP1", "NEW"}, "a new socket finds it queued: not a second time"
+    bls._covered1.add("AAPL")
+    OPENS[where]("AAPL")
+    assert bls._urgent1 == ["NEW"], "covered: nothing to do"
 
 
 @pytest.mark.parametrize("where", OPENS)
