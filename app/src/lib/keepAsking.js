@@ -48,6 +48,7 @@ export function createKeepAsking({ ask, read, quick, isVisible = () => true, set
     setTimer(() => {
       waiting.delete(key)
       if (!read(key)?.error) return
+      // parity:counterpart the phone apps get what goes off while nobody sees them as push messages from the server
       if (!isVisible() && !(ALERTS.test(key) && isDesktopApp())) { wait(key); return }
       slow.add(key)
       ask(key)

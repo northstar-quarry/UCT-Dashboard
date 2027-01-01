@@ -101,7 +101,8 @@ export const keepsSound = (nav = globalThis.navigator) => !!nav && 'userAgentDat
 /** Is this the page the member has in front of them, as far as the desktop app goes? (A browser takes no window to the front for a page.)
  *  ⛔ The focus alone does not say so: the shell gives it to a page that loads in the tray too, and the word "hidden" may come before anybody
  *  here listens. Where somebody has pressed something in this page, its window was in front, and putting it away took the focus. (⛔ Not the
- *  engine's own word for it, `userActivation.hasBeenActive`: that is carried over a load which the page itself began.) */
+ *  engine's own word for it, `userActivation.hasBeenActive`: that is carried over a load which the page itself began.)
+ *  parity:exempt only the desktop shell brings its window to the front when a page has loaded; a browser and the phone apps do not */
 export const appInFront = () => !isDesktopApp() || (isAppVisible() && document.hasFocus() && lastPress(PRESS_OR_TYPE) > 0)
 /** sessionStorage: what the reload puts back (scroll positions) and which build it reloaded toward. */
 export const RESTORE_KEY = 'uct.quietReload.restore'
