@@ -18,6 +18,10 @@
   O13 control: a minute of the last five that the vendor should have and has not is written as the old socket sent it
   O14 the rule of O1 to O3 and O7 by itself
   O15 a stored minute with an empty field keeps no repair from ending
+  O16 a minute from before the gap, put right since, stays so when its 1m chart is repaired
+  O17 a minute found at its second asking while the first repair of a 1m chart writes is in that chart
+  O18 a minute the new socket sends while that repair waits for the vendor is in it too
+  O19 the vendor's 5m candle closes at a price none of its minutes has: that alone does not have the whole candle asked for again
 Made-up trades and prices. Of the first six O1, O2, O4 and O5 are red without the cure, O3 and O6 are green with and without it."""
 from __future__ import annotations
 
@@ -347,3 +351,94 @@ def test_O15_a_stored_minute_with_an_empty_field(w):
         sq._conn().commit()
     w.repair(B0 + 6, one=True)
     assert _stored(B0 - 60, "1") == w.bar(B0 - 60, 60, B0)
+
+
+def test_O16_a_minute_from_before_the_gap_stays_as_it_was_put_right(w):
+    """12:19 had a false print of 97.00 among others; the vendor took it back at 12:21, and the stored 1m bar was put right. The feed stops after
+    12:22 and is back at 12:23:57: what the repair asks for begins at 12:20."""
+    _rising(w, B0 - 900, B0 + 600)
+    bad = B0 - 60
+    w.trades = sorted([*w.trades, (bad + 31, 97.0, 200)])
+    w.gone[bad + 31] = B0 + 60
+    w.connect(B0 - 890)
+    w.repair(B0 - 885, one=True)
+    for k in range(-14, 3):
+        w.sent(B0 + 60 * k)
+    right = w.bar(bad, 60, B0 + 180)
+    bls._write_rows("1", [("AAA", bad, *right)])
+    w.connect(B0 + 237)
+    w.repair(B0 + 243, one=True)
+    assert bls._recent1[bad]["AAA"][2] == 97.0 and right[2] > 98, "NON-VACUITY"
+    assert _stored(bad, "1") == right
+
+
+def _a_minute_not_sent(w):
+    """12:18 reached another ticker, not this one, before the connection broke, and the vendor has it half a minute late. No 1m chart is open."""
+    _rising(w, B0 - 900, B0 + 600)
+    w.connect(B0 - 890)
+    w.repair(B0 - 885)
+    for k in range(-14, -2):
+        w.sent(B0 + 60 * k)
+    ing.on_am("BBB", {"t": (B0 - 120) * 1000, "o": 1.0, "h": 1.0, "l": 1.0, "c": 1.0, "v": 1})
+    w.pushes()
+    w.hide[B0 - 120] = B0 - 30
+    w.connect(B0 - 57)
+    w.repair(B0 - 53)
+    assert bls._recent1_meta["before"] == B0 - 120 and ("AAA", B0 - 120) in bls._again_at, "NON-VACUITY"
+
+
+def test_O17_a_minute_found_while_the_first_1m_repair_writes(w, monkeypatch):
+    _a_minute_not_sent(w)
+    found, write = [], bls._write_rows
+
+    def writes(tf, rows):
+        if tf == "1" and not found:
+            assert B0 - 120 not in [r[1] for r in rows], "NON-VACUITY"
+            w.now = B0 - 14.0
+            bls._backfill_wakeup.clear()
+            found.append(bls._read_again()["found"])
+        return write(tf, rows)
+    monkeypatch.setattr(bls, "_write_rows", writes)
+    w.now = B0 - 33.0                                               # (somebody opens the 1m chart)
+    assert bls._repair1_one("AAA", bls._state["epoch_ms"])
+    assert found == [1] and _stored(B0 - 120, "1") == w.bar(B0 - 120, 60, B0)
+
+
+def test_O18_a_minute_sent_while_the_first_1m_repair_waits_for_the_vendor(w, monkeypatch):
+    _a_minute_not_sent(w)
+
+    def slow(*a):
+        bars = w.fetch(*a)
+        if a[1] == 1 and not bls._recent1.get(B0 - 60):
+            w.sent(B0 - 60)                                         # 12:19, over the new socket, at 12:20:01
+        return bars
+    monkeypatch.setattr(bls, "_fetch", slow)
+    w.now = B0 - 5.0
+    assert bls._repair1_one("AAA", bls._state["epoch_ms"])
+    assert w.now == B0 + 1.0, "NON-VACUITY"
+    assert [_stored(m, "1") for m in (B0 - 120, B0 - 60)] == [w.bar(m, 60, B0 + 60) for m in (B0 - 120, B0 - 60)]
+
+
+def test_O19_a_close_of_its_own_is_no_sign_of_a_late_machine(w, monkeypatch):
+    """12:19 had one trade, of one share. The vendor's 5m candle of 12:15 has it, its minutes, asked for right after it, do not."""
+    _rising(w, B0 - 900, B0 + 600)
+    w.trades = sorted([t for t in w.trades if not B0 - 60 <= t[0] < B0] + [(B0 - 31, 99.6, 1)])
+    w.connect(B0 - 890)
+    w.repair(B0 - 885)
+    for k in range(-14, -1):
+        w.sent(B0 + 60 * k)
+    asked = []
+
+    def without(*a):
+        asked.append(a[1:])
+        return [b for b in w.fetch(*a) if a[1] != 1 or b["t"] != B0 - 60 or len(asked) > 2]
+    monkeypatch.setattr(bls, "_fetch", without)
+    w.connect(B0 + 2)
+    w.repair(B0 + 6)
+    assert [a[0] for a in asked] == [5, 1] and _stored(B0 - 300)[3] != 99.6, "NON-VACUITY"
+    w.now = B0 + 46.0
+    bls._backfill_wakeup.clear()
+    assert bls._read_again()["found"] == 1
+    of_it = [x for x in asked[2:] if x[1] >= (B0 - 300) * 1000]     # (12:04, which ended before the first connection, is asked for as well)
+    assert of_it == [(1, (B0 - 60) * 1000, B0 * 1000 - 1)], "the minute alone"
+    assert _stored(B0 - 300) == w.bar(B0 - 300, 300, B0 + 60) and _stored(B0 - 300)[3] == 99.6
