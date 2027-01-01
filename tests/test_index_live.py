@@ -26,7 +26,8 @@ hour. FMP's quote is asked every two seconds and is one second old.
       Yahoo has its time; while prices come, if only every 15 seconds, the page keeps asking
   L15 yesterday's proof holds until the day's first finished candle, and the step over the night proves nothing
   L16 what the log says of each index (how near its closes are to Yahoo's too), and the file that takes them off the charts
-  L17 a Yahoo that answers nothing is asked again after 15 seconds, not by each of the answers a chart asks for every two
+  L17 a Yahoo that answers nothing is asked again after 15 seconds, not by each of the answers a chart asks for every two; where no
+      live price is shown every answer asks, as before
 """
 import datetime as dt
 import functools
@@ -1184,7 +1185,7 @@ def asks(v, monkeypatch):
     def fetch(name, tf, info=None):
         asks.append(v.now)
         series = real(name, tf, info)
-        if v.silent:
+        if v.silent and v.hangs:
             v.now += v.hangs
             feed(v, index_bars.INDEX_MAP[name][0], v.now - v.hangs, v.now)
         return series
@@ -1242,7 +1243,32 @@ def test_L17_without_the_live_price_every_answer_asks_as_before(v, asks, monkeyp
     assert len(asks) == 2 * len(answers), "in the answer, and once more behind it"
 
 
+@pytest.mark.parametrize("why, now", [("not proven", at(WED, "15:50")), ("taken off by hand", at(WED, "15:50")), ("the bell", at(WED, "16:00")),
+                                      ("no price for over a minute", at(WED, "15:50")), ("the evening", at(WED, "19:00")),
+                                      ("no session that day", at(WED + dt.timedelta(3), "12:00"))])
+def test_L17_a_chart_without_a_live_price_asks_every_time(v, asks, tmp_path, why, now):
+    """Such a chart asks five times in 7.5 seconds when it lacks candles, then every 30: Yahoo must hear each of them, or the last hour
+    and a half is missing for half a minute after one failure. That another index has its price changes nothing."""
+    feed(v, "^DJI", at(WED, "14:30"), at(WED, "14:37"))
+    v.now = float(at(WED, "14:37"))
+    index_bars.fetch_index_bars("DJX", "15", 5000)
+    v.now, v.silent = float(now), True
+    feed(v, "^GSPC", now - 300, now)
+    feed(v, "^DJI", now - 300, now - (70 if why.startswith("no price") else 0))
+    if why == "not proven":
+        index_live._proven.clear()
+    if why == "taken off by hand":
+        (tmp_path / "_live.off").write_text("")
+    assert "live_poll_ms" not in index_bars.fetch_index_bars("DJX", "15", 5000)
+    v.now, v.silent = v.now + 1.5, False
+    asks.clear()
+    bars = index_bars.fetch_index_bars("DJX", "15", 5000)["bars"]
+    assert len(asks) == 1 and bars[-1]["t"] == at(WED, "15:45")
+
+
 def test_L17_no_copy_at_all_asks_every_time_and_other_series_are_not_held_back(v, asks):
+    for sym in ("^GSPC", "^NDX"):
+        feed(v, sym, v.now - 60, v.now)
     v.silent = True
     assert [index_bars.fetch_index_bars("SPX", "5", 5000)["bars"] for _ in range(3)] == [[], [], []] and len(asks) == 3
     v.silent = False

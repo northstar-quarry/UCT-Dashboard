@@ -1738,19 +1738,23 @@ def _kick_bg_refresh(sym: str, tf: str) -> None:
 COLD_STALE_S = 3600
 _INTRADAY_UI_TFS = frozenset({"1", "5", "15", "30", "60", "1h"})
 
-#: While the indices have a live price (`index_live`) a chart asks every two seconds. A vendor that has just answered nothing is
+#: While an index has a live price (`index_live`) its chart asks every two seconds. A vendor that has just answered nothing is
 #: then left alone this long, or each of these answers would wait for it again; the copy held is served, with the live price on it.
 FAILED_AGAIN_S = 15
 
 
 def _just_failed(sym: str, tf: str) -> bool:
-    """True for `FAILED_AGAIN_S` after a refresh gave up, while the live price is switched on. Without it a chart asks twice a minute,
-    and everything is as it was."""
+    """True for `FAILED_AGAIN_S` after a refresh gave up, while the index has a live price and its charts ask every two seconds. ⛔ Only
+    then. Everywhere else (the evening, an index whose price is not proven, prices that stopped, the switch off) a chart that lacks
+    candles asks five times in 7.5 seconds and then every 30, and the vendor has to hear each of them: everything is as it was."""
     key = f"{sym}_{tf}"
     if key not in _refresh_failed_at:
         return False
     from api.services import index_live
-    return index_live.mode() == "on" and time.time() - _refresh_gave_up_at.get(key, 0.0) < FAILED_AGAIN_S
+    now = time.time()
+    if index_live.mode() != "on" or now - _refresh_gave_up_at.get(key, 0.0) >= FAILED_AGAIN_S:
+        return False
+    return index_live.coming(index_live.held(INDEX_MAP[sym][0]), now)
 
 
 def refresh_for_follower(sym: str, tf: str) -> None:

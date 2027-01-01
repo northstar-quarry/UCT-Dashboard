@@ -183,6 +183,12 @@ def held(sym: str) -> List[list]:
         return [list(m) for m in _minutes.get(sym) or ()] if sym in _proven and not _state["off"] else []
 
 
+def coming(minutes: List[list], now: float) -> bool:
+    """Do these prices still come, inside the session? As long as they do a chart asks every `POLL_MS`."""
+    session = session_of(now)
+    return bool(minutes) and session is not None and now < session[1] and now - minutes[-1][0] - minutes[-1][6] <= PAUSE_S
+
+
 # ── the candles ──────────────────────────────────────────────────────────────
 
 def _joins(t, tf: str, opens: int) -> bool:
@@ -240,7 +246,7 @@ def fold(name: str, tf: str, series: list, saved_at, now: float) -> Optional[dic
                 break
         start += step
     says = {} if first is None else {"live_source": SOURCE, "live_as_of": at, "provisional_from": first}
-    if now < closes and now - minutes[-1][0] - minutes[-1][6] <= PAUSE_S:
+    if coming(minutes, now):
         says["live_poll_ms"] = POLL_MS
     return {"bars": out, "says": says}
 
