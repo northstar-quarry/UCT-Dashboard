@@ -600,6 +600,7 @@ export function toRenderState(live, opts = {}) {
         // ⭐ P2 — `text_formatting` (`bold` / `italic` / `bold_italic`), as a cell's.
         ...(typeof p.text_formatting === 'string' && p.text_formatting !== 'none'
           ? { text_formatting: p.text_formatting } : {}),
+        ...(p.pill === true ? { pill: true } : {}),
         // ⭐ (2026-12-19, DRW-07) a nudge in screen pixels from its point (a JavaScript program's `offsetX` / `offsetY`)
         ...(Number.isFinite(p.offset_x) && p.offset_x !== 0 ? { offset_x: p.offset_x } : {}),
         ...(Number.isFinite(p.offset_y) && p.offset_y !== 0 ? { offset_y: p.offset_y } : {}),

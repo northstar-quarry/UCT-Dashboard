@@ -162,7 +162,7 @@ def test_THE_FINDING_days_built_as_bars_of_a_chart_below_a_day_are_refused():
                   'written as "14 five-minute bars, about 1 hour 10 minutes" and never as 14 days',
                   # master (#2578): a question instead still gets the schema's limit and the door's own bars phrase
                   "answer with disposition clarify, `ops: []`, and ONE question",
-                  "two `choices` of at most 80 characters that each name what they draw in time",
+                  f"two `choices` of at most {dc.CHOICE_MAX_CHARS} characters that each name what they draw in time",
                   f'the bars version carrying "{dc.bars_phrase(WORDS, FIVE)}" as given and never called 14 days'):
         assert piece in told, piece
     # the words name the chart, whatever chart the request came from (the live rounds were sent from a daily one)
@@ -328,7 +328,7 @@ def test_the_instructions_say_days_are_days_and_build_them_as_a_daily_read(conv)
                   "named with the `on_this_chart` words exactly as given and never by their number of days",
                   # master (#2578): a request that leaves days or bars open is ONE question, its choices within the limit
                   "ask ONE question: one plain sentence of why, then two `choices` that each name what they draw IN TIME",
-                  "A choice is at most 80 characters, and a longer one is refused",
+                  f"A choice is at most {dc.CHOICE_MAX_CHARS} characters, and a longer one is refused",
                   "put `uct_language_notes.day_lengths_bars_phrase` as given", "Never call that version by its number of days",
                   "Build only what the member picks, named for what it is"):
         assert piece in prompt, piece

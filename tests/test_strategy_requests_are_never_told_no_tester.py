@@ -37,6 +37,18 @@ def member_text(r):
     # ⭐ (2026-12-12, the 100-idea round) a strategy asked to be BUILT still is one...
     ("Convert this indicator into a strategy that buys the cross and sells the cross back", True),
     ("make it a strategy that goes long on the signal", True),
+    # (2027-01-01) the strategy version of rules the member has, and a stop or an equity curve as the trade words
+    ("Pine: the strategy version of my moving average rules with a 5% stop", True),
+    ("Now give me the strategy version of this", True),
+    ("Turn this into a strategy", True),
+    ("convert it to a strategy please", True),
+    ("I trade this as a strategy filter, draw it as a line", False),
+    ("Add a label with my strategy version number", False),
+    ("Show it as a strategy and plot the equity curve", True),
+    ("a strategy on the 50 day average with a trailing stop", True),
+    ("Color the candles by my strategy's equity setting", False),
+    ("An indicator with a 2 ATR stop line for my strategy", False),
+    ("Draw the stop of my swing strategy as a line", False),
     # ...⛔⛔ but an ask that only MENTIONS the member's strategy, or names an indicator, is an indicator: written as
     # `strategy(...)`, the chart's broker refused it (`runtime:strategy-unpinned`, B-ROUND-MARK)
     ("Mark the entries of my breakout strategy: buy when price closes above the 20 day high", False),

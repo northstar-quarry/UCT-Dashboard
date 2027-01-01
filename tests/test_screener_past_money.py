@@ -681,6 +681,15 @@ def test_m18_no_more_is_left_of_the_sales_than_there_were():
     assert left(**whole) == whole
 
 
+def test_m18_sales_below_zero_make_no_margin():
+    left = lambda **row: (asof_money.impossible(row), row)[1]
+    fund = {"gross_margin": 51.4, "op_margin": -57.8, "net_margin": 169.7, "net_margin_chg_1y": 12.0, "gross_margin_chg_1y": 3.0}    # Rithm Property in June 2024
+    assert left(**fund, ps=-5.8, revenue_ps=-1.81, asset_turnover=-0.05, roe=-3.0) == {"revenue_ps": -1.81, "asset_turnover": -0.05, "roe": -3.0}
+    assert left(**fund, asset_turnover=-0.05) == {"asset_turnover": -0.05} and left(**fund, revenue_ps=-1.81) == {"revenue_ps": -1.81}
+    sold = {**fund, "revenue_ps": 0.0, "asset_turnover": 0.0}
+    assert left(**sold) == sold
+
+
 NEWEST = 20261228
 LARGE = {asof_money.SHARES: 1000.0, asof_money.LARGE: 1}
 SMALL = {asof_money.SHARES: 1000.0}
@@ -1355,6 +1364,10 @@ def test_m27_the_file_of_covers():
     # days under a former ticker that had no size, or one off the covers (Cree, ZAIS Financial, Ambac, Westport, Glowpoint, Ritter, Communications Systems)
     ("WOLF", 20101014, 108.46, []), ("RC", 20130301, 7.971, []), ("OSG", 20160701, 45.08, []), ("AETR", 20161101, 110.11, []), ("TWAV", 20150302, 37.77, []), ("FFR", 20161101, 10.73, []),
     ("SUNE", 20160301, 8.761, []), ("AVX", 20210802, 14.98, []), ("FIEE", 20210811, 45.83, []), ("RIOT", 20120713, 7.7165, []), ("MF", 20240912, 27.0, []),
+    # before its receipts took in half as many again (July 2009) it had a fifth fewer than today, which the rule for receipts (PART) had put on those days
+    ("RIO", 20060103, 337.5, []), ("RIO", 20071003, 324.3, []), ("RIO", 20090701, 321.3, []),
+    # its first weeks after going public had half of its shares
+    ("ONCO", 20220321, 11.639, []),
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
     assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)

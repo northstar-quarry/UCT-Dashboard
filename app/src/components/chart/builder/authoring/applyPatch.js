@@ -37,7 +37,7 @@ import { BUILDER_INPUTS, chromeInputsFor } from '../builderInputs'
 import { CHART_DEFAULTS } from '../../chartDefaults'
 import {
   INTENTS, intentReadback, markerRequestProblem, presentationVerdict, signalPaintsFor, NO_PAINT,
-  SIGNAL_MARKER_DEFAULT, ownAlphaOf,
+  SIGNAL_MARKER_DEFAULT, signalMarkerSize, ownAlphaOf,
 } from '../authoringIntent'
 import { printFormula } from '../../engine/ast/pine'
 import { assertCanonical, astHash, TABLE, isPointwise } from '../../engine/ast/parse'
@@ -897,8 +897,11 @@ const OPS = {
     const row = rowOf(st, op.output)
     // ⭐ BATCH 2 — size and colour, the marker vocabulary the renderer already draws
     // (`defSchema.MARKER_SIZE_RANGE`; the marker wears its output's own colour).
+    // ⭐⭐ (2026-12-31) a size nobody gave: the one the mark already has (⚰️ "make the arrows gold" reset it), else a new
+    // signal's own (`signalMarkerSize`)
+    const size = op.size !== undefined ? op.size : row.marker ? row.marker.size : signalMarkerSize(op)
     const marker = { shape: op.shape, position: op.position || SIGNAL_MARKER_DEFAULT.position,
-      ...(op.text ? { text: op.text } : {}), ...(op.size !== undefined ? { size: op.size } : {}) }
+      ...(op.text ? { text: op.text } : {}), ...(size !== undefined ? { size } : {}) }
     // ⭐⭐ (2026-11-29, hidden set H38) a label that shows ANOTHER OUTPUT's value on each marked bar
     if (op.textFrom !== undefined) {
       const src = rowOf(st, op.textFrom)

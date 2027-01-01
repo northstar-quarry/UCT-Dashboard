@@ -67,7 +67,7 @@ export const DEFAULT_PLOT1_LABEL = (short) => short || 'Value'
  * meaning with two spellings rather than two meanings.
  */
 function legacyDefinition({ defId, version, rev, source, ast, mode, readback, declared, trimmed, short,
-  paramManifest = null }) {
+  paramManifest = null, paramDerived = null }) {
   return {
     schemaVersion: SCHEMA_VERSION,
     id: defId,
@@ -78,6 +78,7 @@ function legacyDefinition({ defId, version, rev, source, ast, mode, readback, de
       // non-Pine save, keeping every one of the "21 stored v1 documents"
       // this function's own header guards byte-identical.
       ...(paramManifest && Object.keys(paramManifest).length ? { paramManifest } : {}),
+      ...(paramDerived ? { paramDerived } : {}),
     },
     meta: {
       name: trimmed,
@@ -170,7 +171,7 @@ function legacyDefinition({ defId, version, rev, source, ast, mode, readback, de
 
 export function buildDefinition({ defId, name, source, ast, mode, rev = 1, version = 1,
   readback = '', inputs = BUILDER_INPUTS,
-  plots = null, scanPlot = null, placement = null, levels = null, paramManifest = null,
+  plots = null, scanPlot = null, placement = null, levels = null, paramManifest = null, paramDerived = null,
   objects = null, paints = null }) {
   // ⛔ ONE LIST, READ TWICE — never two lists that agree today. The freshness
   // scope below and the document's own `inputs` are the SAME array, because a
@@ -191,7 +192,7 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
   if (plots === null && placement === null && levels === null && paintList === null && !hasObjects) {
     return legacyDefinition({
       defId, version, rev, source, ast, mode, readback,
-      declared: declaredMember, trimmed, short, paramManifest,
+      declared: declaredMember, trimmed, short, paramManifest, paramDerived,
     })
   }
 
@@ -427,6 +428,7 @@ export function buildDefinition({ defId, name, source, ast, mode, rev = 1, versi
       // tracking for. Not reachable from the golden-journey fixture (a
       // single-plot import never reassigns `scanPlot`).
       ...(paramManifest && Object.keys(paramManifest).length ? { paramManifest } : {}),
+      ...(paramDerived ? { paramDerived } : {}),
       ...(multi ? {
         trees,
         treesHash: treesHash(trees),

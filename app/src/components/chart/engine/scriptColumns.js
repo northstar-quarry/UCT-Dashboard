@@ -699,7 +699,9 @@ export function intrabarColumn(chartBars, days, chartTf, field) {
 
 function errorColumns(def, code, message) {
   const errs = {}
-  for (const k of scriptColumnKeysOf(def)) errs[k] = { guard: code, message }
+  const keys = scriptColumnKeysOf(def)
+  // (2026-12-31) a program of levels and drawings holds no column to say its stop on: its levels carry it
+  for (const k of keys.length ? keys : ((def && def.plots) || []).filter((p) => p && p.key).map((p) => p.key)) errs[k] = { guard: code, message }
   return withColumnErrors({}, errs)
 }
 
@@ -903,6 +905,7 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
     // ⭐⭐ (gap #2) its drawings ride the record as a run's do (`runtime/runtimeObjects.js`): the binder draws them
     const drawn = scriptObjectsPayload(r.drawings, { barCount: list.length, forming, dropped: r.dropped, kept: DRAWING_BOUNDS.maxDrawings })
     if (drawn) withRuntimeObjects(entry.columns, drawn)
+    Object.defineProperty(entry.columns, FINISHED, { value: true, enumerable: false, configurable: true })
   }
   if (_sandbox) {
     finish(_sandbox)                     // loaded: the run is synchronous and bounded by its deadline
@@ -923,10 +926,15 @@ function windowColumns(def, bars, inputs, ctx, computeFor) {
   return {}
 }
 
+// ⭐⭐ (2026-12-31, relative_strength-027) A FINISHED RUN WITH NO COLUMN IS FINISHED. A program of labels and lines whose only
+// output is a fixed level (`hline`: the chart holds no column for one) answers an empty record, the very shape of a run
+// not done yet. ⚰️ "Still calculating. It appears when that finishes." stood over it for good.
+// A mark on the record itself: a pane's copy of it (`nativeRegistry.partColumns`) keeps it.
+const FINISHED = Symbol('uct.scriptRunFinished')
 /** Is this script document still computing for these columns? `{what, sentence}`, or null. */
 export function scriptRunPendingOf(def, cols) {
   if (!def || !def.compute || def.compute.kind !== 'script' || !cols) return null
-  if (Object.keys(cols).length !== 0) return null
+  if (Object.keys(cols).length !== 0 || cols[FINISHED] === true) return null
   // ⛔ (2026-12-12) a refused run has no column either: it is over, and says why (`jsLane/scriptStops.js`)
   if (Object.keys(columnErrors(cols)).length) return null
   return { what: 'values', sentence: SCRIPT_COMPUTING_SENTENCE }

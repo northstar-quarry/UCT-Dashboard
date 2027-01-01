@@ -74,6 +74,11 @@
 //     it the server's whole daily (data/barStore/status.deviceDayProvenOf). No build variable. Its way
 //     back for everyone is the server's chart-speed kill (lib/chartSpeed, CHART_SPEED_ENABLED=0), an open page's too; the key lets
 //     one browser be compared with the others.
+//   THE DEVICE'S COPY KEEPS ITS WORD WHEN OTHER SAVED ROWS JOIN IT   localStorage 'uct.press.deviceWord'   (no build variable)
+//     (2027-01-01) While a name is typed, the nightly file's rows of it (this browser's own storage) join the device's copy. Two of its words
+//     were lost then, and the chart waited for the server: that an hour without a candle outside the day session is no hole (data/barStore/
+//     reducer `localHoleFrom`; on an extended chart nearly every stock has one), and, in the session, that the name has not traded since its
+//     newest candle (data/barStore/prefetch `_deviceSettled`; outside the session it held already).
 //   WHILE NO SESSION RUNS, NO CHART WAITS FOR A CANDLE THAT CANNOT EXIST   localStorage 'uct.press.offHours'   (no build variable)
 //     (2026-12-31) In the first minutes after midnight in New York the clock took yesterday's 23:xx for the newest finished candle, so every
 //     copy counted as short and a timeframe press waited for the server (utils/marketSession expectedLatestCompletedBar). And a device copy
@@ -461,6 +466,24 @@ export function pressDateSwapOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressDateSwapForTests(v) { _dateSwap = v === null || v === undefined ? null : !!v }
+
+export const PRESS_DEVICE_WORD_KEY = 'uct.press.deviceWord'
+
+function _storedDeviceWord() {
+  try { return globalThis.localStorage?.getItem(PRESS_DEVICE_WORD_KEY) ?? null } catch { return null }
+}
+
+let _deviceWord = null
+/** Does the device's copy keep its word when other saved rows join it: on which candles exist in the span it covers (data/barStore/reducer
+ *  `localHoleFrom`), and, in the session too, on how far it is complete (data/barStore/prefetch `_deviceSettled`)? Yes, unless the browser
+ *  turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
+export function pressDeviceWordOn() {
+  if (chartSpeedKilled()) return false
+  if (_deviceWord === null) _deviceWord = resolvePressSwitchOn({ stored: _storedDeviceWord() })
+  return _deviceWord
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDeviceWordForTests(v) { _deviceWord = v === null || v === undefined ? null : !!v }
 
 export const PRESS_REFUSED_COPY_KEY = 'uct.press.refusedCopy'
 

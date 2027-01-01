@@ -18,7 +18,7 @@
 //   'trades'     uct.listPress.trades     the Journal's trades and holdings: the chart of the page a row opens (./rowsAheadEars.jsx).
 //                                         ⛔ OFF until it has been measured: '1' turns it on
 //   'journal'    uct.listPress.journal    the same lists with a chart beside them on a Journal board: the row the mouse rests on or presses is drawn ahead
-//                                         by that chart, with the trade's lines (./boardRows.js)
+//                                         by that chart, with the trade's lines (./boardRows.js). ⛔ OFF until it has been measured: '1' turns it on
 // The others are ON by default. Per browser: localStorage key = '0' turns one off. The server's chart speed kill (lib/chartSpeed) turns all
 // of them off in every browser. Read once per page load. Off, that list names what it named before: the screener nothing, Themes the
 // rows ahead only, the others nothing.
@@ -44,7 +44,7 @@ const READ = {
   trades: () => globalThis.localStorage?.getItem(LIST_PRESS_TRADES_KEY),
   journal: () => globalThis.localStorage?.getItem(LIST_PRESS_JOURNAL_KEY),
 }
-const OFF_UNTIL_ASKED = { trades: true }
+const OFF_UNTIL_ASKED = { trades: true, journal: true }
 let _on = {}
 /** Does this list name its rows to the charts beside it? */
 export function listPressOn(name) {

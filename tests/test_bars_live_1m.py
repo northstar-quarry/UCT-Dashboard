@@ -156,6 +156,7 @@ def test_with_the_1m_flag_off_minutes_are_ignored_and_nothing_changes(written, m
     with bls._lock:
         body = bls._checkpoint_body_locked()
     assert set(body) == {"v", "epoch_ms", "first_full_bucket_ms", "watermark_ms", "covered",
+                         "b0_over",                          # (2026-12-31: was the boundary bucket over? with or without 1m)
                          "gaps", "complete"}
     assert "m1" not in bls.status()
 

@@ -78,8 +78,8 @@
    "id": "MW-9",
    "mutant": "the door's check is not handed the days",
    "file": "api/services/door_self_verify.py",
-   "from": "list(rows), tf, days=days)",
-   "to": "list(rows), tf)",
+   "from": "list(rows), tf, days=days,",
+   "to": "list(rows), tf,",
    "rail": "python -m pytest tests/test_js_months_on_weekly.py -q -p no:cacheprovider",
    "expectRed": "THE_DOORS_CHECK"
   },

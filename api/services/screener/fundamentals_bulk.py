@@ -365,7 +365,10 @@ class _Spec(NamedTuple):
                     witnesses "the reading this ratio stands on is trustworthy".
                     `lt_debt_to_capital` is the only user and the only column
                     that needs it.
-    `same_sign_as`  a field this value's SIGN must match. Only `pb` uses it:
+    `same_sign_as`  a field this value's SIGN must match. `ev_sales` uses it
+                    (its table has no sales per share: where the sign is not
+                    the enterprise value's, the sales are below zero; see
+                    `of_sales`), and `pb`:
                     `priceToBookRatioTTM = price / shareholdersEquityPerShareTTM`
                     and a traded price is positive, so a positive P/B beside a
                     negative equity is not a disagreement about basis — it
@@ -397,6 +400,12 @@ class _Spec(NamedTuple):
                     Only `pe_ttm` uses it: the least EPS filed is a hundredth
                     of a cent, so 1e9 takes a share of $100,000 -- and the
                     residue of a zero (1e-17) makes 1e17.
+    `of_sales`      a share of the year's sales, or a multiple of them, which
+                    sales below zero (a fund's or a bank's losses booked as
+                    such, a partner's money given back) make none of. As with
+                    `requires_positive`, two negatives make an attractive
+                    positive: Abivax' loss was a net margin of +17,489% on
+                    2026-12-30, the highest of all companies of its size.
     """
     field: str
     scale: float
@@ -407,6 +416,7 @@ class _Spec(NamedTuple):
     requires_positive: tuple = ()
     quotient_of: str = ""
     no_quotient_from: float | None = None
+    of_sales: bool = False
 
 
 #: Below this |denominator| a quotient's divisor is float residue of a zero.
@@ -442,7 +452,7 @@ RATIO_SPECS = {
     # the diluted $36.78. Present on every row the plain one is on.
     # Kopin stood at 381,905,248,401,018,050 times earnings on 2026-12-30: its four quarters add up to a rounded zero.
     "pe_ttm":         _Spec("priceToEarningsDilutedRatioTTM", 1.0, (), no_quotient_from=1e9),
-    "ps":             _Spec("priceToSalesRatioTTM", 1.0, ()),
+    "ps":             _Spec("priceToSalesRatioTTM", 1.0, (), of_sales=True),
     # ⛔ `same_sign_as` IS NOT A NEGATIVE-BOOK GUARD — read the pb section of
     # "WHAT THE AUDIT ASKED FOR AND DID NOT GET" before assuming it is. It
     # catches only the 2 rows (MAX, XWIN, measured 2026-08-23) where FMP's own
@@ -460,8 +470,8 @@ RATIO_SPECS = {
     # which requires a negative cost of revenue. ⭐ This does NOT touch PLD, the
     # case the audit named; see the gross_margin section below.
     "gross_margin":   _Spec("grossProfitMarginTTM", 100.0, (),
-                            impossible_above=100.0),
-    "net_margin":     _Spec("netProfitMarginTTM", 100.0, ()),
+                            impossible_above=100.0, of_sales=True),
+    "net_margin":     _Spec("netProfitMarginTTM", 100.0, (), of_sales=True),
     # ⭐ ONE OF THE THREE FREE SCALARS (see the ownership note above). 228 zeros
     # measured, and ALL 228 read `revenuePerShareTTM == 0` — a dead REVENUE
     # denominator, not a zero operating income. 225 of them carry a NON-ZERO
@@ -471,7 +481,7 @@ RATIO_SPECS = {
     # Above 100% (2026-12-29, 40 common stocks): closed-end funds (CHW 236, CSQ 195), coin holders (BTCS 323) and
     # biotechs whose revenue line is a rounding error (IFRX 96,252), which led every list sorted by this column.
     "op_margin":      _Spec("operatingProfitMarginTTM", 100.0, (),
-                            impossible_above=100.0),
+                            impossible_above=100.0, of_sales=True),
     # 3 zeros (AGCC, MGRT, NPCT), each with `priceToEarningsRatioTTM == 0` and
     # `netIncomePerShareTTM == 0`. PEG = P/E ÷ growth, so a PEG of exactly 0
     # requires a P/E of exactly 0 — the same dead numerator `pe_ttm` refuses.
@@ -552,8 +562,8 @@ RATIO_SPECS = {
     "book_value_ps":         _Spec("shareholdersEquityPerShareTTM", 1.0, ()),
     "fcf_ps":                _Spec("freeCashFlowPerShareTTM", 1.0, ()),
     "cash_ps":               _Spec("cashPerShareTTM", 1.0, ()),
-    "ebitda_margin":         _Spec("ebitdaMarginTTM", 100.0, ()),
-    "ebit_margin":           _Spec("ebitMarginTTM", 100.0, ()),
+    "ebitda_margin":         _Spec("ebitdaMarginTTM", 100.0, (), of_sales=True),
+    "ebit_margin":           _Spec("ebitMarginTTM", 100.0, (), of_sales=True),
     "tax_rate":              _Spec("effectiveTaxRateTTM", 100.0, ()),
     "interest_coverage":     _Spec("interestCoverageRatioTTM", 1.0, ()),
     "cash_ratio":            _Spec("cashRatioTTM", 1.0, ()),
@@ -601,7 +611,7 @@ KEY_METRIC_SPECS = {
     # module's standing rule applies and the zero is refused. The cost,
     # measured: the column populates on 32.6% of the universe instead of
     # 100%. That is the honest number, and the coverage line says so.
-    "ev_sales":              _Spec("evToSalesTTM", 1.0, ()),
+    "ev_sales":              _Spec("evToSalesTTM", 1.0, (), same_sign_as="enterpriseValueTTM"),
     "ev_ebitda":             _Spec("evToEBITDATTM", 1.0, ()),
     "ev_fcf":                _Spec("evToFreeCashFlowTTM", 1.0, ()),
     "net_debt_to_ebitda":    _Spec("netDebtToEBITDATTM", 1.0, ()),
@@ -708,6 +718,8 @@ def value_for(spec: _Spec, raw_row: dict):
             # `priceToEarningsGrowthRatioTTM` are present on exactly the same
             # 3,653 rows.
             return None
+    if spec.of_sales and (_num(raw_row.get("revenuePerShareTTM")) or 0.0) < 0.0:
+        return None
     if spec.quotient_of and val != 0:
         num = _num(raw_row.get(spec.quotient_of))
         if num is not None and abs(num / val) < _ZERO_DENOMINATOR:

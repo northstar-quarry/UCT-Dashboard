@@ -93,9 +93,8 @@ def test_IT_RUNS_a_runtime_lane_script_reading_mintick_draws_with_the_charts_exc
     v = dsv.verify_pine(MINTICK_STATE, "running gap plus one tick", CHART, runtime_permitted=True)
     assert v.ran and "chart-refuses" not in [f.code for f in v.findings], (v.skipped, v.findings)
     assert v.facts.get("lines") == 1
-    # CONTROL: the ticker alone (the bind the chart never makes): the runtime lane refuses it, and that refusal is
-    # now a finding rather than a silent skip
+    # CONTROL: the ticker alone (the bind the chart never makes): the lane refuses it for OUR missing fact, so nothing is
+    # said against the script (2027-01-01: it was a finding, and a strategy on a stock not held here read "cannot draw")
     monkeypatch.setattr(dsv, "read_exchange", lambda sym: None)
     w = dsv.verify_pine(MINTICK_STATE + "\n", "running gap plus one tick", CHART, runtime_permitted=True)
-    assert [dsv.finding_tag(f) for f in w.findings] == ["chart-refuses:runtime:interpret:bind-time-text"], (
-        w.skipped, w.findings)
+    assert (w.ran, w.skipped, w.findings) == (False, "no-exchange", [])

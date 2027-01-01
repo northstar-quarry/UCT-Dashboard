@@ -25,6 +25,7 @@ import { __setPaneModeForTest, computePaneLayout, defaultPaneKeys, SEPARATOR_PX 
 import { PANE_PARTS, panePartsOf, partDefinition, partDefId, partInstanceId, expandPaneParts, expandPaneKeys,
   hiddenPanesOf, parsePartId } from './paneParts'
 import { setInstancePaneHidden } from './instanceControls'
+import { legendChips } from './readout'
 import './jsLane/install.js'
 
 const BARS = Array.from({ length: 120 }, (_, i) => {
@@ -72,7 +73,7 @@ describe('the prelude: the pane an output and a drawing name', () => {
   })
   it('a pane that is not one of them is refused by name', () => {
     const e = refused("indicator({ outputs: { a: { pane: 'left' } }, compute(bar) { return { a: 1 } } })")
-    expect(e.message).toMatch(/outputs\.a\.pane is one of price, own, own2, own3, own4/)
+    expect(e.message).toMatch(/outputs\.a\.pane is one of price, own, own2, own3, own4, under/)
   })
   it('a fill and its edge in different panes is refused by name', () => {
     const e = refused("indicator({ outputs: { a: {}, b: { pane: 'price' }, f: { type: 'fill', between: ['a', 'b'], color: '#ff0000' } }, compute(bar) { return { a: 1, b: 2 } } })")
@@ -234,5 +235,57 @@ describe('⛔ saved indicators read as before', () => {
     expect(parsePartId('legacy:rsi')).toBe(null)
     expect(parsePartId('u_abc~left')).toBe(null)
     expect(partInstanceId('x', 'own2')).toBe('x~own2')
+  })
+})
+
+// (2026-12-31) columns at the foot of the price chart, as volume bars stand there, on a hidden scale of their own
+describe("pane: 'under', the foot of the price chart", () => {
+  const UNDER = (home) => `indicator({ name: 'Score', pane: '${home}', outputs: { ${home === 'own' ? "r: { type: 'line' }, " : ''}s: { type: 'histogram', label: 'Score', pane: 'under' } },
+    compute(bar) { return { ${home === 'own' ? 'r: 1, ' : ''}s: bar.index % 6 } } })`
+  const at = (d) => resolvePlacement({ instanceId: 'i:1', defId: d.id, inputs: {}, hidden: false }, d, { paneLayout: { priceIndex: 0 } })
+  it('⭐⭐ THE CASE: it stands in the candles\' pane on its own invisible scale, its feet on the bottom edge, and the candles\' scale is not touched', () => {
+    registry.installUserDefinitions([doc(UNDER('price'), 'u_underprice1')])
+    const d = registry.getDefinition('u_underprice1~under'), p = at(d)
+    expect(d.plots.map((x) => x.key)).toEqual(['s'])
+    expect(p).toMatchObject({ paneIndex: 0, autoscale: 'default', lastValue: false, scaleOptions: { visible: false, scaleMargins: { top: 0.8, bottom: 0 } } })
+    expect(p.scaleId).not.toBe(at({ id: 'x', placement: { target: 'price' } }).scaleId)
+  })
+  it('it is no pane of its own: nothing is added to the stack, and nothing is offered to move', () => {
+    registry.installUserDefinitions([doc(UNDER('own'), 'u_underown001')])
+    const list = [{ instanceId: 'i:u', defId: 'u_underown001', inputs: {}, hidden: false }]
+    expect(expandPaneParts(list, registry.getDefinition).map((i) => i.instanceId)).toEqual(['i:u', 'i:u~under'])
+    expect(expandPaneKeys(['i:u'], list, registry.getDefinition)).toEqual(['i:u'])
+  })
+  it('a program that draws only there passes the door: the price chart is never an empty pane', () => {
+    expect(emptyPaneOf(run(UNDER('price')).meta)).toBe(null)
+    expect(validateDefinition(doc(UNDER('price'), 'u_underprice1')).errors || []).toEqual([])
+  })
+  it('⛔ what paints the candles or the whole pane is refused there by name', () => {
+    for (const t of ['background', 'barcolor', 'candles', 'arrow']) {
+      expect(refused(`indicator({ outputs: { a: {}, b: { type: '${t}', pane: 'under' } }, compute(bar) { return { a: 1 } } })`).message).toMatch(/pane: 'under' stands a/)
+    }
+  })
+  it('it is listed once: the price part that draws nothing adds no row of its own name', () => {
+    registry.installUserDefinitions([doc(UNDER('price'), 'u_underprice1')])
+    const list = expandPaneParts([{ instanceId: 'i:u', defId: 'u_underprice1', inputs: {}, hidden: false }], registry.getDefinition)
+    expect(legendChips([], null, registry.getDefinition, list).map((c) => [c.instanceId, c.label])).toEqual([['i:u~under', 'Score']])
+  })
+})
+
+describe('a plot\'s width and dash style (2026-12-31)', () => {
+  const rows = (out, inputs = '{}') => doc(`indicator({ inputs: ${inputs}, outputs: { a: ${out} }, compute(bar) { return { a: bar.close } } })`, 'u_lookwidth1')
+  it('⭐⭐ a histogram that names a width is drawn that wide; one that names none fills its bar', () => {
+    expect(rows("{ type: 'histogram', width: 3 }").plots[0]).toMatchObject({ style: 'histogram', width: 3, bars: 'width' })
+    expect('bars' in rows("{ type: 'histogram' }").plots[0]).toBe(false)
+  })
+  it('a width and a style that name a setting follow it, and the document validates', () => {
+    const d = rows("{ type: 'line', width: 'w', style: 's' }", "{ w: { type: 'int', min: 1, max: 10, default: 3 }, s: { type: 'choice', default: 'dashed', options: ['solid', 'dashed', 'dotted'] } }")
+    expect(d.plots[0]).toMatchObject({ width: '$w', lineStyle: '$s' })
+    const v = validateDefinition(d)
+    expect((v.errors || []).join(' | ')).toBe('')
+    expect(v.def.plots[0]).toMatchObject({ width: 3, lineStyle: 'dashed' })
+  })
+  it('⛔ a setting that could leave the range is not followed: the line keeps its own width', () => {
+    expect(rows("{ type: 'line', width: 'w' }", "{ w: { type: 'int', min: 1, max: 50, default: 3 } }").plots[0].width).toBe(2)
   })
 })

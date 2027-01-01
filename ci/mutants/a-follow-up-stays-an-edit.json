@@ -60,7 +60,7 @@
      "from": "    on = (os.environ.get(FORGET_TAKES_ENV) or \"on\").strip().lower() not in (\"0\", \"off\", \"false\", \"no\")", "to": "    on = True",
      "rail": "python -m pytest -q -p no:cacheprovider tests/test_a_follow_up_stays_an_edit.py", "expectRed": "test_a_take_away_word_takes_away"},
     {"id": "FT-4", "mutant": "the JS edit-lost check reads only the old words", "file": "api/services/script_js_conversation.py",
-     "from": "        if not isinstance(message, str) or edit_preserve.takes_away(message):", "to": "        if not isinstance(message, str) or edit_preserve.TAKES_AWAY.search(message):",
+     "from": "        if not isinstance(message, str) or edit_preserve.takes_a_part_away(message):", "to": "        if not isinstance(message, str) or edit_preserve.TAKES_AWAY.search(message):",
      "rail": "python -m pytest -q -p no:cacheprovider tests/test_a_follow_up_stays_an_edit.py", "expectRed": "test_forget_the_part_is_no_lost_setting"},
     {"id": "FT-5", "mutant": "the formula lane's add-only read reads only the old words", "file": "api/services/edit_preserve.py",
      "from": "    return isinstance(message, str) and bool(ADDS.search(message)) and not takes_away(message)", "to": "    return isinstance(message, str) and bool(ADDS.search(message)) and not TAKES_AWAY.search(message)",

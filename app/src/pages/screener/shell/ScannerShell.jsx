@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useImperativeHandle, useMemo, u
 import Sheet from '../../../components/mobile/Sheet'
 import StructureProvenance from '../../../components/screener/StructureProvenance'
 import MethodologyPanel from '../../../components/screener/MethodologyPanel'
-import useRealtimePrices from '../../../hooks/useRealtimePrices'
+import useListPrices from '../focus/useListPrices'
 import { prefetchBars } from '../../../utils/barsWarm'
 import { useIsPhone } from '../../../hooks/useBreakpoint'
 import { FiltersSheet } from '../../../components/mobile'
@@ -161,7 +161,7 @@ export default function ScannerShell({ embedded = false, toolbarLead = null, api
   }, [result])
 
   const liveTickers = useMemo(() => rows.slice(0, LIVE_WINDOW).map(r => r.ticker), [rows])
-  const { prices } = useRealtimePrices(liveTickers)
+  const prices = useListPrices(liveTickers)
   useEffect(() => { if (rows.length) prefetchBars(rows.slice(0, 30).map(r => r.ticker), 'D') }, [rows])
 
   const [density, setDensity] = useState(() => {

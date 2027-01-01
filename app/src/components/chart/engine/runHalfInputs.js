@@ -30,6 +30,7 @@
 
 import { lexPine, blockStatements, findTop, isPunct } from './ast/pine.js'
 import { runtimeInputSpecsOf } from './runtime/runtimeInputs.js'
+import { paramEntries } from './paramDerived.js'
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -255,7 +256,7 @@ export function runHalfInputSpecs(def) {
   if (!host) { specsMemo.set(def, []); return [] }
   const declared = new Set((Array.isArray(def.inputs) ? def.inputs : [])
     .filter((i) => i && !i.fromRunHalf).map((i) => i.key))
-  const manifest = isObj(def.compute.paramManifest) ? def.compute.paramManifest : {}
+  const manifest = paramEntries(def)
   const params = new Set(Object.values(manifest).map((e) => e && e.sourceName).filter(Boolean))
   const out = []
   for (const spec of rtSpecsOf(ro.source)) {
@@ -367,7 +368,7 @@ export function runHalfRunInputs(def, inputs) {
   const values = {}
   const moved = []
   if (!isObj(inputs)) return { ok: true, values, moved, needsEvidence: [] }
-  const manifest = isObj(def && def.compute && def.compute.paramManifest) ? def.compute.paramManifest : {}
+  const manifest = paramEntries(def)
   const ro = runHalfOfDef(def)
   const rtSpecs = ro ? rtSpecsOf(ro.source) : []
   const pineNames = new Set(rtSpecs.map((s) => s.key))

@@ -276,7 +276,8 @@ async def _play(steps):
         batch = live[step % 5].buffer.drain()
         if batch is not None:
             sent.append((step % 5, fp.encode(batch)))
-    counted = {k: v for k, v in rig.rt.counters.items() if v}
+    # (2026-12-31) `wish_checks`: a look at the kept wish lists once a minute, which the `before_flush` of then did not have
+    counted = {k: v for k, v in rig.rt.counters.items() if v and k != "wish_checks"}
     for conn in conns:
         await conn.close()
     await asyncio.wait_for(asyncio.gather(*tasks), 5)

@@ -658,11 +658,11 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
     expect(ref.drawing.table.map((o) => o.name)).toEqual(expect.arrayContaining(['table.new', 'table.cell', 'table.clear']))
     expect(ref.drawing.line.find((o) => o.name === 'line.new').params).toEqual(expect.arrayContaining(['x1', 'y1', 'x2', 'y2']))
     const names = Object.values(ref.drawing).flat().map((o) => o.name)
-    expect(names.some((x) => x.startsWith('linefill.') || x.startsWith('polyline.'))).toBe(false)
+    expect(names).toEqual(expect.arrayContaining(['linefill.new', 'linefill.set_color', 'polyline.new']))
     // take a family's admission away and it is gone, constants and limits with it
     const caps = { ...ALLOWLIST.capabilities, 'obj:table': { ...ALLOWLIST.capabilities['obj:table'], admitted: false } }
     const without = build({ allowlist: { ...ALLOWLIST, capabilities: caps } })
-    expect(without.families).toEqual(['line', 'label', 'box'])
+    expect(without.families).toEqual(['line', 'label', 'box', 'linefill', 'polyline'])
     expect(without.drawing.table).toBeUndefined()
     expect(without.admitted).not.toContain('obj:table')
     // and with no array admission there is no array function
@@ -670,16 +670,44 @@ describe('assistantPineReference.json is the current build\'s answer', () => {
     expect(build({ allowlist: { ...ALLOWLIST, capabilities: noArrays } }).arrays).toEqual([])
     expect(ref.arrays).toEqual(expect.arrayContaining(['array.push', 'array.new_float', 'array.size']))
     expect(ref.arrays.some((x) => x.startsWith('map.') || x.startsWith('matrix.') || x.includes(' '))).toBe(false)
-    // ⭐ matrices are admitted (engine 133) and offered: every `matrix.*` member the run serves, listed apart, and no
-    // map name anywhere (`collections:map` is admitted for a member's own script since engine 145, not offered)
+    // ⭐ matrices (engine 133) and maps (engine 145) are admitted and offered: every member the run serves, listed apart
     expect(ALLOWLIST.capabilities['collections:matrix'].admitted).toBe(true)
     expect(ref.matrices).toEqual(Object.keys(ARRAY_FNS).filter((k) => k.startsWith('matrix.')).sort())
     expect(ref.matrices).toEqual(expect.arrayContaining(['matrix.new', 'matrix.get', 'matrix.set', 'matrix.rows', 'matrix.mult']))
     expect(ALLOWLIST.capabilities['collections:map'].admitted).toBe(true)
-    expect(JSON.stringify(ref).includes('"map.')).toBe(false)
+    expect(ref.maps).toEqual(Object.keys(ARRAY_FNS).filter((k) => k.startsWith('map.')).sort())
+    expect(ref.maps).toEqual(expect.arrayContaining(['map.new', 'map.put', 'map.get', 'map.contains', 'map.keys', 'map.size']))
+    const noMap = { ...ALLOWLIST.capabilities, 'collections:map': { admitted: false } }
+    expect(build({ allowlist: { ...ALLOWLIST, capabilities: noMap } }).maps).toEqual([])
     // CONTROL: take the matrix admission away and none is listed
     const noMatrix = { ...ALLOWLIST.capabilities, 'collections:matrix': { admitted: false } }
     expect(build({ allowlist: { ...ALLOWLIST, capabilities: noMatrix } }).matrices).toEqual([])
+  }, 300_000)
+
+  it('⭐⭐ (2026-12-31) a map, a line fill and a polyline of the kind the assistant is now offered run fully on the member\'s path', () => {
+    // (the server's twins are `tests/test_pine_authoring.py::MAP_SCRIPT`, `LINEFILL_SCRIPT` and `POLYLINE_SCRIPT`)
+    const runs = (src) => {
+      const v = verdictOf(src)
+      expect(v.ok, v.headline).toBe(true)
+      expect(RUNS_STATES, v.headline).toContain(v.state)
+      const got = computeOf(src, 'daily', 'fromListing')
+      expect(got.ok, got.why).toBe(true)
+      return got.last
+    }
+    const C = RECIPE_BARS.daily.map((b) => b.c)
+    const ups = C.filter((c, i) => i > 0 && c > C[i - 1]).length
+    expect(runs(['//@version=5', 'indicator("Counts", overlay=false)', 'var counts = map.new<string, int>()',
+      'name = close > close[1] ? "Up" : "Other"', 'counts.put(name, nz(counts.get(name)) + 1)',
+      'var t = table.new(position.top_right, 2, 3)', 'if barstate.islast', '    i = 0', '    for [k, v] in counts',
+      '        table.cell(t, 0, i, k)', '        table.cell(t, 1, i, str.tostring(v))', '        i += 1',
+      'plot(nz(counts.get("Up")), "Up days")', ''].join(LF))).toBe(ups)
+    runs(['//@version=5', 'indicator("Channel", overlay=true)', 'hi = ta.highest(high, 20)', 'lo = ta.lowest(low, 20)',
+      'if barstate.islast', '    a = line.new(bar_index - 20, hi, bar_index, hi, color=color.teal)',
+      '    b = line.new(bar_index - 20, lo, bar_index, lo, color=color.teal)',
+      '    linefill.new(a, b, color.new(color.teal, 85))', 'plot(hi - lo, "Width", display=display.data_window)', ''].join(LF))
+    runs(['//@version=5', 'indicator("Path", overlay=true)', 'var pts = array.new<chart.point>()', 'ph = ta.pivothigh(high, 5, 5)',
+      'if not na(ph)', '    pts.push(chart.point.from_index(bar_index - 5, ph))', 'if barstate.islast and pts.size() > 1',
+      '    polyline.new(pts, line_color=color.purple, line_width=2)', 'plot(pts.size(), "Pivots", display=display.data_window)', ''].join(LF))
   }, 300_000)
 
   it('⭐ (engine 133) a matrix script of the kind the assistant is now offered runs fully on the member\'s path, by value', () => {

@@ -551,6 +551,60 @@ def compare_stream_rest(stream_bar: dict, rest_row: Optional[dict],
             "vol_rel_pct": round(vrel * 100, 2)}
 
 
+#: A candle that ended less than this long ago is not held against its minutes yet: the newest minutes of either series may
+#: still be landing, and after a new connection of the feed the server puts every ticker's candle of that moment together
+#: again (30-63 s, 2026-12-31).
+OWN_MINUTES_SETTLE_S = 300
+
+
+def check_own_minutes(now: int, tf: str, bars: Sequence[dict], minutes: Sequence[dict], *, session: str = "eth",
+                      thin: bool = False, settle_s: int = OWN_MINUTES_SETTLE_S) -> Verdict:
+    """Does every finished candle open and end where its own 1m bars do? The detail names the candle (ET), never a price.
+
+    ⛔ (2026-12-31, 12:20 ET) After a release TSLA's 5m candle kept two of its five minutes. ``stream_vs_rest`` listens to
+    four names, TSLA is none of them; it failed for AAPL, NVDA and SPY, and when the candle left its 15 minutes the alarm
+    called itself resolved, while every chart opened showed the wrong candle for the rest of the session. This check holds
+    EVERY candle the 1m answer covers against its minutes, in every cycle: it stays open until the candle is right.
+
+    Only the open and the close. A high or low can differ by a wick that one series leaves out by rule, the volume by trades
+    reported late (of 20,179 settled 5m candles of six names 3 and 70); the open and the close never did."""
+    at: dict = {}
+    for m in minutes or ():
+        try:
+            at[int(m["t"])] = m
+        except (KeyError, TypeError, ValueError):
+            continue
+    rows = {int(b["t"]): b for b in bars if isinstance(b.get("t"), (int, float))}
+    ts = sorted(at)
+    if not ts or not rows:
+        return Verdict(SKIP, "nothing to compare")
+    n, off = 0, []
+    d, until = et_dt(ts[0]).date(), et_dt(ts[-1]).date()
+    while d <= until:
+        for s, e in (day_buckets(d, tf, session) if is_trading_day(d) else ()):
+            # (a minute before it or at its start, and one after it: the 1m answer holds ALL its minutes)
+            if s < ts[0] or e > ts[-1] or e > now - settle_s or s not in rows:
+                continue
+            i, j = bisect.bisect_left(ts, s), bisect.bisect_left(ts, e)
+            if i == j:
+                continue
+            n += 1
+            try:
+                same = (_rel(_num(rows[s]["o"]), _num(at[ts[i]]["o"])) <= PRICE_TOL
+                        and _rel(_num(rows[s]["c"]), _num(at[ts[j - 1]]["c"])) <= PRICE_TOL)
+            except Exception:              # noqa: BLE001 - a bar without numbers is `check_ohlc`'s to report
+                continue
+            if not same:
+                off.append(s)
+        d += timedelta(days=1)
+    if not n:
+        return Verdict(SKIP, "nothing to compare")
+    if not off:
+        return Verdict(PASS, f"compared={n}")
+    return Verdict(WARN if thin else FAIL,
+                   et_dt(off[0]).strftime("%m-%d %H:%M") + (f" and {len(off) - 1} more" if len(off) > 1 else ""))
+
+
 def check_stream_vs_rest(comparisons: Sequence[dict]) -> Verdict:
     """FAIL on a price mismatch or a REST row missing after settle; WARN on volume only."""
     if not comparisons:

@@ -94,8 +94,18 @@ CAPABILITY_WORDS: Dict[str, str] = {
         "fit, or a matrix that is not square where one must be; `inv` of a nearly singular matrix, `pinv` with dependent "
         "rows or columns, `pow` below 1; `eigenvalues` / `eigenvectors` of a matrix that is not symmetric, and "
         "`eigenvectors` past 2x2; `sort` with equal keys on different rows; a matrix of your own type made without a "
-        "value. Maps (`map.*`) are not offered to you yet: keep keys and values in two "
-        "arrays"),
+        "value"),
+    # (2026-12-31) the readings and the stops are `runtime/maps.js`'s header; the names are the reference's `maps`
+    "collections:map": (
+        "maps (`var counts = map.new<string, int>()`, the functions listed under MAPS, `for [k, v] in counts`, oldest key "
+        "first). Key and value types are int, float, bool, string or color (a value may also be a drawing or your own "
+        "type). `map.get` of a key that is not there is `na`: count with `counts.put(k, nz(counts.get(k)) + 1)`. An `na` "
+        "key stops the script by name. To rank a map, copy its keys and values into arrays and sort those"),
+    "obj:linefill": ("fills between two lines you drew (`linefill.new(line1, line2, color)`); deleting either line removes "
+                     "its fill, so keep both"),
+    "obj:polyline": ("paths through many points (`polyline.new(points, curved, closed, ...)`, `points` an "
+                     "`array<chart.point>` filled with `chart.point.from_index(bar_index, price)`); a path is never moved: "
+                     "delete it and draw the new one"),
     "method-call": "method-call syntax on built-in types (`xs.push(v)`)",
     "method-def": "your own methods (`method add(Stack self, float x) => ...`, called as `s.add(x)`)",
     "udt": "your own types (`type Point` with fields, `Point.new(...)`)",
@@ -139,17 +149,11 @@ def capability_words(ref: Optional[Mapping[str, Any]] = None) -> Dict[str, str]:
 #: exceptions and no silent ones (`tests/test_pine_authoring.py`).
 NOT_FOR_THE_ASSISTANT: Dict[str, str] = {
     "strategy-decl": "the assistant writes indicators; a strategy is a different document with its own gates",
-    "obj:linefill": ("admitted for a member's own pasted script on the runtime lane (PARITY UNIT LF); the assistant's "
-                     "drawing vocabulary does not teach line fills yet, so it never writes one"),
     # (engine 145) offered with the first script the assistant wrote with it on the live site, as matrices were
     "calc-bars": ("admitted for a member's own pasted script on the runtime lane; the assistant has no reason to leave "
                   "bars of a member's chart out"),
-    "collections:map": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered maps with "
-                        "the first recorded value case"),
     "enum": ("admitted for a member's own pasted script on the runtime lane; the assistant writes a text setting with "
              "`options` instead, which says the same thing"),
-    "obj:polyline": ("admitted for a member's own pasted script on the runtime lane; the assistant is offered polylines "
-                     "with the first recorded value case"),
     "varip": ("admitted for closed-bar history only: a script that uses it is refused while the chart's newest bar is "
               "forming, so the assistant never writes one"),
     # admit:request-other (2026-11-19): admitted for CLOSED-BAR HISTORY only (G6), so a script that reads another
@@ -1616,6 +1620,7 @@ def document(ref: Optional[Mapping[str, Any]] = None, run_stops: Optional[List[s
     out += _lines("TEXT", [", ".join(f"`{t}`" for t in ref.get("text") or [])])
     out += _lines("ARRAYS", [", ".join(f"`{a}`" for a in ref.get("arrays") or [])])
     out += _lines("MATRICES", [", ".join(f"`{m}`" for m in ref["matrices"])] if ref.get("matrices") else [])
+    out += _lines("MAPS", [", ".join(f"`{m}`" for m in ref["maps"])] if ref.get("maps") else [])
     out += _lines("COLOURS", [", ".join(f"`{c}`" for c in list(ref.get("colours") or []) + list(ref.get("colourNames") or []))])
     out += _lines("SYMBOL AND BAR STATE", [", ".join(f"`{s}`" for s in list(ref.get("symbol") or []) + list(ref.get("barstate") or []))])
 
