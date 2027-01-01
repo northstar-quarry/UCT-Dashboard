@@ -1,6 +1,6 @@
 import { renderWithProviders, screen } from '../../test-utils'
 import { vi } from 'vitest'
-import { positionTodayDollar } from './JournalSnapshotTile'
+import { positionToday } from './JournalSnapshotTile'
 
 // Shared mutable state the mocks read from. vi.hoisted so it exists before the
 // vi.mock factories run.
@@ -39,16 +39,24 @@ beforeEach(() => {
   h.perf = null
 })
 
-test('positionTodayDollar derives today $ from live snapshot', () => {
+test('opened in the session shown, today $ runs from the fill, as in the Journal', () => {
+  const p = { symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-12-18' }
+  const live = { price: 102, change_pct: (102 / 95 - 1) * 100 }
+  expect(positionToday(p, live, '2026-12-18').dollar).toBeCloseTo(20, 6)
+  expect(positionToday(p, live, '2026-12-18').pct).toBeCloseTo(2, 6)
+  expect(positionToday(p, live, '2026-12-21').dollar).toBeCloseTo(70, 6)
+})
+
+test('positionToday derives today $ from live snapshot', () => {
   // price 88, +10% → prevClose 80 → today = (88-80)*100 = 800 for a long.
   const long = { side: 'Long', shares: 100 }
-  expect(positionTodayDollar(long, { price: 88, change_pct: 10 })).toBeCloseTo(800, 5)
+  expect(positionToday(long, { price: 88, change_pct: 10 }).dollar).toBeCloseTo(800, 5)
   // short flips the sign.
   const short = { side: 'Short', shares: 100 }
-  expect(positionTodayDollar(short, { price: 88, change_pct: 10 })).toBeCloseTo(-800, 5)
+  expect(positionToday(short, { price: 88, change_pct: 10 }).dollar).toBeCloseTo(-800, 5)
   // missing snapshot → null (never a fabricated number).
-  expect(positionTodayDollar(long, null)).toBeNull()
-  expect(positionTodayDollar(long, { price: 88 })).toBeNull()
+  expect(positionToday(long, null)).toBeNull()
+  expect(positionToday(long, { price: 88 })).toBeNull()
 })
 
 test('empty state (no broker) is a connect call-to-action (no fake data)', () => {

@@ -8,18 +8,23 @@
  *
  * Curve and period P&L come from the cash-flow-adjusted performance engine (/api/j2/broker/performance → equitySeries),
  * which prepends ESTIMATED history walked back through realized trades, so the curve is there from day one and converges to
- * the daily values as they come in. Today's curve is reconstructed from the holdings' own bars (useIntradayEquityCurve.js).
+ * the daily values as they come in. Today's curve is reconstructed from the holdings' own bars (useIntradayEquityCurve.js), and starts and
+ * ends at the figures above it (lib/intradayEquity.js, lineOfTheDay).
  * The value itself, today and after hours are lib/accountHeadline.js. Renders null for an account kept by hand.
  */
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
-import { money, moneySigned, percent, effectiveBrokerCash } from '../../../lib/journal-2-0'
+import { money, moneySigned, percent, effectiveBrokerCash, todayReferenceFor } from '../../../lib/journal-2-0'
 import useJ2BrokerPerformance from '../hooks/useJ2BrokerPerformance'
 import useIntradayEquityCurve from '../hooks/useIntradayEquityCurve'
 import useAnimatedNumber from '../../../hooks/useAnimatedNumber'
+import useShownSession from '../../../hooks/useShownSession'
+import { closeTime, isHalfDay, sessionAt } from '../../../lib/marketClock/sessionCalendar'
+import { serverNow } from '../../../lib/serverClock'
 import Waiting from '../board/Waiting'
 import PrivacyToggle from '../../../components/a11y/PrivacyToggle'
 import { accountHeadline, isBrokerAccount } from '../lib/accountHeadline'
+import { bookOf, dayNotes, lineOfTheDay } from '../lib/intradayEquity'
 import LoadFailed from './LoadFailed'
 import styles from './BrokerAccountHero.module.css'
 
@@ -35,6 +40,7 @@ const RANGES = [
   { period: 'ALL', label: 'All time', said: 'in all' },
 ]
 const PERIODS = RANGES.map((r) => ({ value: r.period, label: r.label }))
+const sentByBroker = (list) => list.filter((x) => x?.source === 'broker')
 const signClass = (n) => (n > 0 ? styles.pos : n < 0 ? styles.neg : '')
 const named = (list) => (list.length > 3 ? `${list.slice(0, 2).join(', ')} and ${list.length - 2} more` : list.join(', ').replace(/, ([^,]*)$/, ' and $1'))
 
@@ -66,7 +72,7 @@ function pointLabel(p) {
 
 export default function BrokerAccountHero({
   account, aggregates, liveSummary = null, isLive = false,
-  positions = [], prices = {}, optionMarketValue = 0,
+  positions = [], options = [], prices = {}, optionMarketValue = 0,      // `options`: the open ones
   // True when the book was composed from the BROKER's own marks (closed session: useBrokerMarkPreference).
   preferBrokerMarks = false,
   full = false,
@@ -88,35 +94,49 @@ export default function BrokerAccountHero({
   const { data, isLoading: perfLoading, error: perfError, refresh: refreshPerf } = useJ2BrokerPerformance(
     isBroker ? account.id : null, isIntraday ? '1W' : range.period,
   )
-  const { series: intradaySeries, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
-    positions, prices, optionMarketValue, cash: brokerCash ?? 0,
-    enabled: isIntraday && isBroker,
+  // The line is made of what the value and "Today" are made of: what the broker sent, not what was typed in beside it.
+  const shares = sentByBroker(positions), contracts = sentByBroker(options)
+  const { series: intradaySeries, readAt = null, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
+    account: account?.id ?? null, positions: shares, options: contracts, prices, enabled: isIntraday && isBroker,
   })
 
-  const rawSeries = isIntraday ? (intradaySeries || []) : (data?.equitySeries || [])
   const isLoading = isIntraday ? intraLoading : perfLoading
 
-  const todayIso = useMemo(
-    () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
-    [],
-  )
+  const todayIso = useShownSession()
   const headline = accountHeadline({ account, live: liveSummary, perfBase: data?.endEquity, positions, prices, optionMarketValue, todayIso, preferBrokerMarks })
   const headTarget = headline?.value == null ? null : Number(headline.value)
   // RH-style "slides, doesn't jump": ticks tween; scrubbing stays instant (the finger IS the animation).
   const animatedHead = useAnimatedNumber(headTarget)
 
-  // Anchor the intraday (1D) curve on the same headline value: a constant offset
-  // preserves the curve SHAPE (it's min-max normalized) but makes the scrub
-  // readout report broker-anchored dollars, so dragging can't reveal the
+  // The day's curve is held to the figures above it at both ends, so dragging along it can never say another "today", nor the
   // reconstructed −$17,774 level after the headline was corrected.
+  const evening = headline?.after || null
+  const atClose = evening && headline.today != null ? Number(headline.today) : null    // what is not said beside "Today" is not in the line either
+  // ⛔ (2027-01-01) A stock without a trade since the page was opened is valued at its close: the value lacks its evening, the figure beside it does
+  // not. Held to the value, the line drew an evening of +$200 as a fall of $100.
+  const ofValue = headline ? liveSummary?.today ?? null : null, made = atClose == null ? ofValue : atClose + Number(evening.dollar)
+  const worth = made == null || ofValue == null ? headTarget : headTarget + made - ofValue
+  const clock = Math.floor(serverNow() / 60_000) * 60            // the minute, in epoch seconds
+  const trading = sessionAt(clock * 1000) !== 'closed'
+  // In the night before a session stocks trade too, and no bar tells of it: from 8 PM on the line goes on to what the account is worth now.
+  const going = trading || (evening != null && sessionAt((clock + 8 * 3600) * 1000) !== 'closed')
+  const ofOptions = liveSummary?.optionsToday ?? 0, firstFill = liveSummary?.optionsFrom ?? 0
+  // Without a price and the close before it "Today" is $0.00, and that is no note of the day. In the background only the stream speaks, which
+  // does not say that close.
+  const known = !document.hidden && shares.some((p) => Number.isFinite(prices?.[p.symbol]?.price) && Number.isFinite(todayReferenceFor(p, prices[p.symbol], todayIso)))
+  const [notes] = useState(dayNotes)
+  const notedOf = `${account?.id}|${todayIso}|${bookOf(shares, contracts)}`
+  useEffect(() => {
+    if (isIntraday && trading && made != null && known) notes.put(notedOf, clock, { made, options: ofOptions })
+  }, [notes, isIntraday, trading, made, known, ofOptions, notedOf, clock])
   const series = useMemo(() => {
-    if (!isIntraday || rawSeries.length === 0) return rawSeries
-    const lastVal = rawSeries[rawSeries.length - 1]?.value
-    if (!Number.isFinite(lastVal) || !Number.isFinite(headTarget)) return rawSeries
-    const offset = headTarget - lastVal
-    if (Math.abs(offset) < 0.005) return rawSeries
-    return rawSeries.map((p) => ({ ...p, value: p.value + offset }))
-  }, [isIntraday, rawSeries, headTarget])
+    if (!isIntraday) return data?.equitySeries || []
+    const close = (closeTime(todayIso)?.getTime() ?? Infinity) / 1000
+    const open = close - (isHalfDay(todayIso) ? 3.5 : 6.5) * 3600
+    return lineOfTheDay(intradaySeries, {
+      value: worth, made, options: ofOptions, optionsFrom: Math.max(open, firstFill), atClose, close, now: going ? clock : null, readAt, seen: notes.seen(notedOf),
+    })
+  }, [isIntraday, data, intradaySeries, readAt, worth, made, ofOptions, firstFill, atClose, todayIso, going, clock, notes, notedOf])
 
   const model = useMemo(() => {
     if (series.length < 2) return null
@@ -159,7 +179,7 @@ export default function BrokerAccountHero({
     rangePct = headline.todayPct
     if (headline.word === 'overnight') rangeLabel = 'Overnight'
   }
-  const after = isIntraday ? headline.after : null
+  const after = isIntraday ? evening : null
 
   const scrubChange = scrubbing ? series[scrub].value - series[0].value : null
   const scrubPct = scrubbing && series[0].value ? scrubChange / Math.abs(series[0].value) : null
@@ -248,7 +268,7 @@ export default function BrokerAccountHero({
         // ⛔ A price that could not be read is said: drawn without it, the curve of today would be made up.
         isIntraday && failedSymbols.length > 0 ? <LoadFailed compact what={`today's prices of ${named(failedSymbols)}`} error onRetry={retryToday} />
           : !isIntraday && perfError ? <LoadFailed compact what="your account value in this period" error={perfError} onRetry={refreshPerf} />
-            : <p className={styles.none}>{isIntraday ? noLineToday(positions) : 'No account values in this period yet.'}</p>
+            : <p className={styles.none}>{isIntraday ? noLineToday(shares, positions) : 'No account values in this period yet.'}</p>
       )}
       {!model && isLoading && <div className={styles.toCome}><Waiting kind="chart" /></div>}
 
@@ -307,10 +327,11 @@ export default function BrokerAccountHero({
   )
 }
 
-/** Why there is no curve of today. */
-function noLineToday(positions) {
-  const shares = positions.some((p) => p && !p.isOption && Number.isFinite(p.shares))
-  return shares ? 'Today’s line starts when the market opens.' : 'Today’s line is drawn from shares, and you hold none.'
+/** Why there is no curve of today. `sent`: the positions the broker sent; `held`: with those typed in beside them. */
+function noLineToday(sent, held) {
+  const any = (list) => list.some((p) => p && !p.isOption && Number.isFinite(p.shares))
+  if (any(sent)) return 'Today’s line starts when the market opens.'
+  return any(held) ? 'Today’s line is drawn from the shares your broker sent, and there are none.' : 'Today’s line is drawn from shares, and you hold none.'
 }
 
 function Metric({ label, value, tone, money: isMoney = false }) {

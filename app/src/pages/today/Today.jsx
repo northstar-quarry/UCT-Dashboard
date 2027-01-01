@@ -32,6 +32,7 @@ import UIcon from '../../components/ui/UIcon'
 import CoinGeckoCredit, { listCreditSource } from '../../components/attribution/CoinGeckoCredit'
 import { isPairShaped } from '../../lib/pairShape'
 import ErrorState from '../../components/ErrorState'
+import useMarketOpen from '../../hooks/useMarketOpen'
 import useSessionState from '../dashboard/useSessionState'
 import PickUpCard, { pickUpUnknownHere } from './PickUpCard'
 import NewsWidget, { NEWS_URL } from './NewsWidget'
@@ -410,7 +411,9 @@ export default function Today() {
   const [local, setLocal] = useState(null)
   const layout = local || normalizeTodayLayout(prefs?.[TODAY_LAYOUT_KEY])
   const [editing, setEditing] = useState(false)
-  const session = useSessionState()
+  // The exchange's calendar decides: by the clock alone a holiday, and the afternoon of a half day, said "Market open".
+  const clock = useSessionState(), { isOpen, isPremarket } = useMarketOpen()
+  const session = isOpen ? 'LIVE' : isPremarket ? 'PREMARKET' : clock === 'WEEKEND' ? clock : 'CLOSED'
   const { mutate } = useSWRConfig()
   // The first launch on this device: the widgets are laid out but unseen until the Pick up card knows whether it is there
   // (it sits above them), so its arrival moves nothing on screen. A device that has had an answer holds the card's room
