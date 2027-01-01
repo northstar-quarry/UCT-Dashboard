@@ -1,7 +1,7 @@
 // stock.dailyBars (Sprint 2 C, owner agent-md): the bars rows of docs/agent/program/contracts/MD-1-phrasings.md (read
 // from the doc), completed-session answers for the three measures, honest stale / short windows, fixed no-bars words,
 // one `bars.daily` read sized per measure, the real fast path with every builtin registered, and dark by default.
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve, dirname } from 'node:path'
@@ -12,6 +12,11 @@ import { allCapabilityNames, getCapability } from './capabilities'
 import { registerMarketDataCapabilities, _resetForTest, CAPABILITY as QUOTE } from './capabilities/marketDataQuote'
 import { match, answerFromBars, answerDailyBars, barsFor, windowFor, CAPABILITY, SESSIONS_52W } from './capabilities/marketDataBars'
 import { resolveEnvelope } from './marketdata/__fixtures__/fakeResolve'
+
+// The days named here are in 2026. A day with no year is this year's, and a day of another year is said with its year, so the
+// clock is held: on the real one these turned red when the year did.
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-15T17:00:00Z')) })
+afterEach(() => { vi.useRealTimers() })
 
 let TURN = 't-bars'
 vi.mock('./trace', async (orig) => ({ ...(await orig()), currentTurnId: () => TURN }))

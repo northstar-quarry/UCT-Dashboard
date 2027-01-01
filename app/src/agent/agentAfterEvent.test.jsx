@@ -20,6 +20,11 @@ import {
   CAPABILITY, KIND, DESCRIPTIVE, DEFAULT_HORIZONS, BREADTH_DECLINE, FIRST_OF_RUN_NOTE,
 } from './capabilities/history'
 
+// The days named here are in 2026. A day with no year is this year's, and a day of another year is said with its year, so the
+// clock is held: on the real one these turned red when the year did.
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-15T17:00:00Z')) })
+afterEach(() => { vi.useRealTimers() })
+
 let TURN = 't-history'
 vi.mock('./trace', async (orig) => ({ ...(await orig()), currentTurnId: () => TURN }))
 registerBuiltins()
