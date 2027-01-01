@@ -42,7 +42,7 @@ import { chartKeyFor } from './useBarSnapshotBars'
 import { shadowWhole, wholeWithoutJoin, intradayWhole, reportWindow } from './shadowWhole'
 export { shadowWhole, reportWindow }
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
-import { recordPaint, viewNeed, memberViewSpan } from './paintLog'
+import { recordPaint, viewNeed, memberViewSpan, rowsLeftOfDate } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap, setFlipFreshen } from './flipReady'
 import { pressTfShortOn, pressFreshenOn } from './pressSwitch'
 import { samePictureRefusal } from './samePicture'
@@ -50,7 +50,7 @@ import { swapLayerDom, LAYER_REST_ATTR } from './boardLayer'
 import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, tfViewParity, tfAtPin, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteSwapLines, noteRetarget,
+  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, dateViewParity, rowsAtDate, ANCHOR_PRESENT, reportsBigMemory, tfViewParity, tfAtPin, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteSwapLines, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed, doubleBufferStats } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
@@ -162,19 +162,29 @@ export function anchorOfKey(key) {
   const width = Number(w)
   return date && width > 0 ? { date, width } : null
 }
+// ⚡⚡ (2027-01-01, `uct.press.dateSwap`) A LAYER'S OWN DATE (`anchs[i]`): `date|width` while the layer is held at a date the widget
+// is not at, ANCHOR_PRESENT while it is held at none, null (every layer, always, until a whole date is typed into the date box):
+// it follows the widget's, as it did before this existed. The front's is always null.
+const heldDate = (b, i) => b?.anchs?.[i] ?? null
+/** The date layer `i` of `b` draws at, as its chart reports it: its own, else the widget's (`anchorNow`); null: none. */
+export function layerAnchorOf(b, i, anchorNow) {
+  const v = heldDate(b, i)
+  return v == null ? anchorNow || null : v === ANCHOR_PRESENT ? null : v
+}
 /** The layers as shown: `base` (the press state) with the hidden layers' overlay of the SAME press applied. */
 export function withOverlay(base, o) {
   if (!o || o.gen !== base.gen || !o.hid) return base
   let { syms, tfs } = base
+  const anchs = base.syms.map((_, i) => heldDate(base, i))
   if (o.hid) {
     syms = syms.slice(); tfs = tfs.slice()
     for (const k of Object.keys(o.hid)) {
       const i = Number(k)
       if (i === base.front) continue   // the front is the press's alone
-      syms[i] = o.hid[k].sym; tfs[i] = o.hid[k].tf
+      syms[i] = o.hid[k].sym; tfs[i] = o.hid[k].tf; anchs[i] = o.hid[k].anch ?? null
     }
   }
-  return { ...base, syms, tfs }
+  return { ...base, syms, tfs, anchs }
 }
 /** An overlay update: `fn(layers) -> layers` (the hidden layers' change, written as before), planned under `base`. A no-op
  *  once a later press holds the state. */
@@ -188,7 +198,8 @@ export function overlayWrite(base, fn) {
     let hid = null
     for (let i = 0; i < base.syms.length; i++) {
       if (i === base.front) continue
-      if (y.syms[i] !== base.syms[i] || y.tfs[i] !== base.tfs[i]) (hid ||= {})[i] = { sym: y.syms[i], tf: y.tfs[i] }
+      const anch = heldDate(y, i)
+      if (y.syms[i] !== base.syms[i] || y.tfs[i] !== base.tfs[i] || anch !== heldDate(base, i)) (hid ||= {})[i] = { sym: y.syms[i], tf: y.tfs[i], ...(anch != null ? { anch } : {}) }
     }
     return { gen, hid }
   }
@@ -312,6 +323,8 @@ export const TF_INTENT_MS = 1500
  * @param {string|null} o.cutoff     the widget's replay cutoff (change-date mode), or null: a flip needs a hidden chart that
  *                                    drew under the same one
  * @param {string|null} o.anchor     the date the member went to (the date box, `date|width`), or null: likewise
+ * @param {string|null} o.dateDraft  (2027-01-01) the date typed into the date box and not gone to yet (`date|width`, its candles
+ *                                    on the page), or null: the hidden chart takes the front's row at it, and Enter on it may swap
  * @param {object} o.scope            the board's group store (the shadow budget's scope when there is no board handle)
  * @param {object|null} o.member      the identity the widget's chart paints under (PaintMemberContext)
  * @param {object|null} o.parentVis   the board's layer handle, or null
@@ -321,7 +334,7 @@ export const TF_INTENT_MS = 1500
  *                                    widget shows something of its symbol outside the layers; null: yes
  * @returns {{on: boolean, syms: (string|null)[], tfs: (string|null)[], front: number, handles: object[], reporters: Function[], viewChanged: Function, focusFront: Function}}
  */
-export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, scope, member, parentVis, panes, layerEls, boardCharts = null, swapOk = null, choices = null }) {
+export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, dateDraft = null, scope, member, parentVis, panes, layerEls, boardCharts = null, swapOk = null, choices = null }) {
   const [owner] = useState(() => ({}))
   const [slotOk, setSlotOk] = useState(false)
   // each layer's handle: NESTED in the board's and CURRENT, made once, disposed at unmount
@@ -338,7 +351,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // (lane C, PR 2.1) each layer's own timeframe: the front's is the widget's; the hidden one's is the front's when it holds
   // the row ahead, or the habitual next timeframe when it holds the front's own symbol (doubleBuffer.shadowTargetFor)
   // ⛔ TWO STATES (see `withOverlay`): `press` is written only while rendering; every transition writes `ovl`
-  const [press, setPress] = useState(() => ({ syms: IDX.map((i) => (i ? null : sym || null)), tfs: IDX.map((i) => (i ? null : tf)), front: 0, gen: 0 }))
+  const [press, setPress] = useState(() => ({ syms: IDX.map((i) => (i ? null : sym || null)), tfs: IDX.map((i) => (i ? null : tf)), anchs: IDX.map(() => null), front: 0, gen: 0 }))
   const [ovl, setOvl] = useState(OVL_NONE)
   const bufState = useMemo(() => withOverlay(press, ovl), [press, ovl])
   // ⚡⚡ (2026-12-19) THE IMPERATIVE SWAP THE SCREEN ALREADY SHOWS (`applySwap`): until React's state holds it, every render reads
@@ -382,6 +395,13 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // (2026-12-13, the rig) per hidden layer: the log record of its last re-target ({ rec, at: issued }), stamped at its
   // commit (`toSet`) and at its chart's report of the row (`toReport`), ms after the issue (doubleBufferStats().retargetLog)
   const stageRef = useRef(IDX.map(() => null))
+  // (`uct.press.dateSwap`) the date draft as committed and when it was named (Date.now), the widget's date as committed, and a date
+  // press that was no swap, counted in its commit
+  const draftRef = useRef(null)
+  const draftAtRef = useRef(0)
+  const anchorShownRef = useRef(anchor || null)
+  const dateRefusedRef = useRef(null)
+  const dateRunRef = useRef(null)
   const waitFrontRef = useRef(null)         // the mount's retarget, waiting for the front chart's first report (LOW-2)
   const firstRetargetRef = useRef(false)    // the widget's first retarget has been scheduled
   const retargetWantRef = useRef(null)      // [{s, sym, tf}]: the layers of the re-target holding the lane (doubleBuffer `requestRetarget`)
@@ -453,14 +473,18 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // `asIfCurrent` (2026-11-28, review of #3082; restored 2026-12-28 with the freshener below): decide as if the hidden
   // layer's last pass held the store's CURRENT bars (the freshener's question, "would it flip once current?"); every other
   // check (the row, the session, the settings, the view, the cover, the device and saved-copy rules) runs as it would
-  const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null, { why = false, asIfCurrent = false } = {}) => {
+  const decide = (want_sym, b, okSlot, set, cut, anch, wantTf = null, { why = false, asIfCurrent = false, date = false } = {}) => {
     const f = b.front
     const tfPress = wantTf != null
+    // (2027-01-01) `date`: a DATE press, the front's own row at the date `anch`: only a layer held at that very date answers it,
+    // and no other press takes a layer held at a date of its own
+    const datePress = date && !!anch
+    const atDate = (i) => heldDate(b, i) === (datePress ? anch : null)
     // (a symbol press while the front still draws its own switch: the timeframe and session it last reported, frontWasRef)
     const fw = frontWasRef.current
-    const fr = reportsRef.current[f] ?? (!tfPress && fw && fw.i === f && fw.code === String(b.tfs[f]) ? fw : null)
+    const fr = reportsRef.current[f] ?? (!tfPress && !datePress && fw && fw.i === f && fw.code === String(b.tfs[f]) ? fw : null)
     // the hidden layer holds the press when it holds the symbol at the timeframe pressed (a symbol press: the FRONT's)
-    const holdsAt = (i) => b.syms[i] === want_sym && String(b.tfs[i]) === String(tfPress ? wantTf : b.tfs[f])
+    const holdsAt = (i) => b.syms[i] === want_sym && String(b.tfs[i]) === String(tfPress ? wantTf : b.tfs[f]) && atDate(i)
     const hid = hiddenOf(b)
     const s = hid[0]
     // `need` (doubleBuffer barsCurrentFor): the rows the view draws, for a hidden chart whose rows are the store's newest; a
@@ -473,15 +497,19 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     if (fr && !fr.forced) memberExtRef.current = !!fr.ext
     const symExt = !fr || tfPress ? null : symbolSession(fr, okSlot && holdsAt(s) ? reportsRef.current[s] : null, memberExtRef.current)
     const want = !fr ? null : tfPress ? { press: 'tf', sym: want_sym, tf: String(wantTf), ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(wantTf), seen }
+      // (a date press takes no shorter proof of the candles: the whole array, or all of it but the candle being made)
+      : datePress ? { press: 'date', sym: want_sym, tf: fr.tf, ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch, need: 0, seen: null }
       : { sym: want_sym, tf: fr.tf, ext: symExt, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(fr.tf), seen }
     const report = okSlot && holdsAt(s) ? reportsRef.current[s] : null
     let detail = null
+    let rowsToDate = 0   // (a date press) the rows the hidden chart holds at or before its date
     let tfShort = false   // (`uct.press.tfShort`) a timeframe press, refused as short alone, the hidden chart at the switch's own pin
     const view = () => {
       const p = panesNowRef.current ? panesNowRef.current() : []
       const fm = p[f]?.getDateMeta?.(), sm = p[s]?.getDateMeta?.()
       const vtf = tfPress ? String(wantTf) : fr?.tf
-      const v = tfPress ? tfViewParity(fm, sm, { tf: vtf, fromTf: fr?.tf ?? null }) : viewParity(fm, sm, { tf: vtf })
+      if (datePress) rowsToDate = rowsAtDate(sm)
+      const v = tfPress ? tfViewParity(fm, sm, { tf: vtf, fromTf: fr?.tf ?? null }) : datePress ? dateViewParity(fm, sm, anchorOfKey(anch)) : viewParity(fm, sm, { tf: vtf })
       // (diagnostics, 2026-11-28) a view refusal logs what it compared (doubleBufferStats().log[].view): a symbol press
       // (#3025) and a timeframe press alike, each against the timeframe it was framed at
       if (v !== 'ok') { try { detail = viewDetail(fm, sm, { tf: vtf }) } catch { detail = null } }
@@ -504,9 +532,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // ⭐ (2027-01-01, `uct.press.tfShort`; until then never for a timeframe press, #3033, which was not measured) A TIMEFRAME PRESS TOO: the
     // ordinary switch keeps the width and pins the newest bar however few rows there are (StockChart, the `tfChanged` arm), and there the hidden
     // chart stands (tfAtPin; the real chart: StockChart.tfFlipLockedParity R10). 34 of 256 such presses on the slow PC met this, all 34 late.
-    if (!d.flip && d.why === 'view-short' && report && (!tfPress || tfShort) && !anch && !cut && BARSTORE) {
+    // (2027-01-01, `uct.press.dateSwap`) ...and a date press of a D/W/M chart: it reads the same rows at a date as at the present, so
+    // the same proofs speak for it, and dateViewParity answers 'view-short' last too. Intraday reads a window there: refused.
+    if (!d.flip && d.why === 'view-short' && report && (!tfPress || tfShort) && (!anch || (datePress && /^[DWM]$/.test(String(report.tf)))) && !cut && BARSTORE) {
       try {
-        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext }) || wholeWithoutJoin(report)) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
+        if (historyComplete(report.sym, report.tf, { showExtended: !!report.ext }) || wholeWithoutJoin(datePress ? { ...report, anchor: null } : report)) d = nowSeen && report.bars && nowSeen !== report.bars ? { flip: true, why: 'flip', short: true, byContent: true } : { flip: true, why: 'flip', short: true }
       } catch { /* the refusal stands */ }
     }
     // ⭐⭐ (2026-11-27, review of #2934: a typed cold ticker flipped to a shadow painted from a short page, and the deep
@@ -516,12 +546,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // (owner, 2026-11-27: charts at any date) counted on the key the hidden chart DREW (reportWindow): an intraday chart
     // at a past date (the date box, a replay cutoff) reads the window ending there, and the plain key's newest rows are
     // another set (short of the view, a flip refused that was ready; covering, a short window let through)
+    // (a date press: the member's date is still the one left, so the rows are counted on the chart, back from the date typed: the
+    // frame and the lookback its averages draw from, or a history with nothing older to come)
     if (d.flip && BARSTORE && report) {
       // (2026-11-28) counted in the rows of the KEY the store holds: a custom timeframe's (4h, 2h) are its native base's
       // (heldRows reads that key), so the view's need is asked in base rows too (timeframes.baseBarsFor; native: unchanged)
-      const need = baseBarsFor(String(report.tf), viewNeed(member, report.tf))   // (review of #3081) back through a member date (D/W/M)
-      let rows = 0
-      try { rows = heldRows(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report), upTo: need }) || 0 } catch { rows = 0 }
+      const need = datePress ? rowsLeftOfDate(anchorOfKey(anch)?.width) : baseBarsFor(String(report.tf), viewNeed(member, report.tf))   // (review of #3081) back through a member date (D/W/M)
+      let rows = rowsToDate
+      if (!datePress) try { rows = heldRows(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report), upTo: need }) || 0 } catch { rows = 0 }
       // ...unless nothing more is coming for it (review of #2934, L3: the switch's own exemption, paintsWholeNow /
       // dailyHoldNeeded): a young listing's whole history is shorter than any view, and refusing it sent every press to
       // the normal switch for no gain (intradayWhole: the rows reach the series' first one, so the lake still
@@ -553,14 +585,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // hidden, the indicators hidden, the magnet, the risk %...), and nothing of its last ticker still in hand. Each value was
     // handed over when it was set; a press that comes before the hidden layer has drawn it is the normal switch.
     if (d.flip && choices) {
-      const c = choices.behind(s)
+      const c = choices.behind(s) ?? (datePress && choices.holds(f) ? 'in-hand' : null)   // (a date moves neither ticker nor timeframe: one chart keeps the tool)
       if (c) { d = { flip: false, why: c === 'open-panel' ? c : 'view-choice' }; detail = { choice: c } }
     }
     // (2026-11-27, the live dry run) WHICH 'no-shadow': no budget, no hidden pane, the hidden pane on ANOTHER row (the
     // list's next row moved, the member reversed), or on this row with no committed pass yet (its chart still loading)
     if (d.why === 'no-shadow') {
       d = { flip: false, why: !okSlot ? 'no-slot' : hid.every((i) => b.syms[i] == null) ? 'no-shadow'
-        : !hid.some((i) => b.syms[i] === want_sym) ? 'shadow-other-row'
+        : !hid.some((i) => b.syms[i] === want_sym && atDate(i)) ? 'shadow-other-row'
           : tfPress && !hid.some((i) => holdsAt(i)) ? 'shadow-other-tf'
             // (lead ruling 2026-12-02) the layer on the pressed row is HELD: a re-target issued for it was abandoned
             // (a press re-planned before it committed), and its chart may have rendered that other row
@@ -800,7 +832,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       const b = bufRef.current
       if (!eligibleRef.current || !s || s === b.syms[b.front]) return false
       const h = IDX.find((i) => i !== b.front)
-      if (h == null || b.syms[h] !== s || String(b.tfs[h]) !== String(b.tfs[b.front]) || reportsRef.current[h]) return false
+      if (h == null || b.syms[h] !== s || String(b.tfs[h]) !== String(b.tfs[b.front]) || reportsRef.current[h] || heldDate(b, h) != null) return false
       const setAt = timesRef.current.set[h]
       if (setAt == null || _now() - setAt > PRESS_TARGET_MS) return false
       try { return decideRef.current(s, b, slotOkRef.current, settingsRef.current, cutoffRef.current, anchorRef.current).d.why === 'shadow-unreported' } catch { return false }
@@ -821,6 +853,34 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // as shown, so it takes in what the hidden layer was set to; every press moves `gen` (a later overlay planned under the
   // press before it is the previous front's, and is ignored)
   const setBufNow = (x) => { setPress({ ...x, gen: buf.gen + 1 }) }
+  // ⚡⚡ (2027-01-01, `uct.press.dateSwap`: a jump to a date on a wide view drew the whole chart in Enter's own task, 60 ms and more)
+  // A DATE PRESS: the widget's date became the very one that was typed (`draftRef`: the draft as COMMITTED, so never with an
+  // empty date box, a step button, a pan or "Latest"). Shown by a swap when the hidden chart is proved to be that date, that
+  // width and the store's candles; anything less is the jump as it was: nothing of the layers is written, only the reason logged.
+  const draft = dateDraft && dateDraft !== anchor ? dateDraft : null
+  const datePress = !!(eligible && anchor && !symPress && !tfMoved && !cutoff && !applied && draftRef.current === anchor && buf.syms[buf.front] != null)
+  // (the swap written below renders this hook again at once, the date still the one typed: decided already, `to` is the front)
+  if (datePress && !(pendingRef.current?.press === 'date' && pendingRef.current.to === buf.front)) {
+    const f = buf.front
+    const rev = _storeRev()
+    const { d, report, s, view: viewSeenAs } = decide(buf.syms[f], buf, slotOk, settings, cutoff, anchor, null, { why: true, date: true })
+    const now = _now()
+    const t = timesRef.current
+    const p = {
+      d, sym: buf.syms[f], from: f, to: s, tf: report?.tf ?? String(buf.tfs[f]), bars: report?.bars?.length || 1, press: 'date',
+      pend: s != null && hasPendingCurrent(handles[s]), fresh: false, view: d.flip ? null : viewSeenAs, ...clocks(t, s, now),
+      proof: d.flip && report && rev != null ? { rep: report, rev, tok: _taskNow() } : null,
+    }
+    if (d.flip) {
+      t.press = now
+      pendingRef.current = p
+      frontWasRef.current = null
+      // the layer shown follows the widget (its own date IS the widget's now: no prop of it moves); the one hidden stays at the
+      // date it drew until the next ticker takes it after the paint, so the press renders no chart at all
+      const left = anchorShownRef.current ?? ANCHOR_PRESENT
+      setBufNow({ ...buf, front: s, anchs: IDX.map((i) => (i === s ? null : left)) })
+    } else dateRefusedRef.current = p
+  }
   if (symPress || tfPress) {
     const f = buf.front
     // a symbol AND a timeframe change in one render (a template, the agent): the normal switch of both
@@ -865,6 +925,16 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   }
 
 
+  // (`uct.press.dateSwap`) the draft and the widget's date as committed; a date press that was no swap is counted here
+  const dated = reportsBigMemory() ? anchor : null   // (elsewhere no date is ever typed ahead, and a jump runs nothing of this)
+  useLayoutEffect(() => {
+    draftRef.current = draft
+    anchorShownRef.current = anchor || null
+    const p = dateRefusedRef.current
+    dateRefusedRef.current = null
+    if (p) notePress(p)
+  }, [draft, dated])   // eslint-disable-line react-hooks/exhaustive-deps -- `dated` is `anchor` where it is read
+
   // (2026-12-19) the imperative swap is React's own once the widget is handed its symbol, or a newer one (a later press)
   useLayoutEffect(() => {
     const ap = appliedRef.current
@@ -908,8 +978,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     choices?.shown(f)
     if (!p) return
     pendingRef.current = null
-    noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.sym,
-      { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view, pend: !!p.pend, fresh: !!p.fresh })
+    notePress(p)
     if (!p.d.flip) return
     noteSwapLines(reportsRef.current[f])
     if (handles[f].ownDrawn) { handles[f].ownDrawn = false; noteOwnDrawReady() }
@@ -1025,7 +1094,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
    *  layer's report of the row it holds (its own, or the one an earlier hold kept). */
   const holdFor = (i, tg, b) => {
     const r = reportsRef.current[i]
-    return { sym: tg.sym, tf: tg.tf, symMoved: String(b.syms[i] || '').toUpperCase() !== String(tg.sym || '').toUpperCase(),
+    return { sym: tg.sym, tf: tg.tf, ...(tg.anch != null || heldDate(b, i) != null ? { anch: tg.anch ?? null, dated: true } : {}), symMoved: String(b.syms[i] || '').toUpperCase() !== String(tg.sym || '').toUpperCase(),
       was: r ? { report: r, at: timesRef.current.report[i] } : (issuedRef.current[i]?.was ?? null) }
   }
   const [reporters] = useState(() => IDX.map((i) => (r) => {
@@ -1040,7 +1109,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       // (reviewer, Edge A) a chart reports its RESOLVED timeframe, which can differ from the code it was set to (an
       // economic series): when the re-target changed the SYMBOL, a report of the new symbol cannot be the old chart's
       const symOk = String(r.sym || '').toUpperCase() === String(iss.sym).toUpperCase()
+      // (...and, to or from a date of the layer's own, at the date it was issued for: the old chart has the same symbol)
       const names = symOk && (iss.symMoved || String(r.tf) === String(iss.tf))
+        && (!iss.dated || (r.anchor || null) === layerAnchorOf({ anchs: [iss.anch] }, 0, anchorRef.current))
       if (!names) {
         // the old chart's newest pass is kept: it is the layer's report again once the layer is rendered (below)
         iss.was = { report: said, at: _now() }
@@ -1078,7 +1149,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     const want = retargetWantRef.current
     if (want) {
       const left = want.filter((w) => !(w.s === i && String(r.sym || '').toUpperCase() === String(w.sym).toUpperCase()
-        && (w.tf == null || String(r.tf) === String(w.tf)) && (r.anchor || null) === (anchorRef.current || null)))
+        && (w.tf == null || String(r.tf) === String(w.tf)) && (r.anchor || null) === layerAnchorOf({ anchs: [w.anch] }, 0, anchorRef.current)))
       if (left.length !== want.length) {
         retargetWantRef.current = left.length ? left : null
         if (!left.length) retargetSettled(owner)
@@ -1168,7 +1239,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (typedAt != null) typedTimer = setTimeout(() => { typedTimer = 0; if (alive) schedule() }, Math.max(0, typedAt + TYPED_NEXT_MS - Date.now()) + TYPED_EXPIRY_PAD_MS)
       const ti = tfIntentRef.current
       const namedTf = ti && ti.sym === f && ftf != null && String(ti.tf) !== String(ftf) && _now() - ti.at <= TF_INTENT_MS && !cutoffRef.current ? String(ti.tf) : null
-      const full = namedTf ? [{ sym: f, tf: namedTf }] : shadowTargetsFor(f, ftf, habit)
+      // (2027-01-01) a whole date stands in the date box, its candles on the page: the front's own row at it, until the date is gone
+      // to or the box is left. A name told after it was typed (a row under the mouse) leads, as the newer wish.
+      const dd = draftRef.current
+      const dated = dd && ftf != null && !cutoffRef.current && !(typedAt != null && typedAt > draftAtRef.current) ? { sym: f, tf: ftf, anch: dd } : null
+      const full = namedTf ? [{ sym: f, tf: namedTf }] : dated ? [dated] : shadowTargetsFor(f, ftf, habit)
       // (review of #3744) the layer HOLDING the target is hot: its feed keeps the short gap (boardVisibility `vis.hot`)
       markHot(handles, b, full)
       // (review of #3008, F4) under a replay cutoff a hidden pane still on the front's own symbol (a habitual timeframe
@@ -1184,7 +1259,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         }
       }
       // (review of #3713, F1) the urgent re-target moves the layer to THE TYPED SYMBOL and to nothing else
-      const targets = urgent ? full.filter((tg) => (typedSym && tg.sym === typedSym) || (namedTf && tg.sym === f && String(tg.tf) === namedTf)) : full
+      const targets = urgent ? full.filter((tg) => tg === dated || (typedSym && tg.sym === typedSym) || (namedTf && tg.sym === f && String(tg.tf) === namedTf)) : full
       if (!targets.length) return false
       const plan = planRetarget(b, targets)
       if (!plan.length) return false
@@ -1214,7 +1289,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         handles[i].ownLet = false; handles[i].ownDrawn = false   // (another row: pressBoard `uct.press.ownDraw`)
         handles[i].hot = hotTarget(full, tg)
       }
-      retargetWantRef.current = plan.map(([i, tg]) => ({ s: i, sym: tg.sym, tf: tg.tf }))
+      retargetWantRef.current = plan.map(([i, tg]) => ({ s: i, sym: tg.sym, tf: tg.tf, anch: tg.anch ?? null }))
       noteRetarget()
       const set = () => setOvl(overlayWrite(base, (x) => {
         // the plan is made again on the state the write lands on (idempotent: a second run of this updater finds the hold
@@ -1230,8 +1305,9 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         if (!p2.length) return x
         const syms = x.syms.slice()
         const tfs = x.tfs.slice()
-        for (const [i, tg] of p2) { syms[i] = tg.sym; tfs[i] = tg.tf }
-        return { ...x, syms, tfs }
+        const anchs = x.syms.map((_, i) => heldDate(x, i))
+        for (const [i, tg] of p2) { syms[i] = tg.sym; tfs[i] = tg.tf; anchs[i] = tg.anch ?? null }
+        return { ...x, syms, tfs, anchs }
       }))
       // ⭐ (lane C, typed Enter: 'shadow-other-row' was most refusals with the data already in memory) a TYPED next symbol
       // retargets URGENTLY: not a transition the next keystroke's render abandons, not after another frame. The same
@@ -1249,7 +1325,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         // COMMITTED layers (prevSymsRef / prevTfsRef, written in the commit) do not hold its row: a hold left on a row the
         // layer already shows is the heal's (below), not a starved transition.
         const starving = () => alive && holds.some(([i, h]) => issuedRef.current[i] === h
-          && !(prevSymsRef.current[i] === h.sym && String(prevTfsRef.current[i]) === String(h.tf)))
+          && !(prevSymsRef.current[i] === h.sym && String(prevTfsRef.current[i]) === String(h.tf) && heldDate({ anchs: prevAnchsRef.current }, i) === (h.anch ?? null)))
         let quiet = null
         const timer = setTimeout(() => {
           if (!starving()) return
@@ -1301,6 +1377,16 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (!run(true)) schedule()
       markPressTarget()
     }
+    // (`uct.press.dateSwap`) the date typed: drawn as a decided typed name's row is (unsplit, its store changes at once): the only
+    // press left is Enter, and it swaps onto exactly this draw
+    dateRunRef.current = () => {
+      if (!firstRetargetRef.current || !reportsRef.current[bufRef.current.front]) { schedule(); return }
+      if (pending) pending()
+      pending = null
+      markTypedAim()
+      if (!run(true)) schedule()
+      markPressTarget()
+    }
     if (!firstRetargetRef.current && !reportsRef.current[bufRef.current.front]) waitFrontRef.current = schedule
     else schedule()
     firstRetargetRef.current = true
@@ -1349,7 +1435,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       } else { dropRowPrep(owner); schedule() }
     })
     return () => {
-      alive = false; offPress(); dropRowPrep(owner); clearTimeout(typedTimer); typedTimer = 0; starve?.(); starve = null; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
+      alive = false; offPress(); dropRowPrep(owner); clearTimeout(typedTimer); typedTimer = 0; starve?.(); starve = null; clearTimeout(tfIntentTimer); tfIntentRunRef.current = null; dateRunRef.current = null; if (pending) pending(); pending = null; waitFrontRef.current = null; retargetKickRef.current = null; offScan()
       // ⛔⛔ (lead ruling 2026-12-02) THE HOLDS OUTLIVE THE RE-TARGET THAT ISSUED THEM. A press re-plans, and the re-target
       // it abandons never commits: its layer keeps the old row, its props never change, so its chart never re-renders,
       // yet React may already have rendered it with the issued row (refs written while rendering). Such a layer reports
@@ -1359,18 +1445,41 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     }
   }, [eligible, slotOk, frontSym, frontTf, cutoff, owner])   // (F4) entering or leaving change-date mode retargets
 
+  // (2027-01-01, `uct.press.dateSwap`) THE DATE TYPED IS DRAWN ON THE HIDDEN CHART, in a task of its own (the widget named it after the
+  // keystroke's paint); the draft gone (Enter, a blur, Escape, another text), the layer goes back to the next ticker as after any
+  // press. Nothing here runs while the date box is empty.
+  const hadDraftRef = useRef(false)
+  useEffect(() => {
+    if (!draft) {
+      if (hadDraftRef.current) { hadDraftRef.current = false; retargetKickRef.current?.() }
+      return undefined
+    }
+    hadDraftRef.current = true
+    draftAtRef.current = Date.now()
+    const t = setTimeout(() => flushSync(() => { dateRunRef.current?.() }), 0)
+    return () => clearTimeout(t)
+  }, [draft])
+
   // (review of #2930, LOW-4) a layer's `set` time is when its new row COMMITS (the retarget's transition), not when the
   // retarget asked for it
   const leftRowRef = useRef([])   // per hidden layer: the row its last committed re-target left
   const prevSymsRef = useRef(buf.syms)
   const prevTfsRef = useRef(buf.tfs)
+  const prevAnchsRef = useRef(buf.anchs)
+  const prevFrontRef = useRef(buf.front)
   useLayoutEffect(() => {
     const was = prevSymsRef.current
     prevSymsRef.current = buf.syms
     const wasTfs = prevTfsRef.current
     prevTfsRef.current = buf.tfs
+    const wasAnchs = prevAnchsRef.current
+    prevAnchsRef.current = buf.anchs
+    const wasFront = prevFrontRef.current
+    prevFrontRef.current = buf.front
     for (const i of IDX) {
-      const moved = buf.syms[i] !== was[i] || buf.tfs[i] !== wasTfs[i]
+      // (a date of the layer's own given or taken is a re-target too; not the one a date press leaves the chart it hides at: that
+      // chart stays as it was drawn)
+      const moved = buf.syms[i] !== was[i] || buf.tfs[i] !== wasTfs[i] || (i !== wasFront && heldDate(buf, i) !== heldDate({ anchs: wasAnchs }, i))
       if (i !== buf.front && buf.syms[i] != null && moved) {
         timesRef.current.set[i] = _now()
         const st = stageRef.current[i]
@@ -1481,7 +1590,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // (timed: the budget's sample)
     tfPrepCancelRef.current = afterPaint(() => { tfPrepCancelRef.current = null; timePressRender(() => flushSync(() => { tfIntentRunRef.current?.() })) })
   })
-  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, prepareTf }),
+  return useMemo(() => ({ on: eligible, syms: buf.syms, tfs: buf.tfs, anchs: buf.anchs, front: buf.front, layers: N, renderNonces: nonces, handles, reporters, viewChanged, focusFront, prepareTf }),
     [eligible, buf, nonces, handles, reporters, viewChanged, focusFront, prepareTf])
 }
 
@@ -1493,7 +1602,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
  */
 export function takeHold(holds, j, tg, make) {
   const h = holds[j]
-  if (h && h.sym === tg.sym && String(h.tf) === String(tg.tf)) { h.healing = false; h.issues = (h.issues || 0) + 1; return false }
+  if (h && h.sym === tg.sym && String(h.tf) === String(tg.tf) && (h.anch ?? null) === (tg.anch ?? null)) { h.healing = false; h.issues = (h.issues || 0) + 1; return false }
   holds[j] = make()
   return true
 }
@@ -1511,7 +1620,7 @@ export function reportOfLeftRow(r, left, b, i, anchorNow = null) {
 export function reportNamesRow(r, b, i, anchorNow = null, anyTf = false) {
   if (!r || !b || b.syms[i] == null) return false
   return String(r.sym || '').toUpperCase() === String(b.syms[i]).toUpperCase() && (anyTf || String(r.tf) === String(b.tfs[i]))
-    && (r.anchor || null) === (anchorNow || null)
+    && (r.anchor || null) === layerAnchorOf(b, i, anchorNow)
 }
 
 /** (2026-12-02) The press's stage clocks, ms before `now` (null: never): the hidden layer `s` last re-target issued (`sinceAsk`),
@@ -1521,23 +1630,29 @@ function clocks(t, s, now) {
   return { sinceSet: ms(t.set[s]), sinceReport: ms(t.report[s]), sinceAsk: ms(t.ask[s]), sinceSched: ms(t.sched), sincePress: ms(t.press) }
 }
 
+/** A press's decision, counted and logged in its commit (a timeframe press under `symbol@timeframe`; `press` says which kind). */
+function notePress(p) {
+  noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.sym,
+    { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view, pend: !!p.pend, fresh: !!p.fresh })
+}
+
 /** How many of the first targets make their layer HOT. */
 export const HOT_TARGETS = 1
-const sameTarget = (a, b) => !!a && !!b && a.sym === b.sym && String(a.tf) === String(b.tf)
+const sameTarget = (a, b) => !!a && !!b && a.sym === b.sym && String(a.tf) === String(b.tf) && (a.anch ?? null) === (b.anch ?? null)
 /** Is `tg` one of the first HOT_TARGETS of `full`? */
 export function hotTarget(full, tg) { return (full || []).slice(0, HOT_TARGETS).some((x) => sameTarget(x, tg)) }
 /** Mark every hidden layer's handle: hot when the row it holds is one of the first HOT_TARGETS. */
 export function markHot(handles, b, full) {
   for (let i = 0; i < b.syms.length; i++) {
     if (!handles[i]) continue
-    handles[i].hot = i !== b.front && b.syms[i] != null && hotTarget(full, { sym: b.syms[i], tf: b.tfs[i] })
+    handles[i].hot = i !== b.front && b.syms[i] != null && hotTarget(full, { sym: b.syms[i], tf: b.tfs[i], anch: heldDate(b, i) })
   }
 }
 
 /** Which hidden layer takes which target: `[[layer, target], ...]`, nothing for a layer already holding one. */
 export function planRetarget(b, targets) {
   const hidden = b.syms.map((_, i) => i).filter((i) => i !== b.front)
-  const holds = (i, tg) => b.syms[i] === tg.sym && String(b.tfs[i]) === String(tg.tf)
+  const holds = (i, tg) => b.syms[i] === tg.sym && String(b.tfs[i]) === String(tg.tf) && heldDate(b, i) === (tg.anch ?? null)
   const missing = targets.filter((tg) => !hidden.some((i) => holds(i, tg)))
   const free = hidden.filter((i) => !targets.some((tg) => holds(i, tg)))
   const out = []
