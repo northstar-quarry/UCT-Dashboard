@@ -4,7 +4,7 @@
 // "descriptive, not predictive" and a dated freshness line, it is LOCAL ONLY (localOnly + the server handshake), the
 // gap question takes the fast path, ONE read after instrument.resolve, fixed no-study words, dark by default.
 // No model, no provider.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import handshake from './__fixtures__/program/isolation.json'
 import { registerBuiltins, registerServerGatedBuiltins } from './builtins'
 import './terminalWaves'  // the Terminal data waves: registerServerGatedBuiltins() runs them only once this module has loaded (terminalWavesHook.js)
@@ -19,6 +19,9 @@ import {
   answerFromEventStudy, answerAfterEvent, freshnessLine, match, historyServed, registerHistoryCapability, _resetHistoryForTest,
   CAPABILITY, KIND, DESCRIPTIVE, DEFAULT_HORIZONS, BREADTH_DECLINE, FIRST_OF_RUN_NOTE,
 } from './capabilities/history'
+// This file has its own today: its days are of 2026, and the year is said with a day of another year (from January 1, 2027 on).
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true }); vi.setSystemTime(new Date('2026-12-30T17:00:00Z')) })
+afterAll(() => { vi.useRealTimers() })
 
 let TURN = 't-history'
 vi.mock('./trace', async (orig) => ({ ...(await orig()), currentTurnId: () => TURN }))

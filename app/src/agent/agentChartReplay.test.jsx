@@ -2,7 +2,7 @@
 // exitReplayMode) reached as host.charts.setReplay; the ONE shared cutoff every linked chart reads (StockChart's
 // `replayCutoff` prop). A view only — nothing is saved; Undo clears it (or restores the previous cutoff); a host with no
 // replay source refuses.
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, beforeAll, afterAll } from 'vitest'
 import { cleanup, screen } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
 import { buildContext, getCapability } from './capabilities'
@@ -14,6 +14,9 @@ import { setupPanel, ONE } from './testing/panelHarness'
 import { mergeChartSettings } from '../components/chart/chartDefaults'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+// This file has its own today: its days are of 2026, and the year is said with a day of another year (from January 1, 2027 on).
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true }); vi.setSystemTime(new Date('2026-12-30T17:00:00Z')) })
+afterAll(() => { vi.useRealTimers() })
 registerBuiltins()
 const CTX = { surface: 'charts' }
 

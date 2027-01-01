@@ -3,7 +3,7 @@
 // is an ISO day or a member's date word (agent/dateWords.js), converted with the drawing layer's own
 // drawingTimeFor for the chart's timeframe and checked by validateDrawing. Undo is by id (never the
 // store's shared undo); an anchor outside the loaded history, in the future, or unreadable is refused.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
 import { cleanup, screen } from '@testing-library/react'
 import { registerBuiltins } from './builtins'
 import { buildContext, manifestFor, getCapability } from './capabilities'
@@ -17,6 +17,9 @@ import * as store from '../components/chart/drawingsStore'
 import { UCT_DRAW_GOLD } from '../components/chart/drawingColors'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+// This file has its own today: its days are of 2026, and the year is said with a day of another year (from January 1, 2027 on).
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true }); vi.setSystemTime(new Date('2026-12-30T17:00:00Z')) })
+afterAll(() => { vi.useRealTimers() })
 registerBuiltins()
 const CTX = { surface: 'charts' }
 const DAY = 86400000

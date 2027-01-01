@@ -3,7 +3,7 @@
 //   periodSort.dock = handleDockPeriodSort, the open panel's Dock (a Period Sort widget on the board)
 // The fake source below holds the workspace's state exactly as ChartsWorkspace does (YYYYMMDD panel dates, ISO cutoff /
 // marker) and applies the same rules; the source checks at the end pin that the popover and the Agent share ONE writer.
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { cleanup, screen } from '@testing-library/react'
@@ -16,6 +16,9 @@ import { setupPanel, ONE } from './testing/panelHarness'
 import { selectGroups } from './routing'
 
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
+// This file has its own today: its days are of 2026, and the year is said with a day of another year (from January 1, 2027 on).
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true }); vi.setSystemTime(new Date('2026-12-30T17:00:00Z')) })
+afterAll(() => { vi.useRealTimers() })
 registerBuiltins()
 const CTX = { surface: 'charts' }
 const iso = (ymd) => { const s = String(ymd); return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` }
