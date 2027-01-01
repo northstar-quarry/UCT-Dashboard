@@ -290,7 +290,7 @@ def pine(monkeypatch):
         seen["answers"] += [{"disposition": "script", "name": "B", "pine": p, "reply": "It marks each up bar."} for p in scripts]
         seen["reviews"] += list(review)
         seen["trace"] = {}
-        return sc.script_turn("mark each bar that closes above the one before", user_id="u1", chart={"sym": "AAPL", "tf": "D"},
+        return sc.script_turn("mark every higher close", user_id="u1", chart={"sym": "AAPL", "tf": "D"},
                               cap_usd=3.0, calls=[], revision=0, contract="uct.authoring.patch/1", trace=seen["trace"])
     seen["go"] = go
     return seen

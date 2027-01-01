@@ -279,13 +279,13 @@ describe('a plot\'s width and dash style (2026-12-31)', () => {
     expect('bars' in rows("{ type: 'histogram' }").plots[0]).toBe(false)
   })
   it('a width and a style that name a setting follow it, and the document validates', () => {
-    const d = rows("{ type: 'line', width: 'w', style: 's' }", "{ w: { type: 'int', default: 3, min: 1, max: 10 }, s: { type: 'choice', default: 'dashed', options: ['solid', 'dashed', 'dotted'] } }")
+    const d = rows("{ type: 'line', width: 'w', style: 's' }", "{ w: { type: 'int', min: 1, max: 10, default: 3 }, s: { type: 'choice', default: 'dashed', options: ['solid', 'dashed', 'dotted'] } }")
     expect(d.plots[0]).toMatchObject({ width: '$w', lineStyle: '$s' })
     const v = validateDefinition(d)
     expect((v.errors || []).join(' | ')).toBe('')
     expect(v.def.plots[0]).toMatchObject({ width: 3, lineStyle: 'dashed' })
   })
   it('⛔ a setting that could leave the range is not followed: the line keeps its own width', () => {
-    expect(rows("{ type: 'line', width: 'w' }", "{ w: { type: 'int', default: 3, min: 1, max: 50 } }").plots[0].width).toBe(2)
+    expect(rows("{ type: 'line', width: 'w' }", "{ w: { type: 'int', min: 1, max: 50, default: 3 } }").plots[0].width).toBe(2)
   })
 })

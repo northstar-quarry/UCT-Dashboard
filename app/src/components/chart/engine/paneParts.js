@@ -19,7 +19,7 @@
 // ⛔ A LEAF: no engine imports (the registry, the layout and the settings panel all read it).
 
 /** The panes an output may name. `own` is the indicator's own pane; `own2`..`own4` are further own panes. ⭐⭐ (2026-12-31,
- *  edit_followup-029: "put the columns on the price pane at the bottom") `under` is the foot of the price chart, on an
+ *  edit_followup-029) `under` is the foot of the price chart, on an
  *  invisible scale of its own (`placement.js::UNDER_SCALE_MARGINS`), as volume bars stand there: ⚰️ on the candles' own
  *  scale a score of 0 to 5 under a $500 stock is off the chart, so it was built as a row of dots. */
 export const PANE_PARTS = Object.freeze(['price', 'own', 'own2', 'own3', 'own4', 'under'])

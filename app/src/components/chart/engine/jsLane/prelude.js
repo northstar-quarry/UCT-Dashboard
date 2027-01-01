@@ -1960,8 +1960,35 @@ function __nth(w, k) { return k < w.at ? w.s[k] : k === w.at ? w.cur : w.s[k - 1
 // every bar) is one queue whose front never retires, kept apart from any fixed length: keyed by its length, it was a new
 // queue on every bar, walked from the first bar (Deepvue #754 on 18,747 5m bars: 23 s).
 var __extMemo = Object.create(null);
+// ⭐⭐ (2027-01-01, multi_part-013: four anchored VWAPs on a 5 minute chart were stopped for too much work) WHERE THE WINDOW'S
+// EXTREME IS, FOR ANY LENGTH, and for one that changes on every bar. One record per series and side: the finished bars no
+// later bar has matched or beaten, oldest first, so their values only fall (rise). The extreme of bars lo to j - 1 is the
+// first of them at or after lo, found by halving; where values are equal it is the latest. This bar's own value is read when
+// asked. Returns its bar index, null where a bar of the window has no value, or -1 when asked out of order (the caller walks).
+var __extAt = Object.create(null), __extLens = Object.create(null), __EXT_LENS_MAX = 24;
+function __extremeIndex(a, src, lo, j, up) {
+  var key = (up ? "H|" : "L|") + src, m = __extAt[key], v;
+  if (!m || m.a !== a) m = __extAt[key] = { a: a, i: -1, s: [], bad: -1 };
+  if (m.i > j - 1) return -1;
+  while (m.i < j - 1) {
+    v = a[++m.i];
+    if (typeof v !== "number" || !isFinite(v)) { m.bad = m.i; m.s = []; continue; }
+    while (m.s.length && (up ? a[m.s[m.s.length - 1]] <= v : a[m.s[m.s.length - 1]] >= v)) m.s.pop();
+    m.s.push(m.i);
+  }
+  var cur = a[j];
+  if (typeof cur !== "number" || !isFinite(cur) || m.bad >= lo) return null;
+  var p = 0, q = m.s.length;
+  while (p < q) { var mid = (p + q) >> 1; if (m.s[mid] < lo) p = mid + 1; else q = mid; }
+  if (p === m.s.length) return j;
+  return (up ? a[m.s[p]] > cur : a[m.s[p]] < cur) ? m.s[p] : j;
+}
 function __extremeSliding(a, src, len, j, up) {
-  var key = (up ? "H|" : "L|") + src + "|" + (j - len + 1 === 0 ? "all" : len), m = __extMemo[key];
+  var side = (up ? "H|" : "L|") + src, key = side + "|" + (j - len + 1 === 0 ? "all" : len), m = __extMemo[key];
+  if (!m && (__extLens[side] = (__extLens[side] || 0) + 1) > __EXT_LENS_MAX) {
+    var at = __extremeIndex(a, src, j - len + 1, j, up);
+    return at === null ? null : at < 0 ? __extremeScan(a, len, j, up) : a[at];
+  }
   if (!m || m.a !== a) m = __extMemo[key] = { a: a, i: -1, dq: [], head: 0, bad: -1 };
   if (m.i > j - 1) return __extremeScan(a, len, j, up);
   while (m.i < j - 1) {
@@ -3861,6 +3888,11 @@ var __lib = (function () {
   // ── ta.highestbars / ta.lowestbars(source, length): the offset (0 or negative) to the window's highest (lowest) value
   function extremeBars(src, len, hi, who) {
     len = whole(len, who, 1);
+    if (len > 8 && __i - len + 1 >= 0 && typeof src !== "number") {
+      var at = __extremeIndex(__src(src), src, __i - len + 1, __i, hi);
+      if (at === null) return null;
+      if (at >= 0) return at - __i;
+    }
     var w = __window(src, len, __i); if (!w) return null;
     var best = 0; for (var k = 1; k < len; k++) if (hi ? w[len - 1 - k] > w[len - 1 - best] : w[len - 1 - k] < w[len - 1 - best]) best = k;
     return -best;

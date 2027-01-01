@@ -1,0 +1,132 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2027-01-01) Create Indicator, understand and check: drawings a run makes are never called lost; another symbol is read k periods back; a table alone has no pane of its own; marks are large enough to see and keep their size; names a trader reads. Each rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "UC-1",
+   "mutant": "the self-check reads the half that lost the drawings",
+   "file": "app/src/components/chart/builder/doorVerify/doorVerifyDrawings.js",
+   "from": "    if (run) return { lost: null,",
+   "to": "    if (false) return { lost: null,",
+   "rail": "cd app && npx vitest run src/components/chart/builder/doorVerify/doorVerifyDrawings.runHalf.test.js --maxWorkers=2",
+   "expectRed": "is counted as drawn"
+  },
+  {
+   "id": "UC-3",
+   "mutant": "the window says drawings are lost though the run drew them",
+   "file": "app/src/components/chart/builder/authoring/scriptAnswer.js",
+   "from": "if (drew && drew.drawingsFromRun === true) pasted",
+   "to": "if (false) pasted",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/scriptAnswer.runHalf.test.js --maxWorkers=2",
+   "expectRed": "it runs, nothing is lost"
+  },
+  {
+   "id": "UC-4",
+   "mutant": "the panel ignores the run",
+   "file": "app/src/components/chart/builder/PineEditorStatus.jsx",
+   "from": "status.lostDrawings && !(run && run.drawingsFromRun)",
+   "to": "status.lostDrawings",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/scriptAnswer.runHalf.test.js --maxWorkers=2",
+   "expectRed": "the panel under a pasted script"
+  },
+  {
+   "id": "UC-5",
+   "mutant": "a count back on another symbol is dropped",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "      if (f) return __readAt(k, f, src, ago);",
+   "to": "      if (f) return __readAt(k, f, src);",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneSymbolBack.test.js --maxWorkers=2",
+   "expectRed": "a year back on a 5 minute chart"
+  },
+  {
+   "id": "UC-6",
+   "mutant": "a count back with no timeframe reads this bar",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "try { __i = at - ago; return __readAt(k, f, src); }",
+   "to": "try { return __readAt(k, f, src); }",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneSymbolBack.test.js --maxWorkers=2",
+   "expectRed": "with no timeframe"
+  },
+  {
+   "id": "UC-7",
+   "mutant": "a count past the bound is not refused",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "ago < 0 || (f && ago > __READ_BACK_MAX)",
+   "to": "ago < 0",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneSymbolBack.test.js --maxWorkers=2",
+   "expectRed": "refused by name"
+  },
+  {
+   "id": "UC-8",
+   "mutant": "a table alone keeps an empty pane",
+   "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+   "from": "  return { ...meta, pane: 'price' }",
+   "to": "  return meta",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tableOnlyPane.test.js --maxWorkers=2",
+   "expectRed": "a table alone stands on the price chart"
+  },
+  {
+   "id": "UC-9",
+   "mutant": "a label beside the table loses its pane",
+   "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+   "from": "made.every((d) => d && d.kind === 'table')",
+   "to": "made.some((d) => d && d.kind === 'table')",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/tableOnlyPane.test.js --maxWorkers=2",
+   "expectRed": "another drawing beside the table"
+  },
+  {
+   "id": "UC-10",
+   "mutant": "an edit that names no size resets it",
+   "file": "app/src/components/chart/builder/authoring/applyPatch.js",
+   "from": "row.marker ? row.marker.size : signalMarkerSize(op)",
+   "to": "signalMarkerSize(op)",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/markerSize.test.js --maxWorkers=2",
+   "expectRed": "keeps the one it had"
+  },
+  {
+   "id": "UC-11",
+   "mutant": "a new signal keeps the size nobody could see",
+   "file": "app/src/components/chart/builder/authoringIntent.js",
+   "from": "export const SIGNAL_MARKER_SIZE = 1.5",
+   "to": "export const SIGNAL_MARKER_SIZE = 1",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/markerSize.test.js --maxWorkers=2",
+   "expectRed": "half as large again"
+  },
+  {
+   "id": "UC-12",
+   "mutant": "a request is kept as a name",
+   "file": "app/src/components/chart/builder/authoring/readableName.js",
+   "from": " || ASKS.test(n)) return null",
+   "to": ") return null",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/readableName.test.js --maxWorkers=2",
+   "expectRed": "are not names"
+  },
+  {
+   "id": "UC-13",
+   "mutant": "a plain-words name longer than the machine one is kept",
+   "file": "app/src/components/chart/builder/authoring/readableName.js",
+   "from": "  return !!words && words.length < String(derivedName || '').trim().length\n",
+   "to": "  return !!words\n",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/readableName.test.js --maxWorkers=2",
+   "expectRed": "so does a shorter one"
+  },
+  {
+   "id": "UC-14",
+   "mutant": "the slower average is called the fast one",
+   "file": "app/src/components/chart/builder/authoring/panelNumbers.js",
+   "from": "sort((a, b) => a.value - b.value)",
+   "to": "sort((a, b) => b.value - a.value)",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/panelNumbersNames.test.js --maxWorkers=2",
+   "expectRed": "the fast and the slow one"
+  },
+  {
+   "id": "UC-15",
+   "mutant": "a unit conversion is offered as a setting",
+   "file": "app/src/components/chart/builder/authoring/panelNumbers.js",
+   "from": "if (plumbing(s, at) || isUnit(s, at, def)) continue",
+   "to": "if (plumbing(s, at)) continue",
+   "rail": "cd app && npx vitest run src/components/chart/builder/authoring/panelNumbersNames.test.js --maxWorkers=2",
+   "expectRed": "weeks into days"
+  }
+ ]
+}
