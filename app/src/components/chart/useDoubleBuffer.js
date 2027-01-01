@@ -585,7 +585,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // hidden, the indicators hidden, the magnet, the risk %...), and nothing of its last ticker still in hand. Each value was
     // handed over when it was set; a press that comes before the hidden layer has drawn it is the normal switch.
     if (d.flip && choices) {
-      const c = choices.behind(s)
+      const c = choices.behind(s) ?? (datePress && choices.holds(f) ? 'in-hand' : null)   // (a date moves neither ticker nor timeframe: one chart keeps the tool)
       if (c) { d = { flip: false, why: c === 'open-panel' ? c : 'view-choice' }; detail = { choice: c } }
     }
     // (2026-11-27, the live dry run) WHICH 'no-shadow': no budget, no hidden pane, the hidden pane on ANOTHER row (the

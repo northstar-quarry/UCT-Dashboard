@@ -10,6 +10,7 @@
 //   B2 ⛔ Enter at another day or width than typed: not a date press at all
 //   B3 ⛔ change-date mode: no date on the hidden layer
 //   B4 the draft left (blur, Escape): the next ticker comes back, and the same date later is no date press
+//   B6 ⛔ (review of #7115) something in the member's hand on the chart shown: the jump as it was, and it stays in hand; a ticker press as before
 //   C1 ⛔ with a date of its own a layer answers no other press (a ticker, a timeframe, the early question)
 //   C2 a hold issued for a date ends on a report at that date only; the row left reports nothing
 //   D  the pure half
@@ -29,6 +30,7 @@ const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
 const fr = await import('./flipReady')
 const { MIN_BAR_SPACING } = await import('./zoomOutLimit')
+const { createWidgetChoices } = await import('./widgetChoices')
 const { __resetTfHabitForTests } = await import('./tfHabit')
 
 const DATE = '2026-10-15'
@@ -256,6 +258,27 @@ describe('a date press may swap', () => {
     await idle(nf.TYPED_NEXT_MS + 200)
     await settle(h)
     expect([now(h).syms, now(h).anchs]).toEqual([['AAA', 'AAA'], [null, KEY]])
+  })
+
+  // (a date moves neither the ticker nor the timeframe, so one chart keeps what is in hand: the tool, a first point, the selected drawing)
+  it('B6 (red first) something in hand on the chart shown: the jump as it was, and it stays; a ticker press swaps and puts it down as before', async () => {
+    const choices = createWidgetChoices(), drop = vi.fn()
+    const h = await typed({ choices })
+    choices.layers[0].hands.add({ drop })
+    go(h, { anchor: KEY, dateDraft: null })
+    expect([now(h).front, log().map((x) => [x.why, x.press])]).toEqual([0, [['view-choice', 'date']]])
+    await settle(h)
+    expect([drop.mock.calls.length, now(h).syms, now(h).anchs], 'still in hand, and the next ticker is prepared').toEqual([0, ['AAA', 'BBB'], [null, null]])
+    go(h, { sym: 'BBB' })
+    expect([now(h).front, log().at(-1).why], 'CONTROL a ticker press').toEqual([1, 'flip'])
+    await idle(3000)
+    expect(drop).toHaveBeenCalledTimes(1)
+  })
+
+  it('B6 CONTROL nothing in hand: it swaps', async () => {
+    const h = await typed({ choices: createWidgetChoices() })
+    go(h, { anchor: KEY, dateDraft: null })
+    expect([now(h).front, log().at(-1).why]).toEqual([1, 'flip'])
   })
 
   it('C1 a layer at a date of its own answers no other press', async () => {

@@ -9,6 +9,8 @@
 //   G4 the selection is cleared at a SYMBOL flip
 //   G6 (re-review N1) a render that never commits (a suspended transition) does not take the overlay out of the gap
 //   G5 a TIMEFRAME press (same symbol) keeps the selection, but drops a placement in progress
+//   G7 (2027-01-01) a drag, a drawing's right-click menu and a note opened to be typed in all SELECT their drawing: the selection is what
+//      StockChart counts as in the member's hand, and a date jump then shows no other layer (useDoubleBuffer, widgetChoices `holds`)
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, cleanup, fireEvent, act } from '@testing-library/react'
 import { createRef, Suspense, startTransition } from 'react'
@@ -20,7 +22,7 @@ beforeEach(() => {
   observers.length = 0
   vi.stubGlobal('ResizeObserver', class { constructor(cb) { this.cb = cb; observers.push(this) } observe(el) { this.el = el } disconnect() {} })
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 const bars = [{ t: '2026-01-02', o: 10, h: 12, l: 9, c: 11, v: 100 }, { t: '2026-01-05', o: 11, h: 14, l: 10, c: 13, v: 120 }]
 function props() {
@@ -138,5 +140,23 @@ describe('the mounted overlay resets its gestures at a flip', () => {
     view.rerender(tree(false, false))
     down(c, 100, 200)
     expect(add).toHaveBeenCalledTimes(1)
+  })
+  it('G7 a drag, a right-click menu and a note being typed in select their drawing', () => {
+    // (jsdom lays nothing out, and a hit outside the plot's box is none)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, right: 600, bottom: 430, width: 600, height: 430, x: 0, y: 0 })
+    const line = { id: 'h1', type: 'horizontal', points: [{ time: bars[1].t, price: 20 }], color: '#fff', lineWidth: 1 }
+    const note = { id: 't1', type: 'text', text: 'made-up note', points: [{ time: bars[1].t, price: 20 }], color: '#fff', fontSize: 13 }
+    for (const [what, drawing, act1] of [
+      ['a drag', line, (c) => down(c, 100, 200)],
+      ['the right-click menu', line, (c) => fireEvent.contextMenu(c, { clientX: 100, clientY: 200 })],
+      ['a note opened', note, (c) => fireEvent.doubleClick(c, { clientX: 102, clientY: 205 })],
+    ]) {
+      const sel = vi.fn()
+      const view = render(<div><ChartDrawingOverlay {...{ ...props(), activeTool: 'cursor', drawings: [drawing], setSelectedId: sel }} gestureKey="A|D" selectionKey="A" /></div>)
+      act1(view.container.querySelector('canvas'))
+      expect(sel, what).toHaveBeenLastCalledWith(drawing.id)
+      if (drawing === note) expect(view.container.ownerDocument.querySelector('textarea, [contenteditable]'), 'NON-VACUITY: the editor is open').not.toBe(null)
+      cleanup()
+    }
   })
 })

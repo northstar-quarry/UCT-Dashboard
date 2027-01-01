@@ -6,10 +6,11 @@
 //   WS3 from a date to another date, the same
 //   WS4 the candles not on the page yet: the next ticker stays on the hidden chart until they are
 //   WS5 a date before the first candle, and one at the present: nothing is prepared, Enter is the jump as it was
-//   WS6 Escape, or another text: the next ticker comes back
+//   WS6 Escape, another text, or the box left (a right-click menu takes the focus): the next ticker comes back
 //   WS7 the key at '0': nothing is prepared, Enter is the jump as it was
 //   WS8 "Latest" after a swap hands the date back on the chart shown
 //   WS9 a day pressed in the calendar is a date typed
+//   WS10 something in the member's hand on the chart (review of #7115): Enter is the jump as it was, and it stays in hand
 import { render, act, fireEvent, within, screen } from '@testing-library/react'
 import { useMemo, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -22,7 +23,8 @@ vi.mock('../../../utils/barsIDB', () => ({ idbGet: vi.fn(async () => undefined) 
 vi.mock('../../../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: async () => new Promise(() => {}), prepareDailyForDisplay: async () => 'current', prefetchReplayTimeframes: () => {} }))
 const R = vi.hoisted(() => ({ charts: [], panes: [], rows: {} }))
 vi.mock('../../../components/StockChart', async () => {
-  const { useContext, useLayoutEffect, useEffect, useRef } = await import('react')
+  const { useContext, useLayoutEffect, useEffect, useRef, useState } = await import('react')
+  const { useLayerHand } = await import('../../../components/chart/widgetChoices')
   const { LayerPaintContext } = await import('../../../components/chart/layerPaint')
   const { rowsThrough } = await import('../../../components/chart/dateSwap')
   const metaOf = ({ sym, anchorDate, anchorWidth }) => {
@@ -42,13 +44,15 @@ vi.mock('../../../components/StockChart', async () => {
       const report = useContext(LayerPaintContext)
       const latest = useRef(props)
       latest.current = props
+      const [tool, setTool] = useState('')   // (StockChart's `activeTool`, and its rule)
+      useLayerHand(!!tool, () => setTool(''))
       useLayoutEffect(() => { report?.({ sym, tf, ext: false, bars: R.rows[sym], cutoff: null, anchor: anchorWidth ? `${anchorDate}|${anchorWidth}` : null }) })
       useEffect(() => {
         if (typeof onDateNavApi !== 'function') return undefined
         onDateNavApi({ getDateMeta: () => metaOf(latest.current), restoreView: () => {}, stepBar: () => {}, goToDate: () => {}, goToYear: () => {}, ensureFullHistory: () => {} })
         return () => onDateNavApi(null)
       }, [onDateNavApi])
-      return <span data-testid="chart-sym" data-at={anchorWidth ? `${anchorDate}|${anchorWidth}` : ''}>{sym}</span>
+      return <><span data-testid="chart-sym" data-at={anchorWidth ? `${anchorDate}|${anchorWidth}` : ''}>{sym}</span><button type="button" data-testid="tool" onClick={() => setTool('trendline')}>{tool}</button></>
     },
   }
 })
@@ -202,7 +206,7 @@ test.each([['before the first candle', '1/3/1999', '1999-01-03'], ['at the prese
   expect([layer('front') === was, shows('front'), log()]).toEqual([true, iso ? `AAA ${iso}|${SPAN}` : 'AAA now', []])
 })
 
-test.each([['Escape', () => fireEvent.keyDown(box(), { key: 'Escape' })], ['a shorter text', () => fireEvent.change(box(), { target: { value: '1/3/200' } })]])('WS6 %s: the next ticker comes back', async (_n, leave) => {
+test.each([['Escape', () => fireEvent.keyDown(box(), { key: 'Escape' })], ['a shorter text', () => fireEvent.change(box(), { target: { value: '1/3/200' } })], ['the box left', () => fireEvent.blur(box())]])('WS6 %s: the next ticker comes back', async (_n, leave) => {
   await ready()
   type('1/3/2006')
   await drawn()
@@ -233,6 +237,19 @@ test('WS8 Latest after a swap hands the date back on the chart shown', async () 
   for (let k = 0; k < 4; k++) await settle(1000)
   expect([shows('front'), shows('shadow')]).toEqual(['AAA now', 'BBB now'])
   expect(within(layer('front')).queryByLabelText('Back to the latest bar')).toBe(null)
+})
+
+test('WS10 (red first) a tool in hand: Enter is the jump as it was, and the tool stays in hand', async () => {
+  await ready()
+  const was = layer('front')
+  act(() => { fireEvent.click(within(was).getByTestId('tool')) })
+  type('1/3/2006')
+  await drawn()
+  expect(shows('shadow'), 'NON-VACUITY: the date is drawn').toBe(`AAA 2006-01-03|${SPAN}`)
+  enter()
+  expect([layer('front') === was, shows('front'), log()]).toEqual([true, `AAA 2006-01-03|${SPAN}`, ['date:view-choice']])
+  for (let k = 0; k < 4; k++) await settle(1000)
+  expect([within(layer('front')).getByTestId('tool').textContent, shows('front'), shows('shadow')]).toEqual(['trendline', `AAA 2006-01-03|${SPAN}`, `BBB 2006-01-03|${SPAN}`])
 })
 
 test('WS9 a day pressed in the calendar is a date typed: its click swaps', async () => {
