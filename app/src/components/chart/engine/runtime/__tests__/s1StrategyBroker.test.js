@@ -275,11 +275,11 @@ describe('⭐⭐ what the broker will not guess', () => {
     expect(e.guard).toBe(BROKER_UNSETTLED_GUARD)
     expect(e.message).toMatch(/Q-S1d/)
   })
-  it('[Q-S1c] an open exactly half-way between high and low with a price order in range stops', () => {
+  it('[Q-S1c] an open exactly half-way between high and low goes to the low first, so the stop fills and not the limit (`s3-halfway-bars`)', () => {
     const B = barsOf([[100, 101, 99, 100], [100, 101, 99, 100], [100, 101, 99, 100], [100, 102, 98, 100], [100, 101, 99, 100]])
-    const e = stopOf(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long)\n    strategy.exit("x", "L", limit = 101.5, stop = 98.5)\n`
-      + 'plot(strategy.position_size)\n', B)
-    expect(e.message).toMatch(/Q-S1c/)
+    const { cols } = run(`${V5}if bar_index == 1\n    strategy.entry("L", strategy.long)\n    strategy.exit("x", "L", limit = 101.5, stop = 98.5)\n`
+      + 'plot(strategy.position_size)\nplot(strategy.closedtrades > 0 ? strategy.closedtrades.exit_price(0) : na)\n', B)
+    expect([cols[0][2], cols[0][3], cols[1][3]]).toEqual([1, 0, 98.5])
   })
   it('[B-ROUND-LONG] a long\'s stop between ticks fills at the tick below, and every read of the trade serves (Q-S1l, captured)', () => {
     const B = barsOf([[100, 101, 99, 100], [100, 101, 99, 100], [100, 101, 99, 100], [100, 101, 95, 96], [96, 97, 95, 96]])

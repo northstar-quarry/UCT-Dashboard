@@ -227,6 +227,15 @@ SESSION_SETTING_RULE = (
     "A TIME WINDOW THE BUILD USES (the open, the close, a lunch hour, the first N minutes, a named session) is a SETTING "
     "the member can change (Pine: input.session(\"0930-1600\", ...) read with time(timeframe.period, sess); JavaScript "
     "and formula: start and end inputs), never minutes or a session written into the code.")
+#: (session_seasonal-021: London built as 03:00 to 08:00 beside an "overlap" typed in as 08:00 to 12:00, in neither window, and the
+#: reply said every window is full on futures, which UCT has no bars for)
+MARKET_HOURS_RULE = (
+    "A SESSION OF ASIA, LONDON OR NEW YORK, in New York time: London 03:00 to 11:30 (its exchange, 08:00 to 16:30 there), New "
+    "York 09:30 to 16:00, Asia 19:00 to 03:00 (it crosses midnight, so one session has bars of two dates). AN OVERLAP is "
+    "the bars inside BOTH windows, worked out from the two session settings (London and New York: 09:30 to 11:30), never "
+    "a third window typed in. WHAT THE CHART HAS BARS FOR: a US stock or fund trades 04:00 to 20:00, so it shows London "
+    "from 04:00 and only the first hour of Asia: say that in the reply. A coin has bars around the clock. UCT has no "
+    "futures or currency bars: never say the build is full, or better, on them.")
 #: (breadth-013: valuewhen occurrence 1 of an S&P 20-day high, compared on a breadth series that started 1,300 bars
 #: after price on the 9e23a7 rig: 19 finite values of 1,499, no marker ever fired, and the reply described arrows)
 VALUE_AT_EVENT_RULE = (
@@ -476,6 +485,7 @@ RULES += (OUTCOME_AFTER_EVENT_RULE,)   # (2026-12-11) slice stats_table-023: an 
 RULES += (STAGE_ORDER_RULE, STAGE_REENTRY_RULE, OTHER_SYMBOL_TF_RULE)   # (2026-12-11) gallery market-direction-ftd: exits and failures before resets
 RULES += (NAMED_STATES_RULE, DEFAULT_FIRST_RULE, EVERY_PART_RULE, EACH_EVENT_RULE, ALL_HISTORY_RULE,
           SESSION_SETTING_RULE, VALUE_AT_EVENT_RULE)   # (2026-12-11) state_machine-028 + slice 9e23a7 classes
+RULES += (MARKET_HOURS_RULE,)   # (2027-01-01) session_seasonal-021
 
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
@@ -851,6 +861,7 @@ JS_GATES = (
     (SIGNED_COLUMNS_RULE, r"\bnet\b|difference|minus|\bspread\b|histogram|columns?\b|oscillator|\bless\b"),
     (TIME_SLOT_RULE, r"time.of.day|same (time|minute|hour|slot)|time slot|by (the )?(hour|minute)\b|each (hour|minute)\b|"
                      r"relative volume|\brvol\b|seasonal"),
+    (MARKET_HOURS_RULE, r"london|\basian?\b|tokyo|hong kong|sydney|frankfurt|europe|kill.?zone|(new york|\bny\b) session"),
     (SEVERAL_LANGUAGES_RULE, r"\b(all|three|both|each|every) (of the )?(three |two )?(lanes?|languages?)\b|"
                              r"\b(pine|javascript|js|formula)( script)?( version)?,? (and|&) (also )?(in )?(a |the )?"
                              r"(pine|javascript|js|formula)\b"),

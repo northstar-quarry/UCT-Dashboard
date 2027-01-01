@@ -21149,9 +21149,10 @@ def said_why(scripted: Mapping[str, Any]) -> bool:
 STRATEGY_DECLINE = ("The assistant could not write that as a strategy this chart can run. A strategy script you paste "
                     "here is backtested, where the broker rules it needs are pinned.")
 _BACKTEST_WORDS = re.compile(r"\bback-?test\w*", re.I)
-_STRATEGY_WORD = re.compile(r"\bstrateg(?:y|ies)\b", re.I)
+_STRATEGY_WORD = re.compile(r"\bstrateg(?:y|ies)\b(?!\s+(?:filter|label|name)\b)", re.I)
 _TRADE_WORDS = re.compile(r"\b(?:buys?|buying|sells?|selling|go(?:es)? long|go(?:es)? short|longs?|shorts?|entr(?:y|ies)|"
-                          r"enters?|exits?|stop[- ]loss|take[- ]profit|positions?|trades?)\b", re.I)
+                          r"enters?|exits?|stop[- ]loss|take[- ]profit|positions?|trades?|equity(?: curve)?|"
+                          r"(?:\d+(?:\.\d+)?\s?(?:%|percent|atrs?|r)\s+|trailing\s+|with\s+an?\s+)stops?)(?!\w)", re.I)
 #: a sentence that says UCT cannot backtest (false: it backtests a pasted strategy where its rules are pinned)
 _BACKTEST_CLAIM = re.compile(
     r"(?:can'?t|cannot|can not|unable to|doesn'?t|does not|won'?t)\s+(?:\w+\s+){0,3}?(?:back-?test|run a strategy)"
@@ -21163,8 +21164,12 @@ _BACKTEST_CLAIM = re.compile(
 #: strategy", "Strategy: go long when ..." (the words between the verb and `strategy` are never the indicator or the member's own)
 _BUILD_STRATEGY = re.compile(
     r"\b(?:write|build|make|create|code|turn\s+(?:\w+\s+){0,2}?into|convert\s+(?:\w+\s+){0,2}?(?:in)?to|as|into)\s+(?:me\s+|it\s+)?"
-    r"(?:an?\s+|the\s+)?(?:(?!indicators?\b|for\b|my\b|our\b|of\b|with\b|on\b)[a-z0-9-]+\s+){0,2}?strateg(?:y|ies)\b"
+    r"(?:an?\s+|the\s+)?(?:(?!indicators?\b|for\b|my\b|our\b|of\b|with\b|on\b)[a-z0-9-]+\s+){0,2}?strateg(?:y|ies)\b(?!\s+(?:filter|label|name)\b)"
     r"|^\s*strateg(?:y|ies)\s*:", re.I)
+#: ⭐ (2027-01-01, lane_specific-011) the same idea asked for AS a strategy: "a strategy version of it"
+#: was built as an indicator that kept its own account of the trades
+_STRATEGY_VERSION = re.compile(r"(?<!\bmy )(?<!\bour )\b(?:strategy|backtest(?:ed|able)?)\s+(?:version|script|form)\b(?!\s+(?:number|name)\b)|"
+                               r"\b(?:as|(?:in)?to)\s+an?\s+strategy\b(?=\s*(?:$|[.,;:!?)]|(?:and|that|which|with|so|then|using|please|instead)\b))", re.I)
 #: "my swing strategy", "our breakout strategy": the member's own way of trading, described, not a strategy asked for
 _OWN_STRATEGY = re.compile(r"\b(?:my|our|his|her|their)\s+(?:[\w-]+\s+){0,3}?strateg(?:y|ies)\b", re.I)
 #: the member names what is to be built as an indicator (a study, an overlay, a dashboard)
@@ -21182,6 +21187,8 @@ def asks_for_strategy(message: Any) -> bool:
         return False
     if _BACKTEST_WORDS.search(message):
         return True
+    if _STRATEGY_VERSION.search(message):
+        return True                       # "turn this into a strategy": the trades are in what it is made from
     if not (_STRATEGY_WORD.search(message) and _TRADE_WORDS.search(message)):
         return False
     if _BUILD_STRATEGY.search(message):
