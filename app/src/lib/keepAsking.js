@@ -10,12 +10,14 @@
 // in the same second. A refusal (4xx, lib/swrRetry.js) is not repeated, nothing is asked while nobody can see the app, and a
 // key that nothing shows any more ends by itself (`ask` finds no reader). A key without a timer is as before.
 //
-// ⭐ (2027-01-01) TWO EXCEPTIONS, both for the alerts, which nobody would miss (review of #7040). THE ALERT FEED GOES ON AFTER A REFUSAL
-// TOO: one stray 401, 403 or 404 would end the cards, the rings and the notifications until the page is loaded again, and nothing says so.
-// And a key that is asked while nobody can see the app (`refreshWhenHidden`: the desktop app's tray) is asked AGAIN there too.
+// ⭐ (2027-01-01) THE ALERT FEED GOES ON WHERE THE OTHERS STOP (reviews of #7040): its silence looks like no news. After a refusal too: one
+// stray 401, 403 or 404 would end the cards, the rings and the notifications until the page is loaded again. And in the desktop app also
+// while nobody can see it: Windows shows what goes off while the app is in the tray (hooks/useAlertVoice.js), and that reader's own timer
+// asks nothing while the key holds an error, whoever got it.
 //
 // No hook, and nothing on a render or a press: SWR calls these when an answer or an error has arrived.
 import { shouldRetryOnErrorAppWide } from './swrRetry'
+import { isDesktopApp } from './desktopBridge'
 
 export const AT_MOST_EVERY_MS = 60_000
 /** SWR's name of the alert feed's key, whoever reads it (alerts2/AlertPopHost.jsx, components/AlertBell.jsx, ...). */
@@ -33,7 +35,6 @@ const mayPass = (err) => shouldRetryOnErrorAppWide({ status: err?.status ?? Numb
  */
 export function createKeepAsking({ ask, read, quick, isVisible = () => true, setTimer = (fn, ms) => setTimeout(fn, ms), random = Math.random }) {
   const pace = new Map()      // key -> its interval, from whichever of its readers has one
-  const unseen = new Set()    // asked while nobody can see the app too
   const waiting = new Set()
   const slow = new Set()      // asked here and not answered yet: one try a time, no quick ones after it
 
@@ -41,14 +42,13 @@ export function createKeepAsking({ ask, read, quick, isVisible = () => true, set
     let every = config?.refreshInterval
     if (typeof every === 'function') { try { every = every(data) } catch { every = 0 } }
     if (every > 0) pace.set(key, every)
-    if (config?.refreshWhenHidden) unseen.add(key)
   }
   const wait = (key) => {
     waiting.add(key)
     setTimer(() => {
       waiting.delete(key)
       if (!read(key)?.error) return
-      if (!isVisible() && !unseen.has(key)) { wait(key); return }
+      if (!isVisible() && !(ALERTS.test(key) && isDesktopApp())) { wait(key); return }
       slow.add(key)
       ask(key)
     }, Math.max(pace.get(key), AT_MOST_EVERY_MS) * (1 + random() / 2))

@@ -208,9 +208,9 @@ export default function AlertBell() {
     if (!items.length) return
     const currentIds = new Set(items.map(a => a.id))
 
-    // The first load counts as seen (don't ding on page refresh). Only in the desktop app, which notifies from the tray too, does a
-    // page that reloaded ITSELF go on from the rows the page before it had seen (lib/ownReload.js). ⛔ Never in a browser: a hidden tab
-    // would bring hours-old alerts as system notifications at the moment of its reload; there the center alert shows them on the return.
+    // The first load counts as seen (don't ding on page refresh). Only in the desktop app, where a notice waits in Windows for a member
+    // who is away, does a page that reloaded ITSELF go on from the rows the page before it had seen (lib/ownReload.js). ⛔ Never in a browser:
+    // a hidden tab would bring hours-old alerts as system notifications at its reload; there the center alert shows them on the return.
     if (initialLoadRef.current) {
       initialLoadRef.current = false
       prevIdsRef.current = (shellNotifies && alertsSeenBefore(userId)) || currentIds

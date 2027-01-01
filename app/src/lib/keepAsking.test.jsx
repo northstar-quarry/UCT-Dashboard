@@ -145,16 +145,26 @@ describe('while nothing answers', () => {
     await pass(MIN)
     expect([it.asked, it.shown()]).toEqual([1, 'new'])
   })
-  test('but what is asked where nobody looks (the alerts behind the desktop app\'s tray) is asked again there too', async () => {
-    const it = part({ options: { shouldRetryOnError: false, refreshWhenHidden: true } })
-    await pass(0)
-    it.seen = false; it.answer = nothing
-    await pass(MIN); it.asked = 0
-    await pass(10 * MIN)
-    expect(it.asked).toBe(10)
-    it.answer = () => 'new'; it.asked = 0
-    await pass(5 * MIN)
-    expect([it.asked, it.shown()]).toEqual([5, 'new'])             // its own timer again
+  test('but the alert feed is, in the desktop app: Windows shows what goes off while it is in the tray, whoever got the error', async () => {
+    const asked = async (it) => {
+      await pass(0)
+      it.answer = nothing
+      await pass(MIN)                      // its own timer, still seen: an error
+      it.seen = false; it.asked = 0
+      await pass(10 * MIN)
+      return it.asked
+    }
+    const feed = () => part({ key: ['/api/alerts?limit=20', `tray-${++n}`], options: { shouldRetryOnError: false } })
+    expect(await asked(feed())).toBe(0)    // a browser tab: as everything else
+    window.uctDesktop = { bridgeVersion: 1, capabilities: [] }
+    try {
+      const it = feed()
+      expect(await asked(it)).toBe(10)
+      it.answer = () => 'new'
+      await pass(MIN)
+      expect(it.shown()).toBe('new')
+      expect(await asked(part({ options: { shouldRetryOnError: false } }))).toBe(0)
+    } finally { delete window.uctDesktop }
   })
   test.each([401, 403, 404])('the alert feed is asked again even after a refusal (%s); nothing else of its address is', async code => {
     const feed = part({ key: ['/api/alerts?limit=20', `member-${code}`] }), other = part({ key: ['/api/alerts/health', `member-${code}`] })

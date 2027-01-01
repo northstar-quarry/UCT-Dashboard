@@ -5,15 +5,14 @@
 //   N4 the page's beginning is read from the wall clock at its load, not from performance.timeOrigin (hours off after a sleep)
 //   N5 the same answer for every reader, however late: this page keeps its own rows under the same key   N6 and none after a sign-out
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import {
-  BEGAN_AT, OWN_RELOAD_KEY, OWN_RELOAD_MS, __newPageForTests, alertsSeenBefore, forgetSeenBefore, keepAlertsSeen, ownReload,
-} from './ownReload'
+import { BEGAN_AT, OWN_RELOAD_KEY, OWN_RELOAD_MS, __newPageForTests, alertsSeenBefore, keepAlertsSeen, ownReload } from './ownReload'
+import { __resetPrefsSessionForTests, publishPrefsUser } from './prefsSession'
 
 /** A page begins that finds this note. */
 const note = (at) => { __newPageForTests(); sessionStorage.setItem(OWN_RELOAD_KEY, JSON.stringify({ target: 'x', at })) }
 
 describe('the page after a reload of its own', () => {
-  beforeEach(() => { sessionStorage.clear(); __newPageForTests() })
+  beforeEach(() => { sessionStorage.clear(); __newPageForTests(); __resetPrefsSessionForTests() })
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.resetModules() })
 
   it('N1 goes on from the rows the page before had seen', () => {
@@ -60,8 +59,11 @@ describe('the page after a reload of its own', () => {
 
   it('N6 once a member has signed out, nobody is told anything, the same member signed in again neither', () => {
     keepAlertsSeen('m1', [1]); note(BEGAN_AT)
-    forgetSeenBefore()
+    publishPrefsUser('m1')                                                 // (context/AuthContext.jsx, at every change of member)
+    expect(alertsSeenBefore('m1')).toEqual(new Set([1]))                   // (the control: the first answer is no change)
+    publishPrefsUser(null); publishPrefsUser('m1')
     expect(alertsSeenBefore('m1')).toBeNull()
+    publishPrefsUser('m2')
     expect(alertsSeenBefore('m2')).toBeNull()
   })
 

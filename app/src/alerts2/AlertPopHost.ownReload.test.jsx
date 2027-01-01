@@ -2,7 +2,8 @@
 //
 // A hidden page asks for no alerts. What went off meanwhile is in the reloaded page's FIRST answer, which counts as seen on a page
 // the member loaded: no card, no ring, ever. Each case mounts one page after the other over the same sessionStorage, as a reload does.
-//   P1 hidden, reloaded itself: what went off waits, and pops and rings when the member is back (a browser tab, the desktop desk)
+//   P1 hidden, reloaded itself: what went off waits, and pops and rings when the member is back (a browser tab; P1b the desktop app, put
+//      in the tray while the new page begins: it reloads itself only in front)
 //   P2 a page the MEMBER loaded stays silent about it (no note, an old note); the next new row pops there too
 //   P3 one that was dismissed elsewhere meanwhile is not shown
 //   P4 reloaded itself twice before the member was back: shown once, then
@@ -13,14 +14,15 @@
 //   P9 an answer the server could not give (it restarts at a release) is no empty feed: no old alert comes back as new after it
 //   P10 the member's settings are not here yet: it waits for them, and a group that is turned off stays silent
 //   P11 signed out and in again on that page: silent, as on a page just loaded
-// The card AND the bell on one page, the desktop app in the tray, a refused answer: AlertPopHost.withBell.test.jsx
+// The card AND the bell on one page, the desktop app, a refused answer: AlertPopHost.withBell.test.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import useSWR, { SWRConfig } from 'swr'
 import { AuthContext } from '../context/AuthContext'
-import { isAppVisible, isDeskHidden, setDeskHidden, __resetDeskVisibility } from '../lib/deskVisibility'
+import { isAppVisible, setDeskHidden, __resetDeskVisibility } from '../lib/deskVisibility'
 import { BEGAN_AT, OWN_RELOAD_KEY, __newPageForTests } from '../lib/ownReload'
+import { __resetPrefsSessionForTests, publishPrefsUser } from '../lib/prefsSession'
 
 vi.mock('./alertSounds', () => ({ playSound: vi.fn(), NO_SOUND: 'none' }))
 const member = vi.hoisted(() => ({ prefs: {}, loading: false }))
@@ -55,10 +57,9 @@ const desk = async (hidden) => { act(() => setDeskHidden(hidden)); await pass() 
 /** The page reloads: by itself (its note, written the moment before the new page began, as quietReload.js writes it) or, `at` another
  *  time or null, by the member. */
 const reload = (at = BEGAN_AT - 1500) => {
-  const gone = isDeskHidden()
   cleanup()
   if (at === null) sessionStorage.removeItem(OWN_RELOAD_KEY)
-  else sessionStorage.setItem(OWN_RELOAD_KEY, JSON.stringify({ target: 'assets/index-new.js', at, desk: gone }))
+  else sessionStorage.setItem(OWN_RELOAD_KEY, JSON.stringify({ target: 'assets/index-new.js', at }))
   __newPageForTests(); __resetDeskVisibility()
 }
 /** What the member is shown, one card after the other (each is dismissed), oldest first. */
@@ -74,7 +75,7 @@ const rings = () => { const n = playSound.mock.calls.length; playSound.mockClear
 
 beforeEach(() => {
   vi.useFakeTimers()
-  localStorage.clear(); sessionStorage.clear(); __newPageForTests(); __resetDeskVisibility(); playSound.mockClear()
+  localStorage.clear(); sessionStorage.clear(); __newPageForTests(); __resetDeskVisibility(); __resetPrefsSessionForTests(); playSound.mockClear()
   feed = [row('AAA')]; down = false; status = 200; vis = 'visible'; member.prefs = {}; member.loading = false
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => vis })
   vi.stubGlobal('fetch', vi.fn(async () => { if (down) throw new Error('offline'); return { ok: status === 200, status, json: async () => feed.map((r) => ({ ...r })) } }))
@@ -82,23 +83,31 @@ beforeEach(() => {
 afterEach(() => { cleanup(); delete document.visibilityState; __resetDeskVisibility(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('an alert that went off around the page\'s own reload', () => {
-  for (const [what, hide] of [['a browser tab', (h) => tab(h ? 'hidden' : 'visible')], ['the desktop app', desk]]) {
-    it(`P1 ${what}: hidden for hours, it waits, and pops and rings when the member is back`, async () => {
-      page(); await pass()
-      expect(await cards()).toEqual([])                                    // the feed's first answer is silent
-      await hide(true)
-      feed = [row('CCC'), row('BBB'), row('AAA')]
-      await pass(3 * HOUR)
-      reload(); page(); await pass(5 * MIN)
-      expect(await cards()).toEqual([])                                    // nobody is there: not shown, not rung, not lost
-      expect(rings()).toBe(0)
-      await hide(false)
-      expect(await cards()).toEqual(['BBB', 'CCC'])
-      expect(rings()).toBe(2)
-      await pass(5 * MIN)
-      expect(await cards()).toEqual([])                                    // once
-    })
+  const waits = async (hide, back) => {
+    await hide()
+    await pass(5 * MIN)
+    expect(await cards()).toEqual([])                                      // nobody is there: not shown, not rung, not lost
+    expect(rings()).toBe(0)
+    await back()
+    expect(await cards()).toEqual(['BBB', 'CCC'])
+    expect(rings()).toBe(2)
+    await pass(5 * MIN)
+    expect(await cards()).toEqual([])                                      // once
   }
+  it('P1 a browser tab: hidden for hours, it waits, and pops and rings when the member is back', async () => {
+    page(); await pass()
+    expect(await cards()).toEqual([])                                      // the feed's first answer is silent
+    await tab('hidden')
+    feed = [row('CCC'), row('BBB'), row('AAA')]
+    await pass(3 * HOUR)
+    await waits(() => { reload(); page() }, () => tab('visible'))
+  })
+
+  it('P1b the desktop app, put in the tray while the new page begins: the same', async () => {
+    page(); await pass()
+    feed = [row('CCC'), row('BBB'), row('AAA')]
+    await waits(() => { reload(); page(); return desk(true) }, () => desk(false))
+  })
 
   it('P2 a page the member loaded stays silent about it, whatever an older one left; the next new one pops', async () => {
     for (const note of [null, BEGAN_AT - HOUR, BEGAN_AT + HOUR]) {
@@ -161,9 +170,9 @@ describe('an alert that went off around the page\'s own reload', () => {
   })
 
   it('P7 behind a hidden desk the desktop app\'s voice tab rings what comes AFTER the reload at once', async () => {
-    page('m1', true); await pass(); await desk(true)
+    page('m1', true); await pass()
     feed = [row('BBB'), row('AAA')]
-    reload(); page('m1', true); await pass()
+    reload(); page('m1', true); await desk(true)
     expect(rings()).toBe(0)
     feed = [row('CCC'), row('BBB'), row('AAA')]
     await pass(MIN)
@@ -209,14 +218,15 @@ describe('an alert that went off around the page\'s own reload', () => {
   })
 
   it('P11 signed out and in again on a page that reloaded itself: silent', async () => {
+    publishPrefsUser('m1')                                                 // (context/AuthContext.jsx says it at every change of member)
     page(); await pass()
     feed = [row('BBB'), row('AAA')]
     reload()
     const { rerender } = page('m1'); await pass()
     expect(await cards()).toEqual(['BBB'])
-    rerender(ui(null)); await pass()
+    publishPrefsUser(null); rerender(ui(null)); await pass()
     feed = [row('CCC'), row('BBB'), row('AAA')]
-    rerender(ui('m1')); await pass(5 * MIN)
+    publishPrefsUser('m1'); rerender(ui('m1')); await pass(5 * MIN)
     expect(await cards()).toEqual([])
   })
 })

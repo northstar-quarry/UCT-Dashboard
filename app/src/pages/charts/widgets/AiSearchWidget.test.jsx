@@ -121,6 +121,12 @@ describe('AiSearchWidget', () => {
     s.push({ type: 'final', personal: true, answer: 'Up 4% today.', citations: [] })
     s.close()
     await screen.findByText(/Up 4% today/)
+    let stored
+    global.fetch = vi.fn(() => new Promise((f) => { stored = f }))         // then it is stored, a moment later
+    await waitFor(() => expect(reloadHolds()).toEqual(['an answer not stored yet']))
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/ai-search/threads', expect.anything()), { timeout: 3000 })
+    expect(reloadHolds()).toEqual(['an answer not stored yet'])
+    stored({ ok: true })
     await waitFor(() => expect(reloadHolds()).toEqual([]))
   })
 

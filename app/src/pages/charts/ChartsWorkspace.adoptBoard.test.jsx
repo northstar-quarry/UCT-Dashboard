@@ -123,6 +123,27 @@ describe('the board holds the keys it seeded once', () => {
     } finally { setBoardSeedHandlers(null) }
   })
 
+  // (2027-01-01) before a page reloads itself it asks the board: would the stored one come back as it is on the screen? (lib/quietReload.js)
+  test('it says whether the stored board would come back as it is on the screen, in the workspace and in the grid', async () => {
+    const log = seedLog(), view = 'uct.charts.lastMode.1.desktop'
+    const grid = (sym) => JSON.stringify({ mode: 'grid', layout: '1x1', cells: [{ id: 'g1', sym, tf: '5' }] })
+    try {
+      mockPrefs = { charts_workspace_layout: CHART_BOARD, charts_workspace_groups: '{"A":"AAPL"}', multichart_state: grid('TSLA') }
+      const mine = mockPrefs, saved = (k) => mockPrefs[k]
+      const says = (other) => log.findLast(([w]) => w === 'seed')[1].asShown({ ...mine, ...other }, saved)
+      const first = renderWS()
+      expect([says({}), says({ charts_workspace_groups: '{"A":"AMD"}' }), says({ multichart_state: grid('NVDA') })]).toEqual([true, false, true])
+      mockPrefs = { ...mine, charts_workspace_groups: '{"A":"AMD"}' }        // a popup on another page saved its ticker; the open board keeps the one it shows
+      first.rerender(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
+      await flush()
+      expect([says({}), says({ charts_workspace_groups: '{"A":"AMD"}' })]).toEqual([true, false])
+      first.unmount()
+      mockPrefs = mine; sessionStorage.setItem(view, 'grid')
+      renderWS()
+      expect([says({}), says({ charts_workspace_groups: '{"A":"AMD"}' }), says({ multichart_state: grid('NVDA') })]).toEqual([true, true, false])
+    } finally { sessionStorage.removeItem(view); setBoardSeedHandlers(null) }
+  })
+
   test('(review-6531 F3) under StrictMode (mount, unmount, mount) the living board is never released; its real unmount is', async () => {
     const log = seedLog()
     try {

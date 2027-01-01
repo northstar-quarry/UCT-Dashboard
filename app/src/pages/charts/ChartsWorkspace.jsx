@@ -91,6 +91,7 @@ import GridGlyph from './grid/GridGlyph'
 import { parseLayoutId } from './grid/gridLayouts'
 import { chooseMainChart, locateOwnChartSettings, mainChartIdOf, mainChartKeyOf, resolveOwnChartSettingsSource, withOwnChartSettings } from '../../components/chart/pane/ownChartSettings'
 import useMultiChartState from './grid/useMultiChartState'
+import { storedAsShown } from './storedAsShown'
 import useGridAgentControl from './grid/useGridAgentControl'
 import { deviceClassOf } from './presentation/devicePresentation'
 import PopoutWindow from './popout/PopoutWindow'
@@ -4062,6 +4063,10 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const gridSpikeRequested = isAdmin && typeof window !== 'undefined'
     && new URLSearchParams(window.location.search).has('gridspike')
   const gridMode = mc.state.mode === 'grid' || gridSpikeRequested
+  // (2027-01-01) before this page reloads itself (lib/quietReload.js): would the stored board come back as it is on the screen?
+  useEffect(() => {
+    seedHolderRef.current.asShown = (stored, saved) => storedAsShown(stored, { grid: gridMode ? mc.state : null, tickers: groupSymsStore.get(), saved })
+  }, [gridMode, mc.state, groupSymsStore])
   // ⭐ SEAMLESS MODE SWITCH (owner 2026-12-23: "the transition from multi-chart to workspace … slow and clunky").
   // Under the layer keep both modes stay mounted once shown: the one behind is hidden IN PLACE (its boxes kept, so no
   // chart resizes) and paused through its board handle — the workspace's board in front exactly as a route keep pauses

@@ -24,7 +24,7 @@ import { claimRing } from './ringClaim'
 import { menusOfPage } from '../components/chart/menusOf'
 import { isMutedRow } from './inboxKinds'
 import { isAppVisible, onDeskHiddenChange } from '../lib/deskVisibility'
-import { alertsSeenBefore, forgetSeenBefore, keepAlertsSeen } from '../lib/ownReload'
+import { alertsSeenBefore, keepAlertsSeen } from '../lib/ownReload'
 import jsonFetcher from '../utils/jsonFetcher'
 import styles from './AlertPop.module.css'
 
@@ -83,10 +83,7 @@ export default function AlertPopHost() {
     keepAlertsSeen(whoRef.current, [...seenRef.current].filter((id) => !missedRef.current.has(id)))
   }, [])
   useEffect(() => {
-    if (whoRef.current !== userId) {
-      if (whoRef.current) forgetSeenBefore()      // (before the bell looks: its effect comes after this one)
-      whoRef.current = userId; seenRef.current = null; missedRef.current = new Set()
-    }
+    if (whoRef.current !== userId) { whoRef.current = userId; seenRef.current = null; missedRef.current = new Set() }
     if (!userId || !Array.isArray(feed)) return
     const first = seenRef.current === null
     const before = first ? alertsSeenBefore(userId) : seenRef.current

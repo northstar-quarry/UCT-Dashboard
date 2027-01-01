@@ -1149,12 +1149,11 @@ export function preferenceWritesOpen() {
   return (_failedWrites.size || _heldWrites.size || _adopting.size) ? 'a setting not yet saved' : null
 }
 
-// (2027-01-01, lib/quietReload.js) The board, its linked tickers and the grid are stored once for a MEMBER, and the last window that saved
-// wins: a page that reloads itself must not come back with another window's. So it asks what this window was built from or saved last.
-/** Is a Charts board open in this window? */
-export const boardOpen = () => { pruneDeadHolders(); return _seedHolders.size > 0 }
-/** What this window shows for `key`, as stored (undefined: nothing was stored, or nothing was read yet). */
-export const shownPref = (key) => _baseVals.get(key)
+// (2027-01-01, lib/quietReload.js) A page that reloads itself asks each board first whether the stored one would come back as it is shown.
+/** The Charts boards open in this window: the holders that seeded, each with its `asShown` (pages/charts/ChartsWorkspace.jsx). */
+export const openBoards = () => { pruneDeadHolders(); return [..._seedHolders.keys()] }
+/** What this window was built from, or saved last, for `key` (undefined: nothing was stored, or nothing was read yet). */
+export const savedPref = (key) => _baseVals.get(key)
 
 function queueWrite(key, task) {
   const previous = _writeChains.get(key) || Promise.resolve()

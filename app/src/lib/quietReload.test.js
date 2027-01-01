@@ -5,7 +5,8 @@
 //                                 Q10 the server's switch, fail closed   Q11 opened less than MIN_OPEN_MS ago
 //                                 Q12 how long a page has been open (its own load; a clock set back; a sleep)
 //                                 Q13 a browser whose alerts might no longer ring after it
-//                                 Q14 another window or device saved another board: the reload would bring that one here
+//                                 Q14 another board is stored than the one on the screen: the reload would bring that one here
+//                                 Q15 the desktop app while another window is in front, or in the tray: it might come forward
 //   PAGE        P1 an open dialog holds, a hidden one does not   P2 typed text holds, an empty focused field does not
 //               P3 a <video> or <audio> playing holds; paused or ended does not
 //   HOLDS       H1 holdReload / release   H2 a check that throws holds   H3 a preference write in flight or failed holds
@@ -21,9 +22,10 @@
 //               A7 coming back to a hidden page counts as input   A8 hiding it: looked at at once
 //               A9 the page asks its own browser about the sound
 //               A10 the hour around the session's two ends, for a visible page   A11 the server's board: asked last, and seldom again
-//               A12 no note, no reload
-//   BOARD       B1 no charts board here: nothing is asked   B2 what this window was built from or saved last, in any spacing
-//               B3 another window's ticker, grid or layout   B4 no answer: no
+//               A12 no note, no reload   A13 the desktop app's page asks for the focus; a browser's does not
+//   BOARD       B1 no charts board here: nothing is asked   B2 every open board is asked (pages/charts/storedAsShown.test.js: what it says)
+//               B4 no answer: no
+//               B6 B7 with the real preferences: a ticker set by another device before the board opened; one set by a popup behind it
 //   RESTORE     R1 scroll back on the same URL, warm set always, once   R2 stale or another URL: no scroll
 //               R3 captureHeld: newest first, regular keys only   R4 rewarm waits for the store's warmers, at IDLE
 //               R4b one chunk per idle callback, the next only after the last one's reads
@@ -41,7 +43,6 @@ import {
   RESTORE_MAX_AGE_MS, HELD_KEYS_GLOBAL, WARMERS_GLOBAL, MAX_WARM, WARM_CHUNK, MIN_OPEN_MS, openFor, keepsSound,
   BEFORE_OPEN_MS, AFTER_CLOSE_MS, SPREAD_MS,
 } from './quietReload'
-import { setDeskHidden } from './deskVisibility'
 import { emitWorkspaceConflict, __resetWorkspaceConflictsForTests } from './workspaceConflict'
 import {
   holdReload, addReloadCheck, reloadHolds, __resetReloadHoldsForTests, watchFieldInput, markFieldsSaved, fieldOf,
@@ -55,7 +56,7 @@ afterEach(() => { __resetReloadHoldsForTests(); document.body.innerHTML = ''; vi
 const H = 3600_000
 const base = {
   target: 'assets/index-new.js', announcedAt: 0, now: 2 * H, lastInputAt: 0, hidden: false, rth: false, openMs: MIN_OPEN_MS,
-  holds: [], popouts: false, looped: false, allowed: true, sound: true, board: true,
+  holds: [], popouts: false, looped: false, allowed: true, sound: true, board: true, front: true,
 }
 const d = (o) => decide({ ...base, ...o })
 
@@ -108,10 +109,13 @@ describe('Q the rules', () => {
     expect(keepsSound({ userAgentData: { brands: [] } })).toBe(true)       // Chrome, Edge, the desktop app
     for (const nav of [{ userAgent: 'Mozilla/5.0 (Macintosh) Version/26.0 Safari/605.1.15' }, null]) expect(keepsSound(nav)).toBe(false)
   })
-  it('Q14 another window or device saved another board: never, past the cap too', () => {
+  it('Q14 another board is stored than the one on the screen: never, past the cap too', () => {
     for (const board of [false, null, undefined]) {
-      expect(d({ board, hidden: true, now: FORCE_AFTER_MS * 3 })).toMatchObject({ go: false, why: 'another window saved another board' })
+      expect(d({ board, hidden: true, now: FORCE_AFTER_MS * 3 })).toMatchObject({ go: false, why: 'another board is stored than the one on the screen' })
     }
+  })
+  it('Q15 the desktop app not in front: never, in the tray, idle behind another program, past the cap', () => {
+    for (const o of [{}, { hidden: true }, { now: FORCE_AFTER_MS * 3 }]) expect(d({ ...o, front: false })).toMatchObject({ go: false, why: 'the desktop app is not in front' })
   })
 })
 
@@ -342,7 +346,7 @@ function armed({ justNow = false, ...o } = {}) {
     visible: () => w.visible, onDeskChange: () => () => {}, holds: () => w.holds, page: () => w.page,
     deferred: () => w.popouts, rth: () => w.rth, fetchHealth: (...a) => w.health(...a), board: (...a) => w.board(...a), spread: 0,
     reload: () => { w.reloads++ }, capture: () => ({ x: 0, y: 120, els: [] }), held: () => [['NVDA', '5']],
-    views: () => ({ c1: { date: '2026-03-02', width: 120 } }), open: () => w.openMs, sound: () => true,
+    views: () => ({ c1: { date: '2026-03-02', width: 120 } }), open: () => w.openMs, sound: () => true, front: () => true,
     setTimer: () => 0, clearTimer: () => {}, presses: () => () => {}, ...o,
   })
   if (!justNow) w.t += QUIET_IDLE_MS
@@ -366,17 +370,13 @@ describe('A armed', () => {
     expect(await ctl.check()).toEqual({ go: true })
     expect(w.health).toHaveBeenCalledTimes(1)
     expect(w.reloads).toBe(1)
-    expect(JSON.parse(w.store.get(LAST_KEY))).toEqual({ target: 'assets/index-new.js', at: w.t, desk: false })
+    expect(JSON.parse(w.store.get(LAST_KEY))).toEqual({ target: 'assets/index-new.js', at: w.t })
     expect(JSON.parse(w.store.get(RESTORE_KEY))).toEqual({
       at: w.t, url: '/charts?x=1', target: 'assets/index-new.js', scroll: { x: 0, y: 120, els: [] }, warm: [['NVDA', '5']],
       views: { c1: { date: '2026-03-02', width: 120 } },
     })
     await ctl.check()
     expect(w.reloads).toBe(1)
-    const tray = armed()                                                   // nobody can see the desktop app: the next page knows it at once
-    setDeskHidden(true)
-    try { await tray.ctl.check() } finally { setDeskHidden(false) }
-    expect(JSON.parse(tray.w.store.get(LAST_KEY)).desk).toBe(true)
   })
 
   it('A2 the server says no, or does not answer: no reload; asked again only after KILL_CHECK_MS, and then it may go', async () => {
@@ -556,12 +556,12 @@ describe('A armed', () => {
     expect(leaves).toEqual([15, 20, 25])
   })
 
-  it('A11 the server holds another window\'s board: no reload; asked again only after KILL_CHECK_MS, and then it may go', async () => {
+  it('A11 the server holds another board: no reload; asked again only after KILL_CHECK_MS, and then it may go', async () => {
     const { ctl, w } = armed()
     w.board = vi.fn(async () => false)
-    expect((await ctl.check()).why).toBe('another window saved another board')
+    expect((await ctl.check()).why).toBe('another board is stored than the one on the screen')
     w.t += KILL_CHECK_MS - 1
-    expect((await ctl.check()).why).toBe('another window saved another board')
+    expect((await ctl.check()).why).toBe('another board is stored than the one on the screen')
     expect(w.board).toHaveBeenCalledTimes(1)
     w.board = vi.fn(async () => { throw new Error('502') })                // no answer is no yes
     w.t += 1
@@ -590,6 +590,19 @@ describe('A armed', () => {
       expect(w.reloads).toBe(0)
     }
     expect(LOOP_GUARD_MS).toBeGreaterThan(MIN_OPEN_MS)                     // (a shorter one is over before the next page may go at all)
+  })
+
+  it('A13 the desktop app goes only while its window is in front (its shell focuses every page it has loaded); a browser\'s page need not be', async () => {
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    try {
+      expect((await armed({ front: undefined }).ctl.check()).go).toBe(true)
+      window.uctDesktop = { bridgeVersion: 1, capabilities: [] }
+      const { ctl, w } = armed({ front: undefined })
+      expect((await ctl.check()).why).toBe('the desktop app is not in front')
+      expect(w.health).not.toHaveBeenCalled()
+      focus.mockReturnValue(true)
+      expect((await ctl.check()).go).toBe(true)
+    } finally { focus.mockRestore(); delete window.uctDesktop }
   })
 
   it('A4b armForBuild: one watch per build, a new build replaces it, null disarms', () => {
@@ -835,61 +848,99 @@ describe('W wired', () => {
 })
 
 // (owner decision D1: the chart never moves by itself) One copy of these per MEMBER: a second window, the desktop app or the phone saves over it.
+// What a board says of the stored one: pages/charts/storedAsShown.test.js. Here: that it is asked, and with the real preferences hook.
 describe('B the board the page would come back with', () => {
-  const layout = { widgets: [{ id: 'c1', type: 'chart' }] }, groups = { A: 'NVDA' }, grid = { mode: 'grid', cells: [{ id: 'g1', sym: 'NVDA', tf: '5' }] }
-  const mine = { charts_workspace_layout: JSON.stringify(layout), charts_active_template: 'tpl_1', charts_workspace_groups: JSON.stringify(groups), multichart_state: JSON.stringify(grid) }
-  /** This window read `first`, its charts board stands (or not), and the server holds `now`. */
-  async function page(first, now, { board = true, ok = true } = {}) {
+  const GROUPS = 'charts_workspace_groups'
+  const mine = {
+    charts_workspace_layout: JSON.stringify({ widgets: [{ id: 'c1', type: 'chart' }] }), charts_active_template: 'tpl_1', [GROUPS]: '{"A":"NVDA"}',
+    multichart_state: JSON.stringify({ mode: 'workspace', layout: '1x1', cells: [{ id: 'g1', sym: 'NVDA', tf: '5' }] }),
+  }
+  /** This window has read `mine` once, and no board stands yet. `server.prefs` is what the account holds from then on. */
+  async function page() {
     vi.resetModules()
-    const asked = []
-    let answer = first
-    vi.stubGlobal('fetch', vi.fn(async (url) => {
-      asked.push(String(url))
+    const server = { prefs: { ...mine }, asked: [], posts: [] }
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      const headers = new Headers({ 'X-Workspace-Doc': 'document; v=7' })
+      if (init?.method === 'POST') {
+        const b = JSON.parse(init.body)
+        server.posts.push(b); server.prefs[b.key] = b.value
+        return { ok: true, status: 200, headers, json: async () => ({ ok: true, version: 8 }) }
+      }
+      server.asked.push(String(url))
       const wanted = new URL(String(url), 'http://x').searchParams.get('keys')?.split(',')
-      const body = wanted ? Object.fromEntries(Object.entries(answer).filter(([k]) => wanted.includes(k))) : answer
-      return { ok, status: ok ? 200 : 502, headers: new Headers({ 'X-Workspace-Doc': 'document; v=7' }), json: async () => structuredClone(body) }
+      const body = wanted ? Object.fromEntries(Object.entries(server.prefs).filter(([k]) => wanted.includes(k))) : server.prefs
+      return { ok: true, status: 200, headers, json: async () => structuredClone(body) }
     }))
     const prefs = await import('../hooks/usePreferences')
     const { boardsAsShown: would } = await import('./quietReload')
+    const { storedAsShown } = await import('../pages/charts/storedAsShown')
+    const { SWRConfig } = await import('swr')
     await prefs.refreshPreferences()
-    const holder = {}
-    if (board) prefs.noteBoardSeeded(holder, first)
-    answer = now; asked.length = 0
-    return { would, asked, prefs, holder }
+    server.asked.length = 0
+    const cached = () => SWRConfig.defaultValue.cache.get('/api/auth/preferences').data
+    /** A Charts board opens: it draws what this window holds, once, and says so (pages/charts/ChartsWorkspace.jsx). */
+    const opens = (asShown) => {
+      const { multichart_state: _grid, ...drawn } = cached()
+      const holder = { asShown: asShown || ((stored, saved) => storedAsShown(stored, { grid: null, tickers: drawn[GROUPS], saved })) }
+      prefs.noteBoardSeeded(holder, drawn)
+      return holder
+    }
+    return { server, prefs, would, opens, cached }
   }
 
   it('B1 no charts board in this window: true, and nothing is asked', async () => {
-    const { would, asked } = await page(mine, { ...mine, charts_workspace_groups: '{"A":"TSLA"}' }, { board: false })
-    expect([await would(), asked]).toEqual([true, []])
-    const gone = await page(mine, { ...mine, charts_workspace_groups: '{"A":"TSLA"}' })
-    gone.prefs.releaseBoardSeeds(gone.holder)                              // the member went to another page
-    expect([await gone.would(), gone.asked]).toEqual([true, []])
+    const p = await page()
+    p.server.prefs[GROUPS] = '{"A":"TSLA"}'
+    expect([await p.would(), p.server.asked]).toEqual([true, []])
+    p.prefs.releaseBoardSeeds(p.opens())                                   // the member went to another page
+    p.opens().isAlive = () => false                                        // ...or its board went without a word
+    expect([await p.would(), p.server.asked]).toEqual([true, []])
   })
 
-  it('B2 the server holds what this window was built from, in any spacing, and one that was never saved on either side', async () => {
-    const same = await page(mine, { ...mine, charts_workspace_layout: JSON.stringify(layout, null, 2) })
-    expect(await same.would()).toBe(true)
-    expect(same.asked).toEqual(['/api/auth/preferences?keys=charts_workspace_layout,charts_active_template,charts_workspace_groups,multichart_state'])
-    const { multichart_state: _, ...noGrid } = mine
-    expect(await (await page(noGrid, noGrid)).would()).toBe(true)
-  })
-
-  it('B3 another window\'s ticker, grid, layout or open template: no', async () => {
-    for (const other of [
-      { charts_workspace_groups: '{"A":"TSLA"}' }, { multichart_state: JSON.stringify({ ...grid, mode: 'workspace' }) },
-      { charts_workspace_layout: '{"widgets":[]}' }, { charts_active_template: 'tpl_2' },
-    ]) expect(await (await page(mine, { ...mine, ...other })).would(), JSON.stringify(other)).toBe(false)
-    const { multichart_state: _, ...noGrid } = mine
-    expect(await (await page(noGrid, mine)).would()).toBe(false)           // one that is new there
+  it('B2 every open board is asked about what the server holds now, and told what this window saved last', async () => {
+    const p = await page()
+    p.opens()
+    expect(await p.would()).toBe(true)
+    expect(p.server.asked).toEqual(['/api/auth/preferences?keys=charts_workspace_layout,charts_active_template,charts_workspace_groups,multichart_state'])
+    const second = vi.fn(() => false)
+    p.opens(second)
+    expect(await p.would()).toBe(false)
+    const [stored, saved] = second.mock.calls[0]
+    expect([stored, saved('charts_active_template')]).toEqual([mine, 'tpl_1'])
   })
 
   it('B4 no answer is no yes', async () => {
-    const p = await page(mine, mine)
+    const p = await page()
+    p.opens()
     fetch.mockResolvedValueOnce({ ok: false, status: 502, json: async () => mine })
     expect(await p.would()).toBe(false)
     expect(await p.would()).toBe(true)
     fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     await expect(p.would()).rejects.toThrow()                              // (the watch takes it as a no: A11)
+  })
+
+  it('B6 the phone\'s ticker was in this window before the board opened: it shows what the account holds', async () => {
+    const p = await page(), phone = '{"A":"TSLA"}'
+    p.server.prefs[GROUPS] = phone
+    await p.prefs.mergeIntoPreferenceCache(GROUPS, () => phone)            // lib/memberSync.js
+    expect(p.cached()[GROUPS]).toBe(phone)
+    p.opens()
+    expect(await p.would()).toBe(true)
+  })
+
+  it('B7 a popup on another page set the ticker behind the board: it still shows NVDA, and would come back with AMD', async () => {
+    const p = await page()
+    p.opens()
+    const { renderHook, act } = await import('@testing-library/react')
+    const { default: useAppFocus } = await import('../hooks/useAppFocus')
+    const { result, unmount } = renderHook(() => useAppFocus())
+    await vi.waitFor(() => expect(result.current.symbol).toBe('NVDA'))
+    await act(async () => { result.current.setSymbol('AMD') })             // components/TickerPopup.jsx
+    await vi.waitFor(() => expect(p.server.posts.map((b) => [b.key, JSON.parse(b.value).A])).toEqual([[GROUPS, 'AMD']]))
+    await vi.waitFor(() => expect(p.prefs.preferenceWritesOpen()).toBeNull())
+    expect(p.prefs.savedPref(GROUPS)).toBe(p.server.prefs[GROUPS])         // (what this window saved last says nothing here)
+    expect(await p.would()).toBe(false)
+    unmount()
   })
 })
 
