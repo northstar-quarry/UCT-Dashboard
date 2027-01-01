@@ -3911,6 +3911,8 @@ export function createNetwork({
      * The chart's timeframe-switch hold keys on it (useBarSnapshotBars).
      */
     answered(key) { return !!keys.get(key)?.answered || _keptAnswer(key) },
+    /** Is `key` on a chart the member can see now, not only on hidden layers'? */
+    onScreen: _onScreen,
     /** When this life's newest SUCCESSFUL tail answer landed (ms, the network clock), or null. An error answer is no
      *  proof of rows: it sets `answered` but never this. */
     /** Which answer (the `steady` clock at its landing): one value per answer, so a chart may subscribe to it. */
