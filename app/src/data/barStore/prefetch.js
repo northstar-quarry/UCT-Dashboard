@@ -94,7 +94,7 @@ import { deviceStoreKillSeen } from '../../lib/chartSpeed'
 import { isAppVisible } from '../../lib/deskVisibility'
 import { bucketEndUnix } from '../../components/chart/liveBuckets'
 import { bucketStartUnix, etDateOf, etMinuteOfDay, rthRowCount, rthWalk } from '../../components/chart/barTime'
-import { pressExtHourOn, pressExtHourMode, pressDayReturnOn, pressTurnOn, pressOffHoursOn } from '../../components/chart/pressSwitch'
+import { pressExtHourOn, pressExtHourMode, pressDayReturnOn, pressTurnOn, pressDeviceWordOn, pressOffHoursOn } from '../../components/chart/pressSwitch'
 import { serverNow, steadyNow } from '../../lib/serverClock'
 import { BARSTORE } from '../../components/chart/barStoreSwitch'
 import { isKnownTicker } from '../../lib/tickerUniverse'
@@ -1299,11 +1299,14 @@ export function createPrefetch(o = {}) {
    * Only while the device rule itself passes the copy (`_deviceRefusal`: complete through that close, both sessions for an extended view, no
    * kill), nothing is amiss on the entry, and its newest candle is the device's own: a lake row (`lk`) or a saved one (a `rev`) after it, or in
    * its place, says that the device's copy lacked something. A server answer on the entry ends it: its own proof is read above.
+   * ⭐ (2027-01-01, `uct.press.deviceWord`) ...AND WHILE IT RUNS: the device rule is then the stricter one (complete through the last two minutes
+   * AND through the newest closed bucket's end), and the copy alone is shown on it all day. A name without a trade in its last bucket was not,
+   * as soon as the lake's older candles had joined it.
    */
   function _deviceSettled(s, showExtended) {
     if (!_deviceRows(s) || !pressOffHoursOn() || JOINED_REFUSES.some((f) => s[f] != null && s[f] !== false)) return false
     if (s.invalidatedFor != null && s.invalidatedFor !== 'device_newer') return false   // (...: the device's newer copy took a saved one's place)
-    if (sessionRunningAt(Math.floor(now() / 1000), _viewExt(s.key, showExtended)) || _deviceRefusal(s, showExtended)) return false
+    if ((!pressDeviceWordOn() && sessionRunningAt(Math.floor(now() / 1000), _viewExt(s.key, showExtended))) || _deviceRefusal(s, showExtended)) return false
     const last = s.bars[s.bars.length - 1]
     return !!last && last.src === 'local' && last.lk !== true && last.rev == null
   }

@@ -106,6 +106,22 @@ def test_d1_a_day_is_what_the_past_day_scan_finds(archive, here):
     assert "new" not in by["2026-12-17"] and "wait" not in by["2026-12-17"]
 
 
+def test_d1a_a_company_with_two_tickers_counts_once(archive, here, monkeypatch):
+    """As the past day's own list has it (`asof_scan.stocks`), or the picture says 5 and the list opened from it shows 4."""
+    from api.services.screener import asof_traded
+    monkeypatch.setattr(asof_traded, "former", lambda: {"CCC": [["BBB", 20060103, 20261230]]})
+    monkeypatch.setattr(asof_scan, "_closes", lambda tickers, sessions: {})
+    asof_scan._renamed.cache_clear()
+    try:
+        archive(20261217, ["AAA", "CCC"])
+        archive(20261218, ["AAA", "BBB", "CCC"])
+        look(), here()
+        day = look()[1]["2026-12-18"]
+        assert (day["n"], day["of"], day["new"], day["gone"]) == (2, 10, 0, 0)
+    finally:
+        asof_scan._renamed.cache_clear()
+
+
 def test_d1b_the_day_todays_list_still_shows_is_named(archive, here, monkeypatch):
     archive(20261217, ["A"])
     archive(20261218, ["A"])

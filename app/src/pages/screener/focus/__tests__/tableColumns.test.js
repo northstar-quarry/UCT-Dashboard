@@ -64,6 +64,18 @@ test('words read from the left, numbers from the right', () => {
     .toEqual(['sector', 'company', 'base_render', 'next_earnings_date'])
 })
 
+// 2027-01-01: a member who added "MA Stack" or "Engine Pat" read `full-bull` and `liquid_leader_filter`.
+test('a set answer is said in its filter\'s words', () => {
+  const set = (key, column, op, ...pairs) => ({ key, label: key, type: 'enum', category: 'technical', column, presets: [{ label: 'Any' }, ...pairs.map(([value, label]) => ({ label, op, value }))] })
+  const m = { filters: [set('ma_stack', 'ma_stack', 'eq', ['full-bull', 'Full bull']), set('candle_weekly', 'candle_weekly', 'eq', ['hammer', 'Hammer']),
+    set('pattern_engine_id', 'pattern_engine_ids', 'contains', [',liquid_leader_filter,', 'Liquid Leader Filter'], [',pennant,', 'Pennant']), { key: 'price', type: 'range', column: 'price' }] }
+  const [stack, weekly, engine, price] = describeColumns(['ma_stack', 'candle_weekly', 'pattern_engine_ids', 'price'], m)
+  expect([stack.say('full-bull', {}), stack.say(null, {}), stack.say('new-kind', {})]).toEqual(['Full bull', '—', 'New kind'])
+  expect([weekly.say('hammer', {}), weekly.say('hammer', { candle_weekly_label: 'Hammer (forming)' })]).toEqual(['Hammer', 'Hammer (forming)'])
+  expect([engine.say(',liquid_leader_filter,pennant,', {}), engine.say(null, {})]).toEqual(['Liquid Leader Filter, Pennant', '—'])
+  expect(price.say).toBeUndefined()
+})
+
 test('moving a column', () => {
   const keys = ['a', 'b', 'c', 'd']
   expect([moveColumn(keys, 'a', 2), moveColumn(keys, 'd', 0), moveColumn(keys, 'b', 1), moveColumn(keys, 'c', 99), moveColumn(keys, 'x', 0)].map(k => k.join('')))

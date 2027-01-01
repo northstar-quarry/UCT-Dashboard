@@ -157,8 +157,9 @@ def over(closes: dict, sessions, tickers) -> None:
             ours = closes.get((ticker, day))
             if ticker in asked and (held == BEGINS or (ours is None if held == LACKS else ours and abs(ours / held - 1.0) <= SAME)):
                 closes[(ticker, day)] = close
-        begins = json.loads(_read("SELECT json_group_object(ticker, day) FROM (SELECT ticker, max(day) AS day FROM days "
-                                  "WHERE held=? GROUP BY ticker)", BEGINS) or "{}")
+        begins = json.loads(_read("SELECT json_group_object(ticker, day) FROM (SELECT ticker, max(day) AS day FROM days WHERE held=? AND "
+                                  "ticker IN (SELECT value FROM json_each(?)) GROUP BY ticker)",        # by ticker: 2 ms for a few, where all kept days take 48
+                                  BEGINS, json.dumps(sorted({ticker for ticker, _ in closes}))) or "{}")
         for key in [k for k in closes if k[1] < begins.get(k[0], 0)]:
             del closes[key]
     except Exception as e:  # noqa: BLE001 - a past day still has the store's prices

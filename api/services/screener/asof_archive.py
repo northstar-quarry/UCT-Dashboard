@@ -109,6 +109,7 @@ class Session:
     copy_of = 0.0       # which published copy this is (`published_at` when it was read), 0.0 when a newer one could not be had
     asked_for = 0.0     # the published copy that read was after
     read_at = 0.0       # time.monotonic() of the read
+    stocks = None       # what `asof_scan.stocks` found: its tickers, each company once
 
     def __init__(self, data: bytes):
         if not data or data[:5] != FORMAT:
