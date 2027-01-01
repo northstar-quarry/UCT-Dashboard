@@ -121,7 +121,8 @@ def test_a_follow_up_that_goes_on_stays_an_edit(words, earlier, rule, monkeypatc
 def test_a_request_of_its_own_stays_new(words, earlier, monkeypatch):
     why = {}
     assert dc.carried_intent(words, PRIOR, CHART, earlier=earlier, unplaced=why) == dc.CARRIED_NEW, words
-    assert why == {}, words
+    assert "unplaced" not in why, words            # (2027-01-01: ``unsure`` may stand beside it, `door_maybe_edit`)
+    assert words != PASTED or why == {}
     monkeypatch.setenv(dc.UNPLACED_IS_EDIT_ENV, "off")
     assert dc.carried_intent(words, PRIOR, CHART, earlier=earlier, unplaced={}) == dc.CARRIED_NEW, words
 
@@ -228,6 +229,7 @@ def test_THE_WIRE_the_after_edit_checks_run_on_the_kept_script(conv, clean_env, 
 
 def test_THE_WIRE_switch_off_rebuilds_as_master_and_says_so_in_the_routes(conv, clean_env, model, lane, monkeypatch):
     monkeypatch.setenv(dc.UNPLACED_IS_EDIT_ENV, "off")
+    monkeypatch.setenv("DOOR_MAYBE_EDIT", "off")    # (2027-01-01) else the writer is shown the program and decides
     client = model([writes_js(VOL, name="Inside day breakout lines", reply="Rebuilt.")])
     r = ask(conv, ADD_BACK, accepts=ACCEPTS_JS, script=dict(PRIOR), snippets=TURNS)
     assert r["ok"] is True and "<current_script>" not in _sent(client)

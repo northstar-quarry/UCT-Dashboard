@@ -1142,7 +1142,7 @@ DOOR_LINE = re.compile(
     r"It\s+draws\s+in\s+its\s+own\s+pane\b|Not\s+built\s+yet\b|What\s+it\s+draws\b|"
     # (2026-12-12) `door_self_verify.verified_line` / `data_start_line`, `pine_authoring.UNCHECKED_LINE`
     r"On\s+the\s+(?:last\s+\d+\s+\S+\s+bars|newest\s+bar),|UCT's\s+data\s+for\s+this\s+starts\b|Check\s+a\s+few\s+of\s+its\s+marks\b|"
-    r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings\s+removed\s+by\s+this\s+change\b|"
+    r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings?\s+removed\s+by\s+this\s+change\b|"
     r"It\s+is\s+calculated\s+on\s+up\s+to\s+the\s+newest\b|"            # (2026-12-19) `SPAN_LINE`, below
     r"UCT\s+holds\s+[^.]*,\s+so\s+(?:that|those)\s+\w+\s+can\s+be\s+added\b|"   # (2026-12-19, dev ask M024) `data_catalogue.CHOICE_LINE`
     r"It\s+draws\s+from\s+the\s+latest\s+earnings\s+report\s+only\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
@@ -2213,7 +2213,7 @@ def legend_claims(reply: Any, lane: Optional[str], built: Any) -> List[Dict[str,
 
 
 #: (2026-12-13) a sentence that places something in the legend
-_IN_LEGEND = re.compile(r"\b(?:in|on)\s+the\s+legend\b|\blegend\s+(?:shows?|reads?|lists?|gives?|carries)\b", re.I)
+_IN_LEGEND = re.compile(r"\b(?:in|on)\s+the\s+legend\b|\blegend\s+(?:(?:also|now|then)\s+)?(?:shows?|reads?|lists?|gives?|carries)\b", re.I)
 _LABEL_STOP = frozenset({"the", "and", "for", "with", "line", "value", "values", "days", "bars", "level", "count", "total",
                          "totals", "this", "that", "from"})
 

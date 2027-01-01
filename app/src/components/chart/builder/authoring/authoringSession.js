@@ -278,7 +278,9 @@ export function localTurn(before, words, { sym = null, tf = null, gateCtx = {}, 
     if (back && back.wentBack && steps > 1) {
       const line = went < steps ? `Went back ${went} change${went === 1 ? '' : 's'}; there is no earlier version of this script.`
         : `Went back ${went} changes.`
-      back = back.lines ? { ...back, lines: [line] } : { ...back, said: line }
+      // (2027-01-01, edit_followup-007) a script entry can hold both, and the dock reads `said`: with `lines` alone changed
+      // an undo of two was told as an undo of one
+      back = { ...back, ...(back.lines ? { lines: [line] } : {}), ...(back.said || !back.lines ? { said: line } : {}) }
     }
     if (back) return { ok: !!back.wentBack, state: null, changed: false, entries: [back], script: true }
   }

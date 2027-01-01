@@ -2425,6 +2425,7 @@ MEMBER_FACTS: Dict[str, Any] = {
         "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "hardcoded-asked", "from-high-lagged",
         "first-event-latch", "anchor-moves", "latest-that", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
+        "table-after-hours",                           # (2027-01-01) `door_after_hours`
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
         "shading-most-bars",                           # (2026-12-23) `door_crowded_marks`: an unasked shade on most bars
@@ -3962,6 +3963,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.facts = with_alert_said(v.facts, source, message)   # (2026-12-21) the program's alert: counted, and said
         from api.services import door_crowded_marks   # (2026-12-23) a shade or bar colour nobody asked for, on most bars
         v.findings += door_crowded_marks.findings(reached[0], reached[1], message, earlier)
+        from api.services import door_after_hours      # (2027-01-01) a table that is gone every evening
+        v.findings += door_after_hours.findings(source, tf, rows, full.get("drawings"), lambda more: ssl.run(source, more, **supply(more)))
         v.marks = door_crowded_marks.marks(reached[0], reached[1], message, earlier)
         v.findings = off_by_setting(v.findings, full.get("meta"), lambda on: ssl.run(source, rows, inputs=on, **given))
         # ⭐⭐ (2026-12-21) a mark on every bar that is the member's own level holding on every bar: advice, not a repair

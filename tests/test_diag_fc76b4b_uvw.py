@@ -114,7 +114,7 @@ X_ENV = {"disposition": "change", "ops": [{"op": "create", "name": "Breadth", "o
 @pytest.mark.parametrize("tf", ["5", "15", "60", "1"])
 def test_X_a_daily_only_read_on_an_intraday_chart_is_said(tf):
     notes = dc.daily_only_read_notes(X_ENV, {"sym": "AAPL", "tf": tf})
-    assert len(notes) == 1 and "updates once per day" in notes[0]["text"] and "intraday bars" in notes[0]["text"]
+    assert len(notes) == 1 and "is a once-a-day figure" in notes[0]["text"] and "the last finished day's value" in notes[0]["text"]
 
 
 @pytest.mark.parametrize("tf", ["D", "W", "M"])

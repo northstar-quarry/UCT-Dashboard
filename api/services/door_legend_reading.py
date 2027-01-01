@@ -233,9 +233,42 @@ def readings(source: Any, message: Any = None) -> List[str]:
         return []
 
 
+#: a sentence that places something in the legend, and one that says it is not there
+_IN_LEGEND = re.compile(r"\b(?:in|on)\s+the\s+legend\b|\blegend\s+(?:(?:also|now|then)\s+)?(?:shows?|reads?|lists?|gives?|carries)\b", re.I)
+_NOT_THERE = re.compile(r"\b(?:not|no|never|without|can|could|would|if)\b|n't\b|\?\s*$", re.I)
+
+
+def claimed(source: Any, reply: Any) -> Optional[str]:
+    """``source`` with ``legend: true`` on each labelled `value` output the reply says the legend shows, by its whole label
+    (stats_table-011: "The legend also shows its value under Short % above" over a value the legend never read); None when
+    there is none. ⛔ A label another output carries too, an output that already speaks of the legend, a block that is not
+    flat declarations: left alone. Never raises."""
+    try:
+        if not on() or not isinstance(source, str) or not isinstance(reply, str):
+            return None
+        said = " \n ".join(s for s in re.split(r"(?<=[.!?])\s+|\n+", reply) if _IN_LEGEND.search(s) and not _NOT_THERE.search(s)).lower()
+        block = _outputs_block(source) if said else None
+        if block is None:
+            return None
+        body = source[block[0]:block[1]]
+        entries = [] if "//" in body or "/*" in body or _ENTRY.sub("", body).replace(",", "").strip() else list(_ENTRY.finditer(body))
+        keys = []
+        for m in entries:
+            kind, label = _TYPE.search(m.group(3)), (_label_of(m.group(3)) or "").strip()
+            if (kind and kind.group(1) == "value" and len(label) > 2 and not _LEGEND_KEY.search(m.group(3))
+                    and re.search(r"(?<!\w)" + re.escape(label.lower()) + r"(?!\w)", said)):
+                keys.append(m.group(2))
+        return _declared(source, keys) if keys and not _machine_named(entries, keys) and not _named_twice(entries, keys) else None
+    except Exception:                                      # noqa: BLE001 -- a mend never blocks a turn
+        return None
+
+
 def mend(source: Any, message: Any = None) -> Optional[str]:
     """``source`` with ``legend: true`` declared on each output `readings` names, or None when it names none."""
-    keys = readings(source, message)
+    return _declared(source, readings(source, message))
+
+
+def _declared(source: str, keys: List[str]) -> Optional[str]:
     block = _outputs_block(source) if keys else None
     if not keys or block is None:
         return None
