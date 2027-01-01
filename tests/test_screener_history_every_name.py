@@ -1724,6 +1724,39 @@ def test_a_block_of_days_gives_each_day_the_row_it_gets_alone(market):
             assert row and {c: block[s][t].get(c) for c in row} == row, (s, t)
 
 
+def test_the_all_time_high_of_a_past_day_is_the_whole_charts(market, monkeypatch):
+    """A row is made of the newest 5,000 bars. By those alone Cisco stood at its all-time high in August 2021, 29% under March 2000."""
+    chart = market.series["OLDA"]
+    monkeypatch.setattr(asof_scan, "DEEP_BARS", 260)
+    at = next(i for i, b in enumerate(chart) if b["t"] == S1)
+    assert at > 260 + 20
+    first, older, later = at - 260 - 15, [dict(b) for b in chart], dict(chart[-1])
+    older[first].update(h=900.0)                                                  # before the bars the rows are made of
+    later.update(t=20991231, h=5000.0)                                            # after the day: says nothing about it
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: [*older, later] if t == "OLDA" else market.series[t])
+    block = asof_scan._w_ticker_block(["OLDA"], [S1, S2, S3], {})
+    for s in (S1, S2, S3):
+        alone, close = asof_scan._build_chunk(s, ["OLDA"], {})["OLDA"], next(b["c"] for b in older if b["t"] == s)
+        for row in (block[s]["OLDA"], alone):
+            assert row["dist_ath_pct"] == pytest.approx((close / 900.0 - 1) * 100, abs=0.01), s
+            assert row["new_ath"] in (False, 0) and row["dist_52w_high_pct"] > -50                 # the year's high is the year's
+    older[first].update(h=chart[first]["h"])
+    peak = {**next(b for b in older if b["t"] == S2)}
+    next(b for b in older if b["t"] == S2).update(h=800.0)
+    block = asof_scan._w_ticker_block(["OLDA"], [S1, S2, S3], {})
+    assert block[S1]["OLDA"]["dist_ath_pct"] > -50                                # the day before the high: not yet
+    assert block[S2]["OLDA"]["new_ath"] in (True, 1)
+    assert block[S3]["OLDA"]["dist_ath_pct"] == pytest.approx((next(b["c"] for b in older if b["t"] == S3) / 800.0 - 1) * 100, abs=0.01)
+    assert peak["h"] < 800.0
+
+
+def test_the_highest_price_of_a_chart_up_to_a_day():
+    bars = [{"t": 20200101 + i, "o": 1.0, "h": h, "l": 1.0, "c": 1.0} for i, h in enumerate((5.0, 9.0, 7.0, float("nan"), 11.0))]
+    tops = asof_scan._tops(bars)
+    assert [asof_scan._top_at(tops, d) for d in (20191231, 20200101, 20200102, 20200103, 20200104, 20200105, 20300101)] == [None, 5.0, 9.0, 9.0, 9.0, 11.0, 11.0]
+    assert asof_scan._top_at(asof_scan._tops([]), 20200101) is None
+
+
 # ── how it runs ────────────────────────────────────────────────
 
 def test_the_newest_days_come_first_and_in_small_blocks():
