@@ -14,12 +14,15 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+# (The unused ones are loaded here on purpose, before any test sets the clock: a module first loaded under a test's clock
+# keeps that clock for the rest of the run.)
 from api.routers import discord_interactions, live_prices as lp
+from api.services import app_push, breadth_symbols, scan_volume  # noqa: F401
 from api.services import auth_db, community_marks, groups, massive, terminal_grammar
 from api.services import price_alert_evaluator as ev
 from api.services import watchlist_alert_service as wls
 from api.services.cache import TTLCache
-from api.services.screener import live_tier
+from api.services.screener import live_tier, snapshot_builder  # noqa: F401
 
 ET = ZoneInfo("America/New_York")
 _real_datetime = _datetime.datetime
@@ -132,7 +135,8 @@ def test_the_calendar_is_asked_without_loading_the_chart_module():
     (the chart module, a large import that also imports this one)."""
     import subprocess
     import sys
-    code = ("import sys; from api.services import massive; massive._detect_session(); "
+    # (Both: at a weekend the first one answers before it comes to the calendar.)
+    code = ("import sys; from api.services import massive; massive._detect_session(); massive._today_et_is_a_trading_day(); "
             "print('api.services.bars_fetch' in sys.modules)")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert out.stdout.strip() == "False", out.stderr[-500:]
@@ -153,6 +157,35 @@ def test_a_row_says_one_thing_all_day(at, vendor, clock, clock_time, before):
     if clock == "now":
         assert (row["change"], row["change_pct"], row["prev_close"]) == (-6.2, -0.8498, 729.61)
         assert row["ext_session"] == "post_market" and row["ext_fresh"] is True and row["overnight"] is False
+        assert row["volume"] == row["rth_volume"] == 65_499_534
+
+
+@pytest.mark.parametrize("clock_time", ["00:30", "04:06", "09:31", "12:00", "16:01", "20:10", "23:59"])
+def test_a_day_the_vendor_has_already_emptied_reads_the_same_at_any_hour(at, vendor, clock_time):
+    """On the first two holidays with overnight trading (2026-12-25, 2027-01-01) the vendor's day stood still. No Monday
+    holiday has come yet. Should its day be empty by then, as it is every night from 21:00, Friday's close is still the
+    price: it was put back at night only, and from 4:00 to 20:00 Friday evening's last trade was the price, its volume 0."""
+    friday_1959 = int(_real_datetime(2027, 1, 15, 19, 59, tzinfo=ET).timestamp()) * 1_000_000_000
+    vendor["SPY"] = {"day": {"o": 0, "h": 0, "l": 0, "c": 0, "v": 0}, "prevDay": {"c": 723.41, "v": 65_499_534},
+                     "lastTrade": {"p": 722.47, "t": friday_1959}, "min": {}, "todaysChange": -0.94, "todaysChangePerc": -0.1299}
+    at("2027-01-18", clock_time)
+    row = _row()
+    assert (row["price"], row["change"], row["change_pct"], row["rth_close"]) == (723.41, -6.2, -0.8498, 723.41)
+    assert (row["volume"], row["ext_price"], row["ext_fresh"]) == (65_499_534, 722.47, True)
+    if "04:00" <= clock_time < "20:00":
+        assert row["overnight"] is False
+
+
+def test_a_closed_day_is_asked_for_no_volume_of_its_own(at, vendor, monkeypatch):
+    """There are no bars for such a day, and an empty answer is not kept: every new row asked the vendor again. (Sunday
+    evening is asked for: its overnight trading belongs to Monday.)"""
+    asked = []
+    monkeypatch.setattr(lp, "_warm_extended_volumes_async", lambda tickers: asked.append((day, clock_time)))
+    for day, clock_time in ((NEW_YEARS_DAY, "07:00"), (NEW_YEARS_DAY, "12:00"), (NEW_YEARS_DAY, "18:00"), ("2027-01-02", "12:00"),
+                            ("2027-01-03", "20:30"), (MONDAY_AFTER, "08:00"), (MONDAY_AFTER, "17:00")):
+        at(day, clock_time)
+        _row()
+    assert asked == [("2027-01-03", "20:30"), (MONDAY_AFTER, "08:00"), (MONDAY_AFTER, "17:00")]
 
 
 @pytest.mark.parametrize("day,clock_time,began", [

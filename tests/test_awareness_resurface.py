@@ -387,6 +387,23 @@ def test_a_cross_of_a_named_stop_fires_once_opens_the_version_that_named_it_and_
     assert listed[0]["link"] == f"/journal/notebook?note={n['id']}&resurfaceVersion={v}"
 
 
+def test_on_a_market_holiday_no_level_is_touched_again_and_a_date_is_still_due(db_path, monkeypatch):
+    """Nothing trades, so a level reached the day before was named again, and the day before's big move was "today"."""
+    from api.services import massive
+    from api.services.awareness import engine as eng
+    _enable(monkeypatch)
+    _seed_user("u1")
+    n = _note("u1", "NVDA", "Stop: 100")
+    _update("u1", n["id"], "Stop: 100", properties={"builtin:review_date": "2026-10-02"})
+    _px("NVDA", 100.2, change=-9.0)
+    monkeypatch.setattr(massive, "_today_et_is_a_trading_day", lambda: False)
+    eng.run_scheduled_scan()
+    assert [r["kind"] for r in _insights("u1")] == ["note_date_due"]
+    monkeypatch.setattr(massive, "_today_et_is_a_trading_day", lambda: True)
+    eng.run_scheduled_scan()
+    assert [r["kind"] for r in _insights("u1")] == ["note_date_due", "note_level_touch"]
+
+
 def test_a_new_day_rearms_the_level(db_path, monkeypatch):
     from api.services.awareness import engine as eng
     _enable(monkeypatch, day="2026-10-02")

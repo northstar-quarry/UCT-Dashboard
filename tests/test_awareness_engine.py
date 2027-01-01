@@ -434,6 +434,36 @@ def test_run_awareness_scan_noop_when_disabled(db_path, monkeypatch):
     assert eng.run_awareness_scan() == {"enabled": False, "scanned_users": 0, "fired": 0}
 
 
+@pytest.mark.parametrize("trading,said", [(False, ["earnings_proximity"]), (True, ["earnings_proximity", "stop_hit"])])
+def test_on_a_market_holiday_the_scheduled_scan_repeats_no_stop_and_still_announces_a_report(db_path, monkeypatch, trading, said):
+    """The job's clock knows Monday to Friday and no holidays: a stop passed the day before was mailed again on a day
+    without trading, up to three times. A report on the Tuesday after a Monday holiday is announced on that Monday."""
+    from api.services import massive
+    from api.services.awareness import engine as eng
+    monkeypatch.setenv("AWARENESS_ENGINE_ENABLED", "1")
+    _seed_user("u5", "u5@x.com")
+    _seed_position("u5", "NVDA", "Long", 100.0, 90.0)
+    monkeypatch.setattr(eng, "_build_market_scan_ctx", lambda user_ctxs: {
+        "live_prices": {"NVDA": 88.0}, "regime": {"label": None, "confidence": None, "prev_label": None},
+        "earnings_by_symbol": {"NVDA": "2027-01-19"}, "today": date(2027, 1, 18)})
+    fired = []
+    monkeypatch.setattr(eng, "_fire_candidate", lambda user_id, candidate: fired.append(candidate.kind) or True)
+    monkeypatch.setattr(massive, "_today_et_is_a_trading_day", lambda: trading)
+    assert eng.run_scheduled_scan()["fired"] == len(said)
+    assert sorted(fired) == said
+
+
+def test_the_job_runs_the_scan_that_asks_the_calendar():
+    """`run_awareness_scan` itself asks no calendar, so the job in api/main.py has to call `run_scheduled_scan`."""
+    import ast
+    import pathlib
+    main = pathlib.Path(__file__).resolve().parents[1] / "api" / "main.py"
+    job = next(n for n in ast.walk(ast.parse(main.read_text(encoding="utf-8")))
+               if isinstance(n, ast.FunctionDef) and n.name == "_awareness_engine_scan")
+    called = {n.func.id for n in ast.walk(job) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    assert "run_scheduled_scan" in called and "run_awareness_scan" not in called
+
+
 def test_run_awareness_scan_end_to_end_fires_stop_hit(db_path, monkeypatch):
     from api.services.awareness import engine as eng
     monkeypatch.setenv("AWARENESS_ENGINE_ENABLED", "1")
