@@ -46,7 +46,7 @@ def _answer(rows, asked, tf="5", through=None):
 
 @pytest.fixture(autouse=True)
 def _nothing_known_of_the_vendor(monkeypatch):
-    monkeypatch.setitem(bf._market_pub, "through", None)    # (another test's)
+    monkeypatch.setattr(bf, "_market_pub", {"through": None, "probed_at": None})    # (another test's)
 
 
 # ── F1 ───────────────────────────────────────────────────────────────────────────
@@ -127,6 +127,75 @@ def test_F2_how_far_the_vendor_was_when_it_was_asked(w):  # noqa: F811
             bf._market_pub["through"] = T + 300
             sq.put_bars("ZZZ", "5", _bars([(T, LESS)]))
         assert _stored("ZZZ", T) == stored
+
+
+def _learn(world, monkeypatch, at, through, began=None):
+    """At `at` the real probe of the market answers: published through `through`. (It was sent at `began`.)"""
+    def _probe():
+        world.now = at
+        return through
+    world.now = at if began is None else began
+    monkeypatch.setattr(bf, "_fetch_market_reference_end", _probe)
+    bf._market_pub["probed_at"] = None
+    assert bf.market_published_through() == through
+
+
+@pytest.mark.parametrize("learned, stored", [
+    ([344], LESS),                                          # known when it was asked: its last word
+    ([345], LESS),
+    ([346], HELD),                                          # learned while the answer was on its way
+    ([346, 361], HELD),                                     # and the next minute too
+    ([345, 361], LESS),                                     # known then, and more by now
+    ([346 + 60 * k for k in range(bf._MARKET_MARKS)], HELD),    # so long ago that nothing is known of that time any more
+])
+def test_F2_a_write_opened_after_the_answer_came(w, monkeypatch, learned, stored):  # noqa: F811
+    """A cold or a deep read, asked 45 s after the candle's end. The vendor was late with its last minute until then."""
+    sq.put_bars("ZZZ", "5", _bars([(T, HELD)]))
+    _learn(w, monkeypatch, T + 290, T + 240)
+    for at in learned:
+        _learn(w, monkeypatch, T + at, T + at // 60 * 60)
+    assert len(bf._market_pub["marks"]) <= bf._MARKET_MARKS
+    w.now += 1
+    with bf._provider_write(T + 345):
+        sq.put_bars("ZZZ", "5", _bars([(T, LESS)]))
+    assert _stored("ZZZ", T) == stored
+
+
+def test_F2_a_probe_still_on_its_way_says_nothing_yet(w, monkeypatch):  # noqa: F811
+    sq.put_bars("ZZZ", "5", _bars([(T, HELD)]))
+    _learn(w, monkeypatch, T + 346, T + 300, began=T + 344)
+    with bf._provider_write(T + 345):
+        sq.put_bars("ZZZ", "5", _bars([(T, LESS)]))
+    assert _stored("ZZZ", T) == HELD
+
+
+def test_F2_a_vendor_that_stands_still_takes_nothing_back(w, monkeypatch):  # noqa: F811
+    """It had published the candle when it was asked. Then it stops, and is asked for the next minute every five seconds."""
+    sq.put_bars("ZZZ", "5", _bars([(T, HELD)]))
+    _learn(w, monkeypatch, T + 344, T + 300)
+    for k in range(bf._MARKET_MARKS + 1):
+        _learn(w, monkeypatch, T + 361 + 5 * k, T + 300)
+    with bf._provider_write(T + 345):
+        sq.put_bars("ZZZ", "5", _bars([(T, LESS)]))
+    assert _stored("ZZZ", T) == LESS
+
+
+@pytest.mark.parametrize("learned, stored", [(346, HELD), (344, LESS)])
+def test_F2_a_deep_read_the_whole_way(w, monkeypatch, learned, stored):  # noqa: F811
+    sq.put_bars("ZZZ", "5", _bars([(T, HELD)]))
+    _learn(w, monkeypatch, T + 290, T + 240)
+    if learned < 345:
+        _learn(w, monkeypatch, T + learned, T + 300)
+
+    def _vendor(*_a, **_k):
+        if learned > 345:
+            _learn(w, monkeypatch, T + learned, T + 300)
+        return _bars([(T - 300, LESS), (T, LESS)])
+    monkeypatch.setattr(bf, "_fetch_intraday", _vendor)
+    w.now = T + 345
+    assert bf._start_bounded_fetch_intraday("ZZZ", "5", 100).wait(20)
+    assert _stored("ZZZ", T - 300) == LESS, "NON-VACUITY: it was written"
+    assert _stored("ZZZ", T) == stored
 
 
 def test_F2_a_candle_the_answer_does_not_have_stays(w):  # noqa: F811
