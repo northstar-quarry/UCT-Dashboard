@@ -173,7 +173,7 @@ def test_p2_the_known_ones_follow_one_another():
     # the company behind the ticker, not the one it was before: Gardner Denver at Ingersoll Rand, Eldorado at Caesars. Fiserv had its own ticker twice; MCC was a share, MCV a note
     assert former["IR"] == [["GDI", 20170512, 20200228]] and former["CZR"] == [["ERI", 20140922, 20200720]] and former["FISV"] == [["FI", 20230607, 20251110]] and former["PFX"] == [["MCC", 20110120, 20201231]]
     # ⛔ and not where another company, or another class, had the old ticker till then: MSG Networks, Starz, NRG Yield's class A; nor a unit or a note
-    assert former["MSGS"] == [["MSG", 20150917, 20200417]] and former["FWONA"] == [["LMCA", 20130110, 20170124]] and former["CWEN"] == [["NYLD", 20150515, 20180914]] and not {"WSTN", "EMIS", "GAINZ"} & former.keys()
+    assert former["MSGS"] == [["MSG", 20151001, 20200417]] and former["FWONA"] == [["LMCA", 20130110, 20170124]] and former["CWEN"] == [["NYLD", 20150515, 20180914]] and not {"WSTN", "EMIS", "GAINZ"} & former.keys()
     assert list(former) == sorted(former) and T.FORMER_TICKERS.stat().st_size < 100_000
 
 
@@ -265,6 +265,18 @@ def test_p15_a_day_without_a_close_has_the_price_by_those_around():
     bare = WALK.copy()
     bare[10] = np.nan                                                  # nor where it has no such day
     assert _around(gone, bare) == {i: p for i, p in want.items() if i != 10}
+
+
+def test_p15_between_two_former_tickers_todays_is_another_companys(monkeypatch):
+    """Evotec was RNVS until 2008-05-02 and EVTC from 05-09; EVO was a fund at $12.65 then."""
+    paid = _cents(WALK * 1.5887)
+    was = lambda some: np.where(np.isin(np.arange(DAYS), some), paid, np.nan)
+    tape = np.vstack([np.full(DAYS, 12.65), was(range(8)), _cents(was(range(11, DAYS)) * 2.0)])
+    monkeypatch.setattr(T, "former", lambda: {"EVO": [["RNVS", 20070601, 20070608], ["EVTC", 20070612, 20070631]]})
+    got = _around(tape, t="EVO", row={"EVO": 0, "RNVS": 1, "EVTC": 2}, fund=True)
+    assert got == {i: tape[1 if i < 8 else 2, i] for i in range(DAYS) if i not in (8, 9, 10)}
+    monkeypatch.setattr(T, "former", lambda: {"EVO": [["RNVS", 20070610, 20070612]]})               # before the first of them, and after the last, it is its own
+    assert _around(np.vstack([paid, was([9, 10, 11]) / 2.0]), t="EVO", row={"EVO": 0, "RNVS": 1}, fund=True).keys() == set(range(DAYS))
 
 
 def test_p15_about_a_split_it_is_the_close():

@@ -240,7 +240,10 @@ def paid_on(sessions: list, days: list, row: dict, closes: np.ndarray, ticker: s
     line = np.array([chart.get(d) or np.nan for d in days])
     at = {d: i for i, d in enumerate(days)}
     own, known = closes[row[ticker]].copy() if ticker in row else np.full(len(days), np.nan), set()
-    for old, since, until in former().get(ticker, ()):                 # the ticker of today was another company's then
+    before = former().get(ticker, ())
+    if before:                                                         # the ticker of today was another company's then, also between two of them
+        own[[i for d, i in at.items() if before[0][1] <= d <= before[-1][2]]] = np.nan
+    for old, since, until in before:
         its = [i for d, i in at.items() if since <= d <= until]
         own[its] = closes[row[old], its] if old in row else np.nan
         known.update(its)
