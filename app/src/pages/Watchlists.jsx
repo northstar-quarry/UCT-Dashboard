@@ -1669,8 +1669,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     <div className={styles.emptyCard} data-guide="watchlist.emptyList">
       <div className={styles.emptyCardTitle}>{name} is empty</div>
       <div className={styles.emptyCardText}>
-        {/* a key hint is for a keyboard: touch names the flag button (Lane AL, round 3 #10) */}
-        {flaggedHint ? (isTouch ? 'Add tickers here, or tap the flag button on any chart.' : <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</>) : 'Add tickers to start tracking them.'}
+        {/* a key hint is for a keyboard (Lane AL, round 3 #10); touch names the star in search, Today's words (FLAG_HINT_TOUCH): no touch chart has a flag button */}
+        {flaggedHint ? (isTouch ? 'Flag a ticker and it shows here with its price: tap the star beside it in search.' : <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</>) : 'Add tickers to start tracking them.'}
       </div>
       <div className={styles.emptyCardActions}>
         <button type="button" className={styles.emptyCardPrimary} onClick={() => {
@@ -4357,7 +4357,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               />
             ) : flagged.length === 0 ? (uctCtrlSlot
               ? emptyListCard({ name: flaggedName || 'Flagged', listId: 'flagged', flaggedHint: true })
-              : <div className={styles.wlEmpty}>No flagged tickers. {isTouch ? 'Tap the flag button on any chart.' : <>Press <strong>Shift+F</strong> on any chart.</>}</div>
+              : <div className={styles.wlEmpty}>No flagged tickers. {isTouch ? 'Flag a ticker and it shows here with its price: tap the star beside it in search.' : <>Press <strong>Shift+F</strong> on any chart.</>}</div>
             ) : applyColSort(flagged).map(sym => renderTickerRow({ sym, isOwner: true, wlId: 'flagged' }))}
           </div>
         )}

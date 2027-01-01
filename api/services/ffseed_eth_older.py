@@ -46,9 +46,14 @@ THE PASS (`run_due`, the last work of a turn of the builder loop). FFSEED_ETH_OL
                     did not reach. Only on a day without a session, and never before the pre-open pass of the one that
                     has closed (its rows are not corrected yet, and the loop would be late for it).
   <names>           a trial of so many names (500 at most), evenly over the list; its file is dropped.
-A start is used once, never more than 12 h late. Blocks of 500 reads, 5 a second. THE STOP RULE: more than 1% of a
-block's reads failed, or its median answer took more than twice the first block's (and 0.3 s): half the pace; the same
-again: the pass ends there and says so.
+A start is used once, never more than 12 h late. The whole list at one timeframe after the other (READ_FIRST), in blocks of
+500 reads, 5 a second. THE STOP RULE: more than 1% of a block's reads failed, or the median of bars-api's OWN answers in it
+took more than twice the first block's (and 0.3 s): half the pace; the same again: the pass ends there and says so.
+AN ANSWER THAT WAITED FOR THE VENDOR IS NOT A SLOW TIER (2027-01-01). bars-api waits for the vendor 2.0 s at most and then
+answers, so such an answer takes 2.0 to 2.3 s, just past the SLOW_S after which the Reader rests every read for 30 s, then
+120 s. Of 415 reads in the trial of 2027-01-01T04:44Z 130 had the vendor behind them: the pass rested most of its 863 s and
+read 0.5 a second. So only an answer from bars-api's own rows, or one slower than VENDOR_SLOW_S, makes the reads rest, and
+only its own answers are in the median (a block at 5m or 1m has more vendor answers than others, by two thirds and more).
 FFSEED_ETH_OLDER_DROP (`SYM,SYM` or `all`; empty or 0: nothing): rows the server has taken back since the file was read. The
 next start takes these names out of the session's file, their refused timeframes too, and asks for them again; once a
 file and list (`DROPPED before …`). In small letters only: ALL is a ticker.
@@ -86,11 +91,13 @@ READ_ENV = "FFSEED_ETH_OLDER_READ"
 REST_ENV = "FFSEED_ETH_OLDER_REST"  # `HH:MM-HH:MM`, UTC: no read is begun in it (a restart of bars-api)
 DROP_ENV = "FFSEED_ETH_OLDER_DROP"  # `SYM,SYM` or `all`: read again by the next start
 
-BLOCK_NAMES = 100                   # names of a block: 500 reads at five timeframes
+BLOCK_READS = 500                   # reads of a block, all at one timeframe
 PACE = 5.0                          # reads a second, those behind which bars-api asks the vendor among them
+THREADS = 8                         # reads in flight: an answer that waits for the vendor holds one for 1 to 2.3 s
+VENDOR_SLOW_S = 5.0                 # such an answer makes the reads rest only past this (`served.vendor_slow_s`)
 FAILED_SHARE, FAILED_FEW = 0.01, 5  # THE STOP RULE: failed reads above this share of a block, and above this many;
 SLOWER, SLOW_FLOOR_S = 2.0, 0.3     # ...or a median answer this many times the first block's, and above this
-JUDGED_READS = 50                   # a block with fewer reads has no median to judge
+JUDGED_READS = 50                   # a block with fewer answers of bars-api's own has no median to judge
 ALL = ("all", "again")
 LATE_S = 12 * 3600                  # a start this long past is never begun, and no pass takes longer
 HOLD_S = 35 * 60                    # an `all` start this near is waited for: the loop's next turn could be past it
@@ -111,8 +118,11 @@ UNSETTLED = frozenset({"filling", "unverified", "stale", "warming", "http", "edg
                        "lake_unread"})
 #: the reads ended before this name: nothing is noted of it
 UNREACHED = frozenset({"not_reached", "stopped", "door_failing", "market_hours", "deadline", "closed"})
-#: the timeframes, in the order they are read (`ffseed_eth.ETH_TFS`: the most opened first)
+#: the timeframes (`ffseed_eth.ETH_TFS`: the most opened first)
 ORDER = ("5", "60", "15", "30", "1")
+#: the order a pass reads them in, the whole list at each: what most charts wait for first (at 60m and 30m no copy reaches
+#: 600 rows without its page), so a pass that ends early leaves out what is missed least
+READ_FIRST = ("60", "15", "5", "30", "1")
 #: the lake's name of an extended series (the others are the timeframe's own)
 LAKE_SERIES = {"60": "60e"}
 #: the facts of a record in a pack's trailer
@@ -460,19 +470,23 @@ def for_build(asof: date, depth: int, floor: Optional[date]) -> Optional[Kept]:
 # --------------------------------------------------------------------------------------------
 
 class TimedReads(lo.Reads):
-    """`ffseed_left_out.Reads` that also knows how long each answer took and how many reads had a failed try."""
+    """`ffseed_left_out.Reads` that also knows how long each answer took (`took`: those from bars-api's own rows, `waited`:
+    those it asked the vendor for) and how many reads had a failed try. An answer the vendor was asked for makes the reads
+    rest only past VENDOR_SLOW_S (`ffseed_served.vendor_slow_s`; FFSEED_SERVED_VENDOR_SLOW_S=2 brings the old rests back)."""
 
     def __init__(self, *, fetch=None, mono: Callable[[], float] = time.monotonic, **kw):
         get = fetch or (lambda path: served._http_get(path))
         self.took: List[float] = []
+        self.waited: List[float] = []
         self.failed = 0
 
         def timed(path: str):
-            t0 = mono()
+            t0, got = mono(), None
             try:
-                return get(path)
+                got = get(path)
+                return got
             finally:
-                self.took.append(mono() - t0)
+                (self.waited if got and served.asked_vendor(got[1]) else self.took).append(mono() - t0)
         super().__init__(fetch=timed, mono=mono, vendor_pace=PACE, **kw)
         count = self._reader._failed
 
@@ -481,6 +495,7 @@ class TimedReads(lo.Reads):
                 self.failed += attempt == 0               # (its first try: one name the server cannot answer is one)
             count(attempt, headers)
         self._reader._failed = failed
+        self._reader.vendor_slow = VENDOR_SLOW_S
 
     def read(self, key: str, sym: str, path: str, *a, **kw) -> Tuple[Optional[dict], str]:
         """As `Reads.read`, but AN ANSWER MARKED `stale-swr` WHOSE END IS PROVEN IS AN ANSWER. On a closed day bars-api marks
@@ -509,12 +524,13 @@ def _rest(now: Callable[[], float], sleep: Callable[[float], None]) -> None:
 
 def read_pages(store: Store, todo: List[Tuple[str, Tuple[str, ...]]], depth: int, pass_: str, *, reads: TimedReads,
                lake: Callable[[], lake_rows.LakeIndex], end: float, now: Callable[[], float] = time.time,
-               sleep: Callable[[float], None] = time.sleep, threads: int = served.THREADS) -> Optional[str]:
+               sleep: Callable[[float], None] = time.sleep, threads: int = THREADS) -> Optional[str]:
     """Read every page of `todo` ([(name, its timeframes)]) the file does not hold, block after block, each one kept
     (committed) and logged when it is done. Returns why the reads ended before the last block, or None."""
-    settled = store.settled(pass_)
-    todo = [(s, tuple(tf for tf in tfs if (s, tf) not in settled)) for s, tfs in todo]
-    todo = [(s, tfs) for s, tfs in todo if tfs]
+    settled, blocks = store.settled(pass_), []
+    for tf in READ_FIRST:
+        names = [s for s, tfs in todo if tf in tfs and (s, tf) not in settled]
+        blocks += [(tf, names[i:i + BLOCK_READS]) for i in range(0, len(names), BLOCK_READS)]
     first, slowed, tree = store.meta(f"first {pass_}"), bool(store.meta(f"slowed {pass_}")), None
     if slowed:
         reads.half()
@@ -522,27 +538,22 @@ def read_pages(store: Store, todo: List[Tuple[str, Tuple[str, ...]]], depth: int
     def keep(sym: str, take: lo.Take) -> None:
         store.put(sym, take.marks["page"], take.lake, take.marks["rev"])
 
-    for i in range(0, len(todo), BLOCK_NAMES):
-        block = todo[i:i + BLOCK_NAMES]
+    for i, (tf, names) in enumerate(blocks, 1):
         t0, gets, failed, seen, asked = now(), reads.gets, reads.failed, len(reads.took), reads.fetches
-        kept, no = 0, {}
+        rests, kept, no = reads.counts()["slow"], 0, {}
         if tree is None or tree.failed:                   # (a lake that failed is asked anew by the next block)
             tree = lake()
-        for tf in ORDER:
-            names = [s for s, tfs in block if tf in tfs]
-            if not names:
+        _rest(now, sleep)
+        key = f"{served.ETH}/{tf}"
+        got = lo.read_judge(key, names, lo.Ctx(store.session, key, depth, lake=tree), RULE, threads=threads, reads=reads,
+                            budget_s=max(0.0, end - now()), on_take=keep, again=())
+        for s, g in got.items():
+            if g is True:
+                kept += 1
                 continue
-            _rest(now, sleep)
-            key = f"{served.ETH}/{tf}"
-            got = lo.read_judge(key, names, lo.Ctx(store.session, key, depth, lake=tree), RULE, threads=threads, reads=reads,
-                                budget_s=max(0.0, end - now()), on_take=keep, again=())
-            for s, g in got.items():
-                if g is True:
-                    kept += 1
-                    continue
-                no[g] = no.get(g, 0) + 1
-                if g not in UNREACHED:
-                    store.refuse(s, tf, g, pass_)
+            no[g] = no.get(g, 0) + 1
+            if g not in UNREACHED:
+                store.refuse(s, tf, g, pass_)
         took, n, bad = reads.took[seen:], reads.gets - gets, ""
         failed, median = reads.failed - failed, statistics.median(took) if took else 0.0
         if first is None and len(took) >= JUDGED_READS:
@@ -560,10 +571,10 @@ def read_pages(store: Store, todo: List[Tuple[str, Tuple[str, ...]]], depth: int
                 reads.half()
         store.note(**{f"first {pass_}": first, f"slowed {pass_}": slowed})
         store.commit()
-        log.warning("[ffseed-eth-older] block %d of %d, %s to %s: %d reads, %d pages kept, not kept %s, %d failed, %d with a "
-                    "vendor read behind them, median %.2f s (first %.2f), %.1f a second%s", i // BLOCK_NAMES + 1,
-                    -(-len(todo) // BLOCK_NAMES), block[0][0], block[-1][0], n, kept, json.dumps(no, sort_keys=True), failed,
-                    reads.fetches - asked, median, first or 0.0, n / max(0.1, now() - t0),
+        log.warning("[ffseed-eth-older] block %d of %d, %sm, %s to %s: %d reads, %d pages kept, not kept %s, %d failed, %d "
+                    "with a vendor read behind them, median %.2f s (first %.2f), %d rests, %.1f a second%s", i, len(blocks),
+                    tf, names[0], names[-1], n, kept, json.dumps(no, sort_keys=True), failed, reads.fetches - asked, median,
+                    first or 0.0, reads.counts()["slow"] - rests, n / max(0.1, now() - t0),
                     f"; ENDED: {why}" if why else f"; {bad}" if bad else "")
         if why:
             return why
@@ -731,7 +742,7 @@ def _drop_asked(store: Store, start: str) -> None:
 
 def run_read(s: Start, session: date, *, reads: Optional[TimedReads] = None,
              lake: Callable[[], lake_rows.LakeIndex] = lake_rows.LakeIndex, now: Callable[[], float] = time.time,
-             sleep: Callable[[float], None] = time.sleep, threads: int = served.THREADS) -> dict:
+             sleep: Callable[[float], None] = time.sleep, threads: int = THREADS) -> dict:
     """One pass, to its end or to where it had to stop, and what the session's file then holds (READ ENDED)."""
     from api.services import ffseed_eth, ffseed_intraday
     t0, todo, depth = now(), wanted(session), ffseed_eth.depth()
@@ -761,7 +772,8 @@ def run_read(s: Start, session: date, *, reads: Optional[TimedReads] = None,
         if not s.names:
             _drop_asked(store, s.raw)
         why = read_pages(store, todo, depth, s.raw, reads=reads, lake=lake, end=end, now=now, sleep=sleep, threads=threads)
-        out = dict(store.counts(), asked=asked, stopped=why, reads=reads.gets, vendor=reads.fetches)
+        out = dict(store.counts(), asked=asked, stopped=why, reads=reads.gets, vendor=reads.fetches,
+                   rests=reads.counts()["slow"])
         store.note(ended=now(), stopped=why, depth=depth)
         store.commit()
     finally:
@@ -779,8 +791,8 @@ def run_read(s: Start, session: date, *, reads: Optional[TimedReads] = None,
             os.remove(path_of(d))
         where = "in use from here"
     log.warning("[ffseed-eth-older] READ ENDED through %s: %d of %d pages, stopped: %s; %s; %s", session, out["kept"], asked,
-                why or "no", json.dumps({k: out[k] for k in ("refused", "whole", "with_lake_rows", "reads", "vendor", "mb",
-                                                             "secs")}, sort_keys=True), where)
+                why or "no", json.dumps({k: out[k] for k in ("refused", "whole", "with_lake_rows", "reads", "vendor", "rests",
+                                                             "mb", "secs")}, sort_keys=True), where)
     return out
 
 
@@ -881,7 +893,7 @@ def _apart(rows: List[dict], answer: Dict[int, dict], lo_: int, hi: int) -> Tupl
 
 def dry_run(*, reads: Optional[TimedReads] = None, lake: Callable[[], lake_rows.LakeIndex] = lake_rows.LakeIndex,
             now: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep,
-            threads: int = served.THREADS) -> dict:
+            threads: int = THREADS) -> dict:
     """The pages of DRY_NAMES names of each list, evenly over it, read as the pass reads them, and two copies of each built
     by `ffseed_eth.read_part`: the page alone, and the page cut DRY_BACK sessions back with the worker's rows on it.
     Every candle of the server's page in them is compared with a second read; the worker's later rows are counted apart.

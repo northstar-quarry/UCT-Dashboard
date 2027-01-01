@@ -516,7 +516,8 @@
 }
 @container (max-width: 260px) {
   .wInner.wInner :is(th, td) { padding-left: 3px !important; padding-right: 3px !important; font-size: 12px; }
-  .wInner.wInner th { font-size: 11px; }
+  /* (one line height for every heading: until 2027-01-01 only the first had it, and stood 2px lower than the others) */
+  .wInner.wInner th { font-size: 11px; line-height: 1.25; }
   .wInner.wInner :is(th, td):first-child { white-space: normal; overflow-wrap: normal; line-height: 1.25; padding-left: 0 !important; }
 }
 /* No pointer to hover with (a phone, a tablet): a widget's menu button is always shown. Without this a widget with

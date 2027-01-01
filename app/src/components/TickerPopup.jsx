@@ -5,6 +5,8 @@ import { useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import useSheetHistory from './mobile/useSheetHistory'
 import useRealtimePrices from '../hooks/useRealtimePrices'
+import useMarketOpen from '../hooks/useMarketOpen'
+import { rowQuote } from '../lib/quoteSession'
 import UIcon from './ui/UIcon'
 import { useDarkPoolBars } from './chart/useDarkPoolBars'
 import { setVoicePageHint } from '../context/VoiceContext'
@@ -584,14 +586,7 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
                     {flowMeta.trades != null && <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{flowMeta.trades} trades</span>}
                   </span>
                 )}
-                {liveData && (
-                  <>
-                    <span className={styles.modalPrice}>${liveData.price?.toFixed(2)}</span>
-                    <span className={`${styles.modalChange} ${liveData.change_pct >= 0 ? styles.modalChangeUp : styles.modalChangeDown}`}>
-                      {liveData.change_pct >= 0 ? '+' : ''}{liveData.change_pct?.toFixed(2)}%
-                    </span>
-                  </>
-                )}
+                {liveData && <PopupQuote sym={activeSym} row={liveData} />}
                 {flagToast && (
                   <span className={styles.flagToast}>
                     {flagToast === 'added' ? 'Flagged' : 'No longer flagged'}
@@ -851,6 +846,24 @@ export default function TickerPopup({ sym, as: Tag = 'span', customChartFn, clas
           </div>
         </div>,
         document.body
+      )}
+    </>
+  )
+}
+
+/** The price and the day's change beside the symbol. After the close: the last close with its own change; before the open:
+ *  the pre-market price with its move (lib/quoteSession.js rowQuote). The after-hours move stands in the chart's own header
+ *  below. A component of its own, so that only an open popup follows the market clock and not every ticker on the page. */
+function PopupQuote({ sym, row }) {
+  const quote = rowQuote(row, useMarketOpen(), sym)
+  const pct = quote.change_pct
+  return (
+    <>
+      <span className={styles.modalPrice}>${quote.price?.toFixed(2)}</span>
+      {Number.isFinite(pct) && (
+        <span className={`${styles.modalChange} ${pct >= 0 ? styles.modalChangeUp : styles.modalChangeDown}`}>
+          {pct >= 0 ? '+' : ''}{pct.toFixed(2)}%
+        </span>
       )}
     </>
   )
