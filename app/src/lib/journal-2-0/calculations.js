@@ -52,18 +52,21 @@ export const roundShares = (x, allowFractional) =>
 export * from './stops.js'
 
 /**
- * Did this position genuinely OPEN today? True only when the entry date is
- * today AND the entry is real. Broker holdings-as-truth seeds unknown entries
+ * Did this position genuinely OPEN in the session the prices show? True only when
+ * the entry date is that session's AND the entry is real. (A later date counts too:
+ * put in by hand at a weekend, or filled in the evening, when London is a day ahead.)
+ * Broker holdings-as-truth seeds unknown entries
  * with a sync-time placeholder date + entryEstimated flag — a reconnect
  * stamped every carried-in position "opened today", so its ENTIRE unrealized
  * gain since the true entry booked as "Today" (the +$1,335.87-vs-−$881 bug).
- * @param {Position} p @param {string} [todayIso]
+ * @param {Position} p
+ * @param {string} [todayIso] ⛔ that session (hooks/useShownSession.js), never the calendar day
  */
 export const openedTodayFill = (p, todayIso) =>
   Boolean(
     todayIso &&
       p?.entryDate &&
-      String(p.entryDate).slice(0, 10) === todayIso &&
+      String(p.entryDate).slice(0, 10) >= todayIso &&
       p?.entryEstimated !== true,
   )
 
@@ -409,6 +412,11 @@ export const effectiveBrokerCash = (account) => {
   return Number.isFinite(live) ? live : account?.brokerCash
 }
 
+/** The day a row's move is about. A coin trades at weekends too: its day is the calendar day, not the last session. */
+const rowDay = (snap, sessionIso) => (sessionIso && snap?.asset_class === 'crypto'
+  ? new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  : sessionIso)
+
 /**
  * The reference price "Today" is measured FROM, for one equity row.
  *
@@ -425,12 +433,12 @@ export const effectiveBrokerCash = (account) => {
  * `brokerPricePrev` is null until a second session has synced, and the row then
  * falls back to the feed — honest, and exactly today's behaviour.
  *
- * ⛔ ONE grammar, three consumers (brokerLiveSummary, buildEquityRows,
- * yourPositionModel). They held three hand-written copies of this rule; a
- * fourth would drift.
+ * ⛔ ONE grammar for every consumer (brokerLiveSummary, buildEquityRows,
+ * yourPositionModel, the Portfolio widget, the Dashboard's tile). They held
+ * hand-written copies of this rule; another would drift.
  */
 export const todayReferenceFor = (position, snap, todayIso, preferBroker = false) => {
-  if (openedTodayFill(position, todayIso)) {
+  if (openedTodayFill(position, rowDay(snap, todayIso))) {
     return Number.isFinite(position?.entryPrice) ? position.entryPrice : undefined
   }
   if (preferBroker && Number.isFinite(position?.brokerPricePrev)) {
@@ -510,7 +518,7 @@ const finishVintage = (v, brokerSessions) => {
  * @param {Array<{symbol,shares,side?,brokerPrice?,entryPrice?,entryDate?}>} positions
  * @param {Array<{brokerCurrentValue?: number}>} optionStrategies
  * @param {Record<string,{price?:number, prev_close?:number}>} prices
- * @param {string} [todayIso]  today's date as 'YYYY-MM-DD' (ET); enables same-day-entry handling
+ * @param {string} [todayIso]  the session the prices show, 'YYYY-MM-DD' (hooks/useShownSession.js): a position opened in it is measured from its fill
  * @param {Record<string,{currentValue?:number, prevCloseValue?:number}>} [optionMarks]
  * @param {boolean} [preferBroker]  value equities at the broker's own marks
  * @returns {{netLiq: number|null, marketValue: number, today: number, todayPct: number|null}}

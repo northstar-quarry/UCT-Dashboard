@@ -17,6 +17,7 @@ import { money, moneySigned, percent, effectiveBrokerCash } from '../../../lib/j
 import useJ2BrokerPerformance from '../hooks/useJ2BrokerPerformance'
 import useIntradayEquityCurve from '../hooks/useIntradayEquityCurve'
 import useAnimatedNumber from '../../../hooks/useAnimatedNumber'
+import useShownSession from '../../../hooks/useShownSession'
 import Waiting from '../board/Waiting'
 import PrivacyToggle from '../../../components/a11y/PrivacyToggle'
 import { accountHeadline, isBrokerAccount } from '../lib/accountHeadline'
@@ -96,10 +97,7 @@ export default function BrokerAccountHero({
   const rawSeries = isIntraday ? (intradaySeries || []) : (data?.equitySeries || [])
   const isLoading = isIntraday ? intraLoading : perfLoading
 
-  const todayIso = useMemo(
-    () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
-    [],
-  )
+  const todayIso = useShownSession()
   const headline = accountHeadline({ account, live: liveSummary, perfBase: data?.endEquity, positions, prices, optionMarketValue, todayIso, preferBrokerMarks })
   const headTarget = headline?.value == null ? null : Number(headline.value)
   // RH-style "slides, doesn't jump": ticks tween; scrubbing stays instant (the finger IS the animation).

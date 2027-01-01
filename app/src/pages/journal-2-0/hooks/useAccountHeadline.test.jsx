@@ -1,6 +1,6 @@
 // What the chosen broker account is worth (useAccountHeadline.js): its own book and its own history, whatever else is connected.
 import { renderHook } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({ account: null, accounts: [], asked: [], ends: {} }))
 vi.mock('./useJ2SelectedAccount', () => ({ default: () => ({ account: h.account, accounts: h.accounts }) }))
@@ -13,6 +13,24 @@ const book = { held, heldOptions: [], prices: { NVDA: { price: 101, prev_close: 
 const headline = (over) => renderHook(() => useAccountHeadline({ ...book, ...over })).result.current
 
 beforeEach(() => { h.asked = []; h.ends = { rh: 10_000, fid: 50_000 }; h.accounts = [broker('rh', 10_000, 9_000), broker('fid', 50_000, 50_000)] })
+
+// Bought on Friday at 100, after a gap up from Thursday's close of 95. Friday closed at 102.
+describe('today, for what was bought in the session the prices show', () => {
+  afterEach(() => { vi.useRealTimers() })
+  it.each([
+    ['2026-12-18T22:00:00Z', 20, 'Friday evening'],
+    ['2026-12-19T06:00:00Z', 20, 'Saturday, one in the morning'],
+    ['2026-12-20T17:00:00Z', 20, 'Sunday'],
+    ['2026-12-21T08:59:00Z', 20, 'Monday, a minute before pre-market'],
+    ['2026-12-21T09:00:00Z', 70, 'Monday, pre-market: another day, counted from the close before'],
+  ])('%s: %i (%s)', (now, today) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(now))
+    h.account = h.accounts[0]
+    const bought = [{ ...held[0], entryPrice: 100, entryDate: '2026-12-18T15:00:00Z' }]
+    expect(headline({ held: bought, prices: { NVDA: { price: 102, prev_close: 95 } } }).headline.today).toBeCloseTo(today, 6)
+  })
+})
 
 describe('the account\'s value', () => {
   it('with two brokers connected it is the chosen account\'s, never both together', () => {

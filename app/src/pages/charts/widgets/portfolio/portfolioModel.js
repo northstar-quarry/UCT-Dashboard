@@ -9,6 +9,7 @@ import { sortRows as sortGrid } from '../../../../lib/presentation/dataGrid/grid
 import { activeStop, stopInProfit, brokerLiveSummary, currentPriceFor, openedTodayFill, preferBrokerMarks, realStop, todayReferenceFor } from '../../../../lib/journal-2-0'
 import { isBrokerAccount, resolveHeadlineEquity } from '../../../journal-2-0/lib/accountHeadline'
 import { optionToRow } from '../../../journal-2-0/lib/openBook'
+import { isTradingDay } from '../../../../lib/marketClock/sessionCalendar'
 import { strategyFace } from '../../../journal-2-0/lib/optionCalcs'
 import { tradeDay } from '../../../journal-2-0/lib/tradingDay'
 import { netOf } from '../../../journal-2-0/lib/tradeLog'
@@ -21,8 +22,8 @@ const sum = (list, f) => list.reduce((s, x) => add(s, f(x)), 0)
 const at = (day) => new Date(`${day}T12:00:00Z`)
 const iso = (d) => d.toISOString().slice(0, 10)
 export const addDays = (day, n) => { const d = at(day); d.setUTCDate(d.getUTCDate() + n); return iso(d) }
-/** Saturday and Sunday count as the Friday before them: the calendar has five columns. */
-export const sessionOf = (day) => { const w = at(day).getUTCDay(); return w === 6 ? addDays(day, -1) : w === 0 ? addDays(day, -2) : day }
+/** A day without trading counts as the last one before it: Saturday and Sunday (the calendar has five columns), and a holiday. */
+export const sessionOf = (day) => { while (!isTradingDay(day)) day = addDays(day, -1); return day }
 export const mondayOf = (day) => addDays(day, -((at(day).getUTCDay() + 6) % 7))
 export const daysBetween = (a, b) => Math.max(0, Math.round((at(b) - at(a)) / 864e5))
 
@@ -98,7 +99,7 @@ export function doneTrade(t, kind = 'share') {
 /** What a trade closed today did to the day: from yesterday's close, or from the entry when it was opened today too. */
 export function closedTodayMove(t, prices, today) {
   if (t.pnl == null) return 0
-  if (t.kind === 'option' || t.opened === today) return t.pnl
+  if (t.kind === 'option' || t.opened >= today) return t.pnl
   const prev = prices?.[t.sym]?.prev_close
   return prev > 0 && fin(t.ex) && fin(t.qty) ? t.dir * t.qty * (t.ex - prev) : t.pnl
 }
@@ -124,7 +125,7 @@ function accountBook(account, ctx) {
   const broker = isBrokerAccount(account)
   const prefer = broker && preferBrokerMarks(account, ctx.sessionClosed, ctx.lastClosedSessionET)
   const rows = [...positions.map((p) => shareRow(p, { ...ctx, prefer })), ...options.map((s) => optionRow(s, ctx))]
-  const closedToday = done.filter((t) => t.closed === ctx.today)
+  const closedToday = done.filter((t) => t.closed >= ctx.today)      // put in by hand with the weekend's date: the session before it
   const realized = sum(closedToday, (t) => closedTodayMove(t, ctx.prices, ctx.today))
   const now = sessionOf(ctx.today)
   if (broker) {
@@ -140,7 +141,7 @@ function accountBook(account, ctx) {
   const value = base + sum(done, (t) => t.pnl) + open
   const today = sum(rows, (r) => r.day) + realized
   const days = new Map()
-  for (const t of done) if (t.closed !== ctx.today) days.set(sessionOf(t.closed), add(days.get(sessionOf(t.closed)), t.pnl))
+  for (const t of done) if (t.closed < ctx.today) days.set(sessionOf(t.closed), add(days.get(sessionOf(t.closed)), t.pnl))
   days.set(now, add(days.get(now), today))
   return { account, broker, rows, done, closedToday, value, today, cash: value - sum(rows, (r) => r.value == null ? r.cost * r.dir : r.value * r.dir), days, since: null, points: null }
 }
@@ -164,7 +165,9 @@ function curveOf(books, today) {
   return [...dates.map((date) => ({ date, value: lines.reduce((s, f) => s + f(date), 0) })), { date: now, value: sum(books, (b) => b.value) }]
 }
 
-/** input: { accounts (the picked ones), positions, trades, options, prices, marks, perf: { [accountId]: … }, today, sessionClosed, lastClosedSessionET } */
+/** input: { accounts (the picked ones), positions, trades, options, prices, marks, perf: { [accountId]: … }, today, sessionClosed, lastClosedSessionET }
+ *  ⛔ `today`: the session the prices show (hooks/useShownSession.js), never the calendar day. At a weekend that is Friday: with Saturday
+ *  here, what was sold on Friday was in no day, and what was bought on Friday counted from Thursday's close. */
 export function buildBook(input) {
   const books = input.accounts.map((a) => accountBook(a, input))
   const days = new Map()

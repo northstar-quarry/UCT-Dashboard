@@ -96,6 +96,33 @@ describe('a broker account', () => {
   })
 })
 
+describe('a holiday, and a weekend', () => {
+  const broke = { ...broker, brokerTotalEquity: 19100, brokerCash: 18000 }
+  it('a value read on Christmas Day belongs to the 24th', () => {
+    const series = [['2026-12-23', 100], ['2026-12-24', 110], ['2026-12-25', 111], ['2026-12-28', 120]].map(([date, value]) => ({ date, value }))
+    expect([...brokerDays({ equitySeries: series }, '2026-12-29').days]).toEqual([['2026-12-24', 11], ['2026-12-28', 9]])
+  })
+  it('on New Year’s Day the last session is in the week once, whichever of the two days asks', () => {
+    const perf = { b: { equitySeries: [{ date: '2026-12-29', value: 19000 }, { date: '2026-12-30', value: 19080 }, { date: '2026-12-31', value: 19100 }], flows: [] } }
+    const b = book({ accounts: [broke], positions: [pos({ accountId: 'b', source: 'broker' })], perf, today: '2026-12-31' })
+    expect(b.today).toBe(20)
+    expect(periodOf(b, 'week', '2026-12-31').v).toBe(100)
+    expect(periodOf(b, 'week', '2027-01-01').v).toBe(100)
+    expect(monthWeeks(b.days, '2026-12', '2027-01-01').at(-1).v).toBe(100)
+  })
+  it('what was sold on Friday stays in Friday’s day at the weekend', () => {
+    const sold = trade({ accountId: 'b', entryDate: '2026-12-01', exitDate: '2026-12-18T19:00:00Z' })
+    const at = (today) => book({ accounts: [broke], trades: [sold], today })
+    expect(at('2026-12-18')).toMatchObject({ today: 20, closedToday: [{ sym: 'BBB' }] })
+    expect(at('2026-12-19').today).toBe(0)        // why the widget gives the session and not the calendar day (usePortfolio.js)
+  })
+  it('a trade typed in with Saturday’s date counts to Friday, once', () => {
+    const b = book({ trades: [trade({ exitDate: '2026-12-19', pnlDollar: 100, pnlDollarNet: 98 })], today: '2026-12-18' })
+    expect(b.closedToday.map((t) => t.sym)).toEqual(['BBB'])
+    expect([b.today, periodOf(b, 'day', '2026-12-18').v, periodOf(b, 'week', '2026-12-18').v]).toEqual([20, 20, 20])
+  })
+})
+
 describe('an option', () => {
   const call = (o) => ({ id: 's1', accountId: 'b', underlying: 'CCC', strategyType: 'long_call', status: 'open', source: 'broker', entryDate: '2026-12-28', netEntry: 300, fees: 0,
     legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 50, expiration: '2027-02-19', qty: 1, entryPrice: 3 }], ...o })
@@ -107,8 +134,9 @@ describe('an option', () => {
 })
 
 describe('the calendar', () => {
-  it('a weekend counts as its Friday; days with nothing known stay empty', () => {
-    expect(sessionOf('2026-12-27')).toBe('2026-12-25')
+  it('a weekend and a holiday count as the last session before them; days with nothing known stay empty', () => {
+    expect(['2026-12-20', '2026-12-25', '2026-12-27', '2026-12-28', '2027-01-01', '2027-01-18'].map(sessionOf))
+      .toEqual(['2026-12-18', '2026-12-24', '2026-12-24', '2026-12-28', '2026-12-31', '2027-01-15'])
     const w = monthWeeks(new Map([['2026-12-15', 98]]), '2026-12', today)
     expect(w).toHaveLength(5)
     expect(w[0].cells[0]).toMatchObject({ day: '2026-11-30', inMonth: false, v: null })

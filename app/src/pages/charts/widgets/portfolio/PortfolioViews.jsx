@@ -9,6 +9,8 @@ import { MONTHS, NO, monthName, n } from './portfolioText'
 import s from './PortfolioWidget.module.css'
 
 const nice = (day, today) => `${MONTHS[Number(day.slice(5, 7)) - 1].slice(0, 3)} ${Number(day.slice(8, 10))}${today && day.slice(0, 4) !== today.slice(0, 4) ? `, ${day.slice(0, 4)}` : ''}`
+/** What was closed in the session the prices show: "Closed today", at a weekend "Closed Dec 18". */
+const closedWords = (session, today) => (session === today ? 'Closed today' : `Closed ${nice(session, today)}`)
 const MONEY = new Set(['usd', 'usd0', 'usdSigned', 'qty'])
 const tone = (v) => (v > 0 ? s.up : v < 0 ? s.down : '')
 const tint = (v, full) => (v ? { background: `color-mix(in srgb, var(${v > 0 ? '--pf-up' : '--pf-down'}) ${Math.round(Math.min(1, Math.abs(v) / full) * 30 + 14)}%, var(--pf-solid))` } : undefined)
@@ -68,8 +70,8 @@ function Growth({ curve, view, set, f, today }) {
   )
 }
 
-export function Overview({ book, view, set, f, today, edit, setBalance }) {
-  const day = periodOf(book, 'day', today)
+export function Overview({ book, view, set, f, today, session, edit, setBalance }) {
+  const day = periodOf(book, 'day', session)
   const closed = book.closedToday.reduce((a, t) => a + (t.pnl || 0), 0)
   const long = book.rows.reduce((a, r) => a + (r.dir > 0 ? r.value || 0 : 0), 0)
   const flags = book.rows.flatMap((r) => flagsOf(r, r.earn, { hidePct: f.hidePct }).map((flag) => ({ r, flag })))
@@ -85,7 +87,7 @@ export function Overview({ book, view, set, f, today, edit, setBalance }) {
       </div>
       <div className={s.tiles}>
         {[['day', 'Today', 2], ['week', 'This week', 3], ['month', 'This month', 6], ['year', 'This year', 30]].map(([k, label, full]) => {
-          const p = periodOf(book, k, today)
+          const p = periodOf(book, k, session)
           return (
             <button key={k} type="button" className={s.tile} style={tint(p.pct ?? p.v, full)} title="Switch between dollars and percent" onClick={() => set({ unit: view.unit === 'usd' ? 'pct' : 'usd' })}>
               <small>{label}{p.since && <i> since {nice(p.since, today)}</i>}</small>
@@ -97,7 +99,7 @@ export function Overview({ book, view, set, f, today, edit, setBalance }) {
       <Growth curve={book.curve} view={view} set={set} f={f} today={today} />
       <div className={s.kv}>
         <Tile label="Open P&L" color={tone(book.open)}>{f.usd(book.open, true)}</Tile>
-        <Tile label="Closed today" color={tone(closed)}>{f.usd(closed, true)}</Tile>
+        <Tile label={closedWords(session, today)} color={tone(closed)}>{f.usd(closed, true)}</Tile>
         <Tile label="Cash">{f.usd(book.cash)}</Tile>
         <Tile label="Invested">{book.value > 0 ? f.pct(long / book.value * 100, false, 0) : NO}</Tile>
         <Tile label="Positions">{book.rows.length}</Tile>
@@ -118,7 +120,7 @@ export function Overview({ book, view, set, f, today, edit, setBalance }) {
 
 // ── Positions ───────────────────────────────────────────────────────────────────────────────────────────────────
 const wide = (c) => ({ width: `calc(${COLUMNS[c].w}px * var(--pf-s))` })
-export function Positions({ book, view, set, f, open, menu, linked, add }) {
+export function Positions({ book, view, set, f, today, session, open, menu, linked, add }) {
   const rows = sortRows(book.rows.filter((r) => view.side === 'all' || r.side === view.side), view.sort)
   const groups = groupRows(rows, view.group)
   const press = (key) => set({ sort: nextSort(view.sort, key, (k) => (k === 'sym' || COLUMNS[k].left ? ASC : DESC)) })
@@ -174,13 +176,13 @@ export function Positions({ book, view, set, f, open, menu, linked, add }) {
         ])}
         {rows.length > 0 ? totals('Total', rows, s.sum) : <p className={s.none}>{book.rows.length ? 'None on this side.' : 'No open positions.'}</p>}
       </div>
-      {book.closedToday.length > 0 && <div className={s.stuck}><div className={`${s.head} ${s.inset}`}><span>Closed today</span></div>{book.closedToday.map((t) => <TradeLine key={t.id} t={t} f={f} view={view} open={open} />)}</div>}
+      {book.closedToday.length > 0 && <div className={s.stuck}><div className={`${s.head} ${s.inset}`}><span>{closedWords(session, today)}</span></div>{book.closedToday.map((t) => <TradeLine key={t.id} t={t} f={f} view={view} open={open} />)}</div>}
     </>
   )
 }
 
 /** The Positions tab for its picture: one row a position, no total, drawn by the same list picture as a Watchlist. */
-export function PositionsPicture({ book, view: chosen, f }) {
+export function PositionsPicture({ book, view: chosen, f, today, session }) {
   const view = { ...chosen, cols: shownCols(chosen, f) }
   const rows = sortRows(book.rows.filter((r) => view.side === 'all' || r.side === view.side), view.sort)
   return (
@@ -197,7 +199,7 @@ export function PositionsPicture({ book, view: chosen, f }) {
           )
         }),
       ])}
-      {book.closedToday.length > 0 && <div className={s.picHead}>Closed today</div>}
+      {book.closedToday.length > 0 && <div className={s.picHead}>{closedWords(session, today)}</div>}
       {book.closedToday.map((t) => <div key={t.id} className={s.picLine}><TradeLine t={t} f={f} view={view} open={() => {}} /></div>)}
     </>
   )
@@ -205,9 +207,9 @@ export function PositionsPicture({ book, view: chosen, f }) {
 
 // ── Calendar ────────────────────────────────────────────────────────────────────────────────────────────────────
 const shiftMonth = (m, by) => { const d = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + by, 1)); return d.toISOString().slice(0, 7) }
-export function Calendar({ book, view, set, f, today, open, month: at, setMonth, day, setDay }) {
-  const month = at || sessionOf(today).slice(0, 7)
-  const weeks = monthWeeks(book.days, month, today)
+export function Calendar({ book, view, set, f, today, session, open, month: at, setMonth, day, setDay }) {
+  const month = at || session.slice(0, 7)
+  const weeks = monthWeeks(book.days, month, session)
   const known = weeks.flatMap((w) => w.cells).filter((c) => c.v != null)
   const total = known.reduce((a, c) => a + c.v, 0)
   // a day's percent is of what the account was worth that morning
@@ -224,7 +226,7 @@ export function Calendar({ book, view, set, f, today, open, month: at, setMonth,
       <div className={s.nav}>
         <button type="button" className={s.icon} disabled={month <= first} onClick={() => go(-1)} aria-label="Previous month"><UIcon name="chevronLeft" size={14} gold={false} /></button>
         <b>{monthName(month)}</b>
-        <button type="button" className={s.icon} disabled={month >= sessionOf(today).slice(0, 7)} onClick={() => go(1)} aria-label="Next month"><UIcon name="chevronRight" size={14} gold={false} /></button>
+        <button type="button" className={s.icon} disabled={month >= session.slice(0, 7)} onClick={() => go(1)} aria-label="Next month"><UIcon name="chevronRight" size={14} gold={false} /></button>
         <Unit view={view} set={set} />
       </div>
       <div className={s.cal}>

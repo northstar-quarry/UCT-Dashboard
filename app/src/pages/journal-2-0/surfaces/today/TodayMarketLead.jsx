@@ -20,6 +20,7 @@ import useJ2OptionStrategies from '../../hooks/useJ2OptionStrategies'
 import useJ2OptionMarks from '../../hooks/useJ2OptionMarks'
 import useRealtimePrices from '../../../../hooks/useRealtimePrices'
 import useBrokerMarkPreference from '../../../../hooks/useBrokerMarkPreference'
+import useShownSession from '../../../../hooks/useShownSession'
 import BrokerAccountHero from '../../components/BrokerAccountHero'
 import SyncFreshnessChip from '../../components/SyncFreshnessChip'
 import {
@@ -59,10 +60,7 @@ export default function TodayMarketLead({
     [positions, priceMap, accountSize],
   )
 
-  const etToday = useMemo(
-    () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
-    [],
-  )
+  const etToday = useShownSession()
   const liveSummary = useMemo(
     () => brokerLiveSummary(account, positions, optionStrategies, prices, etToday,
                             optionMarks, preferBrokerMarks),

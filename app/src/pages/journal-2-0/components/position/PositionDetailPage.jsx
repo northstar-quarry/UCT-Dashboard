@@ -18,6 +18,7 @@ import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import useFundamentalSnapshot from '../../../../hooks/useFundamentalSnapshot'
 import useRealtimePrices from '../../../../hooks/useRealtimePrices'
 import useBrokerMarkPreference from '../../../../hooks/useBrokerMarkPreference'
+import useShownSession from '../../../../hooks/useShownSession'
 import useEarningsTable from '../../../../hooks/useEarningsTable'
 import MenuButton from '../../board/MenuButton'
 import useJ2OptionMarks from '../../hooks/useJ2OptionMarks'
@@ -175,10 +176,7 @@ export default function PositionDetailPage() {
   const { attention, error: attentionError, retry: askAttention } = useJ2PositionsAttention()
   const attentionEntry = attention[sym]
 
-  const todayIso = useMemo(
-    () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
-    [],
-  )
+  const todayIso = useShownSession()
   // One stock, one page: shares stand in the Journal as BRK-B, an option put in by hand as it was typed (BRK.B), and a link carries either.
   const ofThis = useMemo(() => (symbol) => symbolKey(symbol) === symbolKey(sym), [sym])
   // As they were bought: each one is changed and closed by itself.
