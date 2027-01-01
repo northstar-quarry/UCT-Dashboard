@@ -1617,6 +1617,8 @@ def _save_disk(sym: str, tf: str, series: list, proxy: Optional[bool] = None,
 #: "SYM_tf" -> unix s of the newest refresh attempt that got no series from any vendor.
 #: The next refresh that gets one drops it. Per process, like the store it describes.
 _refresh_failed_at: Dict[str, float] = {}
+#: The same refresh, when it gave up (it may have waited for the vendor for many seconds).
+_refresh_gave_up_at: Dict[str, float] = {}
 
 
 def _held_saved_at(sym: str, tf: str) -> Optional[float]:
@@ -1636,6 +1638,7 @@ def _note_refresh_failed(sym: str, tf: str, at: float, why: str) -> None:
     it BY NAME, with the age of the copy that stays in place. Never deletes that copy."""
     import datetime as _dt
     _refresh_failed_at[f"{sym}_{tf}"] = at
+    _refresh_gave_up_at[f"{sym}_{tf}"] = time.time()
     held = _held_saved_at(sym, tf)
     if held:
         when = _dt.datetime.fromtimestamp(held, _dt.timezone.utc).isoformat(timespec="minutes")
@@ -1704,6 +1707,8 @@ def _kick_bg_refresh(sym: str, tf: str) -> None:
     key = f"{sym}_{tf}"
     if tf in ("D", "W", "M") and time.time() - _refresh_failed_at.get(key, 0.0) < FAILED_PAUSE_S:
         return                             # (a daily read is some 8 vendor calls: not on every request while it fails)
+    if _just_failed(sym, tf):
+        return
     with _bg_lock:
         if key in _bg_inflight or len(_bg_inflight) >= 8:
             return
@@ -1732,6 +1737,20 @@ def _kick_bg_refresh(sym: str, tf: str) -> None:
 #: copy, and a short miss of an intraday TTL, keep stale-while-revalidate.
 COLD_STALE_S = 3600
 _INTRADAY_UI_TFS = frozenset({"1", "5", "15", "30", "60", "1h"})
+
+#: While the indices have a live price (`index_live`) a chart asks every two seconds. A vendor that has just answered nothing is
+#: then left alone this long, or each of these answers would wait for it again; the copy held is served, with the live price on it.
+FAILED_AGAIN_S = 15
+
+
+def _just_failed(sym: str, tf: str) -> bool:
+    """True for `FAILED_AGAIN_S` after a refresh gave up, while the live price is switched on. Without it a chart asks twice a minute,
+    and everything is as it was."""
+    key = f"{sym}_{tf}"
+    if key not in _refresh_failed_at:
+        return False
+    from api.services import index_live
+    return index_live.mode() == "on" and time.time() - _refresh_gave_up_at.get(key, 0.0) < FAILED_AGAIN_S
 
 
 def refresh_for_follower(sym: str, tf: str) -> None:
@@ -2000,7 +2019,7 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         ended = _copy_behind_since_saved(mem["series"], tf, mem.get("saved_at"), now)
         if now - mem.get("saved_at", 0) <= ttl and not ended and not _settled_since_saved(tf, mem.get("saved_at"), now):
             return mem["series"], "index-mem"
-        if ended or _cold_stale(tf, mem.get("saved_at"), now):
+        if (ended or _cold_stale(tf, mem.get("saved_at"), now)) and not _just_failed(sym, tf):
             fresh = _refresh_in_request(sym, tf, mem.get("saved_at"))
             if fresh:
                 _stored()
@@ -2017,7 +2036,7 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         ended = _copy_behind_since_saved(disk["series"], tf, disk.get("saved_at"), now)
         if now - disk.get("saved_at", 0) <= ttl and not ended and not _settled_since_saved(tf, disk.get("saved_at"), now):
             return disk["series"], "index-disk"
-        if ended or _cold_stale(tf, disk.get("saved_at"), now):
+        if (ended or _cold_stale(tf, disk.get("saved_at"), now)) and not _just_failed(sym, tf):
             fresh = _refresh_in_request(sym, tf, disk.get("saved_at"))
             if fresh:
                 _stored()

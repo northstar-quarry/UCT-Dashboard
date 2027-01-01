@@ -26,6 +26,7 @@ hour. FMP's quote is asked every two seconds and is one second old.
       Yahoo has its time; while prices come, if only every 15 seconds, the page keeps asking
   L15 yesterday's proof holds until the day's first finished candle, and the step over the night proves nothing
   L16 what the log says of each index (how near its closes are to Yahoo's too), and the file that takes them off the charts
+  L17 a Yahoo that answers nothing is asked again after 15 seconds, not by each of the answers a chart asks for every two
 """
 import datetime as dt
 import functools
@@ -53,6 +54,7 @@ STEP = {"1m": 60, "5m": 300, "15m": 900, "30m": 1800, "60m": 3600}
 LATE = {"^RUT": 900, "^VIX": 900}
 BASE = {"^GSPC": 6900.0, "^NDX": 25400.0, "^DJI": 48100.0, "^RUT": 2490.0, "^VIX": 15.2}
 LIVE_FIELDS = ("live_source", "live_as_of", "provisional_from", "live_poll_ms")
+KICK = index_bars._kick_bg_refresh                            # (the real one: the fixture puts a list in its place)
 
 
 def at(d, hm, s=0):
@@ -1170,3 +1172,85 @@ def test_L16_how_late_yahoo_is(v, caplog):
     index_bars._refresh("NDX", "5")
     index_live.check(v.now)
     assert "^GSPC" in index_live._seen and "^NDX" not in index_live._seen, "yesterday's last candle tells nothing"
+
+
+# ── L17 ──────────────────────────────────────────────────────────────────────
+@pytest.fixture
+def asks(v, monkeypatch):
+    """When Yahoo was asked, in the answer or behind it (behind it means at once here). A silent one takes `v.hangs` seconds to say so,
+    and the prices go on meanwhile."""
+    real, asks, v.hangs = index_bars._fetch_full_series, [], 0
+
+    def fetch(name, tf, info=None):
+        asks.append(v.now)
+        series = real(name, tf, info)
+        if v.silent:
+            v.now += v.hangs
+            feed(v, index_bars.INDEX_MAP[name][0], v.now - v.hangs, v.now)
+        return series
+    monkeypatch.setattr(index_bars, "_fetch_full_series", fetch)
+    monkeypatch.setattr(index_bars, "_refresh_gave_up_at", {})
+    monkeypatch.setattr(index_bars, "_kick_bg_refresh", KICK)
+    monkeypatch.setattr(index_bars, "_bg_pool", SimpleNamespace(submit=lambda job: job()))
+    return asks
+
+
+def polls(v, name, tf, until, memory=True):
+    """A chart that asks two seconds after each answer, until `until`; without `memory` the copy is read from the disk every time."""
+    answers = []
+    while v.now < until:
+        feed(v, index_bars.INDEX_MAP[name][0], v.now - 2, v.now)
+        if not memory:
+            cache.invalidate(f"idxbars_{name}_{tf}")
+        answers.append(index_bars.fetch_index_bars(name, tf, 5000))
+        v.now += 2
+    return answers
+
+
+@pytest.mark.parametrize("memory", [True, False], ids=["memory", "disk"])
+@pytest.mark.parametrize("hangs", [0, 12])
+def test_L17_a_silent_yahoo_is_asked_every_fifteen_seconds(v, asks, hangs, memory):
+    feed(v, "^GSPC", at(WED, "09:31"), at(WED, "10:24", 50))
+    v.now = float(at(WED, "10:24", 50))
+    index_bars.fetch_index_bars("SPX", "5", 5000)
+    assert asks == [v.now], "the first answer of the day"
+    v.silent, v.hangs, v.now = True, hangs, float(at(WED, "10:25", 2))
+    asks.clear()
+    answers = polls(v, "SPX", "5", at(WED, "10:28"), memory)
+    waits = [b - a for a, b in zip(asks, asks[1:])]
+    assert len(asks) >= 5 and set(waits) <= {hangs + 15, hangs + 16, hangs + 17}, f"asked at {asks}: every wait {waits}"
+    assert len(answers) > 6 * len(asks) if not hangs else len(answers) > 3 * len(asks)
+    for answer in answers:
+        assert answer["refresh_state"] == "failed" and answer["live_poll_ms"] == 2000 and answer["bars"][-1]["t"] == at(WED, "10:25")
+    assert answers[-1]["live_as_of"] > v.now - 5, "its price is the newest all the while"
+    v.silent = False
+    asks.clear()
+    answers = polls(v, "SPX", "5", v.now + 40, memory)
+    assert len(asks) == 1 and answers[-1]["refresh_state"] == "fresh", "once it answers everything is as it was"
+    feed(v, "^GSPC", v.now - 2, v.now)
+    judge(v, "SPX", "5", index_bars.fetch_index_bars("SPX", "5", 5000))
+
+
+@pytest.mark.parametrize("value", ["0", "watch"])
+def test_L17_without_the_live_price_every_answer_asks_as_before(v, asks, monkeypatch, value):
+    monkeypatch.setenv(index_live.SWITCH, value)
+    v.now = float(at(WED, "10:24", 50))
+    index_bars.fetch_index_bars("SPX", "5", 5000)
+    v.silent, v.now = True, float(at(WED, "10:25", 2))
+    asks.clear()
+    answers = polls(v, "SPX", "5", at(WED, "10:26"))
+    assert len(asks) == 2 * len(answers), "in the answer, and once more behind it"
+
+
+def test_L17_no_copy_at_all_asks_every_time_and_other_series_are_not_held_back(v, asks):
+    v.silent = True
+    assert [index_bars.fetch_index_bars("SPX", "5", 5000)["bars"] for _ in range(3)] == [[], [], []] and len(asks) == 3
+    v.silent = False
+    KICK("SPX", "15")
+    KICK("NDX", "5")
+    assert len(asks) == 5, "the same index at another timeframe, another index at the same"
+    KICK("SPX", "5")
+    assert len(asks) == 5
+    v.now += 15
+    KICK("SPX", "5")
+    assert len(asks) == 6 and "SPX_5" not in index_bars._refresh_failed_at
