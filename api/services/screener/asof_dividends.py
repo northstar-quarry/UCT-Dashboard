@@ -143,33 +143,46 @@ def _had(ticker: str) -> list:
 
 #: Which of the two sources' lists is not the company's on some days: the vendor's, with the second's payments of the same days; the
 #: second's; or both.
-RECORD, SECOND, ALL = 1, 2, 3
-#: What the sources file under a company's tickers and another one paid: {TICKER: ((first day, last day, which list), ...)}. Seen by the
-#: prices traded on the day of a payment (Paramount's 11.26 under PARA beside the 0.70 of today's, then BNZI), and by two rows of
-#: payments in one year (Healthcare Trust's beside Healthcare Realty's, which it bought). What stands under the ticker a company had
-#: that day is its own.
+RECORD, SECOND, ALL, THEN = 1, 2, 3, 4
+#: What the sources file under a company's tickers and another one paid, or it paid once though they call it ordinary, or on its preferred
+#: shares: {TICKER: ((first day, last day, which list), ...)}; `THEN`: under the ticker it had that day as well. Seen by the prices traded on the day of a payment (Paramount's 11.26 under
+#: PARA beside the 0.70 of today's, then BNZI), by two rows of payments in one year (Healthcare Trust's beside Healthcare Realty's, which
+#: it bought), by rows only one of the sources has (BFI Canada's under WCN), and by a year's yield over 22% (United's $2.15 of January
+#: 2008). Else what stands under the ticker a company had that day is its own. The first days are in 2006: the year to them begins in 2004.
 NOT_ITS = {
-    "ADAM": ((20060103, 20080604, ALL),), "AIFC": ((20060103, 20240714, ALL),), "AMN": ((20060103, 20161026, ALL),),
-    "ARIS": ((20211001, 20221231, SECOND),), "AVAL": ((20220322, 20220322, ALL),), "CALY": ((20230714, 20251231, ALL),),
-    "CBIO": ((20140110, 20250613, ALL),), "CCU": ((20060103, 20080829, ALL),), "COHR": ((20060103, 20220907, ALL),),
-    "CWBC": ((20060103, 20240328, RECORD),), "DCM": ((20060103, 20261016, ALL),), "DOC": ((20060103, 20240212, RECORD),),
-    "DRS": ((20060103, 20221125, ALL),), "EHC": ((20060103, 20121231, ALL),), "ELA": ((20060103, 20191217, ALL),),
-    "ELV": ((20060103, 20101231, ALL),), "EPC": ((20060103, 20120630, ALL),), "EVO": ((20060103, 20091127, ALL),),
-    "FWDI": ((20060103, 20251114, ALL),), "GPUS": ((20060103, 20211210, ALL),), "HHH": ((20060103, 20230811, ALL),),
-    "HR": ((20120601, 20220720, RECORD),), "JCI": ((20060103, 20101231, ALL), (20110101, 20161130, SECOND)),
-    "JXG": ((20060103, 20211012, ALL),), "LUXE": ((20060103, 20250430, ALL),), "MBWM": ((20060103, 20140531, SECOND),),
-    "NXH": ((20060103, 20250828, ALL),), "OSG": ((20060103, 20251119, ALL),), "PARA": ((20060103, 20260806, ALL),),
-    "RPT": ((20060103, 20231231, RECORD),), "SAFE": ((20170622, 20230331, RECORD),), "SLS": ((20060103, 20171229, ALL),),
-    "SPB": ((20060103, 20180713, ALL),), "STN": ((20060103, 20080730, ALL),), "TOVX": ((20060103, 20221012, ALL),),
-    "TRX": ((20060103, 20110610, ALL),), "VIVO": ((20060103, 20260313, ALL),), "WCN": ((20101001, 20160601, SECOND),)}
+    "ABVC": ((20040101, 20131231, ALL),), "ACHC": ((20040101, 20111031, ALL | THEN),), "ACHR": ((20040101, 20210916, ALL | THEN),),
+    "ADAM": ((20040101, 20080604, ALL),), "AIFC": ((20040101, 20240714, ALL),), "AMN": ((20040101, 20161026, ALL),),
+    "AMR": ((20040101, 20210204, ALL | THEN),), "AR": ((20040101, 20171231, ALL),), "ARIS": ((20211001, 20221231, SECOND),),
+    "AVAL": ((20220322, 20220322, ALL),), "BFC": ((20040101, 20091231, ALL),), "BGMS": ((20250429, 20250429, ALL),),
+    "CALY": ((20230714, 20251231, ALL),), "CBIO": ((20140110, 20250613, ALL),), "CCU": ((20040101, 20080829, ALL),),
+    "COHR": ((20040101, 20220907, ALL),), "CSWC": ((20120522, 20120522, ALL),), "CVI": ((20130530, 20130530, ALL),),
+    "CWBC": ((20040101, 20240328, RECORD),), "DCM": ((20040101, 20261016, ALL),), "DOC": ((20040101, 20240212, RECORD),),
+    "DRS": ((20040101, 20221125, ALL),), "EHC": ((20040101, 20121231, ALL),), "ELA": ((20040101, 20191217, ALL),),
+    "ELV": ((20040101, 20101231, ALL),), "EPC": ((20040101, 20120630, ALL),), "EU": ((20040101, 20221231, ALL),),
+    "EVO": ((20040101, 20211103, ALL),), "FWDI": ((20040101, 20251114, ALL),), "GPUS": ((20040101, 20211210, ALL),),
+    "GYRO": ((20070322, 20070322, ALL),), "HHH": ((20040101, 20230811, ALL),), "HR": ((20120601, 20220720, RECORD),),
+    "INO": ((20040101, 20171231, ALL),), "JBIO": ((20250429, 20250429, ALL),),
+    "JCI": ((20040101, 20101231, ALL), (20110101, 20161130, SECOND)), "JSM": ((20170310, 20170310, ALL),),
+    "JXG": ((20040101, 20211012, ALL),), "LUXE": ((20040101, 20250430, ALL),), "MBWM": ((20040101, 20140531, SECOND),),
+    "MIND": ((20040101, 20231231, ALL),), "MTA": ((20040101, 20101231, ALL),), "NEPH": ((20040101, 20051231, ALL),),
+    "NVAX": ((20040101, 20081231, ALL),), "NXH": ((20040101, 20250828, ALL),), "OSG": ((20040101, 20251119, ALL),),
+    "PARA": ((20040101, 20260806, ALL),), "PENN": ((20040101, 20171231, ALL),), "PRDO": ((20040101, 20191231, ALL | THEN),),
+    "QXO": ((20200101, 20221231, ALL | THEN),), "RPT": ((20040101, 20231231, RECORD),), "SAFE": ((20170622, 20230331, RECORD),),
+    "SLS": ((20040101, 20171229, ALL),), "SPB": ((20040101, 20180713, ALL),), "STN": ((20040101, 20080730, ALL),),
+    "STZ": ((20040101, 20061231, ALL),), "TOVX": ((20040101, 20221012, ALL),), "TRX": ((20040101, 20110610, ALL),),
+    "TSAT": ((20040101, 20211118, ALL | THEN),), "TV": ((20240222, 20240222, ALL),), "UAL": ((20080101, 20080131, ALL),),
+    "UAVS": ((20040101, 20171231, ALL),), "VATE": ((20040101, 20131231, ALL),), "VIVO": ((20040101, 20260313, ALL),),
+    "WCN": ((20040101, 20100930, ALL), (20101001, 20160601, SECOND))}
 #: What three of them paid then, put together from both lists, in dollars on a share of the day: Tyco, Cervecerias Unidas, New York
 #: Mortgage Trust (mergers of shares before the change of ticker are on no list of splits).
 PAID = {
-    "JCI": ((20060330, .10), (20060629, .10), (20061004, .10), (20061228, .10), (20070329, .10), (20070516, .10), (20070927, .15),
-            (20071231, .15), (20080328, .15), (20080627, .15), (20080929, .20), (20081231, .20), (20090428, .20), (20090729, .20),
-            (20091028, .20), (20100127, .20), (20100517, .19), (20100728, .21), (20101027, .21)),
-    "CCU": ((20060419, .73), (20061227, .37), (20070418, .84), (20080102, .54), (20080418, 1.25)),
-    "ADAM": ((20060104, .21), (20060404, .14), (20060703, .14), (20061004, .14), (20070103, .05), (20070404, .05), (20080428, .12))}
+    "JCI": ((20050330, .10), (20050629, .10), (20050928, .10), (20051229, .10), (20060330, .10), (20060629, .10), (20061004, .10),
+            (20061228, .10), (20070329, .10), (20070516, .10), (20070927, .15), (20071231, .15), (20080328, .15), (20080627, .15),
+            (20080929, .20), (20081231, .20), (20090428, .20), (20090729, .20), (20091028, .20), (20100127, .20), (20100517, .19),
+            (20100728, .21), (20101027, .21)),
+    "CCU": ((20050420, .61), (20051228, .32), (20060419, .73), (20061227, .37), (20070418, .84), (20080102, .54), (20080418, 1.25)),
+    "ADAM": ((20050104, .24), (20050404, .25), (20050610, .25), (20051004, .21), (20060104, .21), (20060404, .14), (20060703, .14),
+             (20061004, .14), (20070103, .05), (20070404, .05), (20080428, .12))}
 
 
 #: The vendor has these payments of before a split on the shares of after it: {TICKER: (the split's day, new shares for one old)}.
@@ -206,7 +219,8 @@ def whose(ticker: str, paid: dict, begins: int, second=()) -> tuple:
     """(the payments of the company the ticker is today, those of the one that had it before). `begins`: the first day of its chart; before
     it the ticker was another company's. On the days of a ticker it had before (`asof_traded.former`) they are filed under that one, or
     under a later one (Bath & Body Works', Ball's; Barrick's of its days as ABX under GOLD), or from some year on (Trane's from 2011),
-    beside those of the company that had that ticker then (Barnes' under B, the Spanish Santander's under the Chilean's SAN)."""
+    beside those of the company that had that ticker then (Barnes' under B, the Spanish Santander's under the Chilean's SAN). ⛔ A company
+    that took the old ticker over later is filed under it back to before (Cabot Oil under CTRA, then Contura's): `NOT_ITS` with `THEN`."""
     from . import asof_traded
     begins = begins if begins > WHOLE else 0
     runs = [(old, since if since > WHOLE else 0, until) for old, since, until in asof_traded.former().get(ticker) or ()]
@@ -214,7 +228,7 @@ def whose(ticker: str, paid: dict, begins: int, second=()) -> tuple:
     own = [[r[0], r[1] * times, *r[2:]] if r[0] < split and r[1] else r for r in its_own(ticker, paid.get(ticker), paid)]
     own, mine = [*own, *([day, dollars, 0] for day, dollars in PAID.get(ticker, ()))], []
     for i, (then, since, until) in enumerate(runs):
-        filed = [[r for r in paid.get(name) or () if since <= r[0] <= until and (name == then or not _anothers(ticker, r[0], RECORD))]
+        filed = [[r for r in paid.get(name) or () if since <= r[0] <= until and not _anothers(ticker, r[0], THEN if name == then else RECORD)]
                  for name in dict.fromkeys(old for old, _s, _u in runs[i:])]
         filed.append([r for r in own if max(since, begins) <= r[0] <= until])
         mine += _of_one([rows for rows in filed if rows], second)

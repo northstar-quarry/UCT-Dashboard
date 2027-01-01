@@ -539,7 +539,9 @@ def _given(there: dict, statics: dict, splits: dict, begins: dict, dividends: di
             facts, first = statics.get(t) or {}, begins.get(t, 0)
             if facts.get("is_etf"):
                 continue
-            american, its = facts.get("country") == "US", facts.get("security_type") != "ADR" and facts.get(asof_money.SETTLED) in (None, "USD")
+            its = facts.get("security_type") != "ADR" and facts.get(asof_money.SETTLED) in (None, "USD")
+            # no night has the country of some that were bought or changed their ticker since (AvalonBay, Nathan's)
+            american = facts.get("country") == "US" or its and not facts.get("country")
             if t not in payments:
                 second = [r for r in asof_dividends.its_own(t, (fund.get(t) or {}).get(fmp_history.PAID), dividends, asof_dividends.SECOND)
                           if first <= asof_dividends.WHOLE or r[0] >= first]

@@ -296,6 +296,9 @@ def test_d5_another_companys_payments_by_the_table(monkeypatch):
     trust, listed = pay((20120501, 0.1), (20120627, 0.05), (20121227, 0.14), (20130327, 0.14)), [[20120501, 0.1], [20120627, 0.1], [20120815, 0.3], [20121227, 0.28], [20130327, 0.14]]
     assert own("HR", {"HR": trust}, listed) == ([trust[0], trust[3]], [listed[0], listed[2], listed[4]])
     assert own("WCN", {"WCN": trust}, listed) == (trust, [listed[0], listed[4]])
+    monkeypatch.setattr(V, "NOT_ITS", {"PARA": ((20080101, 20151231, V.ALL | V.THEN),)})                  # under the ticker of then as well
+    assert own("PARA", record)[0] == pay((20071101, 0.1), (20071201, 0.5), (20160301, 0.7))
+    monkeypatch.setattr(V, "NOT_ITS", {"PARA": ((20080101, 20151231, V.ALL),)})
     # and what is known by hand stands in its place
     monkeypatch.setattr(V, "PAID", {"PARA": ((20090401, 0.6),)})
     assert own("PARA", {"PARA": paramount})[0] == [paramount[0], [20090401, 0.6, 0], paramount[3]]
@@ -310,7 +313,7 @@ def test_d5_payments_already_on_the_shares_of_after_a_split():
 
 def test_d5_the_table_is_whole():
     for ticker, runs in V.NOT_ITS.items():
-        assert all(19000101 < since <= until < 21000101 and left in (V.RECORD, V.SECOND, V.ALL) for since, until, left in runs), ticker
+        assert all(19000101 < since <= until < 21000101 and left in (V.RECORD, V.SECOND, V.ALL, V.ALL | V.THEN) for since, until, left in runs), ticker
         assert all(a[1] < b[0] for a, b in zip(runs, runs[1:])), ticker
     for ticker, rows in V.PAID.items():                                                     # by hand only where no list counts, each day once
         assert all(any(since <= day <= until and left == V.ALL for since, until, left in V.NOT_ITS[ticker]) for day, _dollars in rows), ticker
@@ -432,11 +435,12 @@ def test_d7_the_yield_and_the_part_of_the_earnings():
 def test_d8_whom_a_part_of_the_names_is_given_a_year_for(monkeypatch):
     monkeypatch.setattr(asof_traded, "former", lambda: {})
     statics = {"FUND": {"is_etf": True}, "HERE": {"country": "US", "security_type": "Stock", asof_money.SETTLED: "USD"}, "THERE": {"country": "BR", "security_type": "Stock", asof_money.SETTLED: "BRL"},
-               "PAPER": {"country": "BR", "security_type": "ADR"}, "NEW": {"country": "US", "security_type": "Stock"}}
+               "PAPER": {"country": "BR", "security_type": "ADR"}, "NEW": {"country": "US", "security_type": "Stock"},
+               "BOUGHT": {"security_type": "Stock", asof_money.SETTLED: "USD"}, "DEPOSIT": {"security_type": "ADR"}}        # no night has their country
     record = {t: sorted(pay((20160601, 1.0), (20160901, 1.0)) + pay((20161001, 5.0), kind=V.SPECIAL)) for t in statics}
     listed = {"HERE": {fmp_history.PAID: [[20160301, 0.5], [20160601, 1.0], [20160901, 1.0]]}, "NEW": {fmp_history.PAID: [[20160301, 0.5], [20160601, 1.0], [20160901, 1.0]]}}
     got = B._given({20161201: list(statics), 20160701: ["NEW"], 20160102: ["NEW", "HERE"]}, statics, {}, {"HERE": 20060103, "NEW": 20160815}, record, listed, NO_CHART)
-    assert got == {20161201: {"HERE": (2.5, True), "THERE": (7.0, False), "PAPER": (7.0, False), "NEW": (1.0, True)},
+    assert got == {20161201: {"HERE": (2.5, True), "THERE": (7.0, False), "PAPER": (7.0, False), "NEW": (1.0, True), "BOUGHT": (2.0, True), "DEPOSIT": (7.0, False)},
                    20160701: {"NEW": (1.0, True)},                                         # of the company that had the ticker, by the record alone
                    20160102: {"NEW": (None, True), "HERE": (0.0, True)}}                   # ... and none on record is not none paid
 
