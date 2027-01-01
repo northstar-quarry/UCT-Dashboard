@@ -1005,6 +1005,25 @@
           "disclosure": "the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report",
           "label": "days since earnings"
         },
+        "UCT_DAYS_SINCE_IPO": {
+          "code": "ID",
+          "unit": "days",
+          "periods": {
+            "D": "listing_day"
+          },
+          "store": "listing",
+          "formulaOnly": true,
+          "derive": "daysSince",
+          "charts": [
+            "D"
+          ],
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "reference"
+          },
+          "disclosure": "the calendar days from the symbol's first trading day (its IPO or listing) to each daily bar: 0 on the first session it traded, growing on every session after it and never falling back; a chart whose first bar is already above 0 does not reach the listing",
+          "label": "days since the IPO"
+        },
         "UCT_LATEST_EARNINGS_DAYS_SINCE": {
           "code": "RL",
           "unit": "days",

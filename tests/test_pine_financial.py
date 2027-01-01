@@ -221,6 +221,7 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         "UCT_EARNINGS_EPS_SURPRISE:D": "report_eps_surprise", "UCT_EARNINGS_REVENUE_ACTUAL:D": "report_revenue_actual",
         "UCT_EARNINGS_REVENUE_ESTIMATE:D": "report_revenue_estimate", "UCT_EARNINGS_REVENUE_SURPRISE:D": "report_revenue_surprise",
         "UCT_EARNINGS_DAYS_SINCE:D": "report_day", "UCT_EARNINGS_GAP_PCT:D": "report_gap",
+        "UCT_DAYS_SINCE_IPO:D": "listing_day",                     # (2027-01-01) tests/test_listing_day_read.py
         "UCT_LATEST_EARNINGS_DAYS_SINCE:D": "latest_report_day",   # (2026-12-08 h2h H12) the latest report only
         # ⭐ E106 Part I2 (2026-11-30): tests/test_pine_financial_econ.py
         "UCT_US10Y_YIELD:D": "us10y", "UCT_US2Y_YIELD:D": "us2y", "UCT_US10Y2Y_SPREAD:D": "us10y2y",

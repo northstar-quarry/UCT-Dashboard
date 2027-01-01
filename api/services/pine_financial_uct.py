@@ -486,6 +486,7 @@ def _why(store: str) -> str:
         "insider_form4": "UCT has not read this symbol's SEC Form 4 filings completely yet",
         "company_news": "UCT holds no company news about this symbol yet",
         "earnings_reports": "UCT holds no reported earnings for this symbol",
+        "listing": "UCT holds no first trading day for this symbol yet",
     }.get(store, "UCT holds no value for this figure yet")
 
 
@@ -537,6 +538,8 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
             return finish(block, [], "UCT's copy of this symbol's earnings was gathered before revenue was kept with them; it "
                                      "is gathered again within 12 hours")
         pts = report_points(s, earn, hours)
+    elif kind == "listing":
+        pts = listing_points(docs.get("listing"))
     else:
         pts = []
     return finish(block, pts, _why(kind))
@@ -547,6 +550,8 @@ UCT_STORES = ("level_history",   # ⭐⭐ D3-C (2026-12-01): the daily record of
               "company_news",
               # ⭐⭐ E107 (2026-11-30): each reported quarter (`report_points`)
               "earnings_reports",
+              # (2027-01-01) the symbol's first trading day (`listing_points`)
+              "listing",
               # ⭐⭐ E106 Part I2 (2026-11-30): `pine_financial_econ`
               "treasury_par_yields", "econ_release",
               # ⭐⭐ E108 (2026-11-30): `pine_financial_more`
@@ -580,6 +585,7 @@ def read_all(sym: str) -> dict:
                     ("estimates", lambda: read_estimates(sym)), ("insider", lambda: read_insider(sym)),
                     ("news", lambda: read_news(sym)),
                     ("earnings", lambda: read_earnings(sym)),          # ⭐⭐ E107
+                    ("listing", lambda: read_listing(sym)),
                     # ⭐⭐ E106 Part I2: market-wide, the same for every symbol (each of its reads fails on its own)
                     ("econ", lambda: _econ().read_all()),
                     # ⭐⭐ D3-C: each current level as UCT recorded it after each session's close
@@ -602,6 +608,8 @@ def read_all(sym: str) -> dict:
             log.exception("pine_financial filed sessions merge failed for %s", sym)
     if insider_late(out.get("insider")):
         late.append("insider")
+    if (out.get("listing") or {}).get("state") == "pending":
+        late.append("listing")
     late += [f"more:{k}" for k in ((more or {}).get("late") or [])] if isinstance(more, dict) else []
     if late:
         out["late"] = late
@@ -667,6 +675,36 @@ def read_earnings(sym: str) -> Optional[dict]:
         doc = pine_events.refresh(s)
     fam = (doc.get("families") or {}).get("earnings") if isinstance(doc, dict) else None
     return fam if isinstance(fam, dict) else None
+
+
+#: ⭐⭐ (2027-01-01, event_memory-008 of a fresh run) THE SYMBOL'S FIRST TRADING DAY. An IPO's opening range was drawn
+#: on the oldest bar the chart held, two months back, because no program could read when a stock listed. UCT knows: it is what
+#: the chart's own "IPO" badge stands on (`ticker_ipo.get_ipo_date`). That route hands its reader in (`api/routers/ticker_meta.py`),
+#: so the bars service, which reads this module and serves no figures, never runs it.
+listing_reader = None
+
+
+def read_listing(sym: str) -> dict:
+    """``{"state", "day"}``: ``ok`` with the day UCT settled on, ``pending`` while it is being worked out (asked for again
+    soon, `pine_financial.LATE_RETRY_S`), ``none`` where the symbol has none."""
+    got = listing_reader(str(sym or "").upper()) if callable(listing_reader) else None
+    got = got if isinstance(got, dict) else {}
+    day = _day(got.get("first_trade_date"))
+    if day is None:
+        return {"state": "none", "day": None}
+    return {"state": "ok" if got.get("first_trade_final") is True else "pending", "day": day.isoformat()}
+
+
+def listing_points(doc: Optional[dict]) -> list[dict]:
+    """One point, in force from the first session on: its value is that day's number (`derive: daysSince` counts from it). A day
+    still being worked out is none: an IPO drawn a week early is a wrong drawing, not an early one."""
+    d = _day(doc.get("day")) if isinstance(doc, dict) and doc.get("state") == "ok" else None
+    t = _close_instant(d) if d is not None else None
+    kf = _pf().known_from(t) if t is not None else None
+    if kf is None:
+        return []
+    return [{"publicAt": int(t), "knownFrom": kf, "v": float((d - _EPOCH).days), "periodEnd": d.isoformat(),
+             "method": "direct", "staleFrom": None}]
 
 
 def report_points(series: str, earn: Optional[dict], hours: Optional[dict] = None) -> list[dict]:

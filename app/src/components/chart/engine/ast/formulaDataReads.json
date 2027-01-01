@@ -1147,6 +1147,17 @@
       ]
     },
     {
+      "ticker": "EV-FID-D0",
+      "family": "financial",
+      "field": "UCT_DAYS_SINCE_IPO",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily calendar days since the symbol first traded (its IPO) (the calendar days from the symbol's first trading day (its IPO or listing) to each daily bar: 0 on the first session it traded, growing on every session after it and never falling back; a chart whose first bar is already above 0 does not reach the listing)",
+      "charts": [
+        "D"
+      ]
+    },
+    {
       "ticker": "EV-FIN-D0",
       "family": "financial",
       "field": "UCT_INSIDER_NET",

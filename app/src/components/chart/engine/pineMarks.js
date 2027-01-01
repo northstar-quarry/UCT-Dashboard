@@ -138,8 +138,9 @@ function anchorOf(mk, m, side) {
   return y == null || !Number.isFinite(y) ? null : { y, d: own !== null || pos === 'inBar' ? 0 : pos === 'belowBar' ? 1 : -1, side }
 }
 
-/** Paint one mark. `m`: `paintGlyphMarkers`' own view of the pane, with its `barSpacing`. */
-export function paintPineMark(ctx, mk, m) {
+/** Paint one mark. `m`: `paintGlyphMarkers`' own view of the pane, with its `barSpacing`. `rows`: where a JavaScript indicator's words are
+ *  kept off each other (`markerTextRows.js`); ⛔ a Pine script's stand where TradingView stands them, so it hands none in. */
+export function paintPineMark(ctx, mk, m, rows = null) {
   const x = m.timeToX(mk.time)
   const s = pineMarkSide(mk, m.barSpacing)
   const at = Number.isFinite(x) ? anchorOf(mk, m, s) : null
@@ -155,7 +156,10 @@ export function paintPineMark(ctx, mk, m) {
     ctx.font = `${f}px ${FONT}`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'alphabetic'
-    const mid = at.d ? at.y + at.d * 1.07 * f : at.y - 0.085 * f
+    const own = at.d ? at.y + at.d * 1.07 * f : at.y - 0.085 * f
+    const tall = CAP * f
+    // (one on its own value says where that value is: it is never moved off it)
+    const mid = own + (rows && at.d ? rows.offset(widthOf(ctx, mk.char, f), x, own - (at.d * tall) / 2, at.d > 0, tall) : 0)
     ctx.fillText(mk.char, x, mid + (CAP * f) / 2)
     beside(ctx, mk, x, mid, f, at.d, words)
   } else if (mk.shape === 'labelUp' || mk.shape === 'labelDown') {

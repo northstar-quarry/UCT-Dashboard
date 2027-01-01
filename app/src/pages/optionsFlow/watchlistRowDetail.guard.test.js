@@ -79,18 +79,39 @@ describe('Watchlist row click opens the detail, not the editor', () => {
 })
 
 describe('Watchlist mutations are admin-only', () => {
-  // The three header controls REBUILD the list, so they live in one isAdmin block.
-  const gate = WL.indexOf('{isAdmin && (<>')
-  const gateEnd = WL.indexOf('</>)}', gate)
+  // ⚰️ This used to assert that Auto-Fill, Fill from Unusual AND Clear All
+  // all sat inside ONE `{isAdmin && (<>` block. That gate was removed for the
+  // two FILLS on 2027-01-01 (owner: "We want to find the best ones for them"),
+  // so the old shape is deliberately gone, and pinning it would pin a defect:
+  // a member was shown an empty list whose own empty state told them to press
+  // a button they could not see.
+  //
+  // What is still true, and what this file still owns, is the line the gate was
+  // really drawing: a control that only rebuilds LOCAL state is open; one that
+  // destroys work or strands the member is not. The fills write setWlBull /
+  // setWlBear and issue no request -- `wlSave()` has had no caller since
+  // d2c1e4179a -- so none of this reaches require_flow_admin either way.
+  // The auto-populate effect and the fills' gating are owned by
+  // watchlistAutoPopulate.guard.test.js; this keeps the destructive half.
 
-  it('the list-rebuilding controls sit inside one isAdmin gate', () => {
-    expect(gate, 'the isAdmin gate around the fill/clear controls is gone').toBeGreaterThan(-1)
-    expect(gateEnd, 'the isAdmin gate is never closed').toBeGreaterThan(gate)
-    for (const label of ['Auto-Fill from Scanner', 'Fill from Unusual', 'Clear All']) {
-      const at = WL.indexOf(label)
-      expect(at, `${label} is gone from the Watchlist`).toBeGreaterThan(-1)
-      expect(at > gate && at < gateEnd,
-        `${label} rebuilds the list but is outside the isAdmin gate`).toBe(true)
+  it('⛔ Clear All is still admin-only', () => {
+    // A member who empties the list has no Save, no date dropdown and no habit
+    // of pressing Auto-Fill to get it back -- they would have to guess that a
+    // reload restores it.
+    const at = WL.indexOf('setWlBull([]);setWlBear([]);setWlRemoved([])')
+    expect(at, 'Clear All is gone from the Watchlist').toBeGreaterThan(-1)
+    expect(WL.slice(Math.max(0, at - 200), at),
+      'Clear All lost its isAdmin gate').toContain('{isAdmin && (')
+  })
+
+  it('both FILLS are open to every member', () => {
+    // The inverse of the assertion this file used to make, stated on purpose so
+    // a later reader sees the change was a decision, not an omission.
+    for (const handler of ['onClick={wlPopulate}', 'onClick={wlPopulateUnusual}']) {
+      const at = WL.indexOf(handler)
+      expect(at, handler + ' is gone from the Watchlist').toBeGreaterThan(-1)
+      expect(WL.slice(Math.max(0, at - 160), at),
+        handler + ' was re-gated behind isAdmin').not.toContain('{isAdmin && (<>')
     }
   })
 

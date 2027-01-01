@@ -856,7 +856,15 @@ LEVEL_SET_RULE = (
     "a `float` setting of its own in one group (\"Levels\"), labelled by its place (\"Level 1\"), where 0 draws none; the two ends "
     "of a swing are always drawn. Two spare ones start at 0, so the member adds a level in the settings. Write each level's text "
     "ABOVE its line at the newest bar, never on it.")
-ONLY_IN["js"] += (OWN_MEASURE_RULE, STAGE_RULE, LEVEL_SET_RULE)
+#: (2027-01-01, event_memory-008) the IPO's first day was taken to be the chart's oldest bar
+LISTING_RULE = (
+    "THE IPO IS A DATE UCT HOLDS, never the chart's first bar. `bar.data('EV-FID-D0')` is the days since the stock's first "
+    "trading day: 0 on that session (under 7 on the weekly bar that holds it). Anchor on the bar where it is 0 (an IPO-anchored VWAP, "
+    "the first day's high and low, an IPO base that starts there). When it is already above 0 on the first bar the chart "
+    "holds, the history does not reach the listing: draw nothing from it and say that in the legend value or a table row "
+    "(\"IPO day not on this chart\"), never take the oldest bar in its place. It is read on daily, weekly and monthly charts; "
+    "on an intraday chart say that in one sentence and read the IPO day's daily high and low on the daily chart.")
+ONLY_IN["js"] += (OWN_MEASURE_RULE, STAGE_RULE, LEVEL_SET_RULE, LISTING_RULE)
 ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE,
                   STATED_EXTREME_RULE, RETEST_RULE, HOW_MANY_RULE)
 
@@ -888,6 +896,7 @@ JS_GATES = (
     (OWN_MEASURE_RULE, r"\b(flag|mark|highlight|shade|colou?r|alert)\w*\b.{0,60}\b(deeper|shallower|above|below|over|under|more than|less than|"
                        r"at least|wider|tighter|bigger|smaller|higher|lower)\b.{0,20}\d"),
     (STAGE_RULE, r"\bstage[\s-]*(one|two|three|four|[1-4])\b|weinstein|stage analysis"),
+    (LISTING_RULE, r"\bipo(?:'?s|ed)?\b|went public|going public|first (trading )?day (of trading|it traded)|(listing|debut) (day|date)|since (it )?listing"),
     (LEVEL_SET_RULE, r"\bfib\w*|retrace\w*|\bextension levels?|golden pocket|measured move|projection levels?"),
     (STATED_EXTREME_RULE, r"\b(biggest|largest|highest|widest|greatest|heaviest|lowest|smallest|narrowest|tightest|quietest|most|least|"
                           r"record)\b.{0,60}\b(year|years|month|months|week|weeks|days?|bars?|sessions?|ever|quarter)\b|climax"),
