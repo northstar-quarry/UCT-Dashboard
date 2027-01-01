@@ -176,6 +176,16 @@ describe('developing bars: leading edge, then one dispatch per animation frame',
     expect(got).toEqual({ store: [1.1, 1.2], other: [1.1, 1.2] })
   })
 
+  it('one that left while nothing waited is told nothing when it leaves again later', () => {
+    const { got, off, dev } = waiting({ store: { keeps: true }, head: {} })
+    vi.advanceTimersByTime(300)
+    off.store()
+    dev('AAPL', 1.3); dev('AAPL', 1.4)
+    off.store()
+    vi.advanceTimersByTime(300)
+    expect(got).toEqual({ store: [1.1, 1.2], head: [1.1, 1.2, 1.3, 1.4], other: [1.1, 1.2] })
+  })
+
   it('CONTROL a reader that draws is told nothing when it leaves, last one or not: its chart may show another ticker by then', () => {
     const { got, off } = waiting({ one: {}, two: {} })
     off.one(); off.two()

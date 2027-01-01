@@ -361,8 +361,7 @@ export function subscribe(sym, tf, { onBar, onPrice, onReconnect, onStatus, sess
     // Whoever still reads the pair (on a 1m chart the header's price) keeps the page's pace: for them it goes on waiting.
     if (sub.keeps && _subscribers.has(id) && _pendingBar.has(sub.key)) {
       sub.keeps = false              // (once, also when it leaves again while it is being told)
-      if ([..._subscribers.values()].some(s => s !== sub && s.key === sub.key)) _tell(sub, _pendingBar.get(sub.key))
-      else _handOn(sub.key)
+      _tell(sub, _pendingBar.get(sub.key))
     }
     const there = _subscribers.delete(id)
     const last = there && !_held().has(sub.key)
@@ -573,10 +572,8 @@ export function want(sym, tf, session) { _askSoon(_pairKey(sym, tf, session), tr
 
 /** (2026-12-31) The chart of this pair is shown in this very task: the candle that waits for the pair's gap goes on now, into the chart's
  *  first picture and not up to 250 ms behind it (a page with long tasks: the draw-cost guard above). */
-export function takeNow(sym, tf, session) { _handOn(_pairKey(sym, tf, session)) }
-
-function _handOn(key) {
-  const data = _pendingBar.get(key)
+export function takeNow(sym, tf, session) {
+  const key = _pairKey(sym, tf, session), data = _pendingBar.get(key)
   if (!data) return
   _pendingBar.delete(key)
   _dispatchDeveloping(key, data, _clock())
