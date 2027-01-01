@@ -16,6 +16,7 @@ Switch: ``DOOR_REVIEW`` = off (the default) | shadow (reviewed and traced, nothi
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import re
@@ -243,6 +244,41 @@ def reply_notes(faults: Sequence[Mapping[str, Any]]) -> str:
     return ("A reader of the code and its run says these statements of the draft are not true. Settle each against the "
             "code; correct or remove the ones that are not true:\n<doubts>\n"
             + "\n".join(f"- {f['does']} ({f['proof']})" for f in faults) + "\n</doubts>")
+
+
+class Beside:
+    """ONE other reply-only call made WHILE the review runs, in the turn's own context (its clock, its held build), so the
+    review adds only what it takes past that call. ``make(calls, trace)`` is the call; `take` waits for it and adds its
+    usage and its trace to the turn's own; `settle` does that for a call whose answer is not used. Never raises."""
+
+    def __init__(self, make: Any) -> None:
+        self._calls: List[Dict[str, Any]] = []
+        self._trace: Dict[str, Any] = {}
+        self._got: Dict[str, Any] = {"reply": "", "usd": 0.0, "input": 0, "output": 0}
+        self._told = False
+        context = contextvars.copy_context()
+
+        def run() -> None:
+            try:
+                self._got = context.run(make, self._calls, self._trace)
+            except Exception:                          # noqa: BLE001 -- no answer: the draft is said as written
+                self._trace["reply_check"] = "failed"
+        self._worker = threading.Thread(target=run, name="door-review-beside", daemon=True)
+        self._worker.start()
+
+    def take(self, calls: List[Dict[str, Any]], trace: Dict[str, Any], wait_s: Optional[float] = TIMEOUT_S) -> Dict[str, Any]:
+        """Its answer, empty when it has not come in ``wait_s``. Its usage is counted once."""
+        self._worker.join(wait_s)
+        if self._worker.is_alive() or self._told:
+            return {"reply": "" if self._worker.is_alive() else self._got["reply"], "usd": 0.0, "input": 0, "output": 0}
+        self._told = True
+        calls.extend(self._calls)
+        trace.update(self._trace)
+        return self._got
+
+    def settle(self, calls: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Its usage alone, when it has ended: the words it checked are not the ones that ship."""
+        return {**self.take(calls, {}, 0.0), "reply": ""}
 
 
 def review(message: Any, source: Any, reply: Any, verdict: Any, *, turns: Any, prior_source: Any, chart: Any,

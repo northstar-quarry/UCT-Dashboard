@@ -3,6 +3,7 @@ what the turn does with one. The model is a stub throughout; the programs are ou
 from __future__ import annotations
 
 import json
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -164,7 +165,7 @@ def test_IN_THE_TURN_a_clean_review_an_unsure_one_or_an_unreadable_one_ships_the
 def test_IN_THE_TURN_a_fault_of_the_words_goes_to_the_reply_check_and_starts_no_repair(turn):
     out = turn["go"](SRC, review=[_says(WORDS)])
     assert out["script"]["source"] == SRC and len(turn["messages"]) == 1
-    assert "It says green. (the code draws blue)" in turn["notes"][0]
+    assert "It says green. (the code draws blue)" in turn["notes"][-1]
 
 
 def test_IN_THE_TURN_the_words_of_a_reviewed_draft_are_not_held_against_the_repair(turn):
@@ -193,6 +194,44 @@ def test_IN_THE_TURN_off_and_no_room_make_no_call(turn, monkeypatch):
     assert turn["go"](SRC)["script"]["source"] == SRC and turn["trace"]["js"][rv.TRACE] == {"state": "no_room"}
     monkeypatch.undo()
     assert rv.mode() == "off"
+
+
+def test_IN_THE_TURN_the_reply_check_runs_beside_the_review_and_its_answer_is_the_one_said(turn, monkeypatch):
+    """Both calls are open at the same moment: each waits for the other to have started."""
+    both, real = threading.Barrier(2, timeout=10), script_reply._reply_call
+
+    def reply_call(system, messages, key, **k):
+        both.wait()
+        got = real(system, messages, key, **k)
+        return got if key == rv.TRACE else {"reply": "It marks bars nine and twenty for you, and a table gives the close.", "usd": 0.02, "input": 1, "output": 1}
+    monkeypatch.setattr(script_reply, "_reply_call", reply_call)
+    out = turn["go"](SRC, review=[_says()])
+    assert out["reply"].startswith("It marks bars nine and twenty for you, and a table gives the close.") and len(turn["asked"]) == 1
+    assert round(out["cost_usd"], 6) >= 0.03
+
+
+def test_IN_THE_TURN_the_check_beside_a_build_that_is_sent_back_is_paid_for_and_never_said(turn, monkeypatch):
+    real = script_reply._reply_call
+
+    def reply_call(system, messages, key, **k):
+        got = real(system, messages, key, **k)
+        first = key != rv.TRACE and "bar.index === 20" in messages[0]["content"] and "bar.index === 21" not in messages[0]["content"]
+        return {"reply": "These words are about the first draft only.", "usd": 0.5, "input": 1, "output": 1} if first else got
+    monkeypatch.setattr(script_reply, "_reply_call", reply_call)
+    out = turn["go"](SRC, FIXED, review=[_says(FAULT)])
+    assert out["script"]["source"] == FIXED and "first draft only" not in out["reply"] and out["cost_usd"] >= 0.5
+
+
+def test_a_call_beside_the_review_that_fails_or_hangs_leaves_the_draft():
+    def boom(calls, trace):
+        raise RuntimeError("x")
+    trace, free = {}, threading.Event()
+    assert rv.Beside(boom).take([], trace)["reply"] == "" and trace["reply_check"] == "failed"
+    slow = rv.Beside(lambda calls, trace: free.wait(10) and {"reply": "late", "usd": 1.0, "input": 1, "output": 1})
+    assert slow.take([], {}, 0.01) == {"reply": "", "usd": 0.0, "input": 0, "output": 0}
+    free.set()
+    calls = []
+    assert slow.take(calls, {})["usd"] == 1.0 and slow.take(calls, {}) == {"reply": "late", "usd": 0.0, "input": 0, "output": 0}
 
 
 def test_IN_THE_TURN_a_build_that_did_not_run_is_not_reviewed(turn, monkeypatch):

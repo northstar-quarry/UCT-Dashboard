@@ -2704,7 +2704,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
         kept_tried = False      # (2026-12-22) has the kept-parts repair been sent (`door_followup_kept`)?
         propagation_tried = False   # (2026-12-22) has the added-line repair been sent (`door_edit_propagation`)?
-        reviewed: List[Any] = []    # (2026-12-31) [the reviewed answer, its faults] (`door_review`), once a turn
+        reviewed: List[Any] = []    # (2026-12-31) [the reviewed answer, its faults, the reply check made beside it]
 
         # ⭐⭐ (2026-12-21) the member's earlier words: a number they named for a level lives there on a follow-up
         asked_before = [t["text"] for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "member"
@@ -2806,14 +2806,25 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # one reply-only call while the turn has room; no answer leaves the reply as written. DOOR_REPLY_CHECK=off
             elif reply and source and not held:
                 flagged = wording_only[1] if wording_only and wording_only[0] is answer else None
-                got = script_reply.checked_reply(message, source, reply, "js", prior_code=(prior or {}).get("source"),
-                                                 notes="\n\n".join(x for x in (
-                                                     door_reply_wording.notes_block(flagged) if flagged else "",
-                                                     door_review.reply_notes(door_review.of_reply(reviewed[1]))
-                                                     if reviewed and reviewed[0] is answer else "") if x),
-                                                 last_call_s=extra_state["last_call_s"], user_id=user_id,
-                                                 market_date=market_date, cap_usd=cap_usd, calls=calls,
-                                                 trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
+                untrue = door_review.of_reply(reviewed[1]) if reviewed and reviewed[0] is answer else []
+                # (2026-12-31) the same check was made WHILE the review ran (`door_review.Beside`): its answer is used when
+                # these are the words it read and the review doubts none of them
+                beside = reviewed[2] if reviewed else None
+                if beside is not None and reviewed[0] is answer and not untrue:
+                    got = beside.take(calls, trace["js"])
+                else:
+                    if beside is not None:
+                        spent = beside.settle(calls)
+                        extra_state["cost"] += spent["usd"]
+                        extra_state["tokens"]["input"] += spent["input"]
+                        extra_state["tokens"]["output"] += spent["output"]
+                    got = script_reply.checked_reply(message, source, reply, "js", prior_code=(prior or {}).get("source"),
+                                                     notes="\n\n".join(x for x in (
+                                                         door_reply_wording.notes_block(flagged) if flagged else "",
+                                                         door_review.reply_notes(untrue)) if x),
+                                                     last_call_s=extra_state["last_call_s"], user_id=user_id,
+                                                     market_date=market_date, cap_usd=cap_usd, calls=calls,
+                                                     trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
                 extra_state["cost"] += got["usd"]
                 extra_state["tokens"]["input"] += got["input"]
                 extra_state["tokens"]["output"] += got["output"]
@@ -3576,6 +3587,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 # the same rules as any repair above. A fault of the words goes to the reply check (`ship`)
                 if not reviewed and door_review.mode() != "off" and not picture:
                     door_turn_events.stage(door_turn_events.TESTING)
+                    # the reply check runs beside it, unless it must wait for a doubted sentence
+                    beside = None
+                    if reply and not (wording_only and wording_only[0] is answer):
+                        beside = door_review.Beside(lambda own_calls, own_trace, _s=source, _r=reply: script_reply.checked_reply(
+                            message, _s, _r, "js", prior_code=(prior or {}).get("source"),
+                            last_call_s=extra_state["last_call_s"], user_id=user_id, market_date=market_date,
+                            cap_usd=cap_usd, calls=own_calls, trace=own_trace, cap_chars=REPLY_MAX_CHARS))
                     read = door_review.review(message, source, reply, verdict, turns=turns, chart=chart,
                                               prior_source=(prior or {}).get("source"), user_id=user_id,
                                               market_date=market_date, cap_usd=cap_usd, calls=calls, trace=trace["js"])
@@ -3583,7 +3601,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     extra_state["tokens"]["input"] += read["input"]
                     extra_state["tokens"]["output"] += read["output"]
                     acts = door_review.mode() == "on"
-                    reviewed[:] = [answer, read["faults"] if acts else []]
+                    reviewed[:] = [answer, read["faults"] if acts else [], beside]
                     wrong = door_review.of_build(read["faults"]) if acts else []
                     if wrong and dconv.another_call_fits("js_repair"):
                         verify_repaired = True

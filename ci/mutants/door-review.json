@@ -1,0 +1,87 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "(2026-12-31) A finished JavaScript build is read against the request before it ships (`door_review`, DOOR_REVIEW): only a sure fault of the build starts one repair, a fault of the words goes to the reply check, which runs beside the review, and shadow changes nothing. Every rule, broken once, must turn its rail red.",
+ "mutants": [
+  {
+   "id": "RV-1",
+   "mutant": "a fault of any confidence counts",
+   "file": "api/services/door_review.py",
+   "from": "return [f for f in faults or [] if f[\"kind\"] in BUILD_KINDS and f[\"sure\"] >= SURE_MIN][:MAX_FAULTS]",
+   "to": "return [f for f in faults or [] if f[\"kind\"] in BUILD_KINDS][:MAX_FAULTS]",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"unsure_one\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RV-2",
+   "mutant": "a fault of the words is a fault of the build",
+   "file": "api/services/door_review.py",
+   "from": "return [f for f in faults or [] if f[\"kind\"] in BUILD_KINDS and f[\"sure\"] >= SURE_MIN][:MAX_FAULTS]",
+   "to": "return [f for f in faults or [] if f[\"sure\"] >= SURE_MIN][:MAX_FAULTS]",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"fault_of_the_words\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RV-3",
+   "mutant": "the switch is on when it is not set",
+   "file": "api/services/door_review.py",
+   "from": "(os.environ.get(ENV) or \"off\")",
+   "to": "(os.environ.get(ENV) or \"on\")",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"switch_is_off\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RV-4",
+   "mutant": "a repair of a reviewed build may not pass the call limit",
+   "file": "api/services/script_js_conversation.py",
+   "from": "review_extra = max(0, extra_state[\"attempts\"] + 1 - MAX_CALLS)",
+   "to": "review_extra = 0",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"already_repaired_once\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RV-5",
+   "mutant": "shadow acts",
+   "file": "api/services/script_js_conversation.py",
+   "from": "acts = door_review.mode() == \"on\"",
+   "to": "acts = True",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"shadow_reads\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RV-6",
+   "mutant": "the check of a build that was sent back is said for the repair",
+   "file": "api/services/script_js_conversation.py",
+   "from": "if beside is not None and reviewed[0] is answer and not untrue:",
+   "to": "if beside is not None and not untrue:",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"sent_back\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RV-7",
+   "mutant": "the doubts of the review never reach the reply check",
+   "file": "api/services/script_js_conversation.py",
+   "from": "if beside is not None and reviewed[0] is answer and not untrue:",
+   "to": "if beside is not None and reviewed[0] is answer:",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"fault_of_the_words\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RV-8",
+   "mutant": "the usage of a taken call is counted again",
+   "file": "api/services/door_review.py",
+   "from": "        self._told = True\n",
+   "to": "        self._told = False\n",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"fails_or_hangs\"",
+   "expectRed": "failed"
+  },
+  {
+   "id": "RV-9",
+   "mutant": "a build that did not run is reviewed",
+   "file": "api/services/door_review.py",
+   "from": " or not getattr(verdict, \"ran\", False):",
+   "to": ":",
+   "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"did_not_run\"",
+   "expectRed": "failed"
+  }
+ ]
+}
