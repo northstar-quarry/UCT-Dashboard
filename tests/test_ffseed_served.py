@@ -791,6 +791,30 @@ def test_R10_a_slow_answer_rests_every_read():
     assert round(t["E"] - t["D"], 6) == 0.2 and r.n["slow"] == 2
 
 
+@pytest.mark.parametrize("value, layer, secs, rests", [
+    (None, "sd-deadline", 2.6, True), (None, "sqlite", 2.6, True), (None, "fetch", 1.9, False),   # unset: every answer over 2 s
+    ("5", "sd-deadline", 2.6, False), ("5", "sd-deadline", 5.1, True),
+    ("5", "sqlite", 2.6, True), ("5", "mem", 2.6, True), ("5", "", 2.6, True),                    # its own, or none named
+    ("60", "fetch", 9.9, False), ("60", "fetch", 10.1, True),                                     # 10 s at most
+    ("1", "fetch", 1.9, False), ("1", "fetch", 2.6, True),                                        # ...and never under 2
+    ("nonsense", "fetch", 2.6, True), ("nan", "fetch", 2.6, True), ("inf", "fetch", 2.6, True)])
+def test_R10b_the_setting_says_when_an_answer_that_waited_for_the_vendor_rests_the_reads(monkeypatch, value, layer, secs, rests):
+    monkeypatch.delenv("FFSEED_SERVED_VENDOR_SLOW_S", raising=False)
+    if value is not None:
+        monkeypatch.setenv("FFSEED_SERVED_VENDOR_SLOW_S", value)
+    door = Door(latency=0.0)
+
+    def fetch(path):
+        door.calls.append(door.m)
+        door.sleep(secs)
+        status, headers, body = _ok(_bars())
+        return status, {**headers, "server-timing": f'bars;desc="{layer}";dur=9' if layer else ""}, body
+    r = sv.Reader([("5", "A"), ("5", "B")], lambda rows, tf: rows, fetch=fetch, now=door.now, mono=door.mono,
+                  sleep=door.sleep, threads=0)
+    r.wait("5", 1e9)
+    assert door.calls[1] - door.calls[0] == pytest.approx(secs + (30.0 if rests else 0.0)) and r.n["slow"] == 2 * rests
+
+
 @pytest.mark.parametrize("at, open_", [
     (datetime(2026, 11, 18, 14, 30, tzinfo=timezone.utc), True),      # Wednesday 14:30Z: the open
     (datetime(2026, 11, 18, 20, 59, tzinfo=timezone.utc), True),
