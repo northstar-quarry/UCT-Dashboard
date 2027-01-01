@@ -22,10 +22,10 @@
     },
     {
       "id": "SH-5s",
-      "mutant": "the own-pane indicator is not marked a companion",
+      "mutant": "an indicator written beside the bench is not marked a companion",
       "file": "api/services/definition_conversation.py",
-      "from": "                    return as_companion({**written,\n",
-      "to": "                    return ({**written,\n",
+      "from": "    return {**answer, \"script\": {**script, \"companion\": True}}\n",
+      "to": "    return {**answer, \"script\": {**script}}\n",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_diag_seth_4f75960.py",
       "expectRed": "own_pane_indicator_is_marked_companion"
     },

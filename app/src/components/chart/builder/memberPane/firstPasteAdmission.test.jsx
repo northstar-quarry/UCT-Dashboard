@@ -2,7 +2,7 @@
 //
 // ⭐⭐ (2026-11-18) THE FIRST-PASTE RACE, RAILED THROUGH THE REAL PANE. the 2026-11-18 production check's fresh session: the first paste of
 // supertrend-strategy minted the HOST copy (5 settings; its backtest declined, "still being checked") while every
-// later paste got the run-lane copy (13 settings). The door reads the runtime admission synchronously and fails
+// later paste got the run-lane copy (13 settings of its own and 7 of what it trades with). The door reads the runtime admission synchronously and fails
 // closed while the server has not answered; the pane re-minted only on its own watcher, which waited a full recheck
 // (60 s) after the server's busy answers, and never on an answer that landed by another path; and an Add pressed in
 // that window attached the host copy.
@@ -89,12 +89,12 @@ async function paste(source, onAttach = null) {
 }
 
 describe('the first paste of a script the server has not answered for', () => {
-  it('CONTROL: once admitted, the door mints the run-lane copy (13 settings), and before, the host copy (12: what its formulas carry and, since engine 165, what only its script does)', async () => {
+  it('CONTROL: once admitted, the door mints the run-lane copy (13 settings of its own and 7 of what it trades with), and before, the host copy (12: what its formulas carry and, since engine 165, what only its script does)', async () => {
     server({ pending: 0 })
     await paste(STRATEGY)
     await advance(1000)
     expect(runLane(drawn())).toBe(true)
-    expect(settingsOf(drawn())).toHaveLength(13)
+    expect(settingsOf(drawn())).toHaveLength(20)
     cleanup()
     __resetRuntimeAdmission()
     setRuntimeCapabilityAdmission(true)
@@ -111,7 +111,7 @@ describe('the first paste of a script the server has not answered for', () => {
     await advance(20000)
     expect(asked()).toBeGreaterThan(6)
     expect(runLane(drawn())).toBe(true)                // ⚰️ was the host copy until the 60 s recheck
-    expect(settingsOf(drawn())).toHaveLength(13)
+    expect(settingsOf(drawn())).toHaveLength(20)
   })
 
   it('⭐ an answer landed by ANOTHER path (the build\'s own ask) re-mints the preview, the pane\'s own lists read still out', async () => {
@@ -132,10 +132,10 @@ describe('the first paste of a script the server has not answered for', () => {
     await advance(20000)
     expect(saved).toHaveLength(1)
     expect(saved[0].compute.kind).toBe('runtime')
-    expect(settingsOf(saved[0])).toHaveLength(13)
+    expect(settingsOf(saved[0])).toHaveLength(13)          // what it trades with is declared as it loads, never stored
     // what is attached is what is drawn (the registry holds the installed form: `$refs` resolved)
     expect(runLane(drawn())).toBe(true)
-    expect(saved[0].inputs.map((i) => i.key)).toEqual(drawn().inputs.map((i) => i.key))
+    expect(saved[0].inputs.map((i) => i.key)).toEqual(drawn().inputs.filter((i) => !i.fromStrategy).map((i) => i.key))
     expect(saved[0].plots.map((pl) => pl.label)).toEqual(drawn().plots.map((pl) => pl.label))
   })
 

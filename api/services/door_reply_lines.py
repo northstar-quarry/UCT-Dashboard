@@ -92,7 +92,7 @@ def kind_of(sentence: str, must_said: Sequence[str] = (), found_said: Sequence[s
     if s.startswith("UCT's check"):
         if any(m and m in s for m in must_said):
             return MUST, ""
-        if s.startswith(("UCT's check did not test", "UCT's check ran this on your chart's bars with sample")):
+        if s.startswith(("UCT's check did not test", "UCT's check ran this on sample bars", "UCT's check ran this on your chart's bars with sample")):
             return KNOW, "untested"
         if s.startswith(("UCT's check turned on", "UCT's check filled in", "UCT's check: this alert will not fire")):
             return KNOW, "where"

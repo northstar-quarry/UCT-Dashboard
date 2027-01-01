@@ -41,11 +41,7 @@ def test_4_CONTROL_a_new_indicator_is_still_new():
     assert dc.carried_intent("build an atr band", CARRIED, CHART) == dc.CARRIED_NEW
 
 
-# ── 5. an own-pane add on a JavaScript script is a companion, never the new working script ──────────────────────
+# ── 5. an indicator written beside the bench is a companion, never the new working script ───────────────────────
 def test_5_the_own_pane_indicator_is_marked_companion():
-    import inspect
-    src = inspect.getsource(dc._with_script_lane)
-    at = src.index('trace["carried"]["another_pane"] = True')
-    assert "as_companion({**written," in src[at:at + 900]
     marked = dc.as_companion({"ok": True, "script": {"source": "x", "name": "Volume"}})
     assert marked["script"]["companion"] is True

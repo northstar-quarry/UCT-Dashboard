@@ -18603,15 +18603,6 @@ def bench_needs_a_script(result: Any, trace: Mapping[str, Any], words: Any = Non
     return bool(gates & BENCH_SCRIPT_GATES)
 
 
-#: Something NEW asked for in a pane of its own ("also add the VIX in its own pane", "plot the MACD in a separate pane"),
-#: never the indicator itself moved there ("move it to its own pane", "put this in its own pane").
-_ANOTHER_PANE = re.compile(
-    r"\b(?:add|plot|show|draw|chart|put|include)\b(?!\s+(?:it|this|that|them|the indicator)\b)[^.?!]{0,80}?"
-    r"\b(?:in|on|into)\s+(?:its|their|a|an)\s+own\s+(?:pane|panel|window)\b|"
-    r"\b(?:add|plot|show|draw|chart|put|include)\b(?!\s+(?:it|this|that|them|the indicator)\b)[^.?!]{0,80}?"
-    r"\b(?:in|on|into)\s+a\s+(?:separate|new|second|different)\s+(?:pane|panel|window)\b", re.I)
-
-
 def _bench_rewrite_answer(written: Mapping[str, Any]) -> Dict[str, Any]:
     """A JavaScript answer that is the bench written again (or an edit of that rewrite): the door's line said, and the
     script marked `replaces_bench`, so the browser puts it in the formula's place once it runs there (the formula is
@@ -19493,18 +19484,9 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
                                   contract=PATCH_CONTRACT, trace=trace, cancelled=cancelled, turns=turns, picture=picture,
                                   strategy=asks_for_strategy(words), from_js=js_prior["source"])
         if js_prior is not None:
-            if js_open and _ANOTHER_PANE.search(words) and another_call_fits():
-                # ⭐⭐ (2026-12-04, capability matrix Set H HD026) SOMETHING NEW IN ITS OWN PANE, ASKED OF A SCRIPT, IS A
-                # SECOND INDICATOR: "also add the VIX in its own pane" on a JavaScript indicator was answered "an
-                # indicator draws everything in one pane" with two ways forward and neither taken. One indicator draws
-                # in one pane, so the door writes the new one as an indicator of its own, as the formula lane does.
-                trace["carried"]["another_pane"] = True
-                written = js(prior=None)
-                if written.get("ok") and isinstance(written.get("script"), Mapping):
-                    # ⭐⭐ (2026-12-07 diag Set H 4f75960, 5) BESIDE, never instead: the new pane's indicator is a
-                    # COMPANION, so the browser keeps the member's script as the one later edits change
-                    return as_companion({**written,
-                                         "reply": sc.said_with_line(written.get("reply"), SECOND_INDICATOR_LINE)})
+            # ⭐⭐⭐ (2027-01-01, long_conversation-015 of the h60 run) SOMETHING NEW IN ITS OWN PANE IS PART OF THIS INDICATOR: an
+            # output names its own pane (`pane: 'own'`, 'own2', ...). ⚰️ From before that, "plot a stochastic in its own pane" was written
+            # apart, as a second indicator, and the next change to the bands drew without it.
             return js() if js_open else _script_lane_closed()
         # ⭐⭐ (2026-12-11, canary A0 session_seasonal-004 and strategy-008, lane L) A SCRIPT THE CHART REFUSES NEVER SHIPS
         # AGAIN: the first build went out refused, and the follow-up edited it and shipped it refused a second time. An

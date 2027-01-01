@@ -61,6 +61,8 @@ const FIN_WORDS = {
   UCT_NEXT_EARNINGS_DAYS: 'days until the next scheduled earnings report', UCT_NEXT_EARNINGS_DATE: 'next scheduled earnings report date',
   UCT_NEXT_EARNINGS_SESSION: 'session of the next scheduled earnings report (1 before the open, 2 after the close)',
   UCT_EARNINGS_EPS_ACTUAL: 'reported earnings per share (actual)', UCT_EARNINGS_EPS_ESTIMATE: 'earnings per share estimate',
+  UCT_EARNINGS_EPS_SURPRISE: 'earnings per share surprise (percent of the estimate)', UCT_EARNINGS_REVENUE_ACTUAL: 'reported revenue (actual)',
+  UCT_EARNINGS_REVENUE_ESTIMATE: 'revenue estimate', UCT_EARNINGS_REVENUE_SURPRISE: 'revenue surprise (percent of the estimate)',
   UCT_EARNINGS_DAYS_SINCE: 'calendar days since the report', UCT_EARNINGS_GAP_PCT: 'earnings gap (percent)',
   UCT_LATEST_EARNINGS_DAYS_SINCE: 'calendar days since the latest earnings report',
   // ⭐⭐ E108 (2026-11-30): open interest, analyst ratings, 13F ownership, news sentiment (`pine_financial_more`)

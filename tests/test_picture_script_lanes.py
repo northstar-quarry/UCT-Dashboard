@@ -88,7 +88,7 @@ ACCEPTS = ["note.by", "offer", "script", "js"]
 DECLINE = env(0, [], disposition="unsupported",
               reply="A formula cannot draw the boxes and labels this picture shows.")
 PROGRAM = ("indicator({ name: 'Zones', outputs: { a: { type: 'line', label: 'Close' } }, compute(bar) { "
-           "bar.box('z', bar.index - 5, bar.high, bar.index - 1, bar.low, { border: '#2962ff' }); "
+           "bar.box('z', Math.max(0, bar.index - 5), bar.high, Math.max(0, bar.index - 1), bar.low, { border: '#2962ff' }); "
            "return { a: bar.close } } })")
 
 

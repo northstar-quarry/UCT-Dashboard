@@ -193,7 +193,7 @@ def test_current_only_is_the_live_sessions_own_columns_and_none_is_a_read():
 # ── the phrases, the vocabulary, the chart, the lanes, the route ─────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("phrase,ticker", [
-    ("IV rank", "SCR:IV_RANK"), ("earnings surprise", "SCR:EPS_SURPRISE_LAST"), ("beat streak", "SCR:EPS_BEAT_STREAK"),
+    ("IV rank", "SCR:IV_RANK"), ("earnings surprise", "EV-FWP-D0"), ("beat streak", "SCR:EPS_BEAT_STREAK"),
     ("insider buying cluster", "SCR:INSIDER_CLUSTER_DAYS"), ("fund adds", "SCR:FUND_NET_ADDS"), ("beta", "SCR:BETA"),
     ("stage 2", "SCR:STAGE2"), ("forward PE", "SCR:PE_FWD"), ("PEG", "SCR:PEG"),
 ])

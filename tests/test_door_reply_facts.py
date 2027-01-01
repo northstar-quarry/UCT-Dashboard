@@ -440,7 +440,7 @@ def test_THE_TURN_CONTROL_a_companys_chart_keeps_the_not_ready_line(conv, clean_
     r = _turn(conv, model, "show the session of the latest earnings report in the legend", READS_ONE, SESSION_REPLY,
               {"sym": "AAPL", "tf": "5"})
     assert r["ok"] and r["turn"] == "js", r.get("gate")
-    assert UNCHECKED in r["reply"] and "is an index" not in r["reply"]
+    assert "the data it reads was not ready for the test" in r["reply"] and "is an index" not in r["reply"]
 
 
 def test_THE_TURN_a_funds_chart_is_refused_with_the_plain_reason(conv, clean_env, model, lane, kinds, monkeypatch):  # noqa: F811

@@ -2928,9 +2928,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             verdict = verified(source)
             trace["run_record"] = getattr(verdict, "record", None)  # ⭐⭐ (2026-12-11) what the run drew, for `reply_voice_truth`
             # (2026-12-21) a data-series build whose check could not hold its read is told so (`door_selfcheck_data`)
-            from api.services import door_selfcheck_data   # noqa: PLC0415 -- read where it is used
+            from api.services import door_program_probe, door_selfcheck_data   # noqa: PLC0415 -- read where it is used
             checked = door_self_verify.line_for(verdict) or door_selfcheck_data.unchecked_line(verdict, source)
             checked = door_reply_facts.symbol_none_line(checked, source, chart)   # (2026-12-22) a fund has no earnings
+            checked = door_program_probe.said(checked, verdict)   # (2027-01-01) it ran on sample bars: that is said, not "check that it draws"
             started = None if prior else door_self_verify.data_start_line(source)
             for note in (checked, started):   # (an edit does not say it again)
                 if note and note not in said:

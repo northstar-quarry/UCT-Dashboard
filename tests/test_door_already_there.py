@@ -21,7 +21,7 @@ MOVES = """indicator({
     volMin: { type: 'float', default: 9000000, min: 0, label: 'Big volume (shares)' },
     upCol: { type: 'color', default: '#26a69a', label: 'Up colour' },
   },
-  outputs: { chg: { type: 'histogram', label: 'Day change %' } },
+  outputs: { chg: { type: 'histogram', label: 'Day change %', barColor: true } },
   compute(bar) {
     const i = bar.input
     const pc = bar.past('close', 1)

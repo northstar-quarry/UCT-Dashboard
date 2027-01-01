@@ -115,3 +115,7 @@ def test_the_member_told_of_an_unconfirmed_rule_is_offered_the_simulation():
     rid = UNCONFIRMED
     said = sa.unpinned_reply(rid)
     assert rid in said and "simulated backtest" in said and "stats table" in said
+
+
+def test_the_writer_knows_what_a_strategy_trades_with_is_a_setting_already():
+    assert sa.PROPERTIES_ARE_SETTINGS in sa.strategy_brief()

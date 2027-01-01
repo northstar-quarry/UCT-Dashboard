@@ -109,6 +109,16 @@ STATS_IN_THE_STRATEGY = (
 )
 
 
+#: ⭐⭐ (2027-01-01, strategy-004 of the h60 run) the chart's settings hold them (`runtime/strategyProperties.js`); a reply that said
+#: so was untrue until it did, and an input of the script's own beside one would be the same number twice.
+PROPERTIES_ARE_SETTINGS = (
+    "WHAT A STRATEGY TRADES WITH IS IN THE INDICATOR'S SETTINGS ALREADY, read from its `strategy(...)` line: starting capital, "
+    "order size and its unit (where an entry states no `qty`), pyramiding, commission and its unit, slippage. So state the member's "
+    "numbers in `strategy(...)` and leave `qty` out of the entries, never write an `input` for one of these, and a request to "
+    "change one is that number changed in the line."
+)
+
+
 def strategy_brief() -> str:
     """What the script turn is told on a strategy request (in the request, never the cached document)."""
     rules, pins = broker_rules(), pinned_rules()
@@ -123,6 +133,7 @@ def strategy_brief() -> str:
         *(["Broker behaviours NOT yet confirmed (a strategy that needs one does not run here):", *may_not,
            SIMULATION_FALLBACK] if may_not else []),
         STATS_IN_THE_STRATEGY,
+        PROPERTIES_ARE_SETTINGS,
         "Keep `strategy(...)` to its title, `overlay`, and settings the confirmed behaviours cover. In `reply`, say in one "
         "or two plain sentences what the strategy buys and sells and which numbers a member can change.",
     ])
