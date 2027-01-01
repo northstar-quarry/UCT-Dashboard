@@ -18,7 +18,7 @@ and for the three it did see, the alarm called itself resolved when the candle h
   M12 it stays open while the candle is wrong, hours after ``stream_vs_rest`` has forgotten it, and resolves when it is right
   M13 a 5m tail asked a second time in the round does not drop the failing ticker
   M14 the 1m answer fails: no verdict, and nothing else changes
-  M15 no bars stay behind in the round's results
+  M15 no bars stay behind in the round's results, nor those of a 1m series asked a second time
 
 Made-up prices. No network."""
 from __future__ import annotations
@@ -163,11 +163,11 @@ def test_M10_a_half_day_and_a_weekend_between(days, now):
 
 class Edge:
     """Serves each ticker's candles as the sum of its minutes, at the clock's time. `half`: tickers whose 12:20 candle holds
-    only two of them. `late5`: the 5m tail is unverified for this many seconds after its newest candle's end."""
+    only two of them. `late`: {tf: seconds after its newest candle's end for which that tail is unverified}."""
     requests = 0
 
-    def __init__(self, clock, half=(), no_minutes=(), late5=0):
-        self.clock, self.half, self.no_minutes, self.late5, self.paths = clock, set(half), set(no_minutes), late5, []
+    def __init__(self, clock, half=(), no_minutes=(), late=None):
+        self.clock, self.half, self.no_minutes, self.late, self.paths = clock, set(half), set(no_minutes), late or {}, []
 
     def get_json(self, path, max_retries=2, deadline=None):
         self.requests += 1
@@ -185,7 +185,7 @@ class Edge:
         if tf == "5" and sym in self.half:
             bars = halve(bars, m, at(WED, 12, 20), lambda k: k < 2)
         body = {"bars": bars, "tail_status": "current", "newest_bar_is_forming": False}
-        if tf == "5" and now % 300 < self.late5:
+        if now % C.STEP_S[tf] < self.late.get(tf, 0):
             body["tail_status"], out["headers"] = "unverified", {"retry-after": "3"}
         return {**out, "body": body}
 
@@ -235,7 +235,7 @@ def test_M12_it_stays_open_until_the_candle_is_right():
 def test_M13_a_tail_asked_again_keeps_the_verdict(monkeypatch):
     clock = Clock(at(WED, 12, 35, 2))
     monkeypatch.setattr(runner.time, "monotonic", clock.now)
-    edge = Edge(clock, half={"TSLA"}, late5=40)
+    edge = Edge(clock, half={"TSLA"}, late={"5": 40})
     cyc = round_(edge, clock)
     assert sum("TSLA?tf=5&" in p for p in edge.paths) >= 3, "NON-VACUITY: asked, asked once more, and again at the end"
     assert cyc.observations["tail_status|5"][0] is False
@@ -255,6 +255,9 @@ def test_M15_no_bars_stay_behind(monkeypatch):
     got = []
     fold = runner.fold_pair_results
     monkeypatch.setattr(runner, "fold_pair_results", lambda results: got.extend(results) or fold(results))
-    clock = Clock(at(WED, 12, 33))
-    round_(Edge(clock), clock)
+    clock = Clock(at(WED, 12, 33, 2))
+    monkeypatch.setattr(runner.time, "monotonic", clock.now)
+    edge = Edge(clock, late={"1": 40})
+    round_(edge, clock)
+    assert sum("tf=1&" in p for p in edge.paths) >= 6, "NON-VACUITY: both 1m series asked again at the end"
     assert len(got) == 2 * len(runner.SERIES) and not any("bars" in r for r in got)
