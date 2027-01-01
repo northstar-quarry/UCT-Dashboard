@@ -14,6 +14,8 @@
 //                          day it has no candle of asks for it soon, not at its next five-minute turn; it rides on `uct.liveSoon`)
 //   • `uct.dayLive`        (the same file and day, OFF by default, '1' = on: the running candle of a D / W / M chart goes on from what the page
 //                          holds after a quick return, and takes the range and the volume a later answer knows more of)
+//   • `uct.liveRenew`      (the same file, ON by default, 2026-12-31: a live connection is replaced before the servers' host ends it at 15
+//                          minutes; it rides on `uct.liveSoon`, and a page left open hears the kill)
 //   • `uct.drawnRows`      (data/barStore/drawnRows.js, 2026-12-30: a regular-hours chart's first read names the rows its view
 //                          draws; off by default)
 //   • `uct.copyStart`      (data/barStore/copyStartSwitch.js, ON by default, 2026-12-30: a D / W / M answer that starts where
