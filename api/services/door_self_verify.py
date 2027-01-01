@@ -313,12 +313,24 @@ def ceiling_now() -> float:
     return STRUCK_CEILING_S if struck and short_ceiling_on() else CHECK_CEILING_S
 
 
+#: (2027-01-01, picture-020) what a check leaves of the turn, so that the build it checks can still be handed over
+TURN_KEEPS_S = 5.0
+
+
+def _within_turn(ceiling: float) -> float:
+    """``ceiling``, never past the turn's own end less `TURN_KEEPS_S` (1 s at least). ⚰️ A finished build was checked until the
+    turn was over and the member got nothing: a build is held only once its check has ended (`kept_build`)."""
+    from api.services import definition_conversation as dconv   # noqa: PLC0415 -- it imports this module
+    left = dconv.turn_seconds_left()
+    return ceiling if left is None else min(ceiling, max(1.0, left - TURN_KEEPS_S))
+
+
 def _bounded(check: Any, *args: Any, **kw: Any) -> Verdict:
     """``check(*args)`` answered within `ceiling_now()`, else a `ceiling` skip; its thread is left to end by itself. The
     same build asked again while that thread still waits is answered at once (the formula lane asks three times a turn).
     Every verdict carries its ``seconds``, a skip's included, and a skip's are logged."""
     started = time.monotonic()
-    ceiling = ceiling_now()
+    ceiling = _within_turn(ceiling_now())
 
     def closed(v: Verdict) -> Verdict:
         if not v.ran:

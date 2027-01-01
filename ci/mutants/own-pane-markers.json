@@ -69,8 +69,8 @@
    "id": "OP-8",
    "mutant": "an old mark's price is written on the axis",
    "file": "app/src/components/chart/engine/binder.js",
-   "from": "(ownPrice || newestBarEmpty(",
-   "to": "(newestBarEmpty(",
+   "from": "(ownPrice || rowOfDots || newestBarEmpty(",
+   "to": "(rowOfDots || newestBarEmpty(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/ownPaneMarkersDraw.test.js",
    "expectRed": "its number in the legend is the one it was"
   },

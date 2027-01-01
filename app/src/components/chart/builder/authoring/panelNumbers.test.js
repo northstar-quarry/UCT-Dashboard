@@ -182,3 +182,13 @@ describe('a number added to a reading, or taken from it, is named for the readin
     expect(names(build({ a: 'rsi(close, 14) > 70' })).find(([, v]) => v === 70)[0]).not.toMatch(/Added|Subtracted/)
   })
 })
+
+describe('a reading too long to say, in a line with no name of its own', () => {
+  const RANGE = '(close - lowest(low, 252)) / (highest(high, 252) - lowest(low, 252)) * 100'
+  it('⚰️ the average of it still shows its length, and its lookback: one number that cannot be worded never hides the rest', () => {
+    const d = build({ p: `ema(${RANGE}, 5)` })
+    const bare = { ...d, plots: d.plots.map(({ label: _l, ...p }) => p) }
+    expect(panelNumbers(bare).map((n) => [n.name, n.value])).toEqual([['Lookback', 252], ['EMA length', 5]])
+    expect(compare(bare).map((x) => x[1])).toEqual([true, true])
+  })
+})

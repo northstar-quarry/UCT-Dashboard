@@ -223,6 +223,11 @@ def tool_gate_on() -> bool:
 _OWN_BASE = re.compile(r"""\bindicator\s*\(\s*\{\s*name\s*:\s*['"][^'"\n]{0,60}\bbase\b""")
 
 
+#: ⭐⭐ (2027-01-01, picture-008) WHAT A PICTURE CAN SHOW AND NO WORD NAMES: a picture turn has no words to open a tool with, so the
+#: writer was never told of a curve and drew a picture's round arcs as four straight pieces. The rows alone, no program.
+PICTURE_TOOLS = ("polyline", "linefill")
+
+
 def gated_tools(named: Optional[str]) -> List[str]:
     """The gated helpers (by table key) this conversation names; [] when none, the gate is off, or nothing is named
     (a tool is an offer, never a rule: unlike the rule gate, nothing to read means no tool)."""
@@ -323,7 +328,9 @@ def system_text() -> str:
 
 
 _DATA_LIST_RX = re.compile(r"\bdata\s*:\s*\[([^\]]*)\]")
-_DATA_CALL_RX = re.compile(r"\bbar\s*\.\s*data\s*\(\s*['\"]([^'\"]+)['\"]")
+#: (2027-01-01, picture-020) a name put together in code (`bar.data('EV-FED-' + k)`) is no id: the run itself refuses one that is
+#: not listed. ⚰️ A right program with every read listed was sent back for it, and the turn ran out of time.
+_DATA_CALL_RX = re.compile(r"\bbar\s*\.\s*data\s*\(\s*['\"]([^'\"]+)['\"](?!\s*\+)")
 _SYMBOLS_LIST_RX = re.compile(r"\bsymbols\s*:\s*\[([^\]]*)\]")
 _TIMEFRAMES_LIST_RX = re.compile(r"\btimeframes\s*:\s*\[([^\]]*)\]")
 _SYMBOL_CALL_RX = re.compile(r"\bbar\s*\.\s*symbol\s*\(\s*['\"]([^'\"]+)['\"]")
@@ -2437,9 +2444,10 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     mine = door_saved_uses.keys(message, turns, prior, picture)
     notes = door_saved_uses.lines(message, turns, prior) if mine or door_saved_uses.GUIDE in gated_tools(_NAMED.get()) else []
     tools = gated_tools_text(_NAMED.get(), mine, notes)[0]
+    shown = gated_tools_text("", PICTURE_TOOLS)[0].split(f"\n{TOOLS_EXAMPLE_HEAD}")[0] if picture and not tools else ""
     if not prior and code_paste.kind_of(message) not in (code_paste.PINE, code_paste.DEEPVUE) and not tools:
         out[0]["content"] += js_examples.facts(message)
-    out[0]["content"] += tools
+    out[0]["content"] += tools or shown
     if not prior:                          # (2026-12-30) their own usual colours, risk, average, where the ask leaves one open
         out[0]["content"] += "".join(f" {line}" for line in door_saved_uses.style_lines(message))
     from api.services import long_spec      # ⭐⭐ (2026-12-22, X068 / X069) a long, exact spec is built whole

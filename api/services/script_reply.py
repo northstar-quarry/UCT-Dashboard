@@ -289,7 +289,8 @@ MASTER_CHECK_SYSTEM = (
     "- \"Every time\", \"whenever\", \"always\", \"each\" must hold in the code's logic, including its limits (a cap "
     "on how many it keeps, a minimum size, a confirmation delay). State the limit instead of the absolute.\n"
     "- It must not point the member to something that may not be visible, or promise uses (alerts, scans) the code "
-    "does not provide.\n"
+    "does not provide. Every `type: 'marker'` output IS an alert the member can arm by its label, each on its own, with no "
+    "alert call in the code: a sentence that says so is true and stays, and never say no alert was added.\n"
     "- Every visible part the member asked for and the code draws is named once, briefly. On a follow-up, every change "
     "between the previous code and the code now is stated (including a colour, default or name that changed), and "
     "nothing is called unchanged or the same unless it is.\n"
@@ -318,6 +319,23 @@ CHECK_MIN_CHARS = 40
 _LEGEND_VALUE = re.compile(r"\{(?=[^{}]*\btype\s*:\s*['\"]value['\"])(?=[^{}]*\blegend\s*:\s*true\b)[^{}]*\}")
 _LEGEND_WORD = re.compile(r"\blegend\b", re.I)
 _DENIED = re.compile(r"\b(?:not|no|never|nothing|without)\b|n't\b", re.I)
+
+
+_MARKER_OUTPUT = re.compile(r"\btype\s*:\s*['\"]marker['\"]")
+_ALERT_WORD = re.compile(r"\balerts?\b", re.I)
+
+
+def denies_its_alerts(draft: Any, checked: Any, code: Any) -> bool:
+    """(2027-01-01, edit_followup-021 asked again) The program draws markers, each an alert of its own, the draft says so, and
+    the checked reply says there is none ("No alerts were added yet"). Never raises."""
+    try:
+        if not _MARKER_OUTPUT.search(str(code or "")):
+            return False
+        says = lambda text: [s for s in reply_voice.sentences(str(text or "")) if _ALERT_WORD.search(s)]   # noqa: E731
+        return (any(_DENIED.search(s) for s in says(checked)) and bool(says(draft))
+                and not any(_DENIED.search(s) for s in says(draft)))
+    except Exception:                                  # noqa: BLE001 -- a check of a check never costs the reply
+        return False
 
 
 def dropped_legend_reading(draft: Any, checked: Any, code: Any) -> bool:
@@ -445,4 +463,8 @@ def checked_reply(message: Any, code: Any, draft: Any, lane: str, *, prior_code:
         got["reply"] = ""                              # the draft is said as written
         if trace is not None:
             trace["reply_check"] = "legend_kept"
+    if got["reply"] and denies_its_alerts(draft, got["reply"], code):
+        got["reply"] = ""
+        if trace is not None:
+            trace["reply_check"] = "alerts_kept"
     return got
