@@ -442,12 +442,10 @@ def alert_met_said(met: Any) -> Optional[str]:
         # (2026-12-21, later; the one drive that said it was graded "repeats self-check jargon") plain words: it will
         # not fire yet, where the watched number stands, and what has to happen first
         if met.get("up"):
-            return (f"UCT's check: this alert will not fire yet, because the number it watches is already at {value}, "
-                    f"above its level of {level}; it fires only after that number drops below {level} and climbs "
-                    f"back to it.")
-        return (f"UCT's check: this alert will not fire yet, because the number it watches is already at {value}, "
-                f"below its level of {level}; it fires only after that number rises above {level} and falls "
-                f"back to it.")
+            return (f"UCT's check: what this alert watches is already above its level ({value} against {level}), so it "
+                    f"fires the next time that drops below and crosses back above.")
+        return (f"UCT's check: what this alert watches is already below its level ({value} against {level}), so it "
+                f"fires the next time that rises above and crosses back below.")
     except Exception:                                  # noqa: BLE001 -- nothing is said
         return None
 

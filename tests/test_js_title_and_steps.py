@@ -166,3 +166,22 @@ def test_a_line_the_title_already_names_adds_nothing_to_it():
     before = EMA10.replace("'21 EMA'", "'EMA and SMA panel'").replace("'10 EMA'", "'EMA and SMA panel'")
     named = named.replace("name: '21 EMA'", "name: 'EMA and SMA panel'")
     assert rc.synced_title_js(before, "EMA and SMA panel", named, "EMA and SMA panel")[1] == "EMA and SMA panel"
+
+
+def _program(name, *labels):
+    return ("indicator({ name: '%s', outputs: { " % name
+            + ", ".join("%s: { type: 'line', label: '%s' }" % (k, label) for k, label in labels) + " } })")
+
+
+def test_THE_FINDING_a_dropped_line_leaves_the_title_and_nothing_else_enters_it():
+    """(2027-01-01, multi_part-023) BEFORE: every line still drawn, joined, became the name."""
+    lines = [("adl", "A/D line"), ("ma", "A/D average"), ("cmf", "CMF (scaled)"), ("zero", "CMF zero (scaled)")]
+    was, now = _program("CMF + A/D line", *lines), _program("CMF + A/D line", *lines[1:])
+    assert rc.synced_title_js(was, "CMF + A/D line", now, "CMF + A/D line", message="drop A/D")[1] == "CMF"
+    # a title of one part, its line gone: what is drawn names it, at most two lines, no second reading of a named one
+    was, now = _program("A/D line", *lines), _program("A/D line", *lines[1:])
+    assert rc.synced_title_js(was, "A/D line", now, "A/D line", message="drop A/D")[1] == "A/D average + CMF (scaled)"
+    # CONTROL: two lines that only share a word both stay in the name
+    pair = [("o", "Old line"), ("f", "Fast EMA"), ("s", "Slow EMA")]
+    assert rc.synced_title_js(_program("Old line", *pair), "Old line", _program("Old line", *pair[1:]), "Old line",
+                              message="drop it")[1] == "Fast EMA + Slow EMA"
