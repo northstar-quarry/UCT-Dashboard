@@ -730,8 +730,9 @@ def impossible(row: dict) -> None:
     """Take out of a rebuilt row, once its price and size are right, what no company can have: a year's dividends over its price
     (Southwest Gas' $2.38 filed as 2,380; or a payment the price has since fallen by, which nobody buying then would get), what
     rests on sales, equity or a cash flow in another unit or of nothing (OF_ITS_SALES), and a gross or operating margin over 100%,
-    as on the live Screener (`fundamentals_bulk`). Where the profit is over the sales as well, or the gross one ten times them, the
-    sales are below zero or a slip, and all that rests on them goes: General Mills at 16.7 times its sales in July 2021 for two."""
+    as on the live Screener (`fundamentals_bulk`). Where the sales are below zero, or the profit is over them as well, or the gross one
+    ten times them, all that rests on them goes: General Mills at 16.7 times its sales in July 2021 for two, a fund's losses as a net
+    margin of 176%."""
     if (row.get("dividend_yield") or 0.0) > 100.0:
         for c in ("dividend_yield", "payout_ratio"):
             row.pop(c, None)
@@ -742,8 +743,8 @@ def impossible(row: dict) -> None:
     if row.get("price") and (row.get("cash_ps") or 0.0) * OF_ITS_SALES > row["price"]:
         row.pop("cash_ps")
     gross = row.get("gross_margin") or 0.0
-    if gross > 1000.0 or gross > 100.0 and (row.get("net_margin") or 0.0) > 100.0:
-        for c in ("gross_margin", "op_margin", "net_margin", "ps", "revenue_ps"):
+    if gross > 1000.0 or gross > 100.0 and (row.get("net_margin") or 0.0) > 100.0 or any((row.get(c) or 0.0) < 0.0 for c in ("revenue_ps", "asset_turnover")):
+        for c in ("gross_margin", "op_margin", "net_margin", "ps", "revenue_ps", "gross_margin_chg_1y", "net_margin_chg_1y"):
             row.pop(c, None)
     for c in ("gross_margin", "op_margin"):
         if (row.get(c) or 0.0) > 100.0:

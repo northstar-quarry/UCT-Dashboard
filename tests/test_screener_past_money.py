@@ -681,6 +681,15 @@ def test_m18_no_more_is_left_of_the_sales_than_there_were():
     assert left(**whole) == whole
 
 
+def test_m18_sales_below_zero_make_no_margin():
+    left = lambda **row: (asof_money.impossible(row), row)[1]
+    fund = {"gross_margin": 51.4, "op_margin": -57.8, "net_margin": 169.7, "net_margin_chg_1y": 12.0, "gross_margin_chg_1y": 3.0}    # Rithm Property in June 2024
+    assert left(**fund, revenue_ps=-1.81, asset_turnover=-0.05, roe=-3.0) == {"asset_turnover": -0.05, "roe": -3.0}
+    assert left(**fund, asset_turnover=-0.05) == {"asset_turnover": -0.05} and left(**fund, revenue_ps=-1.81) == {}
+    sold = {**fund, "revenue_ps": 0.0, "asset_turnover": 0.0}
+    assert left(**sold) == sold
+
+
 NEWEST = 20261228
 LARGE = {asof_money.SHARES: 1000.0, asof_money.LARGE: 1}
 SMALL = {asof_money.SHARES: 1000.0}
