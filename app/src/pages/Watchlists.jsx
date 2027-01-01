@@ -3727,6 +3727,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const fullMin = COL_FULL_MINW[key] ?? (sc ? Math.round(sc.label.length * 6.6 + 20) : 0)
     return colWidth(key) >= fullMin ? full : abbr
   }
+  const isTextCol = (key) => SHARE_TEXT_COLS.has(key) || !!FACT_COLUMNS[key]?.text || !!scanColumns?.[key]?.text
   const renderHeaderCell = (key) => {
     if (key === 'flag') return (
       <span key="flag" className={styles.hFlag} {...headerDragProps('flag')} />
@@ -3738,17 +3739,18 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         key={key}
         className={`${key === 'sym' ? styles.hSym : styles.hCol}${active ? ' ' + styles.hSortActive : ''}`}
         data-col-key={key}
+        data-text={isTextCol(key) ? '' : undefined}
         onClick={() => handleColSort(key)}
         role="button"
         tabIndex={0}
         aria-label={`Sort by ${label}`}
-        title={key === 'rvol' ? RVOL_TOOLTIP : undefined}
+        title={key === 'rvol' ? RVOL_TOOLTIP : scanColumns?.[key]?.label}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleColSort(key) }
         }}
         {...headerDragProps(key)}
         data-sort-dir={active ? colSort.dir : undefined}
-      >{label}{active && <span className={styles.hSortArrow} aria-hidden="true">{colSort.dir === 'asc' ? '▲' : '▼'}</span>}</span>
+      ><span className={styles.hLabel}>{label}</span>{active && <span className={styles.hSortArrow} aria-hidden="true">{colSort.dir === 'asc' ? '▲' : '▼'}</span>}</span>
     )
   }
   const columnHeader = (
@@ -4006,7 +4008,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       note: all.length > SHARE_MAX_ROWS ? `First ${SHARE_MAX_ROWS} of ${all.length}` : null,
       columns: orderedKeys.map((key, index) => ({
         key, index, label: labelFor(key), sort: colSort?.key === key ? colSort.dir : null,
-        kind: key === 'sym' ? 'sym' : SHARE_TEXT_COLS.has(key) || FACT_COLUMNS[key]?.text || scanColumns?.[key]?.text ? 'text' : 'num',
+        kind: key === 'sym' ? 'sym' : isTextCol(key) ? 'text' : 'num',
       })).filter(c => c.key !== 'flag' && c.key !== 'attention' && !scanColumns?.[c.key]?.shareHidden),   // the member's own dollars stay out of a picture
       cleanup: () => setShareRows(null),
     }

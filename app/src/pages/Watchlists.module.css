@@ -181,6 +181,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A heading wider than its column ends in "…" (cut by the cell alone, right-aligned, it lost its first words). */
+.hLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .gridHead .hSym,
 .gridHead .hCol { cursor: pointer; user-select: none; }
 /* The flag header cell is empty, so it would collapse to 0 height and its right
@@ -332,8 +334,9 @@
   font-variant-numeric: tabular-nums;
 }
 /* Sector / Industry / Theme — left-aligned text, ellipsized (full value on hover). */
+/* A block, not a flex box: only a block writes the "…" of a long text (the row itself centres its cells). */
 .textCell {
-  display: flex; align-items: center; justify-content: flex-start;
+  display: block; text-align: left;
   font-family: var(--font-sans); font-size: calc(11px * var(--wl-font-scale, 1)); font-weight: 500;
   color: var(--wl-price, var(--text-bright));
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -1037,7 +1040,7 @@
 .attnBadge:hover { opacity: 0.8; }
 /* RS Exit Warnings cell: a small dot (amber Quick Break, orange Quicksand, red Grateful Dead
    Break) + the warning and its age. Static: nothing here animates. */
-.rsExitCell { gap: 5px; }
+.rsExitCell { display: flex; align-items: center; gap: 5px; }
 .rsExitDot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; }
 .rsExit_quick { background: var(--warn); }
 .rsExit_sand { background: var(--ind-warn); }
@@ -1812,7 +1815,7 @@
 :global(.uct-frame) .changeCell,
 :global(.uct-frame) .metaCell { justify-content: flex-end; text-align: right; }
 :global(.uct-frame) .gridHead > .hCol { justify-content: flex-end; padding-right: 7px; }
-:global(.uct-frame) .gridHead > .hCol:is([data-col-key='name'], [data-col-key='sector'], [data-col-key='industry'], [data-col-key='theme']) { justify-content: flex-start; padding-left: 7px; }
+:global(.uct-frame) .gridHead > .hCol[data-text] { justify-content: flex-start; padding-left: 7px; }
 :global(.uct-frame) .gridHead > .hSym { justify-content: flex-start; padding-left: 7px; }
 /* Add-a-ticker row (owner 11-13): roomier, and its ✕ a quiet icon button. */
 :global(.uct-frame) .inlineAddRow { gap: 6px; padding: 8px 10px; }
