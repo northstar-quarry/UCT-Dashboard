@@ -22,6 +22,24 @@ const NO_SCRUB = { subscribe: () => () => {}, get: () => null }
 const fmtPrice = (p, opts) => quotePrice(p, opts)
 const CHG_TONE = { up: styles.chgUp, down: styles.chgDown, flat: styles.chgFlat, none: styles.chgFlat }
 
+// While the market is not open the big line is the last regular close with the change that belongs to it, as the
+// Watchlist's RTH view has it (pages/Watchlists.jsx sessionQuote). The row's own `price` cannot be that line: the live
+// stream lays the last after-hours trade over it and leaves the day's change alone (lib/liveQuoteMerge.js), and until
+// 2027-01-01 this header showed the one beside the other.
+//   the day has closed: its close (`rth_close`; on a weekend, a holiday and after an early close the row names it
+//     `day_close` only) against the close before it;
+//   it has none yet (before the open, when the vendor's day already carries pre-market trades, or once the vendor has
+//     begun its next day): the previous close, with that session's own change;
+//   no close known: the price without a change, never beside another price's.
+const known = (v) => (Number.isFinite(v) && v !== 0 ? v : null)   // (the server writes 0 for a close it does not have)
+function atTheClose(q, isPremarket) {
+  const pre = q.market_session === 'pre_market'   // (such a row's `rth_close` is the previous close)
+  const own = pre ? (isPremarket ? null : known(q.day_close)) : known(q.rth_close) ?? known(q.day_close)
+  const prev = known(q.prev_close)
+  if (own == null) return prev == null ? { price: q.price } : { price: prev, change: q.prev_change, change_pct: q.prev_change_pct }
+  return prev == null ? { price: own } : { price: own, change: own - prev, change_pct: ((own - prev) / Math.abs(prev)) * 100 }
+}
+
 /* The tappable identity row above the phone chart: logo + ticker + company name
  * on the left, live price + day % on the right. The WHOLE strip is one button —
  * on a phone the symbol is the search door, TradingView-style, so the target is
@@ -97,6 +115,7 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
   // change as a quieter line under the regular quote (lib/quoteSession.js). Never the chart's hidden LIVE/STALE pill.
   const market = useMarketOpen()
   const session = synthetic ? null : quoteSessionLine(q, market, sym)
+  const main = session && q && !pair ? atTheClose(q, market.isPremarket) : q
 
   const displaySym = useMemo(() => {
     if (isThemeIdx) {
@@ -111,9 +130,9 @@ export default function MobileSymbolStrip({ sym, onOpenSearch, tf = null, onOpen
     : pair ? (credited ? `${pair.name.length > 16 ? `${pair.name.slice(0, 15).trim()}…` : pair.name} · ${COINGECKO_CREDIT}` : pair.name)
     : (meta?.name || '')
 
-  const price = Number.isFinite(q?.price) ? q.price : null
-  const chg = Number.isFinite(q?.change_pct) ? q.change_pct : null
-  const chgAbs = Number.isFinite(q?.change) ? q.change : null
+  const price = Number.isFinite(main?.price) ? main.price : null
+  const chg = Number.isFinite(main?.change_pct) ? main.change_pct : null
+  const chgAbs = Number.isFinite(main?.change) ? main.change : null
   const move = chg != null ? quoteMove({ change: chgAbs, pct: chg, price }) : null
   const scrubMove = scrub && scrub.changePct != null
     ? quoteMove({ change: scrub.change, pct: scrub.changePct, price: scrub.price }) : null
