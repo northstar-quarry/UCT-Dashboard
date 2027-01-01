@@ -5,7 +5,9 @@
 //   S1 every timeframe, in the evening, after midnight, before the open, over a weekend and a holiday, with extended hours too: shown, nothing
 //      asked. CONTROL: with the switch off, and under the server's kill, it waits
 //   S2 ...and the server's answer that lands later changes no candle and adds none
-//   S3 never in the session, and never with anything amiss on the entry
+//   S3 never with anything amiss on the entry; in the session only on the device's word (2027-01-01, `uct.press.deviceWord`), by the clock with that off
+//   S5 in the session, too: not under a stamp older than two minutes or short of the newest closed bucket, not with a newest candle that is not the
+//      device's own, not under the server's kill
 //   S4 never with a newest candle that is not the device's own (the lake's, a saved answer's), nor once the server has answered short of the
 //      close, nor for a copy that ends before it or holds one session of an extended chart
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -18,7 +20,7 @@ import { et, steady, rowsOf, answerOf } from './testing/quietMarket'
 import { memClear } from '../../utils/barsMemCache'
 import { _resetExtHours } from '../deviceStore/extHours'
 import { __resetChartSpeedForTests } from '../../lib/chartSpeed'
-import { __setPressOffHoursForTests } from '../../components/chart/pressSwitch'
+import { __setPressDeviceWordForTests, __setPressOffHoursForTests } from '../../components/chart/pressSwitch'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -36,7 +38,7 @@ beforeAll(() => { fakeDb = installFakeIndexedDB() })
 beforeEach(() => { memClear(); fakeDb._clear(); vi.useFakeTimers() })
 afterEach(() => {
   for (const s of open.splice(0)) s.dispose()
-  vi.useRealTimers(); _resetExtHours(); __setPressOffHoursForTests(null)
+  vi.useRealTimers(); _resetExtHours(); __setPressOffHoursForTests(null); __setPressDeviceWordForTests(null)
   document.cookie = `${KILL}=; Max-Age=0; path=/`; __resetChartSpeedForTests()
 })
 
@@ -110,15 +112,18 @@ it.each(TFS)('S2 %sm: the later answer changes no candle and adds none', async (
 })
 
 describe('S3 as before', () => {
-  it.each(TFS)('in the session, %sm: a fresh copy the lake joined is judged by the clock', async (tf) => {
+  /** [the switch off, on] */
+  const both = (h) => [false, true].map((on) => { __setPressDeviceWordForTests(on); return h.shows() })
+  it.each(TFS)('in the session, %sm: a fresh copy the lake joined, by the device\'s word; with that off by the clock', async (tf) => {
     const h = await held({ at: et(FRI, 11, 30, 20), tf, through: et(FRI, 11, 30) })
     expect([h.alone, h.refusal()], 'NON-VACUITY: the device rule passes it').toEqual([true, null])
-    expect(h.shows()).toBe(false)
+    expect(both(h)).toEqual([false, true])
+    expect(h.request).not.toHaveBeenCalled()
   })
   it('with extended hours the session runs from 04:00', async () => {
     const h = await held({ at: et(FRI, 5, 0, 20), ext: true, through: et(FRI, 5) })
     expect([h.alone, h.refusal()], 'NON-VACUITY: the device rule passes it').toEqual([true, null])
-    expect(h.shows()).toBe(false)
+    expect(both(h)).toEqual([false, true])
   })
   const AMISS = { error: 'warming', pendingHistoryRev: 9, stagedRise: { rev: 9 }, liveGapFrom: et(THU, 14, 15), extGapFrom: et(THU, 16), localHoleFrom: et(THU, 10), keptFrom: et(THU, 14), awaitingClosed: et(THU, 15, 55), priceDispute: true, invalidatedFor: 'adj_basis', restSeen: true }
   it.each(Object.entries(AMISS))('the entry says %s: %j', async (field, value) => {
@@ -163,5 +168,27 @@ describe('S4 waits for the server', () => {
   it('an extended chart of a regular-hours copy', async () => {
     const h = await held({ at })
     expect([h.shows(), h.shows({ showExtended: true })]).toEqual([true, false])
+  })
+})
+
+describe('S5 in the session', () => {
+  const at = et(FRI, 11, 32, 20), through = et(FRI, 11, 32), LATE = [et(FRI, 9, 50), 10.5]
+  it.each([['three minutes old', at, et(FRI, 11, 29)], ['110 s old and short of the newest closed bucket', et(FRI, 11, 30, 50), et(FRI, 11, 29)]])('the copy is %s', async (_, now, stamp) => {
+    const h = await held({ at: now, through: stamp })
+    expect([h.refusal(), h.shows()]).toEqual(['stale', false])
+  })
+  it('the lake, or a saved answer, holds a newer candle than the device', async () => {
+    const lake = await held({ at, through, lake: [...trades(THU), LATE] })
+    expect(lake.newest, 'NON-VACUITY').toMatchObject({ t: LATE[0], lk: true })
+    expect([lake.refusal(), lake.shows()]).toEqual([null, false])
+    const saved = await held({ at, through, saved: [...trades(THU).filter(([t]) => t >= et(WED, 0)), LATE] })
+    expect(saved.newest, 'NON-VACUITY').toMatchObject({ t: LATE[0], rev: 9000 })
+    expect([saved.refusal(), saved.shows()]).toEqual([null, false])
+  })
+  it('under the server\'s kill', async () => {
+    const h = await held({ at, through })
+    expect(h.shows(), 'NON-VACUITY').toBe(true)
+    document.cookie = `${KILL}=0; path=/`; __resetChartSpeedForTests()
+    expect(h.shows()).toBe(false)
   })
 })
