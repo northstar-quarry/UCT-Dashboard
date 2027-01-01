@@ -577,7 +577,8 @@ def _crossed_earlier(alert: dict, prev_close, now_sec: float) -> bool:
 
 def check_alerts_against_prices(price_data: dict,
                                 reports: list | None = None,
-                                prev_closes: dict | None = None) -> list[dict]:
+                                prev_closes: dict | None = None,
+                                sources: dict | None = None) -> list[dict]:
     """Check all active alerts against current prices. Returns triggered alerts.
 
     ⭐ ``reports`` IS AN OUT-LIST, and it exists because "triggered" and
@@ -593,6 +594,10 @@ def check_alerts_against_prices(price_data: dict,
 
     ``prev_closes`` ({sym: the close of the session before}) lets a level that was passed in an EARLIER session say so: those
     are gathered into ONE notice per member (`_deliver_earlier`), never a burst of "just crossed". Absent: as before.
+
+    ``sources`` ({sym: the `source` its price's own quote row carries}) rides to the phone notification, which owes CoinGecko
+    its credit beside a price of theirs (`push_media.price_credit`, the one rule). Absent, or a symbol not in it: every call
+    and every word is as before.
     """
     try:
         expire_due()
@@ -652,10 +657,12 @@ def check_alerts_against_prices(price_data: dict,
                     triggered.append(triggered_alert)
                     earlier.setdefault(str(alert["user_id"]), []).append((triggered_alert, current_price, target))
                     continue
+                whose = (sources or {}).get(sym)
+                more = {"source": whose} if whose else {}      # (no source said: exactly the call it always made)
                 if via_s7:
                     report = _deliver_via_s7(triggered_alert, current_price,
                                              target, now_sec,
-                                             prev_close=(prev_closes or {}).get(sym))
+                                             prev_close=(prev_closes or {}).get(sym), **more)
                     if report is None:
                         # S7 says this crossing is already owned (a second
                         # checker saw the row armed before either deactivated
@@ -665,7 +672,7 @@ def check_alerts_against_prices(price_data: dict,
                 else:
                     triggered.append(triggered_alert)
                     report = _deliver_alert(triggered_alert, current_price,
-                                            prev_close=(prev_closes or {}).get(sym))
+                                            prev_close=(prev_closes or {}).get(sym), **more)
                 if reports is not None:
                     reports.append(report)
 
@@ -798,7 +805,7 @@ def _s7_route_enabled() -> bool:
 
 
 def _deliver_via_s7(alert: dict, current_price: float, level: float,
-                    now_sec: float, *, prev_close=None) -> dict | None:
+                    now_sec: float, *, prev_close=None, source=None) -> dict | None:
     """TERM-048 (dark): the same fire, routed through S7's receipt and lease.
 
     Record the fire in `alert_fires` and claim its lease BEFORE any channel
@@ -814,6 +821,7 @@ def _deliver_via_s7(alert: dict, current_price: float, level: float,
     Only a positive "somebody else owns it" answer suppresses delivery.
     """
     from api.services.alert_taxonomy import watchlist_price_alerts as _wpa
+    more = {"source": source} if source else {}      # whose price it is (`_deliver_alert`); none said: the call as it was
     try:
         fire_id = _wpa.open_fire(alert, current_price, level, now_sec)
     except Exception as e:
@@ -821,7 +829,7 @@ def _deliver_via_s7(alert: dict, current_price: float, level: float,
             "S7 receipt unavailable for price alert %s (%s: %s) -- delivered on "
             "the legacy path with NO alert_fires receipt",
             alert.get("id"), type(e).__name__, e)
-        return _deliver_alert(alert, current_price, prev_close=prev_close)
+        return _deliver_alert(alert, current_price, prev_close=prev_close, **more)
     if fire_id is None:
         _logger.info("price alert %s: S7 fire already recorded/claimed -- "
                      "not delivered again", alert.get("id"))
@@ -845,7 +853,7 @@ def _deliver_via_s7(alert: dict, current_price: float, level: float,
         return report
     report = _deliver_alert(alert, current_price, prev_close=prev_close,
                             **({"channels_allowed": rule.channels_allowed()}
-                               if rule is not None else {}))
+                               if rule is not None else {}), **more)
     try:
         _wpa.close_fire(fire_id, report)
     except Exception as e:
@@ -867,7 +875,7 @@ def _routing_rule_for(user_id):
 
 
 def _deliver_alert(alert: dict, current_price: float, *,
-                   channels_allowed: frozenset | set | None = None, prev_close=None) -> dict:
+                   channels_allowed: frozenset | set | None = None, prev_close=None, source=None) -> dict:
     """Multi-channel delivery: AlertBell + Email + Discord. **Reports per channel.**
 
     🔴 THE OTHER LANE OF THE SAME DEFECT `deliver_alert_payload` CLOSED IN
@@ -1033,20 +1041,23 @@ def _deliver_alert(alert: dict, current_price: float, *,
     extra = {"actions": actions} if actions else {}
     # The phone's words (uct-ios lane RN), the brokers' shape: "NVDA crossed above 189.00" over
     # "Now 189.20 · +2.31% today · 10:42 AM ET". The bell row and the email keep theirs.
-    push_title, push_body = _push_words(alert, current_price, prev_close, fallback=(
+    # `source` (whose price `current_price` is, as its quote row says): a CoinGecko price ends those words with their
+    # credit, "... · Data provided by CoinGecko" (`push_media.price_credit`). None for every other price: as before.
+    push_title, push_body = _push_words(alert, current_price, prev_close, source=source, fallback=(
         f"Alert: {sym} {price_text(sym, current_price)}", msg))
     _push_channel(alert["user_id"], push_title, push_body,
                   _price_alert_url(alert), tag=f"price-{alert.get('id')}", category="price_alerts", **extra)
     return _delivery_report(True, channels, errors)
 
 
-def _push_words(alert: dict, current_price: float, prev_close, *, fallback: tuple) -> tuple:
+def _push_words(alert: dict, current_price: float, prev_close, *, fallback: tuple, source=None) -> tuple:
     """A price alert's push title and body (`push_media.price_alert_text`), or `fallback` if they cannot be made."""
     try:
         from api.services import push_media
         return push_media.price_alert_text(
             str(alert["sym"]), direction=alert["direction"], level=float(alert["target_price"]),
-            price=float(current_price), prev_close=prev_close, is_move=alert.get("alert_type") == PCT_MOVE)
+            price=float(current_price), prev_close=prev_close, is_move=alert.get("alert_type") == PCT_MOVE,
+            source=source)
     except Exception as e:  # noqa: BLE001 -- the old words are still the alert
         _logger.warning("push words unavailable (%s)", type(e).__name__)
         return fallback

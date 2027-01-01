@@ -240,13 +240,30 @@ def pct_text(pct: float) -> str:
     return f"{pct:+.2f}%"
 
 
+def price_credit(source) -> Optional[str]:
+    """The credit a notification owes for the price it shows, or None: "Data provided by CoinGecko" for a price that
+    is CoinGecko's. Their plan asks for it beside every price they supply (`coingecko.ATTRIBUTION`).
+
+    THE ONE RULE, the page's and the widgets': the price's own quote says `source` == `coingecko.SOURCE`
+    (CoinGeckoCredit.jsx `isCoinGeckoSource`, app_extensions `_row`). Never a list of symbols: the same coin is FMP's
+    price one minute and CoinGecko's the next, and only the quote knows which."""
+    from api.services import coingecko
+    return coingecko.ATTRIBUTION if source == coingecko.SOURCE else None
+
+
 def price_alert_text(sym: str, *, direction: str, level: float, price: float, prev_close=None,
-                     is_move: bool = False, now: Optional[datetime] = None) -> tuple[str, str]:
+                     is_move: bool = False, now: Optional[datetime] = None, source=None) -> tuple[str, str]:
     """(title, body) of a price alert's phone notification.
 
         level:  "NVDA crossed above 189.00"  /  "Now 189.20 · +2.31% today · 10:42 AM ET"
         move:   "NVDA up 5% today"           /  "Now 199.50 · +5.12% today · 10:42 AM ET"
-    Without the session before's close the change is left out ("Now 189.20 · 10:42 AM ET"), never guessed."""
+    Without the session before's close the change is left out ("Now 189.20 · 10:42 AM ET"), never guessed.
+
+    `source`: whose price `price` is, as its own quote says it. A CoinGecko price ends the body with their credit
+    (`price_credit`): "Now 97,250.00 · +2.31% today · 10:42 AM ET · Data provided by CoinGecko". Last, so the price
+    and the move still lead; about 75 characters, far inside the 400 every push door sends (`apns.build_payload`,
+    `fcm.build_message`, `web_push.build_payload`), so it is never the part that is cut.
+    Any other source, and none, reads exactly as before."""
     up = direction == "above"
     if is_move:
         title = f"{sym} {'up' if up else 'down'} {level:g}% today"
@@ -257,6 +274,9 @@ def price_alert_text(sym: str, *, direction: str, level: float, price: float, pr
     if pct is not None:
         parts.append(f"{pct_text(pct)} today")
     parts.append(et_time(now))
+    credit = price_credit(source)
+    if credit:
+        parts.append(credit)
     return title, " · ".join(parts)
 
 
