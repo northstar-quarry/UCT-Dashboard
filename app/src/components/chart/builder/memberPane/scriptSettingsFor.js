@@ -17,7 +17,7 @@ const TYPES = new Set(['int', 'float', 'bool', 'enum', 'string'])
 
 const bare = (source) => source.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\/\/[^\n]*/g, ' ')
 /** Another value the setting takes, to ask the writer with. */
-function otherValue(spec) {
+export function otherValue(spec) {
   if (spec.type === 'bool') return !spec.default
   if (spec.type === 'enum') {
     const o = (spec.options || []).map((x) => (Array.isArray(x) ? x[0] : x)).find((x) => x !== spec.default)
@@ -28,27 +28,12 @@ function otherValue(spec) {
   return typeof spec.max === 'number' && spec.default + 1 > spec.max ? spec.default - 1 : spec.default + 1
 }
 
-/** Every name a document's formulas and drawings read. ⛔ A setting one of them reads by NAME is not listed: declaring it would
- *  change what that formula is worth here and not on the server, which reads the stored document without this list
- *  (btc-charlie-trader: a hidden colour's formula reads its `maTypeChoice`). */
-function namesReadBy(def) {
-  const names = new Set(), seen = new Set(), todo = [def.compute.ast, def.compute.trees, def.objects]
-  while (todo.length) {
-    const node = todo.pop()
-    if (!node || typeof node !== 'object' || seen.has(node)) continue
-    seen.add(node)
-    if (node.type === 'series' && typeof node.name === 'string') names.add(node.name)
-    for (const child of Object.values(node)) if (child && typeof child === 'object') todo.push(child)
-  }
-  return names
-}
-
 /** `{script, settings}` for a formula document made from `source`, or null when the formulas carry them all. */
 export function scriptSettingsFor(source, def) {
   if (!def || !def.compute || def.compute.kind !== 'ast') return null
   const { specs } = runtimeInputSpecsOf(source)
   if (!specs.length) return null
-  const offered = namesReadBy(def)
+  const offered = new Set()
   const numbers = []
   const manifest = def.compute.paramManifest || {}
   const worked = (def.compute.paramDerived && def.compute.paramDerived.params) || {}

@@ -69,14 +69,23 @@ describe('the settings the formulas could not carry are declared', () => {
   })
 })
 
-describe('⛔ a setting one of the formulas reads by name is not listed', () => {
-  it('a real script whose hidden colour reads its average\'s type is drawn, and that one is left out', () => {
-    const source = fs.readFileSync('../corpus/committed/btc-charlie-trader-xo-macro-trend-scanner__1f1c092d6a.pine', 'utf8')
-    const r = build(source)
+describe('⛔ no formula sees them: the chart without the list and with it are the same', () => {
+  it('a setting named like a function of the language (`exp`) stops nothing', () => {
+    const source = SRC().replace(/weekly/g, 'exp')
+    const d = build(source).definition
+    expect(d.meta.scriptSettings.settings.map((x) => x.key)).toContain('exp')
+    const plain = { ...d, meta: { ...d.meta } }
+    delete plain.meta.scriptSettings
+    const draw = (def) => registry.computeFor(registry.validateUserDefinitions([def]).defs[0], BARS, {}, { tf: 'D' })
+    const withIt = draw(d), without = draw(plain)
+    expect(columnErrors(withIt)).toEqual(columnErrors(without))
+    expect(Object.keys(without).length).toBeGreaterThan(1)
+    for (const k of Object.keys(without)) expect(Array.from(withIt[k]), k).toEqual(Array.from(without[k]))
+  })
+  it('a real script whose hidden colour reads its average\'s type by name is drawn as before', () => {
+    const r = build(fs.readFileSync('../corpus/committed/btc-charlie-trader-xo-macro-trend-scanner__1f1c092d6a.pine', 'utf8'))
     expect(r.ok, r.reason).toBe(true)
-    const listed = r.definition.meta.scriptSettings.settings.map((x) => x.key)
-    expect(listed).toContain('maLen')
-    expect(listed).not.toContain('maTypeChoice')
+    expect(r.definition.meta.scriptSettings.settings.map((x) => x.key)).toContain('maTypeChoice')
   })
 })
 

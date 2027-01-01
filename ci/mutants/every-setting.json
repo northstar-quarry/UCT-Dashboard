@@ -41,8 +41,8 @@
       "id": "ES-5",
       "mutant": "a setting nothing reads is offered",
       "file": "app/src/components/chart/builder/memberPane/scriptSettingsFor.js",
-      "from": ".length > 1",
-      "to": ".length > 0",
+      "from": "(times.get(name) || 0) > 1",
+      "to": "(times.get(name) || 0) > 0",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
       "expectRed": "one nothing reads is not"
     },
@@ -120,12 +120,21 @@
     },
     {
       "id": "ES-14",
-      "mutant": "a setting one of the formulas reads by name is listed (the browser and the server then disagree on that formula)",
-      "file": "app/src/components/chart/builder/memberPane/scriptSettingsFor.js",
-      "from": "const offered = namesReadBy(def)",
-      "to": "const offered = new Set()",
+      "mutant": "a formula is handed a setting only the script carries, so one named `exp` shadows the function",
+      "file": "app/src/components/chart/engine/knobInputs.js",
+      "from": "if (input && input.fromScript) script.add(input.key)",
+      "to": "if (false) script.add(input.key)",
       "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
-      "expectRed": "reads its average's type is drawn"
+      "expectRed": "stops nothing"
+    },
+    {
+      "id": "ES-15",
+      "mutant": "the repaint check takes such a setting for a name of the formula",
+      "file": "app/src/components/chart/engine/ast/lint.js",
+      "from": " && !spec.fromScript) {",
+      "to": ") {",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/builder/memberPane/scriptSettings.test.js",
+      "expectRed": "drawn as before"
     }
   ]
 }
