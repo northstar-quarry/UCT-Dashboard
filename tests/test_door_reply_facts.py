@@ -426,6 +426,7 @@ def test_THE_TURN_the_unread_read_has_no_sentence_and_an_index_is_told_it_has_no
         conv, clean_env, model, lane, kinds, monkeypatch):  # noqa: F811
     from api.services import door_self_verify as dsv
     monkeypatch.setattr(dsv, "enabled", lambda: True)
+    monkeypatch.setenv("DOOR_UNFED_RUN", "off")    # the sentence of a check that could not supply the read
     r = _turn(conv, model, "show the session of the latest earnings report in the legend", READS_ONE, SESSION_REPLY, INDEX)
     assert r["ok"] and r["turn"] == "js", r.get("gate")
     assert _note("EV-FLS-D0", plain=True) in r["reply"] and "calendar days" not in r["reply"]
@@ -435,6 +436,7 @@ def test_THE_TURN_the_unread_read_has_no_sentence_and_an_index_is_told_it_has_no
 def test_THE_TURN_CONTROL_a_companys_chart_keeps_the_not_ready_line(conv, clean_env, model, lane, kinds, monkeypatch):  # noqa: F811
     from api.services import door_self_verify as dsv
     monkeypatch.setattr(dsv, "enabled", lambda: True)
+    monkeypatch.setenv("DOOR_UNFED_RUN", "off")    # the sentence of a check that could not supply the read
     r = _turn(conv, model, "show the session of the latest earnings report in the legend", READS_ONE, SESSION_REPLY,
               {"sym": "AAPL", "tf": "5"})
     assert r["ok"] and r["turn"] == "js", r.get("gate")

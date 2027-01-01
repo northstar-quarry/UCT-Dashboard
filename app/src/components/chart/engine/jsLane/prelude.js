@@ -192,6 +192,13 @@ function __markerSize(v) {
 }
 // (2026-12-12, plan V1) the pane an output or a drawing may name: the price chart, the indicator's own pane, or a further own pane
 // (2026-12-31) "under": the foot of the price chart, on a hidden scale of its own, as volume bars stand there
+// a declared setting a plot's width (a whole number from 1 to 10) or dash style (a pick of solid, dashed, dotted) may follow
+function __lookInput(v, decl, what) {
+  var d = typeof v === "string" && decl && Object.prototype.hasOwnProperty.call(decl, v) ? decl[v] : null;
+  if (!d) return false;
+  if (what === "width") return d.type === "int" && d.min >= 1 && d.max <= 10;
+  return d.type === "choice" && (__choiceOptions(d) || [""]).every(function (o) { return ["solid", "dashed", "dotted"].indexOf(o) >= 0; });
+}
 var __PANES = ["price", "own", "own2", "own3", "own4", "under"];
 var __UNDER_TYPES = ["line", "step", "area", "histogram", "hline", "fill", "marker", "value"];
 function __paneOf(od, home) { return od && od.pane !== undefined ? od.pane : home; }
@@ -5764,6 +5771,11 @@ function __run(IN) {
     // (2026-12-13) Pine's plot.style_circles: a line drawn as a dot on each bar (a SAR, a trailing stop), never joined
     if (t3 === "line" && String(ls3) === "circles") m3.lineStyle = "circles";
     if ((t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") && typeof od.width === "number" && od.width >= 1 && od.width <= 10) m3.width = Math.round(od.width);
+    // (2026-12-31, style_heavy-009) a width or a dash style that names a setting follows it ('$key', the definition's own reference)
+    if (t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area") {
+      if (__lookInput(od.width, decl, "width")) m3.width = "$" + od.width;
+      if ((t3 === "line" || t3 === "step") && __lookInput(ls3, decl, "style")) m3.lineStyle = "$" + ls3;
+    }
     // (2026-12-14, set d picture-D005) a histogram's own base: its bars grow from this value (50 for one centred on 50)
     if (t3 === "histogram" && typeof od.base === "number" && isFinite(od.base)) m3.base = od.base;
     // ⭐⭐ (2026-12-19, plan T3: Deepvue's per-line price tag) the output's current value as a tag on the price axis, on

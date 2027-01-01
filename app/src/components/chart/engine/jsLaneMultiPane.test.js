@@ -25,6 +25,7 @@ import { __setPaneModeForTest, computePaneLayout, defaultPaneKeys, SEPARATOR_PX 
 import { PANE_PARTS, panePartsOf, partDefinition, partDefId, partInstanceId, expandPaneParts, expandPaneKeys,
   hiddenPanesOf, parsePartId } from './paneParts'
 import { setInstancePaneHidden } from './instanceControls'
+import { legendChips } from './readout'
 import './jsLane/install.js'
 
 const BARS = Array.from({ length: 120 }, (_, i) => {
@@ -263,5 +264,28 @@ describe("pane: 'under', the foot of the price chart", () => {
     for (const t of ['background', 'barcolor', 'candles', 'arrow']) {
       expect(refused(`indicator({ outputs: { a: {}, b: { type: '${t}', pane: 'under' } }, compute(bar) { return { a: 1 } } })`).message).toMatch(/pane: 'under' stands a/)
     }
+  })
+  it('it is listed once: the price part that draws nothing adds no row of its own name', () => {
+    registry.installUserDefinitions([doc(UNDER('price'), 'u_underprice1')])
+    const list = expandPaneParts([{ instanceId: 'i:u', defId: 'u_underprice1', inputs: {}, hidden: false }], registry.getDefinition)
+    expect(legendChips([], null, registry.getDefinition, list).map((c) => [c.instanceId, c.label])).toEqual([['i:u~under', 'Score']])
+  })
+})
+
+describe('a plot\'s width and dash style (2026-12-31)', () => {
+  const rows = (out, inputs = '{}') => doc(`indicator({ inputs: ${inputs}, outputs: { a: ${out} }, compute(bar) { return { a: bar.close } } })`, 'u_lookwidth1')
+  it('⭐⭐ a histogram that names a width is drawn that wide; one that names none fills its bar', () => {
+    expect(rows("{ type: 'histogram', width: 3 }").plots[0]).toMatchObject({ style: 'histogram', width: 3, bars: 'width' })
+    expect('bars' in rows("{ type: 'histogram' }").plots[0]).toBe(false)
+  })
+  it('a width and a style that name a setting follow it, and the document validates', () => {
+    const d = rows("{ type: 'line', width: 'w', style: 's' }", "{ w: { type: 'int', default: 3, min: 1, max: 10 }, s: { type: 'choice', default: 'dashed', options: ['solid', 'dashed', 'dotted'] } }")
+    expect(d.plots[0]).toMatchObject({ width: '$w', lineStyle: '$s' })
+    const v = validateDefinition(d)
+    expect((v.errors || []).join(' | ')).toBe('')
+    expect(v.def.plots[0]).toMatchObject({ width: 3, lineStyle: 'dashed' })
+  })
+  it('⛔ a setting that could leave the range is not followed: the line keeps its own width', () => {
+    expect(rows("{ type: 'line', width: 'w' }", "{ w: { type: 'int', default: 3, min: 1, max: 50 } }").plots[0].width).toBe(2)
   })
 })
