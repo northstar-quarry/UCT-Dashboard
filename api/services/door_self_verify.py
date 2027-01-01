@@ -2651,8 +2651,11 @@ def data_start_line(built: Any, today: Optional[_dt.date] = None) -> Optional[st
         # of history) draws long before that day unless the member picks UCT's own universe: the start is said of the
         # series that has it, never of the whole build
         if _MARKET_WIDE_SERIES.search(text):
-            names = ", ".join(sorted(used)[:3])
-            return f"{said} for {names} only: that choice draws nothing before then, and the others go back further."
+            # (2027-01-01, breadth-010) by their names, never their codes ("for UCTNH, UCTNL only")
+            from api.services import data_catalogue
+            held = data_catalogue.reads()
+            names = " and ".join(data_catalogue.short_words((held.get(t) or {}).get("words")) or t for t in sorted(used)[:2])
+            return f"{said} for its own {names} only: that choice draws nothing before then, and the others go back further."
         return f"{said}, so it draws nothing before then."
     except Exception:                                  # noqa: BLE001 -- a note is never a failure
         return None

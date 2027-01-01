@@ -289,6 +289,15 @@
    "to": "({})",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneLabelNudge.test.js",
    "expectRed": "its corners half its height"
+  },
+  {
+   "id": "UC-34",
+   "mutant": "a data note shows the series' codes",
+   "file": "api/services/door_self_verify.py",
+   "from": "data_catalogue.short_words((held.get(t) or {}).get(\"words\")) or t for t",
+   "to": "t for t",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_self_verify.py",
+   "expectRed": "test_a_build_that_also_reads_a_longer_series_says_which_choice_is_short"
   }
  ]
 }
