@@ -10,6 +10,7 @@ import useWatchlistFacts from '../../../../hooks/useWatchlistFacts'
 import { useMarkPreferenceContext } from '../../../../hooks/useBrokerMarkPreference'
 import useShownSession from '../../../../hooks/useShownSession'
 import useJ2Accounts from '../../../journal-2-0/hooks/useJ2Accounts'
+import { useMarksOfToday } from '../../../journal-2-0/hooks/useJ2OptionMarks'
 import useJournalDataVersion from '../../../journal-2-0/hooks/useJournalDataVersion'
 import { isBrokerAccount } from '../../../journal-2-0/lib/accountHeadline'
 import { invalidateJournal } from '../../../journal-2-0/lib/invalidateJournal'
@@ -38,7 +39,7 @@ export default function usePortfolio(pickedIds) {
   const options = optionsRead.data?.strategies || NONE
   const trades = tradesRead.data?.trades || NONE
   const anyOption = options.some((s) => s.status === 'open')
-  const marks = useMobileSWR(anyOption ? '/api/j2/broker/option-marks' : null, read, LIVE).data?.marks || null
+  const marks = useMarksOfToday(useMobileSWR(anyOption ? '/api/j2/broker/option-marks' : null, read, LIVE).data?.marks)
 
   const accounts = useMemo(() => realAccounts(every, positions, options, trades), [every, positions, options, trades])
   const picked = useMemo(() => pickedAccounts(accounts, pickedIds), [accounts, pickedIds])

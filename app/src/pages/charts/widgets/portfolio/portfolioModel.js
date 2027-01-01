@@ -8,7 +8,7 @@
 import { sortRows as sortGrid } from '../../../../lib/presentation/dataGrid/gridSort'
 import { isPairShaped } from '../../../../lib/pairShape'
 import { serverNow } from '../../../../lib/serverClock'
-import { activeStop, stopInProfit, brokerLiveSummary, currentPriceFor, dayPctFor, knownCloseBefore, openedTodayFill, preferBrokerMarks, realStop, sessionOf, todayReferenceFor } from '../../../../lib/journal-2-0'
+import { activeStop, stopInProfit, brokerLiveSummary, countsFromFill, currentPriceFor, dayPctFor, knownCloseBefore, openedTodayFill, preferBrokerMarks, realStop, sessionOf, todayReferenceFor } from '../../../../lib/journal-2-0'
 import { isBrokerAccount, resolveHeadlineEquity } from '../../../journal-2-0/lib/accountHeadline'
 import { optionToRow } from '../../../journal-2-0/lib/openBook'
 import { strategyFace } from '../../../journal-2-0/lib/optionCalcs'
@@ -107,21 +107,33 @@ export function doneTrade(t, kind = 'share') {
  *  after the sale (one sold on Friday with a gain was a loss "today" on Sunday), and what it ever made is not what today did. */
 const coinIsPast = (t) => t.coinDay != null && t.coinDay < new Date(serverNow()).toISOString().slice(0, 10)
 
+/** An option of a linked account that ended at 0: exercised, assigned, or sold for $0.00. `was`: its stock's close before. It takes back what it
+ *  was worth then, as far as the stock stood beyond the strike. Its shares come (`way` 1) or go (-1) at the strike, and where their own line says
+ *  so, that is all. The others joined shares held for longer (one holding is one row), or nobody knows their fill or sale: they count from the close
+ *  before or not at all, and the way from there to the strike is added. */
+function endedAtZero(t, was, snap, today, held, sold) {
+  const { strike } = t.leg, up = t.leg.contractType === 'call' ? 1 : -1, way = up * t.dir, all = t.qty * 100
+  const struck = (x) => (x.dir === way ? openedTodayFill({ entryDate: x.entry }, today) && Math.abs(x.en - strike) < 0.01 : Math.abs(x.ex - strike) < 0.01)
+  const row = held.find((p) => p.source === 'broker' && p.symbol === t.sym && (p.side === 'Short' ? -1 : 1) === way)
+  const told = (row && countsFromFill(row, snap, today) ? row.shares : 0) + sum(sold.filter((x) => x.kind === 'share' && x.sym === t.sym && struck(x)), (x) => x.qty)
+  const back = t.opened >= today ? t.pnl : t.dir * all * Math.min(0, up * (strike - was))
+  if (!told && !(up * (snap.price - strike) > 0)) return t.opened >= sessionOf(addDays(today, -1)) ? t.pnl : back      // no shares: sold for $0.00
+  return back + way * Math.max(0, all - told) * (was - strike)
+}
+
 /** What a trade closed today did to the day: from where the stock's own day started, or from the entry when it was opened today too.
- *  `linked`: the account's past days are its broker's own values. */
-export function closedTodayMove(t, prices, today, linked = false) {
+ *  `linked`: the account's past days are its broker's own values. `held`, `sold`: its open positions, and all it closed today. */
+export function closedTodayMove(t, prices, today, linked = false, held = [], sold = []) {
   if (t.pnl == null || coinIsPast(t)) return 0
   const inOneDay = t.coinDay ? t.opened >= t.closed || openedTodayFill({ entryDate: t.entry }, t.coinDay, true) : openedTodayFill({ entryDate: t.entry }, today)
   if (inOneDay) return t.pnl
   // ⛔ (2027-01-01) What an option made on the days before is in those days already, and nobody knows its close before once it is sold: a
   // linked account said +$5,000 "today" for a call that had made $100 that day. Held for one night only, all it made counts: nobody can tell
   // the two days apart, and $0.00 is farther off. The rest comes with the broker's value at the next session.
-  if (t.kind === 'option' && (!linked || t.opened >= sessionOf(addDays(today, -1)))) return t.pnl
   if (t.kind === 'option') {
-    // Exercised or assigned it ends at 0, and its shares come or go at the strike: their own line has that. At the close before it was worth
-    // how far the stock stood beyond the strike.
-    const was = t.leg && knownCloseBefore(prices?.[t.sym], today)
-    return was > 0 ? -t.dir * t.qty * 100 * Math.max(0, t.leg.contractType === 'call' ? was - t.leg.strike : t.leg.strike - was) : 0
+    const snap = prices?.[t.sym], was = linked && t.leg ? knownCloseBefore(snap, today) : null
+    if (was > 0) return endedAtZero(t, was, snap, today, held, sold)
+    return !linked || t.opened >= sessionOf(addDays(today, -1)) ? t.pnl : 0
   }
   // ⛔ (2027-01-01) Where nobody knows the close before, nothing, as for shares still held. With the trade's whole result here, BRK-B held
   // since January and sold on a Friday said +$450 "today" all weekend.
@@ -152,7 +164,7 @@ function accountBook(account, ctx) {
   const prefer = broker && preferBrokerMarks(account, ctx.sessionClosed, ctx.lastClosedSessionET)
   const rows = [...positions.map((p) => shareRow(p, { ...ctx, prefer })), ...options.map((s) => optionRow(s, ctx))]
   const closedToday = done.filter((t) => t.closed >= ctx.today)      // put in by hand with the weekend's date: the session before it
-  const realized = sum(closedToday, (t) => closedTodayMove(t, ctx.prices, ctx.today, broker))
+  const realized = sum(closedToday, (t) => closedTodayMove(t, ctx.prices, ctx.today, broker, positions, closedToday))
   const now = sessionOf(ctx.today)
   if (broker) {
     const live = brokerLiveSummary(account, positions, options, ctx.prices, ctx.today, ctx.marks, prefer)

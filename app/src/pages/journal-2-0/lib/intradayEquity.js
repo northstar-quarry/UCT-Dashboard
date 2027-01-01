@@ -51,27 +51,23 @@ export function buildIntradayEquitySeries(holdings) {
 
 /**
  * What the day had made, every five minutes, for as long as somebody looks at the page: the line goes on without reading the bars again.
- * `put` is called every minute with what the account says then: what the day `made`, the `options`' part of it, and when the bars of the line
- * on the screen were read. `key`: the account, the session and what is held; another one begins anew.
+ * `put` is called every minute with what the account says then: what the day `made`, and the `options`' part of it. `key`: the account, the
+ * session and what is held; another one begins anew.
  *
  * ⛔ (2027-01-01) Nothing is noted in the first two minutes, nor in the first two after a pause. The prices of the shares, their closes
  * before and the options' prices arrive one after the other then, and a "Today" that lacked some of them stood in the line all day, as a
  * fall to $0.00 or as a step.
  */
 export function dayNotes() {
-  let of = null, at = new Map(), since = 0, upTo = 0, read = null
+  let of = null, at = new Map(), since = 0, upTo = 0
   return {
-    put(key, now, { made, options = 0, readAt = null }) {
-      if (of !== key) { of = key; at = new Map(); since = now; read = null } else if (now - upTo > 120) since = now
+    put(key, now, { made, options = 0 }) {
+      if (of !== key) { of = key; at = new Map(); since = now } else if (now - upTo > 120) since = now
       upTo = now
-      if (read?.at !== readAt) read = { at: readAt, since: now, low: made, high: made, made }
-      if (now - read.since < 120) read = { ...read, low: Math.min(read.low, made), high: Math.max(read.high, made), made }
       if (now - since >= 120) at.set(slotOf(now), [slotOf(now), made, options, now])
     },
     /** [five-minute slot, what the day had made when it was last seen in it, the options' part of it, that moment] */
     seen: (key) => (of === key ? [...at.values()] : []),
-    /** What the day had made in the two minutes after those bars were read, or null: the lowest, the highest and the last. */
-    begun: (key, readAt) => (of === key && readAt != null && read?.at === readAt ? read : null),
   }
 }
 
@@ -97,14 +93,14 @@ export function dayNotes() {
  *   optionsFrom?: number,     epoch seconds since when they can have made it: 9:30, or the first fill when all were bought in this session
  *   close?: number,           epoch seconds of the session's close
  *   atClose?: number|null,    what the day had made by then, when the evening is said beside it; else null, and the line ends there
+ *   after?: number|null,      that evening, as it is said: the value may lack some of it
  *   seen?: Array<[number, number, number?, number?]>,  dayNotes().seen
- *   begun?: {low: number, high: number, made: number}|null,  dayNotes().begun
  *   readAt?: number|null,     epoch seconds: when the bars were read
- *   now?: number|null,        epoch seconds while the market trades, else null
+ *   now?: number|null,        epoch seconds while something trades, else null
  * }} day
  * @returns {Array<{t: number, value: number, baseline?: boolean}>}
  */
-export function lineOfTheDay(points, { value, made = null, options = 0, optionsFrom = -Infinity, close = Infinity, atClose = null, seen = [], begun = null, readAt = null, now = null }) {
+export function lineOfTheDay(points, { value, made = null, options = 0, optionsFrom = -Infinity, close = Infinity, atClose = null, after = null, seen = [], readAt = null, now = null }) {
   const shown = (t) => t < close || atClose != null
   const bars = (points || []).filter((p) => !p.baseline && shown(p.t))
   if (!bars.length || !Number.isFinite(value)) return []
@@ -150,18 +146,18 @@ export function lineOfTheDay(points, { value, made = null, options = 0, optionsF
     line.push(...along(day, by, whole ? atClose ?? all : began ? null : (noteOf(day.at(-1)) || later[0])?.had ?? all))
   }
   if (night.length) {
-    // Only as much of the evening as the value has in it: a stock without a trade since the page was opened is still valued at its close. The
-    // value has all of it as soon as it says what the bars say; what moves after that came after them.
+    // Only as much of the evening as the value has in it: a stock without a trade since the page was opened is still valued at its close.
     const bell = day.length ? day.at(-1).value : from, had = day.length ? atClose : 0
-    const own = last.value - bell, full = had + own
-    const met = begun ? (begun.low - 0.01 <= full && full <= begun.high + 0.01 ? full : begun.made) : (noteOf(last) || later[0])?.had ?? all
-    const keep = own ? Math.min(1, Math.max(0, (met - had) / own)) : 1
-    line.push(...along(night, night.map((p) => had + keep * (p.value - bell)), met))
+    const own = last.value - bell, lacks = after == null ? 0 : atClose + after - all
+    const keep = own ? Math.min(1, Math.max(0, 1 - lacks / own)) : 1
+    line.push(...along(night, night.map((p) => had + keep * (p.value - bell)), began || day.length ? had + own - lacks : all))
   }
   line.push(...later.map((p) => ({ t: p.t, value: start + p.had })))
 
   const n = line.length - 1
   if (now != null && now > line[n].t) return [...line, { t: now, value }]
+  // With the evening beside it "Today" stands at the close: what is still missing is the evening's.
+  const atBell = atClose == null ? 0 : line.filter((p) => p.t < close).length - 1, m = atBell < n ? Math.max(0, atBell) : 0
   const lack = now == null ? value - line[n].value : 0
-  return line.map((p, i) => ({ ...p, value: i === n ? value : p.value + (lack * i) / n }))
+  return line.map((p, i) => ({ ...p, value: i === n ? value : p.value + (lack * Math.max(0, i - m)) / (n - m) }))
 }

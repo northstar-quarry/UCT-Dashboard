@@ -112,9 +112,12 @@ export default function BrokerAccountHero({
   // reconstructed −$17,774 level after the headline was corrected.
   const evening = headline?.after || null
   const atClose = evening && headline.today != null ? Number(headline.today) : null    // what is not said beside "Today" is not in the line either
+  const afterClose = atClose == null ? null : Number(evening.dollar)
   const made = headline ? liveSummary?.today ?? null : null                            // of the value above, which may not have the whole evening yet
   const clock = Math.floor(serverNow() / 60_000) * 60            // the minute, in epoch seconds
   const trading = sessionAt(clock * 1000) !== 'closed'
+  // In the night before a session stocks trade too, and no bar tells of it: from 8 PM on the line goes on to what the account is worth now.
+  const going = trading || (evening != null && sessionAt((clock + 8 * 3600) * 1000) !== 'closed')
   const ofOptions = liveSummary?.optionsToday ?? 0, firstFill = liveSummary?.optionsFrom ?? 0
   // Without a price and the close before it "Today" is $0.00, and that is no note of the day. In the background only the stream speaks, which
   // does not say that close.
@@ -122,18 +125,16 @@ export default function BrokerAccountHero({
   const [notes] = useState(dayNotes)
   const notedOf = `${account?.id}|${todayIso}|${bookOf(shares, contracts)}`
   useEffect(() => {
-    if (isIntraday && trading && made != null && known) notes.put(notedOf, clock, { made, options: ofOptions, readAt })
-  }, [notes, isIntraday, trading, made, known, ofOptions, readAt, notedOf, clock])
+    if (isIntraday && trading && made != null && known) notes.put(notedOf, clock, { made, options: ofOptions })
+  }, [notes, isIntraday, trading, made, known, ofOptions, notedOf, clock])
   const series = useMemo(() => {
     if (!isIntraday) return data?.equitySeries || []
     const close = (closeTime(todayIso)?.getTime() ?? Infinity) / 1000
     const open = close - (isHalfDay(todayIso) ? 3.5 : 6.5) * 3600
     return lineOfTheDay(intradaySeries, {
-      value: headTarget, made, options: ofOptions, atClose, close, now: trading ? clock : null, readAt, seen: notes.seen(notedOf), begun: notes.begun(notedOf, readAt),
-      // before 9:30 an option's price can still be yesterday's move, and nobody can say since when
-      optionsFrom: clock < open ? -Infinity : Math.max(open, firstFill),
+      value: headTarget, made, options: ofOptions, optionsFrom: Math.max(open, firstFill), atClose, after: afterClose, close, now: going ? clock : null, readAt, seen: notes.seen(notedOf),
     })
-  }, [isIntraday, data, intradaySeries, readAt, headTarget, made, ofOptions, firstFill, atClose, todayIso, trading, clock, notes, notedOf])
+  }, [isIntraday, data, intradaySeries, readAt, headTarget, made, ofOptions, firstFill, atClose, afterClose, todayIso, going, clock, notes, notedOf])
 
   const model = useMemo(() => {
     if (series.length < 2) return null

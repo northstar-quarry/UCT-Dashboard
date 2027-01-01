@@ -340,6 +340,25 @@ describe('the line of the day', () => {
     expect(under(container, 1)).toMatch(/\+\$250\.00 .* 6:30 PM/)
     expect(under(container, 0.5)).toMatch(/\+\$70\.00 .* 3:55 PM/)       // the start, 9:30, 15:55, 18:00, now
   })
+  it('opened in the evening it is right at once when the option’s price comes last', () => {
+    now('2026-12-18T22:31:05Z')
+    mockToday = { series: [...SHARES.slice(0, 3), bar('2026-12-18T22:25:00Z', 1040)], readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const prices = { AAPL: { price: 104, ext_price: 104, ext_session: 'post_market', day_close: 102, prev_close: 95 } }
+    const { container, rerender } = render(hero({ ...live(90), prices, options: [CALL] }))
+    rerender(hero({ ...live(390, 300), prices, options: [CALL] }))
+    expect(along(container, 4)).toEqual(['+$53.85 9:30 AM', '+$370.00 3:55 PM', '+$390.00 5:25 PM', '+$390.00 5:31 PM'])
+  })
+  it('in the night before a session it still trades: the line goes on to what the account is worth now. Before a weekend it ends with the evening', () => {
+    const night = (price) => ({ ...live(10 * (price - 95)), prices: { AAPL: { price, ext_price: price, ext_session: 'post_market', day_close: 102, prev_close: 95 } } })
+    now('2026-12-18T03:03:00Z')                                                                                    // Thursday, 10:03 PM
+    mockToday = { series: SHARES.map((p) => ({ ...p, t: p.t - 86400 })), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const { container, rerender } = render(hero(night(110)))
+    expect(along(container, 4)).toEqual(['+$50.00 9:30 AM', '+$70.00 3:55 PM', '+$250.00 6:00 PM', '+$150.00 10:03 PM'])
+    vi.setSystemTime(new Date('2026-12-19T03:03:00Z'))
+    mockToday = { ...mockToday, series: SHARES }
+    rerender(hero(night(120)))
+    expect(along(container, 3)).toEqual(['+$50.00 9:30 AM', '+$70.00 3:55 PM', '+$250.00 6:00 PM'])
+  })
   it('left open it goes on: every five minutes what the day had made by then, and now at its end', () => {
     now('2026-12-18T18:00:30Z')
     mockToday = { series: SHARES.slice(0, 2), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
