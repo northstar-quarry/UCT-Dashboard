@@ -166,7 +166,7 @@ NEVER_LEAVES = """indicator({ name: 'Trade states', pane: 'price', inputs: {}, d
     return { bg: { value: true, color: s.st === 2 ? '#a78bfa33' : '#2962ff33' } }
   },
 })"""
-STATES_ASK = "a state machine for a breakout: Waiting, Triggered, Extended, Stopped, and show the state as the background colour"
+STATES_ASK = "track a trade through its states: Waiting, Triggered, Extended, Stopped, with the background coloured by state"
 
 
 def test_THE_FINDING_a_state_with_no_way_out_is_seen_on_the_charts_history(store):

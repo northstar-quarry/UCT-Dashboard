@@ -50,7 +50,7 @@ def test_THE_RULE_a_dropped_setting_or_output_is_named_and_a_renamed_one_kept():
 
 def test_THE_FINDING_a_part_moved_to_a_place_takes_nothing_away():
     """(2027-01-01, edit_followup-002) the line moved, and its colour setting went with the rewrite, unsaid"""
-    before = "indicator({ inputs: { col: { type: 'color', default: '#2962ff', label: 'Line colour' } }, outputs: { a: { type: 'line', label: 'A' } } })"
+    before = "indicator({ inputs: { col: { label: 'Line colour', type: 'color', default: '#3366cc' } }, outputs: { a: { type: 'line', label: 'A' } } })"
     after = "indicator({ inputs: {}, outputs: { a: { type: 'line', label: 'A', pane: 'own2' } } })"
     for words in ("move it to its own panel", "Move the average below the chart", "switch it to the right scale"):
         assert sjs.lost_in_edit(before, after, words) == ["the setting `Line colour`"], words

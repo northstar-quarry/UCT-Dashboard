@@ -45,7 +45,7 @@ def takes_away(message: Any) -> bool:
     return on and bool(MORE_TAKES_AWAY.search(message))
 
 
-#: (2027-01-01, edit_followup-002: "move it to a separate pane" read as words that take something away, so a colour setting the
+#: (2027-01-01, edit_followup-002: a request to move one line elsewhere read as words that take something away, so a colour setting the
 #: rewrite dropped was never asked back) a part moved to a place is still there: this "move" takes nothing away
 _MOVED_TO_A_PLACE = re.compile(r"\b(?:move|switch)\b(?=[^.;!?]{0,60}\b(?:panes?|panels?|below|above|under(?:neath)?|top|bottom|left|right|corner|"
                                r"(?:price|main)\s+chart|own\s+(?:window|scale|axis))\b)", re.I)
