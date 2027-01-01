@@ -47,8 +47,9 @@ const quote = (px) => ({ price: px - 1, ext_session: 'post', ext_price: px })
 const CLOSED = [20, 30]
 const TRADING = [17, 5]   // post-market: the hour that began at 17:00 is forming
 
-/** `swap`: the chart that gets the ticker is a hidden one, as on the board and in a grid's cell. `live`: the names with a live candle, and its close. */
-async function page(at, { swap = false, live = {} } = {}) {
+/** `swap`: the chart that gets the ticker is a hidden one, as on the board and in a grid's cell. `live`: the names with a live candle, and its close.
+ *  `late`: a name whose ticker is on the chart before its candles are (ms). */
+async function page(at, { swap = false, live = {}, late = {} } = {}) {
   localStorage.clear()
   clock.retarget(iso(et(FRI, ...at, 30)))
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
@@ -60,6 +61,7 @@ async function page(at, { swap = false, live = {} } = {}) {
     const json = (body) => ({ ok: true, status: 200, headers: { get: () => null }, clone() { return this }, json: async () => body })
     const m = /\/api\/bars\/([A-Z]+)\?tf=60\b/.exec(u)
     if (!m || !MARKET[m[1]]) return json({})
+    if (late[m[1]]) await new Promise((res) => setTimeout(res, late[m[1]]))
     const now = Math.floor(Date.now() / 1000), c = live[m[1]], t = et(FRI, at[0])
     return json(answerOf(m[1], MARKET[m[1]], /session=eth/.test(u) ? '60e' : '60', now, c ? { over: { developing: { t, o: c, h: c, l: c, c, v: 100, rev: now * 1000 } } } : {}))
   }))
@@ -101,7 +103,8 @@ async function page(at, { swap = false, live = {} } = {}) {
     if (!last) return null
     return { sym: nameAt(last.close), tag: candles.priceLines().filter((l) => l.options().color === EXT).map((l) => l.options().price) }
   }
-  const Board = swap ? Swapping : Pane
+  const Bare = ({ want, n }) => <Chart sym={want} n={n} />   // (no wait for the candles)
+  const Board = swap ? Swapping : Object.keys(late).length ? Bare : Pane
   let want = 'AAA', n = 0
   const h = render(<Board want={want} n={n} />)
   const shows = async (sym, tag) => {
@@ -172,5 +175,13 @@ describe('PT the orange tag after a ticker change, 1h with extended hours', () =
     await w.again()
     expect(w.seen()).toEqual({ sym: 'AAA', tag: [10.5] })
     await w.shows('AAA', 10.5)
+  }, 120_000)
+
+  it('PT6 the ticker changes before its candles are there: the live candle still on the chart is not its own', async () => {
+    const w = await page(TRADING, { live: { AAA: 10.5 }, late: { QQ: 500 } })
+    await w.shows('AAA', 10.5)
+    await w.press('QQ')
+    expect(w.seen()?.sym, 'NON-VACUITY: its candles are not there yet').not.toBe('QQ')
+    await w.shows('QQ', own('QQ'))
   }, 120_000)
 })
