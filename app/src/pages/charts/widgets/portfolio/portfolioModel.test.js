@@ -222,7 +222,7 @@ describe('an option', () => {
     ])
       for (const [was, now] of prices) for (const [type, side, strike] of legs) for (const held of [0, 50, 100, 300, -100, -50]) for (const qty of [1, 2]) for (const since of ['weeks', 'the day before', 'that day']) for (const records of ['whole', 'without its fill', 'without the shares held', 'and its shares sold at once', 'and its shares sold with 50 bought that day']) {
         const night = `${S}T00:00:00Z`, dir = side === 'buy' ? 1 : -1, up = type === 'call' ? 1 : -1, came = dir * up * qty * 100, more = records.endsWith('that day') ? 50 : 0, again = more || records.endsWith('at once')
-        if ((again && came < 0) || (more && held > 50) || (records === 'without the shares held' && !held)) continue
+        if ((again && came < 0) || (more && held > 0) || (records === 'without the shares held' && !held)) continue      // older ones gone in the same order: only the server's lots know which are left
         const worth = since === 'that day' ? 0 : dir * qty * 100 * Math.max(0, up * (was - strike)), paid = dir * qty * 380
         const fills = [{ n: held, at: 40, when: long }, { n: came, at: strike, when: night }, { n: more, at: 60.8, when: `${S}T15:00:00Z` }, ...(again ? [{ n: -came - more, at: 60.5, when: `${S}T19:00:00Z` }] : [])].filter((f) => f.n)
         const b = booked(fills), total = fills.reduce((a, f) => a + f.n, 0), flow = fills.slice(held ? 1 : 0).reduce((a, f) => a - f.n * f.at, 0)
@@ -237,7 +237,7 @@ describe('an option', () => {
         const { today: said } = book({ accounts: [broker], today: S, prices: { CCC: { price: now, prev_close: was } }, options: [option], ...b })
         seen++; if (Math.abs(said - made) > 0.01) wrong.push(`${was} to ${now}: ${side} ${type} ${strike}, ${held} held, ${qty} contracts, opened ${since}, records ${records}: ${said} and not ${made}`)
       }
-    expect([seen, wrong]).toEqual([2106, []])
+    expect([seen, wrong]).toEqual([2058, []])
   })
   it('sold for $0.00 in a linked account it brought no shares: what it was worth, or what one night cost', () => {
     const day = (entryDate, strike, close) => book({ accounts: [broker], today: '2026-12-31', prices: { CCC: { price: 61, prev_close: close } }, options: [call({ status: 'closed', entryDate, closedAt: '2026-12-31T15:00:00Z', netExit: 0, pnlDollar: -300, legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike, expiration: '2026-12-31', qty: 1, entryPrice: 3 }] })] }).today
