@@ -42,11 +42,16 @@ The same world as in tests/test_bars_live_half_candle.py: the real forwarder's p
   R21 switched off, all of it is as it was; what is held here reaches back as far as it is asked for
   R22 the vendor's last word counts also where it has less than was sent
   R23 a chart's answer has replaced a candle from before the gap: the repair puts it together again
+  R24 two minutes of one candle, two workers, at once: where each leaves the candle to the other, the one that ends last asks again
+  R25 the vendor's own 5m candle has more than its minutes, which came from a machine that is behind: all of it is asked for again
+  R26 a ticker's first 1m chart after a new socket: what the old one had sent is not written over the vendor's word
+  R27 a ticker whose 1m minute was still to come when the process ended is repaired at once, not at the loop's next turn
 """
 from __future__ import annotations
 
 import random
 import sqlite3
+import threading
 import time
 from datetime import datetime
 
@@ -1324,10 +1329,10 @@ def test_R18_two_of_them_at_the_same_time(w, monkeypatch):
     def write(tf, rows):
         if not inside:                                            # the first has put the candle together, the second overtakes it
             inside.append(1)
-            inside.append(bls._read_again_one("AAA", B0 - 60))
+            inside.append(bls._read_again_one("AAA", B0 - 60)[:2])
         return real(tf, rows)
     monkeypatch.setattr(bls, "_write_rows", write)
-    assert bls._read_again_one("AAA", B0 - 120) == (True, True) == inside[1]
+    assert bls._read_again_one("AAA", B0 - 120)[:2] == (True, True) == inside[1]
     assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0))
 
 
@@ -1486,6 +1491,140 @@ def test_R23_a_chart_has_replaced_a_candle_from_before_the_gap(w, monkeypatch, f
         w.repair(s)
     assert w.calls.count(("AAA", 1)) == 2 and w.calls.count(("BBB", 1)) == 1, "one call more, and only for the one that lacks something"
     assert _stored("BBB", B0 - 300) == whole and _stored("AAA", B0 - 300)[:4] == whole[:4] and _stored("AAA", B0 - 300)[4] == 45
+
+
+@pytest.mark.parametrize("candle", CANDLES)
+def test_R24_each_leaves_it_to_the_other(w, monkeypatch, candle):
+    """The stored candle has a high the vendor has taken back. One minute's own answer never takes that from it while another minute of it is to
+    come: that one asks for all of it. Both at once: each sees the other still noted."""
+    ts = B0 if candle == "the boundary one" else B0 - 300
+    first, at = (0, B0 + 126) if ts == B0 else (-2, B0 + 6)
+    _only_a_part_of_it(w, monkeypatch, final_s=72)
+    monkeypatch.setattr(bf, "market_published_through", lambda now: ts + 60 * (first % 5))
+    _feed_until(w, first - 1)
+    w.connect(at - 3)
+    w.pushes()
+    w.now = at
+    w.repair("AAA")
+    both = {("AAA", B0 + 60 * first), ("AAA", B0 + 60 * (first + 1))}
+    assert set(bls._again_at) == both, "NON-VACUITY: both in part"
+    with sq._WRITE_LOCK:
+        sq._conn().execute("UPDATE ohlcv SET h=h+5 WHERE ticker='AAA' AND tf='5' AND ts=?", (ts,))
+        sq._conn().commit()
+    side_by_side, name = threading.Barrier(2, timeout=20), "_write_b0" if ts == B0 else "_heal5"
+    real, here = getattr(bls, name), []
+
+    def judge(*a, **k):
+        if len(here) < 2:
+            here.append(1)
+            side_by_side.wait()                                   # (both have looked at what is noted, and neither has ended)
+        return real(*a, **k)
+    monkeypatch.setattr(bls, name, judge)
+    assert _ask_again(w, at + 69)["failed"] == 0 and len(here) == 2, "NON-VACUITY: two workers"
+    assert len(both & set(bls._again_at)) == 1, "one of them stays noted"
+    for more in (99, 129):
+        _ask_again(w, at + more)
+    assert _stored("AAA", ts) == _whole(w, "AAA", range(-5, 0) if ts < B0 else (0, 1)) and bls._again_at == {} == bls._again_mins
+
+
+def test_R24_it_does_not_stay_noted_for_ever(w, monkeypatch):
+    """...but as long as the minutes held here go back, like one that failed."""
+    _minute_1_is_lost(w)
+    asked = []
+    monkeypatch.setattr(bls, "_read_again_one", lambda s, m: asked.append(w.now) or (False, False, True))
+    for at in range(B0 + 165, B0 + 1500, 30):
+        _ask_again(w, at)
+    assert bls._again_at == {} and len(asked) > 40 and max(asked) < M1 + bls.RECENT1_S
+
+
+def test_R25_the_minutes_come_from_a_machine_that_is_behind(w, monkeypatch):
+    """12:18 and 12:19 were never sent. Six seconds after the candle's end the vendor's 5m answer has all of it, and its 1m answer, from a
+    machine 70 s behind, neither of them: of 12:18, over for a minute, that was taken for its last word."""
+    monkeypatch.setattr(half, "LAG_S", 2)
+    _feed_until(w, -3)
+    w.connect(B0 + 5, new_process=False)
+    w.pushes()
+    w.now = B0 + 6
+
+    def two(sym, mult, frm, to):
+        half.LAG_S = 70 if mult == 1 else 2
+        try:
+            return w.fetch(sym, mult, frm, to)
+        finally:
+            half.LAG_S = 2
+    with monkeypatch.context() as mp:
+        mp.setattr(bls, "_fetch", two)
+        w.repair("AAA")
+    assert list(bls._again_at) == [("AAA", B0 - 60)] and bls._again_mins == {}, "NON-VACUITY: nobody asks for 12:18 by its name"
+    w.repair("BBB")
+    assert set(bls._again_mins) == {("BBB", B0 - 300)}, "CONTROL: as a rule the other minutes are at hand, and one is asked for"
+    assert _ask_again(w, B0 + 45) == {"read": 2, "found": 1, "failed": 0} and sorted(w.calls) == [("AAA", 1), ("AAA", 1), ("BBB", 1)]
+    assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: _whole(w, s, range(-5, 0)) for s in NAMES} and bls._again_at == {}
+
+
+@pytest.mark.parametrize("later", [False, True])
+def test_R26_the_first_1m_chart_after_a_new_socket(w, monkeypatch, later):
+    """BBB's 12:16 was sent with a high of 103 that the vendor has taken back since. Nobody had its 1m chart open; now somebody does, and the
+    answer is right. Its repair goes back to the newest stored minute only. `later`: nor does a minute that is found afterwards bring it back."""
+    right = w.bars["BBB"][B0 - 240]
+    w.bars["BBB"][B0 - 240] = (right[0], 103.0, *right[2:])
+    _feed_until(w, -2)
+    w.bars["BBB"][B0 - 240] = right
+    w.connect(B0 - 55, new_process=False)
+    w.pushes()
+    w.repair("BBB")
+    w.now = B0 - 10
+    sq.put_bars("BBB", "1", [b for b in w.fetch("BBB", 1, (B0 - 300) * 1000, B0 * 1000)])
+    assert _stored("BBB", B0 - 240, "1") == right and bls._recent1[B0 - 240]["BBB"][1] == 103.0, "NON-VACUITY"
+    w.now = B0 + 6 if later else B0 - 9
+    if later:
+        w.minute(-1, at=B0 + 1)
+        w.pushes()
+        w.now = B0 + 6
+    assert bls._repair1_one("BBB", bls._state["epoch_ms"])
+    if later:
+        bls._rewrite1("BBB", bls._state["epoch_ms"])
+        assert _stored("BBB", B0 - 60, "1") == MINUTES[-1], "NON-VACUITY: what this socket sends is written"
+    assert _stored("BBB", B0 - 240, "1") == right
+
+
+def test_R26_what_its_repair_asked_for_is_written(w):
+    """CONTROL. AAA's 1m chart was open all the time: its minutes since the gap come from the answer and from the ring, old and new socket."""
+    _feed_until(w, 1)
+    with sq._WRITE_LOCK:
+        sq._conn().execute("DELETE FROM ohlcv WHERE ticker='AAA' AND tf='1' AND ts>=?", (B0,))
+        sq._conn().commit()
+    w.connect(B0 + 125, new_process=False)
+    w.pushes()
+    w.now = B0 + 126
+    assert bls._repair1_one("AAA", bls._state["epoch_ms"])
+    w.minute(2)
+    w.pushes()
+    assert [_stored("AAA", B0 + 60 * k, "1") for k in range(3)] == [MINUTES[k] for k in range(3)], "12:21 from the ring: the vendor has it later"
+
+
+@pytest.mark.parametrize("waits", [True, False])
+def test_R27_a_1m_minute_that_was_still_to_come(w, waits):
+    _feed_until(w, 0)
+    w.connect(B0 + 125, new_process=False)
+    w.pushes()
+    w.now += 1
+    for s in NAMES:
+        w.repair(s)
+    assert bls._repair1_one("AAA", bls._state["epoch_ms"])
+    if not waits:
+        bls._again_at.clear()
+    for k in range(2, 7):
+        w.minute(k)
+        w.pushes()
+    w.save()
+    bls._m1_wakeup.clear()
+    w.restart()
+    bls._m1_wakeup.clear()
+    w.now += 3
+    w.pushes()
+    assert bls._state["resyncs_requested"] == 0 and (bls._recover1, bls._m1_wakeup.is_set()) == ((["AAA"], True) if waits else ([], False))
+    assert ("AAA" in bls._covered1) is not waits
 
 
 # ── R14: random hours ────────────────────────────────────────────────────────

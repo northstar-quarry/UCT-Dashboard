@@ -942,6 +942,17 @@ def _recent_rows1_locked(sym: str) -> list[tuple]:
     return [(sym, mts) + slot[sym] for mts, slot in sorted(_recent1.items()) if sym in slot]
 
 
+#: {ticker: where the range began that its last 1m repair asked the vendor for}
+_asked1_from: dict[str, int] = {}
+
+
+def _rows1_to_write_locked(sym: str) -> list[tuple]:
+    """Those of them that belong into its 1m series. ⛔ Not an OLD socket's from before the range its repair asked for: nobody has the vendor's
+    word on them here, and the store may (a price taken back since came back with a ticker's first 1m chart after a new socket)."""
+    frm, before = _asked1_from.get(sym), _recent1_meta["before"]
+    return [r for r in _recent_rows1_locked(sym) if frm is None or before is None or r[1] >= frm or r[1] > before]
+
+
 def _parse_m1(m1) -> Optional[list]:
     """Validate a push's `m1` into (sym, minute_s, row) WITHOUT the state lock (it is
     the bulk of the work: ~30k entries in the flush after a busy minute). Minutes off
@@ -1067,7 +1078,7 @@ def _rewrite1(sym: str, epoch) -> int:
         with _lock:
             if _state["epoch_ms"] != epoch:
                 return 0
-            rows = _recent_rows1_locked(sym)
+            rows = _rows1_to_write_locked(sym)
         return _write_rows("1", rows) if rows else 0
 
 
@@ -1135,6 +1146,7 @@ def _adopt_restored_locked(r: dict) -> None:
             elif sym not in _queued1:
                 _queued1.add(sym)
                 _recover1.append(sym)
+                _m1_wakeup.set()                    # (or it waits for the loop's own turn, up to a minute)
     _ckpt["adopted"] = len(_covered5)
     _log.info("[bars-live] same socket as before the restart: %d tickers covered again "
               "from the checkpoint", len(_covered5))
@@ -1991,18 +2003,23 @@ def _note_unread(sym: str, m: int, mins: Optional[dict] = None, candle: bool = F
             _again_mins[(sym, m // BUCKET_S * BUCKET_S)] = mins
 
 
-def _forget_noted_locked(sym: str, m: int) -> None:
+def _others_noted_locked(sym: str, m: int) -> list[int]:
+    """The other minutes of `m`'s candle that are still to be asked for again."""
     ts = m // BUCKET_S * BUCKET_S
+    return [x for x in range(ts, ts + BUCKET_S, MINUTE_S) if x != m and (sym, x) in _again_at]
+
+
+def _forget_noted_locked(sym: str, m: int) -> None:
     _again_at.pop((sym, m), None)
-    if not any((sym, x) in _again_at for x in range(ts, ts + BUCKET_S, MINUTE_S)):
-        _again_mins.pop((sym, ts), None)
+    if not _others_noted_locked(sym, m):
+        _again_mins.pop((sym, m // BUCKET_S * BUCKET_S), None)
 
 
-def _read_again_one(sym: str, m: int) -> tuple[bool, bool]:
+def _read_again_one(sym: str, m: int) -> tuple[bool, bool, bool]:
     """One noted minute, asked for again, and its candle and its 1m bar written where they are not what they should be with it.
     Gives (the vendor was asked: not for one the stream has sent since, or that an earlier try has found; something was put
-    right). Raises where the vendor fails, the store, or the candle cannot be put together yet: it stays noted, and the next
-    time all of the candle is asked for."""
+    right; the candle was left to another noted minute of it). Raises where the vendor fails, the store, or the candle cannot be
+    put together yet: it stays noted, and the next time all of the candle is asked for."""
     ts = m // BUCKET_S * BUCKET_S
     with _lock:
         row, mins = (_recent1.get(m) or {}).get(sym), _again_mins.get((sym, ts))
@@ -2023,11 +2040,13 @@ def _read_again_one(sym: str, m: int) -> tuple[bool, bool]:
         if mins is not None and row is not None:
             mins[m] = row
         mins = dict(mins) if mins is not None else None
-        unread = [x for x in range(ts, ts + BUCKET_S, MINUTE_S) if x != m and (sym, x) in _again_at]
+        unread = _others_noted_locked(sym, m)
         in1, to_come = sym in _covered1, ts == b0 and sym not in _b0_provider
     wrote = to_come and asked and row is not None   # (to come: a newer socket's repair writes this candle, with it)
+    left = False
     if ts == b0 and not to_come:
         wrote = _write_b0([sym], epoch, again=m) > 0
+        left = bool(unread) and not wrote
         if wrote and _derived_stale_for(sym, ts):
             _rederive_rewritten(sym, ts)
     elif ts != b0:
@@ -2036,11 +2055,11 @@ def _read_again_one(sym: str, m: int) -> tuple[bool, bool]:
             with _lock:
                 _again_mins.pop((sym, ts), None)
             raise RuntimeError(f"the candle at {ts} has more than is known of it")
-        asked, wrote = asked or mins is None, what == "healed"
+        asked, wrote, left = asked or mins is None, what == "healed", what == "short"
     if in1 and row is not None and not _same_exact(dict(zip("ohlcv", row)), _stored_rows(sym, "1", m, m + MINUTE_S).get(m)):
         _rewrite1(sym, epoch)
         wrote = True
-    return asked, wrote
+    return asked, wrote, left
 
 
 def _wait_for_the_vendor(now: float) -> None:
@@ -2073,9 +2092,9 @@ def _read_again() -> dict:
 
     def _worker() -> None:
         while (k := _next()) is not None:
-            asked, what = True, None
+            asked, what, left_to_it = True, None, False
             try:
-                asked, wrote = _read_again_one(*k)
+                asked, wrote, left_to_it = _read_again_one(*k)
                 what = "found" if wrote else None
             except Exception as e:  # noqa: BLE001 - one ticker's failure never stops the others
                 what = "failed"
@@ -2085,7 +2104,9 @@ def _read_again() -> dict:
                 n["read"] += asked
                 if what:
                     n[what] += 1
-                if what != "failed" or now + READ_AGAIN_RETRY_S >= k[1] + RECENT1_S:
+                # ⛔ (two workers, two minutes of one candle, at once: each leaves it to the other. The one that ends last stays noted.)
+                again = what == "failed" or left_to_it and not _others_noted_locked(*k)
+                if not again or now + READ_AGAIN_RETRY_S >= k[1] + RECENT1_S:
                     _forget_noted_locked(*k)
 
     workers = [threading.Thread(target=_cpu_pin.bg(_worker), daemon=True, name=f"bars-live-again-{i}")
@@ -2216,8 +2237,16 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     for t in sorted(late | short):
         if _heal5(sym, t, repair=True, got=known.get(t), unread=[m for m in unread if t <= m < t + BUCKET_S]) == "short":
             _note_unread(sym, t + BUCKET_S - MINUTE_S, candle=True)
+    # (the vendor's own 5m candle has more than its minutes: those came from one of its machines that is behind. What is known of them is
+    # no last word then, so all of the candle is asked for again)
+    behind = {t for t in late if (b := theirs.get(t)) and (not known[t] or _has_more(
+        (t, b["o"], b["h"], b["l"], b["c"], b["v"]), t, known[t], [m for m in unread if t <= m < t + BUCKET_S]))}
+    with _lock:
+        for t in behind:
+            _again_mins.pop((sym, t), None)
     for m in unread:
-        _note_unread(sym, m, known.get(m // BUCKET_S * BUCKET_S))
+        t = m // BUCKET_S * BUCKET_S
+        _note_unread(sym, m, None if t in behind else known.get(t))
     with _b0_write_lock:
         with _lock:
             if _state["epoch_ms"] != epoch:
@@ -2401,7 +2430,8 @@ def _repair1_inner(sym: str, epoch) -> bool:
                 return False  # the socket changed under us; the next pass redoes it
             ver = _m1_ver.get(sym, 0)
             _vendors_word_locked(sym, recent, unread)
-            rows = _recent_rows1_locked(sym)
+            _asked1_from[sym] = 0 if frm is None else frm
+            rows = _rows1_to_write_locked(sym)
         if rows:
             _write_rows("1", rows)
     with _lock:
@@ -5096,7 +5126,7 @@ def _reset_for_tests() -> None:
             _state[k] = 0
         for k in _s1:
             _s1[k] = None if k in ("m1_last_push_mono", "m1_watermark_ms") else 0
-        for coll in (_covered1, _history1_complete, _gap1_from, _recent1, _m1_ver, _urgent1,
+        for coll in (_covered1, _history1_complete, _gap1_from, _asked1_from, _recent1, _m1_ver, _urgent1,
                      _recover1, _seed1, _cov_hist, _queued1, _repairing1, _retry1_after, _eth_minute):
             coll.clear()
         _recent1_meta.update(n=0, newest=None, before=None)
