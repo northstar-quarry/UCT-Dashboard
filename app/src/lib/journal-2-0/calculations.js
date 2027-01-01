@@ -10,7 +10,7 @@
  * for short (stop > entry); mixing them up is a common footgun.
  */
 
-import { isTradingDay } from '../marketClock/sessionCalendar.js'
+import { closeTime, isTradingDay } from '../marketClock/sessionCalendar.js'
 import { activeStop, hasNoRealStop, isStop } from './stops.js'
 
 /**
@@ -710,8 +710,11 @@ export const extendedSessionSplit = (positions, prices, opts = {}) => {
   for (const p of positions || []) {
     if (!Number.isFinite(p?.shares)) continue
     const snap = prices?.[p.symbol]
-    const dayClose = snap?.day_close
-    if (!Number.isFinite(dayClose)) continue
+    if (!Number.isFinite(snap?.day_close)) continue
+    // ⛔ (2027-01-01) Bought after the bell it has only the evening, from its fill on: 100 shares bought at $110 after a close at $100 said "today
+    // -$1,000, after hours +$1,200". (A day without a time is midnight in London, and no such fill.)
+    const fill = Date.parse(p.entryDate), late = countsFromFill(p, snap, todayIso) && fill % 864e5 && fill >= closeTime(todayIso)
+    const dayClose = late ? p.entryPrice : snap.day_close
     const signed = p.side === 'Short' ? -p.shares : p.shares
     closeValue += signed * dayClose
     // Same grammar as everywhere else. `preferBroker` is FALSE by construction

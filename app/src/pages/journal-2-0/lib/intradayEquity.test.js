@@ -79,28 +79,27 @@ describe('the line as it is drawn', () => {
     const seen = [[OPEN, 60], [CLOSE - 600, 65], [CLOSE - 300, 70]].map(([t, had]) => [t / 300, had])
     expect(cents(lineOfTheDay(read, { value: 2050, made: 100, close: CLOSE, seen, readAt: OPEN + 60 }))).toEqual([1950, 2020, 2035, 2050])
   })
-  it('opened in the evening, a stock whose evening the value does not have yet makes no jump at its end', () => {
-    // A rose from $102 to $105 since the close. B fell by $5 and has not traded since the page was opened: the value has it at its close.
+  it('opened in the evening, two stocks go as their bars say, and the line ends where the evening stands', () => {
     const evening = [0, 1800, 3600, 5400].map((s) => CLOSE + s)
     const both = buildIntradayEquitySeries([
       { shares: 10, start: 95, bars: bars([CLOSE - 300, 102], ...evening.map((t, k) => [t, 102 + k])) },
       { shares: 10, start: 48, bars: bars([CLOSE - 300, 50], ...evening.map((t, k) => [t, 50 - (5 * k) / 3])) },
     ])
-    const line = lineOfTheDay(both, { value: 2120, made: 120, close: CLOSE, atClose: 90, after: -20, readAt: CLOSE + 5460, now: CLOSE + 5520 })
-    expect(values(line)).toEqual([2000, 2090, 2097.5, 2105, 2112.5, 2120, 2120])
+    const line = lineOfTheDay(both, { value: 2070, made: 70, close: CLOSE, atClose: 90, readAt: CLOSE + 5460, now: CLOSE + 5520 })
+    expect(cents(line)).toEqual([2000, 2090, 2090, 2083.33, 2076.67, 2070, 2070])
   })
   it('what comes in the evening after the page was opened changes nothing of the evening before it: a company’s results', () => {
     const evening = buildIntradayEquitySeries([{ shares: 10, start: 95, bars: bars([CLOSE - 300, 102], [CLOSE + 1800, 104], [CLOSE + 3600, 103], [CLOSE + 5400, 105]) }])
     const seen = [[(CLOSE + 5400) / 300, -430]]                                                                      // opened at 17:31, and at 17:33 it fell by a half
-    expect(values(lineOfTheDay(evening, { value: 1510, made: -440, close: CLOSE, atClose: 70, after: -510, seen, readAt: CLOSE + 5460, now: CLOSE + 5760 })))
+    expect(values(lineOfTheDay(evening, { value: 1510, made: -440, close: CLOSE, atClose: 70, seen, readAt: CLOSE + 5460, now: CLOSE + 5760 })))
       .toEqual([1950, 2020, 2040, 2030, 1520, 1510])
   })
   it('an evening that came back to the close is drawn as it was, though the official close stands 10 cents over the last trade', () => {
     const back = buildIntradayEquitySeries([{ shares: 10, start: 95, bars: bars([CLOSE - 300, 102], [CLOSE + 1200, 110], [CLOSE + 3600, 102.05]) }])
-    expect(cents(lineOfTheDay(back, { value: 2020.5, made: 70.5, close: CLOSE, atClose: 71, after: -0.5, readAt: CLOSE + 3900, now: CLOSE + 3960 }))).toEqual([1950, 2021, 2101, 2021.5, 2020.5])
+    expect(cents(lineOfTheDay(back, { value: 2020.5, made: 70.5, close: CLOSE, atClose: 71, readAt: CLOSE + 3900, now: CLOSE + 3960 }))).toEqual([1950, 2021, 2101, 2021.5, 2020.5])
   })
   it('what the night brings after the evening’s last bar leaves the day as "Today" says it', () => {
-    const night = { value: 2100, made: 150, close: CLOSE, atClose: 70, after: 80, readAt: CLOSE + 21600 }
+    const night = { value: 2100, made: 150, close: CLOSE, atClose: 70, readAt: CLOSE + 21600 }
     expect(values(lineOfTheDay(points, { ...night, now: CLOSE + 21600 }))).toEqual([1950, 2000, 2020, 2200, 2100])
     expect(values(lineOfTheDay(points, night))).toEqual([1950, 2000, 2020, 2100])
   })
@@ -117,11 +116,6 @@ describe('the line as it is drawn', () => {
     const read = buildIntradayEquitySeries([{ shares: 10, start: 95, bars: bars([CLOSE - 23400, 101]) }])            // opened at 9:31
     const seen = [[-23400, 60], [-600, 65], [-300, 70], [0, 90]].map(([s, had]) => [(CLOSE + s) / 300, had])
     expect(values(lineOfTheDay(read, { value: 2040, made: 90, close: CLOSE, atClose: 70, seen, now: CLOSE + 320 }))).toEqual([1950, 2010, 2015, 2020, 2040, 2040])
-  })
-  it('while the account is still valued at the close, the evening stays level: the line starts where the day did', () => {
-    const late = buildIntradayEquitySeries([{ shares: 10, start: 95, bars: bars([CLOSE - 300, 102], [CLOSE, 118], [CLOSE + 300, 120]) }])
-    expect(values(lineOfTheDay(late, { value: 2020, made: 70, close: CLOSE, atClose: 70, after: 180 }))).toEqual([1950, 2020, 2020, 2020])
-    expect(values(lineOfTheDay(late, { value: 2110, made: 160, close: CLOSE, atClose: 70, after: 180 }))).toEqual([1950, 2020, 2100, 2110])       // half of it
   })
   it('before the evening has its first bar, the day still ends at what "Today" says', () => {
     const day = buildIntradayEquitySeries([{ shares: 10, start: 95, bars: bars([CLOSE - 23400, 100], [CLOSE - 300, 102]) }])
@@ -203,7 +197,7 @@ describe('the line is what the account was worth', () => {
     }
     const shut = at >= EIGHT && night == null, evening = at >= CLOSE && !shut, made = shut ? day.made(CLOSE) + off : day.made(at) + (night ?? 0)
     return lineOfTheDay(day.read(readAt), {
-      value: 50_000 + made, made, options: day.options(at), optionsFrom: OPEN, close: CLOSE, atClose: evening ? day.made(CLOSE) : null, after: evening ? made - day.made(CLOSE) : null,
+      value: 50_000 + made, made, options: day.options(at), optionsFrom: OPEN, close: CLOSE, atClose: evening ? day.made(CLOSE) : null,
       seen: notes.seen('a'), readAt, now: shut ? null : at,
     })
   }

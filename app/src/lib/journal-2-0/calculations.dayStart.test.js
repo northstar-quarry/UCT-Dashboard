@@ -84,6 +84,14 @@ describe('before the open, and after the close', () => {
     const evening = { price: 105, prev_close: 102, day_close: 104, ext_price: 105, ext_session: 'post_market', market_session: 'post_market' }
     expect(extendedSessionSplit([held(), held({ symbol: 'BBB' })], { AAA: left, BBB: evening }, { todayIso: MONDAY })).toMatchObject({ regularDollar: 20, extDollar: 10 })
   })
+  it('bought after the bell it has only the evening, from its fill on, and the account was worth its cash at the close', () => {
+    const row = { price: 112, prev_close: 99, day_close: 100, ext_price: 112, ext_session: 'post_market' }, split = (entryDate, o) => extendedSessionSplit([held({ entryDate, entryPrice: 110, ...o })], { AAA: row }, { cash: 1000, todayIso: FRIDAY })
+    expect(split('2026-12-18T21:20:00+00:00')).toMatchObject({ regularDollar: 0, extDollar: 20, extPct: 20 / 2100 })
+    expect(split('2026-12-18T21:20:00+00:00', { side: 'Short' })).toMatchObject({ regularDollar: 0, extDollar: -20 })
+    expect(split('2026-12-19T02:30:00+00:00')).toMatchObject({ regularDollar: 0, extDollar: 20 })                        // 21:30, in the night
+    for (const before of ['2026-12-18T20:59:00+00:00', '2026-12-18T00:00:00+00:00', '2026-12-18']) expect(split(before)).toMatchObject({ regularDollar: -100, extDollar: 120 })
+    expect(split('2026-12-17T23:30:00+00:00')).toMatchObject({ regularDollar: 10, extDollar: 120 })                      // Thursday evening: Friday starts at Thursday's close
+  })
   it('what the options made stays in the day when they stop trading', () => {
     const row = { price: 103, prev_close: 95, day_close: 102, ext_price: 103, ext_session: 'post_market' }
     const got = extendedSessionSplit([held()], { AAA: row }, { cash: 1000, optionMarketValue: 500, optionsToday: 300, todayIso: FRIDAY })
