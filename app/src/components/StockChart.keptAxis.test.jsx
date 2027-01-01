@@ -17,6 +17,7 @@
 //   K9 standing still: no chart is told a width, and no picture moves
 //   K10 ...and settled, without one frame of the browser's, every column is what these three need
 //   K11 settled in front of somebody: one step, in the same frame for all, and none when less would be won than asked
+//   K12 (2027-01-01, seen on the live grid: 76, one frame at 60, then 66) ...also where the crosshair's own label is the widest one
 import { memo, useMemo } from 'react'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
@@ -47,14 +48,15 @@ const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
 const until = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(20) } return false }
 
 // the tickers, by the digits their prices take: the axis is as wide as its longest label
-const PRICE = { WIDEA: 482_000, WIDEB: 733_000, MIDA: 5200, LOWA: 80, LOWB: 61, LOWC: 45, LOWD: 72 }
-function rows(base) {
+const PRICE = { WIDEA: 482_000, WIDEB: 733_000, MIDA: 5200, LOWA: 80, LOWB: 61, LOWC: 45, LOWD: 72, BUSY: 52 }
+const VOLUME = { BUSY: 7_200_000 }   // (the crosshair's label on its volume scale is longer than any label drawn there)
+function rows(base, v = 1000) {
   const out = []
   let i = 0
   for (const d of ['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13']) {
     for (let m = 570; m < 960; m += 5, i++) {
       const c = base * (1 + Math.sin(i / 17) * 0.02)
-      out.push({ t: etUnix(d, m), o: c, h: c * 1.002, l: c * 0.998, c, v: 1000 })
+      out.push({ t: etUnix(d, m), o: c, h: c * 1.002, l: c * 0.998, c, v })
     }
   }
   return out
@@ -70,7 +72,7 @@ beforeEach(async () => {
     const T = /\/api\/bars\/(\w+)\?tf=5(&|$)/.exec(String(url))?.[1]
     if (!T || !PRICE[T]) return json({})
     if (/[?&](to|since)=/.test(String(url))) return json({ ticker: T, tf: '5', bars: [], newest_bar_is_forming: false })
-    return json({ ticker: T, tf: '5', bars: rows(PRICE[T]), newest_bar_is_forming: false })
+    return json({ ticker: T, tf: '5', bars: rows(PRICE[T], VOLUME[T]), newest_bar_is_forming: false })
   }))
   M = await loadWithBarStore(true, async () => ({
     StockChart: (await import('./StockChart')).default,
@@ -292,5 +294,17 @@ describe('the column while somebody looks', () => {
     const stop = watchWidths()
     await act(async () => { await new Promise((r) => setTimeout(r, 100)); S.share.settle(w - want + 1); await new Promise((r) => setTimeout(r, 1000)) })
     expect(stop()).toEqual([[w, w, w]])
+  }, 120_000)
+
+  it('K12 one step also where the crosshair\'s own label needs the most room', async () => {
+    const want = await widthOf(['LOWC', 'LOWA', 'BUSY'])
+    expect(want, 'NON-VACUITY: wider than the prices need').toBeGreaterThan(await widthOf(['LOWC', 'LOWA', 'LOWB']))
+    const b = await open(['WIDEA', 'LOWA', 'BUSY'], { still: true })
+    const [w] = widths()
+    await b.to(['LOWC', 'LOWA', 'BUSY'])
+    await wait(LONG)
+    const seen = watchWidths()
+    await act(async () => { await new Promise((r) => setTimeout(r, 100)); S.share.settle(4); await new Promise((r) => setTimeout(r, 1000)) })
+    expect(seen()).toEqual([[w, w, w], [want, want, want]])
   }, 120_000)
 })

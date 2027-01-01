@@ -19039,7 +19039,9 @@ function StockChartBody({
       try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
       try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
       // ('now': nobody sees the grid and no frame comes, so the library is made to draw, and measure, here)
-      if (again === 'now') { try { chart.takeScreenshot() } catch { /* nothing drawn yet */ } say() }
+      // ⛔ (`includeCrosshair`, 2027-01-01) a screenshot without it hides the crosshair while it draws, and the library then leaves the room of
+      // the crosshair's own label out of the width: the column narrowed a label too far and widened again in the next frame.
+      if (again === 'now') { try { chart.takeScreenshot(false, true) } catch { /* nothing drawn yet */ } say() }
       else if (again) watch()
     }
     applyW(axisShare.get())
