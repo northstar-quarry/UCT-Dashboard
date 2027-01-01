@@ -134,7 +134,8 @@
 //     (2027-01-01) The hidden chart takes the front's ticker at the date typed into the date box, once that date's candles are on the
 //     page, and Enter shows it when it is proved to be that date, that width and the store's candles (chart/useDoubleBuffer
 //     `dateDraft`, doubleBuffer dateViewParity). Anything less is the jump as it was. Meanwhile the next ticker is not held.
-//     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
+//     ⭐ ON WHERE THE DEVICE REPORTS 8 GB OR MORE (doubleBuffer reportsBigMemory; less, or nothing, as Safari and Firefox: today's
+//     jump): '0' in the key turns it off for that browser, the server's kill for everybody.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the ones marked ON: no member gets a change until its count test and the

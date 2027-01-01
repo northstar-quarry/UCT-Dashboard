@@ -44,6 +44,8 @@ const idle = async (ms = 600) => { await act(async () => { await vi.advanceTimer
 const settle = async () => { for (let k = 0; k < 3; k++) { report(0); report(1); await idle() } }
 const at = () => { const r = now(); return `${r.front}[${r.syms.map((s, i) => `${s ?? '-'}@${r.tfs[i] ?? '-'}${r.handles[i].state === 'visible' ? '*' : ''}`).join(' ')}] r${renders} f${framed} ${db.doubleBufferStats().log.map((x) => `${x.press}:${x.why}`).join(',')} ${painted.join(',')}`.trim() }
 
+/** the memory the device reports (navigator.deviceMemory; undefined: none, as Safari and Firefox) */
+const memory = (gb) => Object.defineProperty(globalThis.navigator, 'deviceMemory', { configurable: true, value: gb })
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('requestIdleCallback', undefined)
@@ -57,7 +59,7 @@ beforeEach(() => {
   __resetTfHabitForTests()
   props = { eligible: true, sym: 'AAA', tf: 'D', tfBar: ['60', 'D', 'W'], settings: S0, cutoff: null, anchor: null, dateDraft: null, scope: {}, member, parentVis: null, panes: () => panes, layerEls: () => els }
 })
-afterEach(() => { h?.unmount(); document.body.innerHTML = ''; vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFramesForTests(null); db.__setDoubleBufferForTests(null); __setDoubleBufferBarsSourceForTests(null) })
+afterEach(() => { memory(undefined); h?.unmount(); document.body.innerHTML = ''; vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFramesForTests(null); db.__setDoubleBufferForTests(null); __setDoubleBufferBarsSourceForTests(null) })
 
 const list = () => { nf.publishScanNeighbors('AAA', ['BBB'], []); nf.publishScanNeighbors('BBB', ['CCC'], ['AAA']); nf.publishScanNeighbors('CCC', ['DDD'], ['BBB']) }
 const WALKS = {
@@ -101,8 +103,9 @@ const WAYS = {
   "another zoom": ["0[AAA@D* BBB@D] r5 f0","0[AAA@D* BBB@D] r5 f0","0[BBB@D* BBB@D] r7 f0 sym:view-zoom","0[BBB@D* CCC@D] r10 f0 sym:view-zoom"],
 }
 
-describe('with an empty date box every press goes the way it went', () => {
+describe.each([[8], [undefined]])('with an empty date box every press goes the way it went (a device that reports %s GB)', (gb) => {
   it.each(Object.keys(WALKS))('%s', async (name) => {
+    memory(gb)
     h = renderHook((p) => { renders += 1; return useDoubleBuffer(p) }, { initialProps: props })
     const [first, ...steps] = WALKS[name]
     await act(async () => { first() })

@@ -11,6 +11,7 @@
 //   WS8 "Latest" after a swap hands the date back on the chart shown
 //   WS9 a day pressed in the calendar is a date typed
 //   WS10 something in the member's hand on the chart (review of #7115): Enter is the jump as it was, and it stays in hand
+//   WS11 a device that reports less than 8 GB, or nothing: nothing is prepared, Enter is the jump as it was (WS1-WS10: 8 GB)
 import { render, act, fireEvent, within, screen } from '@testing-library/react'
 import { useMemo, useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -120,7 +121,10 @@ const box = () => within(layer('front')).getByPlaceholderText('M/D/YYYY')
 const SPAN = 165
 const log = () => dbm.doubleBufferStats().log.map((x) => `${x.press}:${x.why}`)
 
+/** the memory the device reports (navigator.deviceMemory; undefined: none, as Safari and Firefox) */
+const memory = (gb) => Object.defineProperty(globalThis.navigator, 'deviceMemory', { configurable: true, value: gb })
 beforeEach(() => {
+  memory(8)
   vi.useFakeTimers(); vi.setSystemTime(new Date('2026-09-16T15:55:00-04:00').getTime())
   __resetKeptCatchUpForTests()
   vi.stubGlobal('requestIdleCallback', undefined)
@@ -132,6 +136,7 @@ beforeEach(() => {
   nf.publishScanNeighbors('AAA', ['BBB'], [])
 })
 afterEach(() => {
+  memory(undefined)
   vi.useRealTimers(); vi.unstubAllGlobals()
   dbm.__setDoubleBufferForTests(null); __setDoubleBufferStoreForTests(null); __setDoubleBufferBarsSourceForTests(null); __setPressDateSwapForTests(null)
   nf.__setNeighborFramesForTests(null)
@@ -227,6 +232,21 @@ test('WS7 the key off: nothing is prepared, Enter renders the chart at the date 
   enter()
   expect([layer('front') === was, shows('front'), log()]).toEqual([true, `AAA 2006-01-03|${SPAN}`, []])
   expect(R.charts.length, 'NON-VACUITY: that press renders a chart').toBeGreaterThan(0)
+})
+
+test.each([[4], [undefined], [7.9]])('WS11 a device that reports %s GB: nothing is prepared and no chart is rendered while typing, Enter is the jump as it was', async (gb) => {
+  memory(gb)
+  await ready()
+  mark()
+  type('1/3/2006')
+  await drawn(150)
+  expect([shows('front'), shows('shadow'), R.charts, R.panes]).toEqual(['AAA now', 'BBB now', [], []])
+  const was = layer('front')
+  enter()
+  expect([layer('front') === was, shows('front'), log()]).toEqual([true, `AAA 2006-01-03|${SPAN}`, []])
+  expect(R.charts.length, 'NON-VACUITY: that press renders a chart').toBeGreaterThan(0)
+  for (let k = 0; k < 4; k++) await settle(1000)
+  expect([shows('front'), shows('shadow')], 'the next ticker follows to the date').toEqual([`AAA 2006-01-03|${SPAN}`, `BBB 2006-01-03|${SPAN}`])
 })
 
 test('WS8 Latest after a swap hands the date back on the chart shown', async () => {

@@ -50,7 +50,7 @@ import { swapLayerDom, LAYER_REST_ATTR } from './boardLayer'
 import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
 import { afterPaint } from '../../utils/afterPaint'
 import {
-  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, dateViewParity, rowsAtDate, ANCHOR_PRESENT, tfViewParity, tfAtPin, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteSwapLines, noteRetarget,
+  doubleBufferOn, acquireShadow, shadowTargetsFor, flipDecision, barsContentEqual, barsCurrentFor, barsCurrentButTail, viewParity, dateViewParity, rowsAtDate, ANCHOR_PRESENT, reportsBigMemory, tfViewParity, tfAtPin, viewDetail, mirrorFrameFor, tfMirrorFrameFor, mirrorStillFits, noteDecision, noteSwapLines, noteRetarget,
   requestRetarget, retargetSettled, cancelRetarget, lockedFlipPair, symbolSession, noteSplitFinished, noteRetargetIssued, noteRetargetStarved, retargetCommitsPlain, noteFreshen, noteFreshenHeld, noteFreshenThrew, freshenAllowed, doubleBufferStats } from './doubleBuffer'
 import { habitualTfs } from './tfHabit'
 import { ratioBarsNowFor } from './ratioSource'
@@ -926,13 +926,14 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
 
 
   // (`uct.press.dateSwap`) the draft and the widget's date as committed; a date press that was no swap is counted here
+  const dated = reportsBigMemory() ? anchor : null   // (elsewhere no date is ever typed ahead, and a jump runs nothing of this)
   useLayoutEffect(() => {
     draftRef.current = draft
     anchorShownRef.current = anchor || null
     const p = dateRefusedRef.current
     dateRefusedRef.current = null
     if (p) notePress(p)
-  }, [draft, anchor])
+  }, [draft, dated])   // eslint-disable-line react-hooks/exhaustive-deps -- `dated` is `anchor` where it is read
 
   // (2026-12-19) the imperative swap is React's own once the widget is handed its symbol, or a newer one (a later press)
   useLayoutEffect(() => {

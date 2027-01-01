@@ -73,7 +73,7 @@ import { createDateWarm, DATE_AHEAD_SPAN_AT } from '../../../components/chart/da
 import { restWarm } from './dateRest'
 import { scanNeighborsFor } from '../../../components/chart/neighborFrames'
 import { useDoubleBuffer, doubleBufferEligible, anchorOfKey } from '../../../components/chart/useDoubleBuffer'
-import { ANCHOR_PRESENT } from '../../../components/chart/doubleBuffer'
+import { ANCHOR_PRESENT, reportsBigMemory } from '../../../components/chart/doubleBuffer'
 import { whenDateBarsIn } from '../../../components/chart/dateSwap'
 import dbStyles from '../../../components/chart/doubleBuffer.module.css'
 import { boardLayerProps, useLayerFocusFixup, useLayerRest } from '../../../components/chart/boardLayer'
@@ -407,6 +407,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   dateWarmCtx.current = { sym, tf, tfs: groupTfSet }
   const dbOnRef = useRef(false)   // (the double buffer, below)
   const swapAhead = useCallback((ms, c) => {
+    // (only on a device that reports 8 GB or more: in the slow PC's count, which reports 4, timeframe presses were 2 ms later with it)
+    if (!reportsBigMemory()) return
     endDateSwap()
     // (only a chart with a hidden layer has one to draw it on; a date at or past the present is no date: dateBoxNav anchorFor)
     const a = pressDateSwapOn() && dbOnRef.current && Number.isFinite(ms) ? dateNavRef.current?.anchorFor?.(ms) : null

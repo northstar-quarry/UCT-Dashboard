@@ -18,7 +18,7 @@
 //      nothing while both charts share the anchor (the anchor frames the switch before any lock)
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
-  flipDecision, viewParity, mirrorFrameFor, acquireShadow, shadowsHeld, MAX_SHADOWS, boardShadowCap, BOARD_SHADOWS_MAX, BOARD_SHADOWS_MIN_DEVICE_GB, BIG_BOARD_SHADOWS_MAX, BIG_BOARD_MIN_DEVICE_GB, MAX_SHADOWS_MEASURE_KEY, __resetShadowCapForTests, doubleBufferOn, __setDoubleBufferForTests, DOUBLE_BUFFER_KEY,
+  flipDecision, viewParity, mirrorFrameFor, acquireShadow, shadowsHeld, MAX_SHADOWS, boardShadowCap, BOARD_SHADOWS_MAX, BOARD_SHADOWS_MIN_DEVICE_GB, BIG_BOARD_SHADOWS_MAX, BIG_BOARD_MIN_DEVICE_GB, reportsBigMemory, MAX_SHADOWS_MEASURE_KEY, __resetShadowCapForTests, doubleBufferOn, __setDoubleBufferForTests, DOUBLE_BUFFER_KEY,
   TOUCH_TIER_QUERY, nextShadowSym,
 } from './doubleBuffer'
 import * as nf from './neighborFrames'
@@ -273,6 +273,13 @@ describe('F2c (2026-12-11) a board of 5 to 8 charts gives each its own on an 8 G
     expect([5, 8].map((n) => boardShadowCap(n, none, { desktop: false })), 'none reported, a browser: two').toEqual([2, 2])
     expect([9, 12, 16].map((n) => boardShadowCap(n, eightGb, { desktop: true })), 'past 8 charts: two (unmeasured)').toEqual([2, 2, 2])
     expect([3, 4].map((n) => boardShadowCap(n, none, { desktop: false })), 'CONTROL boards of 3-4 unchanged').toEqual([3, 4])
+  })
+  it('(2027-01-01) the one test of it: 8 GB reported or more; less, nothing and a word are not', () => {
+    expect([8, 16, 32].map((deviceMemory) => reportsBigMemory({ deviceMemory }))).toEqual([true, true, true])
+    expect([0.25, 4, 7.9, NaN, null, undefined, '8'].map((deviceMemory) => reportsBigMemory({ deviceMemory }))).toEqual(Array(7).fill(false))
+    expect([reportsBigMemory({}), reportsBigMemory(null), reportsBigMemory()], 'no memory, no navigator, this browser').toEqual([false, false, false])
+    vi.stubGlobal('navigator', { ...globalThis.navigator, deviceMemory: 8 })
+    expect(reportsBigMemory(), 'read where it is asked').toBe(true)
   })
   it('eight owners on a board of eight on an 8 GB device; a ninth refused', () => {
     vi.stubGlobal('navigator', { ...globalThis.navigator, deviceMemory: 8 })

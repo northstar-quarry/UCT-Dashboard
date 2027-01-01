@@ -67,7 +67,10 @@ const idle = async (ms = 600) => { await act(async () => { await vi.advanceTimer
 const settle = async (h) => { for (let k = 0; k < 3; k++) { report(h, 0); report(h, 1); await idle() } }
 const log = () => db.doubleBufferStats().log
 
+/** the memory the device reports (navigator.deviceMemory; undefined: none, as Safari and Firefox) */
+const memory = (gb) => Object.defineProperty(globalThis.navigator, 'deviceMemory', { configurable: true, value: gb })
 beforeEach(() => {
+  memory(8)
   vi.useFakeTimers()
   vi.stubGlobal('requestIdleCallback', undefined)
   painted.length = 0; bars.clear(); S.pending = false; S.hold = null; S.whole = false; member = { m: 1 }
@@ -78,7 +81,7 @@ beforeEach(() => {
   db.__resetDoubleBufferStatsForTests(); db.__setDoubleBufferForTests(true)
   __resetTfHabitForTests()
 })
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFramesForTests(null); db.__setDoubleBufferForTests(null); __setDoubleBufferBarsSourceForTests(null) })
+afterEach(() => { memory(undefined); vi.useRealTimers(); vi.unstubAllGlobals(); nf.__setNeighborFramesForTests(null); db.__setDoubleBufferForTests(null); __setDoubleBufferBarsSourceForTests(null) })
 
 /** AAA shown, the hidden layer on the list's next ticker, both drawn */
 async function ready(over = {}) {

@@ -19,6 +19,7 @@ import { historyLookbackOf, rowStudyBack } from './chart/historyLookback'
 import { pressSamePictureOn, pressSamePictureWideOn } from './chart/pressSwitch'
 import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
+import { reportsBigMemory } from './chart/doubleBuffer'
 import { useWidgetChoice, useStoredMoved, useLayerHand, useLayerOpen } from './chart/widgetChoices'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel, etDateOf } from './chart/barTime'
@@ -13195,7 +13196,7 @@ function StockChartBody({
     if (c.anchorWidth > 0) { try { chart.window?.placeFor?.(from, to) } catch { /* the window's own */ } }
     try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { _noteFrame(where, 'threw'); return false }
     _noteFrame(where, 'framed', { from, to })
-    if (c.anchorWidth > 0 && layerPaint) {
+    if (c.anchorWidth > 0 && layerPaint && reportsBigMemory()) {
       // (the library asked for its frame when the range was set, before this one: cleared once it has drawn)
       const st = anchorStatedRef.current = { from, to }
       requestAnimationFrame(() => { if (anchorStatedRef.current === st) anchorStatedRef.current = null })

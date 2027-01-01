@@ -112,8 +112,10 @@ const pump = async (n = 1) => {
   }
 }
 
+/** the memory the device reports (navigator.deviceMemory; undefined: none, as Safari and Firefox) */
+const memory = (gb) => Object.defineProperty(globalThis.navigator, 'deviceMemory', { configurable: true, value: gb })
 beforeEach(() => {
-  cleanup()
+  cleanup(); memory(8)
   Object.assign(lw, { series: [], pending: [], ro: 0, width: 120, axisLen: 0, drawn: [], frames: [], drawQueued: false, created: 0 })
   rafs = []
   vi.stubGlobal('requestAnimationFrame', (cb) => { rafs.push(cb); return rafs.length })
@@ -241,6 +243,14 @@ describe('the real chart, hidden at a typed date and gone to it', () => {
     expect(dateViewParity(f.before, meta, want)).toBe('ok')
     expect(after.length).toBeGreaterThan(0)
     for (const r of after) expect(round(r)).toEqual(round(f.out[0].drawn))
+  })
+
+  it.each([[4], [undefined]])('R7 a device that reports %s GB: the jump states nothing ahead, and draws the same picture', async (gb) => {
+    memory(gb)
+    const h = await road(true, 'D', ['2006-01-06', '2006-05-01'])
+    const f = await road(false, 'D', ['2006-05-01'])
+    expect([h.out[1].drawnEarly, h.out[1].early.anchorUndrawn], 'R6 reads true here with 8 GB').toEqual([0, false])
+    expect(round(h.out[1].drawn)).toEqual(round(f.out[0].drawn))
   })
 
   it('R3 another day typed: reported at that day on the same candles, framed there; R4 the day before is never proved for it', async () => {

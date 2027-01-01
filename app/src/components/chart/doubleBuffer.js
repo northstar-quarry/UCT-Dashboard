@@ -60,6 +60,8 @@ export const BOARD_SHADOWS_MIN_DEVICE_GB = 4
  */
 export const BIG_BOARD_SHADOWS_MAX = 8
 export const BIG_BOARD_MIN_DEVICE_GB = 8
+/** Does this device report that much memory? One that reports none (Safari, Firefox) does not. */
+export const reportsBigMemory = (nav = globalThis.navigator) => typeof nav?.deviceMemory === 'number' && nav.deviceMemory >= BIG_BOARD_MIN_DEVICE_GB
 /** The shadows a board of `charts` charts may hold (the measurement key above, when set, wins). `desktop`: the desktop app. */
 export function boardShadowCap(charts, nav = globalThis.navigator, { desktop } = {}) {
   const cap = shadowCap()
@@ -70,7 +72,7 @@ export function boardShadowCap(charts, nav = globalThis.navigator, { desktop } =
   if (charts > BIG_BOARD_SHADOWS_MAX) return MAX_SHADOWS
   let app = desktop
   if (app === undefined) { try { app = isDesktopApp() } catch { app = false } }
-  return (gb != null ? gb >= BIG_BOARD_MIN_DEVICE_GB : !!app) ? charts : MAX_SHADOWS
+  return (gb != null ? reportsBigMemory(nav) : !!app) ? charts : MAX_SHADOWS
 }
 // ⛔ MEASUREMENT ONLY (lead ruling, 2026-12-02): localStorage `uct.maxShadows.measure` = 3..16 raises the cap for THIS
 // browser so the speed rig can read heap and canvases with more buffered widgets. No product code writes the key; without
