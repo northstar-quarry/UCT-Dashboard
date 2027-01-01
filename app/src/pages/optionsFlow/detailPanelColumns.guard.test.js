@@ -93,15 +93,41 @@ describe('other flow keeps its cards and loses its per-print expansion', () => {
 })
 
 describe('the 2027-01-01 polish pass: one row, no drawing tools, a taller chart', () => {
-  it('other flow is ONE scrolling row, not a wrapping grid', () => {
-    expect(CODE).toContain('flexWrap:"nowrap", gap:6, overflowX:"auto"')
+  it('other flow is ONE row, not a wrapping grid', () => {
+    expect(CODE).toContain('flexWrap:"nowrap", gap:4, overflowX:"auto"')
     expect(CODE).not.toContain('display:"flex", flexWrap:"wrap", gap:6 }}')
   })
 
   it('its cards cannot be squashed by nowrap', () => {
     // Without flexShrink:0 a nowrap row compresses every card until the
     // strike and premium are unreadable -- it does NOT overflow and scroll.
-    expect(CODE).toContain('minWidth:120, flexShrink:0')
+    expect(CODE).toContain('minWidth:92, flex:"1 0 auto", flexShrink:0')
+  })
+
+  it('the cap is 8, which the panel width can actually hold', () => {
+    // 868px usable (min(900,96vw) less 32px padding) / (92 + 4) = 9 is the
+    // ceiling; 8 leaves a margin. A cap above 9 silently reintroduces the
+    // horizontal scroll this change removed.
+    const m = CODE.match(/const OTHER_MAX = (\d+);/)
+    expect(m).toBeTruthy()
+    expect(Number(m[1])).toBeLessThanOrEqual(9)
+  })
+
+  it('the cap is APPLIED, not just declared', () => {
+    expect(CODE).toContain('otherAll.slice(0, OTHER_MAX)')
+  })
+
+  it('⛔ the row KEEPS overflowX -- a cap is not a substitute on a narrow window', () => {
+    // At a 700px viewport only ~6 cards fit, so the scroll is still the thing
+    // that keeps the 7th reachable. Dropping it because "it is capped now"
+    // clips cards off the edge with no way to reach them.
+    expect(CODE).toContain('overflowX:"auto"')
+  })
+
+  it('nothing the cap drops is hidden silently', () => {
+    expect(CODE).toContain('const otherHidden = otherAll.length - otherClusters.length')
+    expect(CODE).toContain('{otherHidden > 0 && (')
+    expect(CODE).toContain('more contract')
   })
 
   it('the ADDING/EXITING OI strip is gone', () => {
