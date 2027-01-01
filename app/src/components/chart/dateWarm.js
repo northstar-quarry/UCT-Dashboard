@@ -176,7 +176,7 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
           const key = viewKeyFor(sy, tf, { showExtended, window })
           if (!key) continue
           keys.push(key)
-          // ⛔⛔ (2027-01-01, two cloud counts: 111 of 292 intraday jumps read their window twice) ITS ROWS STAY UNTIL GO. They had landed
+          // ⛔⛔ (2027-01-01, two cloud counts: 57 of 204 intraday jumps read their window twice) ITS ROWS STAY UNTIL GO. They had landed
           // before Enter and were gone at Enter: on a page at its bar budget the next landing (the row beside it, at this very date) took them
           // out again, for no chart had shown them yet (registry `_evict`). The ticker box names its ticker for this (`expect`); so does a date.
           if (sy === syms[0] && paneTf != null && !rest && tf === String(paneTf) && dateKeepOn()) { try { s?.registry?.expect?.('date', parseKey(key).sym) } catch { /* a warm only */ } }

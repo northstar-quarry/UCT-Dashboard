@@ -1,4 +1,4 @@
-// (2027-01-01) THE DATE BOX NAMES THE TICKER WHOSE ROWS STAY. In two cloud counts 111 of 292 intraday date jumps read their window twice: the
+// (2027-01-01) THE DATE BOX NAMES THE TICKER WHOSE ROWS STAY. In two cloud counts 57 of 204 intraday date jumps read their window twice: the
 // read-ahead had landed it before Enter, the page was at its bar budget, and the next landing (the list's next row at the same date) took the
 // front chart's rows out again (registry `_evict`: an idle entry no chart has shown goes first). The chart found no bars at Enter and read the
 // very same window once more.
