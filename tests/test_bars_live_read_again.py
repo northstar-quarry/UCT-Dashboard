@@ -1515,10 +1515,14 @@ def test_R24_each_leaves_it_to_the_other(w, monkeypatch, candle):
     real, here = getattr(bls, name), []
 
     def judge(*a, **k):
-        if len(here) < 2:
+        both_here = len(here) < 2
+        if both_here:
             here.append(1)
-            side_by_side.wait()                                   # (both have looked at what is noted, and neither has ended)
-        return real(*a, **k)
+            side_by_side.wait()
+        out = real(*a, **k)
+        if both_here:
+            side_by_side.wait()                                   # (neither has ended when the other judges: the one after it would write it)
+        return out
     monkeypatch.setattr(bls, name, judge)
     assert _ask_again(w, at + 69)["failed"] == 0 and len(here) == 2, "NON-VACUITY: two workers"
     assert len(both & set(bls._again_at)) == 1, "one of them stays noted"
