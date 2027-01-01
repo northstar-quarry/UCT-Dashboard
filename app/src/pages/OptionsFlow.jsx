@@ -3485,7 +3485,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       <div onClick={e=>{ if(e.target===e.currentTarget) onClose(); }}
         style={{ position:"fixed", inset:0, zIndex:9999, background:"rgba(0,0,0,0.75)",
           display:"flex", alignItems:"flex-start", justifyContent:"center", padding:"40px 16px", overflowY:"auto" }}>
-        <div style={{ width:"min(900px,96vw)", maxHeight:"90vh", overflowY:"auto",
+        <div className="of-cdetail" style={{ width:"min(900px,96vw)", maxHeight:"90vh", overflowY:"auto",
           borderRadius:12, boxShadow:"0 24px 80px rgba(0,0,0,0.9)" }}
           onClick={e=>e.stopPropagation()}>
           {content}
@@ -3617,12 +3617,12 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
           <button onClick={onClose} style={{ background:"none", border:"none", color:P.dm, fontSize:18, cursor:"pointer", lineHeight:1, padding:"0 4px" }}>×</button>
         </div>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:0 }}>
-          <div style={{ borderRight:"1px solid "+P.bd, display:"flex", flexDirection:"column", height:320 }}>
+          <div style={{ borderRight:"1px solid "+P.bd, display:"flex", flexDirection:"column", height:384 }}>
             <div style={{ flex:1, minHeight:0 }}>
               {/* The user's OWN chart: stored={null} + no onStore = the global
                   chart_settings blob, so this popup renders whatever they set up
                   on /charts. density="mini" because this column is only 320px
-                  tall (see the height:320 parent above) — even the compact shell
+                  tall (see the height:384 parent above) — even the compact shell
                   left no room for candles, and ChartPane already renders its own
                   canonical timeframe bar, so the host's old TF button row (that
                   stacked a second row of buttons directly on top of it) is gone —
@@ -3666,7 +3666,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
               />
             </div>
           </div>
-          <div style={{ padding:"12px 14px", display:"flex", flexDirection:"column", height:320 }}>
+          <div style={{ padding:"12px 14px", display:"flex", flexDirection:"column", height:384 }}>
             <div style={{ display:"flex", alignItems:"center", gap:12, fontSize:10, fontWeight:700, color:P.mt, letterSpacing:1, marginBottom:6, flexShrink:0 }}>
               <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}><span style={{ width:8, height:8, borderRadius:2, background:"#ff6d00", display:"inline-block", flexShrink:0 }}>{""}</span> Vol</span>
               <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}><span style={{ width:8, height:8, borderRadius:2, background:"#6ba3be", display:"inline-block", flexShrink:0 }}>{""}</span> OI</span>
@@ -3677,23 +3677,6 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
             </div>
           </div>
         </div>
-        {(()=>{
-          const nonLive=chartData.filter(d=>!d.isLive);
-          const lastOI2=nonLive.length>0?nonLive[nonLive.length-1].oi:0;
-          const liveD=curOI>0&&lastOI2>0?curOI-lastOI2:0;
-          const csvD=nonLive.length>1&&nonLive[0].oi>0&&lastOI2>0?lastOI2-nonLive[0].oi:0;
-          const delta=liveD||csvD;
-          if (!delta) return null;
-          const label=delta>0?"ADDING":"EXITING"; const col=delta>0?P.bu:P.be;
-          return (
-            <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:12,
-              padding:"8px 16px", borderTop:"1px solid "+P.bd, background:col+"08" }}>
-              <span style={{ fontSize:11, fontWeight:900, color:col }}>{label}</span>
-              <span style={{ fontSize:13, fontWeight:800, color:col }}>{delta>0?"+":""}{Math.abs(delta).toLocaleString()} OI</span>
-              <span style={{ fontSize:10, color:P.dm }}>{curOI>0?"live data":"csv data"}</span>
-            </div>
-          );
-        })()}
         {/* ── Strike Flow Detail ─────────────────────────────── */}
         {(()=>{
           const strikeTrades = D ? (D.clean_confirmed||[]).filter(tr => tr.S===sym && tr.CP===cp && Math.abs(tr.K-K)<0.01 && tr.E===exp).sort((a,b)=>{
@@ -3750,7 +3733,18 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
           const tk = tickerDb.find(t=>t.s===sym);   // guarded accessor: no `D ?` needed
           if (!tk) return null;
           // Other clusters for this ticker (exclude current contract)
-          const otherClusters = (tk.c||[]).filter(c => !(c.CP===cp && Math.abs(c.K-K)<0.01 && c.E===exp));
+          // Capped so the row FITS instead of scrolling (owner, 2027-01-01). Measured
+          // against the panel's own width: min(900px,96vw) less its 32px padding = 868px
+          // at desktop, and a card is minWidth 92 + a 4px gap, so 9 is the true ceiling
+          // there. 8 leaves a margin, and `flex:"1 0 auto"` spends the spare width on the
+          // cards rather than leaving the row ragged (8 cards land at ~105px each).
+          // ⚠️ The row KEEPS overflowX:auto behind this. A narrow window still overflows
+          // -- at a 700px viewport only ~6 fit -- and a cap is not a substitute for that.
+          const OTHER_MAX = 8;
+          const otherAll = (tk.c||[]).filter(c => !(c.CP===cp && Math.abs(c.K-K)<0.01 && c.E===exp));
+          const otherClusters = otherAll.slice(0, OTHER_MAX);
+          // Nothing is hidden silently: the count of what the cap dropped is shown.
+          const otherHidden = otherAll.length - otherClusters.length;
           // The per-print expansion of other flow was removed (owner, 2027-01-01: the cards
           // are wanted, the table under them was clutter). The guard went with it: it used to
           // also admit otherTrades, which after the removal could render a header over
@@ -3762,29 +3756,36 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 Other Flow for {sym}
               </div>
               {otherClusters.length>0 && (
-                <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
+                <div style={{ display:"flex", flexWrap:"nowrap", gap:4, overflowX:"auto", paddingBottom:4 }}>
                   {otherClusters.map((cl,i)=>{
                     const clC = cl.D==="BULL"?P.bu:cl.D==="BEAR"?P.be:P.dm;
                     const gc = GRADE_COLORS[cl.grade]||P.mt;
                     return (
                       <div key={i} onClick={e=>{e.stopPropagation(); fetchContractHistory(cl.S,cl.CP,cl.K,cl.E); setSelectedItem({sym:cl.S,cp:cl.CP,K:cl.K,exp:cl.E}); if(onClose) onClose();}}
-                        style={{ background:P.al, border:"1px solid "+P.bd, borderRadius:6, padding:"6px 10px", cursor:"pointer",
-                          borderLeft:"3px solid "+clC, minWidth:120, transition:"border-color 0.15s" }}
+                        style={{ background:P.al, border:"1px solid "+P.bd, borderRadius:6, padding:"5px 8px", cursor:"pointer",
+                          borderLeft:"3px solid "+clC, minWidth:92, flex:"1 0 auto", flexShrink:0, transition:"border-color 0.15s" }}
                         onMouseEnter={e=>e.currentTarget.style.borderColor=P.ac}
                         onMouseLeave={e=>e.currentTarget.style.borderColor=P.bd}>
-                        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8, marginBottom:2 }}>
-                          <span style={{ fontSize:11, fontWeight:800, color:clC }}>${cl.K}{cl.CP}</span>
+                        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:5, marginBottom:1 }}>
+                          <span style={{ fontSize:10, fontWeight:800, color:clC }}>${cl.K}{cl.CP}</span>
                           <Tag c={gc}>{cl.grade}</Tag>
                         </div>
-                        <div style={{ fontSize:10, fontWeight:700, color:P.wh }}>{cl.E}</div>
-                        <div style={{ display:"flex", gap:6, alignItems:"center", marginTop:3 }}>
-                          <span style={{ fontSize:10, fontWeight:800, color:cl.H>=5?P.ac:cl.H>=3?P.ye:P.dm }}>{cl.H}x</span>
-                          <span style={{ fontSize:10, fontWeight:700, color:premC(cl.P) }}>{fmt(cl.P)}</span>
-                          {cl.clean && <span style={{ fontSize:10, color:P.bu, fontWeight:700 }}>CLEAN</span>}
+                        <div style={{ fontSize:9, fontWeight:700, color:P.wh }}>{cl.E}</div>
+                        <div style={{ display:"flex", gap:4, alignItems:"center", marginTop:2 }}>
+                          <span style={{ fontSize:9, fontWeight:800, color:cl.H>=5?P.ac:cl.H>=3?P.ye:P.dm }}>{cl.H}x</span>
+                          <span style={{ fontSize:9, fontWeight:700, color:premC(cl.P) }}>{fmt(cl.P)}</span>
+                          {cl.clean && <span style={{ fontSize:9, color:P.bu, fontWeight:700 }}>CLEAN</span>}
                         </div>
                       </div>
                     );
                   })}
+                  {otherHidden > 0 && (
+                    <div title={`${otherHidden} more contract${otherHidden>1?"s":""} with flow, not shown`}
+                      style={{ display:"flex", alignItems:"center", padding:"5px 8px", flexShrink:0,
+                        fontSize:9, fontWeight:700, color:P.dm, whiteSpace:"nowrap" }}>
+                      +{otherHidden} more
+                    </div>
+                  )}
                 </div>
               )}
             </div>
