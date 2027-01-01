@@ -26,8 +26,9 @@ import useListPrices from '../useListPrices'
 const EVENING_QUOTE = { price: 6.48, change_pct: -23.9103, change: -1.92, day_close: 6.11, rth_close: 6.11, prev_close: 8.03, prev_change_pct: 0,
   ext_price: 6.48, ext_session: 'post_market', market_session: 'post_market' }
 // The next morning before the open: the day so far is the pre-market's, `prev_close` is the close above.
-const MORNING_QUOTE = { price: 6.9, change_pct: 12.93, change: 0.79, day_close: 6.9, rth_close: 6.11, prev_close: 6.11, prev_change: -1.92, prev_change_pct: -23.9103,
-  ext_price: 6.9, ext_session: 'pre_market', market_session: 'pre_market' }
+// The server's row was read at 6.90 (+12.93%); the stream has traded 7.02 since, which is +14.89%.
+const MORNING_QUOTE = { price: 7.02, change_pct: 12.93, change: 0.79, day_close: 6.9, rth_close: 6.11, prev_close: 6.11, prev_change: -1.92, prev_change_pct: -23.9103,
+  ext_price: 7.02, ext_session: 'pre_market', market_session: 'pre_market' }
 
 describe('oneMoment', () => {
   test('after hours and at night: the regular close with its own change, never the evening trade beside it', () => {
@@ -39,13 +40,12 @@ describe('oneMoment', () => {
       expect(q.ext_price).toBe(6.48)   // the after-hours price keeps its own place
     }
   })
-  test('before the open nothing is touched: the pre-market price stands with its own move, for the morning\'s movers', () => {
-    const live = { ONCY: MORNING_QUOTE }
-    expect(oneMoment(live, MORNING)).toBe(live)
-    // one row that still carries the evening is put right, the others stay the same objects
-    const mixed = oneMoment({ ONCY: MORNING_QUOTE, MU: EVENING_QUOTE }, MORNING)
-    expect(mixed.ONCY).toBe(MORNING_QUOTE)
-    expect(mixed.MU.price).toBe(6.11)
+  test('before the open the pre-market price stands, for the morning\'s movers, with the move of that very price', () => {
+    const q = oneMoment({ ONCY: MORNING_QUOTE, MU: EVENING_QUOTE }, MORNING)
+    expect(q.ONCY.price).toBe(7.02)
+    expect(q.ONCY.change_pct).toBeCloseTo(14.8936, 3)
+    expect(q.ONCY.change).toBeCloseTo(0.91, 6)
+    expect(q.MU.price).toBe(6.11)   // a row that still carries the evening
   })
   test('a holiday\'s morning, which the server takes for a weekday: the last close, not a pre-market', () => {
     const stands = { ...EVENING_QUOTE, rth_close: 8.03, market_session: 'pre_market', ext_session: 'pre_market', prev_change: 0 }
@@ -63,8 +63,8 @@ describe('oneMoment', () => {
     const live = { ONCY: EVENING_QUOTE }
     expect(oneMoment(live, OPEN)).toBe(live)
     expect(oneMoment(live, null)).toBe(live)
-    const bare = { price: 104, change_pct: 1.2 }
-    expect(oneMoment({ MU: bare }, NIGHT).MU).toBe(bare)
+    const bare = { MU: { price: 104, change_pct: 1.2 } }
+    expect(oneMoment(bare, NIGHT)).toBe(bare)
   })
 })
 
@@ -109,9 +109,9 @@ describe('the page', () => {
   test('before the open the row and the chart\'s header keep the pre-market price and its move', async () => {
     now.prices = { ONCY: MORNING_QUOTE }; now.market = MORNING
     const row = await mount()
-    expect(row.getByText(/6\.90/)).toBeTruthy()
-    expect(row.getByText(/12\.9/)).toBeTruthy()
-    expect(within(screen.getByTestId('focus-chart-pane')).queryAllByText(/6\.90/).length).toBeGreaterThan(0)
+    expect(row.getByText(/7\.02/)).toBeTruthy()
+    expect(row.getByText(/14\.9/)).toBeTruthy()
+    expect(within(screen.getByTestId('focus-chart-pane')).queryAllByText(/7\.02/).length).toBeGreaterThan(0)
   }, 10000)
   test('in the session the live trade and its change stand there', async () => {
     now.prices = {}; now.market = OPEN

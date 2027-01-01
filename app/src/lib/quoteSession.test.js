@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { headerQuote, quoteSessionLine, rowQuote, SESSION_LABELS } from './quoteSession'
 import { mergeLiveQuote } from './liveQuoteMerge'
+import { sessionState } from './marketClock/marketClock'
 import { composeQuote } from './ratioQuote'
 import { parseRatio } from './ratioSymbol'
 
@@ -118,15 +119,36 @@ describe('headerQuote: the big line of a header', () => {
     expect(said(traded({ ...DAY, change: 0, change_pct: 0, prev_close: 0 }, 181.8), POST)).toEqual([180, null, null])
   })
 
-  it('rowQuote, for a list\'s row and the popup: before the open the row itself, at every other hour the header\'s answer', () => {
-    const early = traded({ ...PM, price: 177.3, change: -2.7, change_pct: -1.5, day_close: 177.3, prev_change: 2, prev_change_pct: 1.1236 }, 177.3)
-    expect(rowQuote(early, PRE, 'NVDA')).toBe(early)
-    expect(rowQuote(early, CLOSED, 'NVDA')).toEqual(headerQuote(early, CLOSED, 'NVDA'))   // a holiday's morning
+  describe('rowQuote: a list\'s row and the popup', () => {
+    const pair = (q) => [q.price, q.change, q.change_pct].map((v) => (Number.isFinite(v) ? Number(v.toFixed(2)) : null))
+    // Monday 2027-01-04, New York. The evening's last trade was 181.8 after a close at 180; the morning's server row was read
+    // at 177.3 (-1.5%), and the stream has traded 176.4 since.
     const late = traded(DAY, 181.8)
-    for (const market of [POST, CLOSED, PRE]) expect(rowQuote(late, market, 'NVDA')).toEqual(headerQuote(late, market, 'NVDA'))
-    expect(rowQuote(late, POST, 'NVDA').price).toBe(180)
-    expect(rowQuote(late, OPEN, 'NVDA')).toBe(late)
-    expect(rowQuote(undefined, PRE, 'NVDA')).toBeUndefined()
+    const early = traded({ ...PM, price: 177.3, change: -2.7, change_pct: -1.5, day_close: 177.3, prev_change: 2, prev_change_pct: 1.1236 }, 176.4)
+    const at = (iso) => sessionState(new Date(iso))
+
+    it('the minute the morning begins: the evening\'s row is the close until the server\'s first morning row', () => {
+      expect(pair(rowQuote(late, at('2027-01-04T08:59:50Z'), 'NVDA'))).toEqual(CLOSE)   // 03:59:50
+      expect(pair(rowQuote(late, at('2027-01-04T09:00:05Z'), 'NVDA'))).toEqual(CLOSE)   // 04:00:05, the old row
+      expect(pair(rowQuote({ ...late, market_session: undefined }, at('2027-01-04T09:00:05Z'), 'NVDA'))).toEqual(CLOSE)
+      expect(pair(rowQuote(early, at('2027-01-04T09:00:20Z'), 'NVDA'))).toEqual([176.4, -3.6, -2])   // 04:00:20, the new one
+    })
+    it('the minute the morning ends: the change is the shown price\'s to the last second, then the row is the session\'s own', () => {
+      expect(pair(rowQuote(early, at('2027-01-04T14:29:59Z'), 'NVDA'))).toEqual([176.4, -3.6, -2])   // 09:29:59
+      expect(rowQuote(early, at('2027-01-04T14:30:01Z'), 'NVDA')).toBe(early)   // 09:30:01
+    })
+    it('at every other hour, and on a holiday\'s morning, it is the header\'s answer', () => {
+      for (const market of [POST, CLOSED, PRE]) expect(rowQuote(late, market, 'NVDA')).toEqual(headerQuote(late, market, 'NVDA'))
+      expect(pair(rowQuote({ ...early, day_close: null }, at('2027-01-01T12:00:00Z'), 'NVDA'))).toEqual(CLOSE)   // New Year's Day, 07:00
+      expect(rowQuote(late, OPEN, 'NVDA')).toBe(late)
+      expect(rowQuote(undefined, PRE, 'NVDA')).toBeUndefined()
+    })
+    it('a morning row without a previous close, and a coin, stay as they are', () => {
+      const bare = { ...early, prev_close: 0 }, coin = { ...early, asset_class: 'crypto' }
+      expect(rowQuote(bare, PRE, 'NVDA')).toBe(bare)
+      expect(rowQuote(coin, PRE, 'XYZ')).toBe(coin)
+      expect(rowQuote(early, PRE, 'BTCUSD')).toBe(early)
+    })
   })
 
   it('CONTROL: while the market is open, for a coin and without a clock it is the row itself', () => {

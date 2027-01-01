@@ -26,8 +26,8 @@ export function livePriceOf(row, live) {
  * its last after-hours trade over a quote's `price` and leaves the day's change alone (lib/liveQuoteMerge.js), so until
  * 2027-01-01 a row said Oncolytics' 6.48 of the evening beside the -23.91% of its close at 6.11. There the list keeps the
  * last regular close with its own change: what the other columns, the order of the rows and the charts' headers go by. The
- * chart beside the list still shows the after-hours price, named as such. Before the open nothing is touched: the
- * pre-market price and its move already belong together (lib/quoteSession.js rowQuote).
+ * chart beside the list still shows the after-hours price, named as such. Before the open it is the pre-market price with
+ * its own move (lib/quoteSession.js rowQuote).
  *   market: useMarketOpen()'s. A quote that names no close at all stays as it is; with nothing to change, `prices` itself.
  */
 export function oneMoment(prices, market) {

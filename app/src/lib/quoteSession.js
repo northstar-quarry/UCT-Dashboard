@@ -59,13 +59,18 @@ export function headerQuote(row, market, sym = '') {
 
 /**
  * The same for a place with no line of its own for the pre-market: a row of a list, the phone's stock sheet, the ticker
- * popup. Before the open the row stays as it is, the pre-market price with its move from the last close: the server works
- * that change out from the morning's own trades, so the two belong together, and who looks for the morning's movers finds
- * them there. It was the evening and the night that were mixed up. A row that says pre-market while the market clock does
- * not (a holiday, which the server takes for a weekday) is the last close like any other.
+ * popup. Before the open it keeps the pre-market price, so that who looks for the morning's movers finds them there, with
+ * the change counted from that very price (the server's own is up to 15 seconds older, as in the session: liveQuoteMerge.js).
+ * It was the evening and the night that were mixed up.
+ *   Both have to say pre-market, the market clock and the row. The clock alone is not enough: from 04:00:00 until the
+ *   server's next row every stock still carries the evening's price. The row alone is not either: on a holiday's morning the
+ *   server takes the day for a weekday. Each of those is the last close like any other hour's.
  */
 export function rowQuote(row, market, sym = '') {
-  return market?.isPremarket && row?.market_session === 'pre_market' ? row : headerQuote(row, market, sym)
+  if (!market?.isPremarket || row?.market_session !== 'pre_market') return headerQuote(row, market, sym)
+  const prev = known(row.prev_close)
+  if (!(row.price > 0) || prev == null || row.asset_class === 'crypto' || aroundTheClock(sym)) return row
+  return { price: row.price, change: row.price - prev, change_pct: ((row.price - prev) / Math.abs(prev)) * 100 }
 }
 
 /**
