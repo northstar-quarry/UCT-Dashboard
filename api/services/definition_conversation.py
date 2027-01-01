@@ -1171,6 +1171,7 @@ CALL_SECONDS: Mapping[str, Tuple[Tuple[float, float], Tuple[float, float]]] = {
     "js": ((17.0, 25.0), (38.0, 54.0)), "js_repair": ((15.0, 22.0), (26.0, 40.0)),
     "pine": ((12.0, 18.0), (28.0, 32.0)), "pine_repair": ((21.0, 25.0), (21.0, 25.0)),
     "compare": ((4.0, 5.0), (4.0, 5.0)),
+    "review": ((8.0, 13.0), (10.0, 15.0)),         # (2026-12-31) the local rig, `door_review`
 }
 #: is this turn building from a picture (`_with_script_lane`)? Its calls run longer.
 _PICTURE_TURN: "contextvars.ContextVar[bool]" = contextvars.ContextVar("door_picture_turn", default=False)
@@ -16583,6 +16584,7 @@ ROUTE_FLAGS = ("bench_to_js", "bench_to_pine", "withheld_to_js", "pine_declined_
 
 #: the JavaScript lane's step flags `routes_of` names when they fired (closed: a key is code, its value is never read out)
 JS_STEP_FLAGS = (
+    "review_repaired",                              # (2026-12-31) `door_review`
     "door_lines_cut", "door_line_said",            # (2026-12-23) `door_reply_lines.composed`
     "vague_new_build", "yes_no_offer", "shape", "shape_extra", "spec_repair", "verify_repaired", "rewrite_repaired",
     "crowded_marks_repaired", "crowded_marks_said", "crowded_marks_lost",   # (2026-12-23) `door_crowded_marks`

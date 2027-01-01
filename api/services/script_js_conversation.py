@@ -51,6 +51,7 @@ from api.services import style_capabilities
 from api.services import door_repair_choice
 from api.services import door_reply_wording   # (2026-12-25) a wording fault goes to the reply check
 from api.services import door_repair_record   # (2026-12-25) what started a repair, and what shipped
+from api.services import door_review   # (2026-12-31) the finished build read against the member's words
 from api.services import door_repair_carry
 from api.services import door_threw                         # (2026-12-24) a build that stops with an error
 
@@ -2703,6 +2704,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         spec_tried = None       # ⭐⭐ (2026-12-10, DOOR_SPEC=check) the original's run, while a spec repair is judged
         kept_tried = False      # (2026-12-22) has the kept-parts repair been sent (`door_followup_kept`)?
         propagation_tried = False   # (2026-12-22) has the added-line repair been sent (`door_edit_propagation`)?
+        reviewed: List[Any] = []    # (2026-12-31) [the reviewed answer, its faults] (`door_review`), once a turn
 
         # ⭐⭐ (2026-12-21) the member's earlier words: a number they named for a level lives there on a follow-up
         asked_before = [t["text"] for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "member"
@@ -2805,7 +2807,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             elif reply and source and not held:
                 flagged = wording_only[1] if wording_only and wording_only[0] is answer else None
                 got = script_reply.checked_reply(message, source, reply, "js", prior_code=(prior or {}).get("source"),
-                                                 notes=door_reply_wording.notes_block(flagged) if flagged else "",
+                                                 notes="\n\n".join(x for x in (
+                                                     door_reply_wording.notes_block(flagged) if flagged else "",
+                                                     door_review.reply_notes(door_review.of_reply(reviewed[1]))
+                                                     if reviewed and reviewed[0] is answer else "") if x),
                                                  last_call_s=extra_state["last_call_s"], user_id=user_id,
                                                  market_date=market_date, cap_usd=cap_usd, calls=calls,
                                                  trace=trace["js"], cap_chars=REPLY_MAX_CHARS)
@@ -2987,7 +2992,8 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         logged: Dict[str, int] = {}                 # (2026-12-12) the trace keys already there, for the repair log
         shape_repaired = False                      # (2026-12-13, rank 8) has a shape failure had its repair?
         shape_extra = 0                             # the one call past `MAX_CALLS` a late shape failure may get
-        while extra_state["attempts"] < MAX_CALLS + shape_extra:
+        review_extra = 0                            # (2026-12-31) ...and the one a reviewed build's repair may get
+        while extra_state["attempts"] < MAX_CALLS + max(shape_extra, review_extra):
             if cancelled is not None and cancelled.is_set():
                 return _refused("internal:timeout", **extra())
             if not cost_guard.may_member_spend(market_date):
@@ -3564,6 +3570,28 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         if line:
                             trace["js"][door_repair_keeps.LOSS_SAID] = True
                             reply = f"{reply} {line}".strip() if isinstance(reply, str) else line
+                # ⭐⭐ (2026-12-31) THE REVIEW (`door_review`, DOOR_REVIEW): a model that did not write this program reads it
+                # and its values on the chart's bars against the member's words, once a turn. A fault of the build it is
+                # sure of gets ONE repair, past `MAX_CALLS` when the turn has room; this program is the fallback, held to
+                # the same rules as any repair above. A fault of the words goes to the reply check (`ship`)
+                if not reviewed and door_review.mode() != "off" and not picture:
+                    door_turn_events.stage(door_turn_events.TESTING)
+                    read = door_review.review(message, source, reply, verdict, turns=turns, chart=chart,
+                                              prior_source=(prior or {}).get("source"), user_id=user_id,
+                                              market_date=market_date, cap_usd=cap_usd, calls=calls, trace=trace["js"])
+                    extra_state["cost"] += read["usd"]
+                    extra_state["tokens"]["input"] += read["input"]
+                    extra_state["tokens"]["output"] += read["output"]
+                    acts = door_review.mode() == "on"
+                    reviewed[:] = [answer, read["faults"] if acts else []]
+                    wrong = door_review.of_build(read["faults"]) if acts else []
+                    if wrong and dconv.another_call_fits("js_repair"):
+                        verify_repaired = True
+                        review_extra = max(0, extra_state["attempts"] + 1 - MAX_CALLS)
+                        fallback = (answer, reply, source)
+                        trace["js"][door_review.REPAIRED] = True
+                        messages = _with_repair(messages, tool_use_id, answer, door_review.repair_note(wrong))
+                        continue
                 return ship(answer, reply, source)
             trace["js"]["shape"] = problem
             door_repair_log.came_back("js", answer, problem, TOOL["input_schema"])
