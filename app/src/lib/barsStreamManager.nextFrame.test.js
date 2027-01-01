@@ -138,6 +138,41 @@ describe('developing bars: leading edge, then one dispatch per animation frame',
     expect(got).toEqual({ rth: [1.1], eth: [1.1, 1.2] })
   })
 
+  // (2027-01-01) a list row the mouse passed: its newest candle came within the gap, the row was left, and at the gap's end nobody was there
+  it('the last reader of a pair that leaves takes along what waits; one that leaves others behind does not', () => {
+    const got = { a: [], b: [], other: [] }
+    const offA = bars.subscribe('AAPL', '1', { onBar: (d) => got.a.push(d.bar.c) })
+    const offB = bars.subscribe('AAPL', '1', { onBar: (d) => got.b.push(d.bar.c) })
+    bars.subscribe('MSFT', '1', { onBar: (d) => got.other.push(d.bar.c) })
+    bars._flushRebuild()
+    const es = MockES.instances.at(-1), dev = (s, c) => es._emit('bar', { sym: s, tf: '1', bar: { t: 1, o: 1, h: 1, l: 1, c, v: 1 } })
+    es._open()
+    for (const c of [1.1, 1.2]) { dev('AAPL', c); dev('MSFT', c) }
+    expect(got).toEqual({ a: [1.1], b: [1.1], other: [1.1] })
+    offA()
+    expect(got, 'b still reads the pair: its gap goes on').toEqual({ a: [1.1], b: [1.1], other: [1.1] })
+    offA()
+    expect(got.b, 'left twice: nothing').toEqual([1.1])
+    offB()
+    expect(got, 'nobody is left, and only this pair').toEqual({ a: [1.1], b: [1.1, 1.2], other: [1.1] })
+    dev('AAPL', 1.3); dev('AAPL', 1.4)
+    offB()
+    vi.advanceTimersByTime(300)
+    expect(got, 'nothing is told twice, and nothing to one that left').toEqual({ a: [1.1], b: [1.1, 1.2], other: [1.1, 1.2] })
+  })
+
+  it('a reader that leaves while it is being told breaks nothing', () => {
+    const got = []
+    let off = null
+    off = bars.subscribe('AAPL', '1', { onBar: (d) => { got.push(d.bar.c); if (got.length === 2) off() } })
+    bars._flushRebuild()
+    const es = MockES.instances.at(-1)
+    es._open()
+    for (const c of [1.1, 1.2]) es._emit('bar', { sym: 'AAPL', tf: '1', bar: { t: 1, o: 1, h: 1, l: 1, c, v: 1 } })
+    vi.advanceTimersByTime(300)
+    expect(got).toEqual([1.1, 1.2])
+  })
+
   it('each pair has its own leading edge', () => {
     const a = []; const b = []
     bars.subscribe('AAPL', '1', { onBar: (d) => a.push(d.bar.c) })

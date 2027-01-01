@@ -353,6 +353,9 @@ export function subscribe(sym, tf, { onBar, onPrice, onReconnect, onStatus, sess
   if (!sub.early) _scheduleRebuild()
   if (sub.soon && !sub.ahead) _askSoon(sub.key, false, sub.early)
   const off = () => {
+    // ⛔ (2027-01-01) THE LAST READER TAKES ALONG WHAT WAITS FOR THE PAIR'S GAP: at the gap's end nobody would be there to get it, and the
+    // store kept the candle before it (the mouse passed QQQ's row, its next candle came within the gap; the click 3.8 s later showed the older one)
+    if (_pendingBar.has(sub.key) && _subscribers.has(id) && ![..._subscribers.values()].some(s => s !== sub && s.key === sub.key)) _handOn(sub.key)
     const there = _subscribers.delete(id)
     const last = there && !_held().has(sub.key)
     // Prune per-key liveness when the LAST subscriber for a key leaves, so a later
@@ -562,8 +565,10 @@ export function want(sym, tf, session) { _askSoon(_pairKey(sym, tf, session), tr
 
 /** (2026-12-31) The chart of this pair is shown in this very task: the candle that waits for the pair's gap goes on now, into the chart's
  *  first picture and not up to 250 ms behind it (a page with long tasks: the draw-cost guard above). */
-export function takeNow(sym, tf, session) {
-  const key = _pairKey(sym, tf, session), data = _pendingBar.get(key)
+export function takeNow(sym, tf, session) { _handOn(_pairKey(sym, tf, session)) }
+
+function _handOn(key) {
+  const data = _pendingBar.get(key)
   if (!data) return
   _pendingBar.delete(key)
   _dispatchDeveloping(key, data, _clock())
