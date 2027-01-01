@@ -16,11 +16,21 @@
 // reaches no further than `provenTo` (reducer `_gapsUnder`), and a live candle that came before the copy was read is looked at
 // again when its chart takes it over (liveFeed attach). ON by default; per browser: localStorage 'uct.shortProof' = '0'. Both ride
 // on the first: with that one off, or killed by the server, they are off.
+//
+// ⭐ (2027-01-01) AND A FOURTH: a daily, weekly or monthly chart that hears its ticker trade on a day it has no candle of asks for it
+// soon, not at its next five-minute turn (liveFeed `_oweDay`). ON by default; per browser: localStorage 'uct.dayOpens' = '0', from the next
+// page load. It rides on the first too.
+//
+// ⭐ (2027-01-01) AND A FIFTH, OFF BY DEFAULT: the running candle of a daily, weekly or monthly chart goes on from what the page holds, and
+// takes what a later answer knows more of (liveFeed header, "THE RUNNING DAY KEEPS UP"). Per browser: localStorage 'uct.dayLive' = '1', from the
+// next page load. It rides on the first too.
 import { chartSpeedKilled, cookieKillsChartSpeed } from '../../lib/chartSpeed'
 
 export const LIVE_SOON_KEY = 'uct.liveSoon'
 export const WHOLE_FIRST_KEY = 'uct.wholeFirst'
 export const SHORT_PROOF_KEY = 'uct.shortProof'
+export const DAY_OPENS_KEY = 'uct.dayOpens'
+export const DAY_LIVE_KEY = 'uct.dayLive'
 export const KILL_REREAD_MS = 60_000
 
 let _on = null       // this page's answer (null: not read yet)
@@ -54,5 +64,19 @@ export function shortProofOn() {
   return _short && liveSoonOn()
 }
 
+let _day = null      // and for the fourth
+/** Does a D / W / M chart ask soon for the candle of a day that trades already? Never throws. */
+export function dayOpensOn() {
+  if (_day === null) { try { _day = globalThis.localStorage?.getItem(DAY_OPENS_KEY) !== '0' } catch { _day = true } }
+  return _day && liveSoonOn()
+}
+
+let _dayLive = null  // and for the fifth
+/** Does the running candle of a D / W / M chart keep up with its day? Never throws. */
+export function dayLiveOn() {
+  if (_dayLive === null) { try { _dayLive = globalThis.localStorage?.getItem(DAY_LIVE_KEY) === '1' } catch { _dayLive = false } }
+  return _dayLive && liveSoonOn()
+}
+
 /** Tests: a new page load. */
-export function __resetLiveSoonForTests() { _on = null; _readAt = 0; _whole = null; _short = null }
+export function __resetLiveSoonForTests() { _on = null; _readAt = 0; _whole = null; _short = null; _day = null; _dayLive = null }

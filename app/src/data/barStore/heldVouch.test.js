@@ -8,10 +8,12 @@
 //   D* what the device's word must say          S* what the server's proof must be        N* where nobody may speak
 //   A* when the device is asked, and what       T* two tabs
 //   L* a live candle on the copy (the stream's frame can land before the tail's answer) proves nothing about the closed ones
+//   M* the page a member has, nothing set (the switch is on since 2027-01-01): both witnesses; '0' none; outside a session as with '0'
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { createPrefetch, viewKeyFor } from './prefetch'
 import { createHeldVouch, TAILS_PER_ASK } from './heldVouch'
+import { appHeldVouch, PRESS_VOUCH_KEY, __setPressVouchForTests } from './heldVouchSwitch'
 import { keyOf, parseKey } from './types'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
@@ -20,6 +22,7 @@ import { memClear } from '../../utils/barsMemCache'
 import { setViewShowExtended, holdOvernightView } from '../../utils/viewSession'
 import { _resetExtHours } from '../deviceStore/extHours'
 import { noteDeviceStoreStopped, __resetChartSpeedForTests } from '../../lib/chartSpeed'
+import { markFirstChartPaint, __resetFirstChartPaint } from '../../lib/firstChartPaint'
 
 vi.mock('../../hooks/useTickerMeta', () => ({ prefetchTickerMeta: () => {} }))
 
@@ -41,7 +44,8 @@ function createHub() {
 }
 
 /**
- * One page. `trades`: sym -> its trades. `packs`: this browser holds the extended-hours packs. `mode`: the switch (null: off).
+ * One page. `trades`: sym -> its trades. `packs`: this browser holds the extended-hours packs. `mode`: the switch (null: off; 'page': the
+ * page's own, with what this browser stored).
  * Time only runs forward (`go`), so the wall clock and the ages move together.
  */
 function world({ mode = '1', ext = false, packs = ext, trades, iso = FRI, start = et(iso, 4, 0) - 3600, hub = createHub(), store = 'on', push = false }) {
@@ -67,7 +71,8 @@ function world({ mode = '1', ext = false, packs = ext, trades, iso = FRI, start 
   let rule = null
   const pf = createPrefetch({
     store: s, tickerMeta: () => {}, extended: () => ext, visible: () => vis.on, deviceSource: () => (store === 'on' ? device : null),
-    heldVouch: (deps) => (mode ? (rule = createHeldVouch({ ...deps, mode, makeChannel: hub.makeChannel })) : null),
+    heldVouch: (deps) => (mode === 'page' ? appHeldVouch({ ...deps, makeChannel: hub.makeChannel })
+      : mode ? (rule = createHeldVouch({ ...deps, mode, makeChannel: hub.makeChannel })) : null),
   })
   const w = {
     store: s, pf, device, dev, server, stream, vis, hub, request, ext, trades,
@@ -428,6 +433,64 @@ describe('N where nobody may speak', () => {
     expect(w.store.peek(key), 'NON-VACUITY: the same answer, held as the window').toMatchObject({ restSeen: true, verifiedThrough: et(FRI, 10, 45, 10) })
     expect(w.pf.vouchedBy('QQ', '5', { showExtended: false, viewWindow })).toBe(null)
     expect(w.pf.vouchedBy('QQ', 'D')).toBe(null)
+  })
+})
+
+describe('M the page a member has, nothing set', () => {
+  const SAT = '2026-11-21', THANKS = '2026-11-26', WED = '2026-11-25'
+  const clear = () => { localStorage.removeItem(PRESS_VOUCH_KEY); __setPressVouchForTests(undefined); __resetFirstChartPaint(); delete window.__uctHeldVouch }
+  afterEach(clear)
+  /** The page's own switch, `stored` in this browser; QQ read at `read`, the minute to `through` applied, pressed at `at`. */
+  async function page(stored, { iso = FRI, ext = false, trades = quietSince(10, 21, ext ? [4, 0] : [9, 30]), read, through = null, at }) {
+    clear()
+    if (stored != null) localStorage.setItem(PRESS_VOUCH_KEY, stored)
+    markFirstChartPaint()
+    const w = world({ mode: 'page', ext, iso, trades: { QQ: trades } })
+    await vi.dynamicImportSettled()   // (the rule's own chunk)
+    await w.answered('QQ', '5', et(iso, ...read))
+    if (through) await w.minute(et(iso, ...through))
+    await w.go(et(iso, ...at))
+    return w
+  }
+  const all = (w) => [w.shows('QQ', '5'), w.who('QQ', '5'), w.ends('QQ', '5')]
+
+  it('M1 in the session both witnesses speak; with \'0\' stored nobody does, and nothing is asked', async () => {
+    for (const ext of [false, true]) {
+      const device = { ext, read: [10, 33], through: [10, 46], at: [10, 46, 20] }, server = { ext, read: [10, 45, 40], at: [10, 46, 20] }
+      expect([ext, all(await page(null, device)), all(await page(null, server))]).toEqual([ext, [true, 'device', 'device'], [true, 'server', 'server']])
+      const off = await page('0', device)
+      expect([ext, all(off), all(await page('0', server))]).toEqual([ext, [false, null, null], [false, null, null]])
+      expect([off.device.tails.mock.calls.length, off.hub.open.length, window.__uctHeldVouch]).toEqual([0, 0, undefined])
+    }
+  })
+
+  // [when, extended hours?, the day, read at, pressed at]
+  it.each([
+    ['after the close, the regular chart', false, FRI, [15, 33], [16, 20]],
+    ['...read after the close', false, FRI, [16, 1, 30], [16, 20]],
+    ['before the open, the regular chart', false, FRI, [8, 1], [8, 20]],
+    ['after 20:00, the extended chart', true, FRI, [19, 33], [20, 20]],
+    ['...read after 20:00', true, FRI, [20, 1, 30], [20, 20]],
+    ['before 04:00, the extended chart', true, FRI, [3, 5], [3, 40]],
+    ['a Saturday, the regular chart', false, SAT, [10, 40], [11, 1]],
+    ['a Saturday, the extended chart', true, SAT, [10, 40], [11, 1]],
+    ['Thanksgiving, the regular chart', false, THANKS, [10, 40], [11, 1]],
+    ['Thanksgiving, the extended chart', true, THANKS, [10, 40], [11, 1]],
+  ])('M2 outside a session nothing is another way than with \'0\': %s', async (_, ext, iso, read, at) => {
+    const trades = iso === THANKS ? session(WED) : iso === SAT ? session(FRI) : quietSince(10, 21, ext ? [4, 0] : [9, 30])
+    const seen = []
+    for (const stored of [null, '0']) {
+      const w = await page(stored, { iso, ext, trades, read, at })
+      expect(w.store.peek('QQ_5').bars.length, 'NON-VACUITY: a copy is held').toBeGreaterThan(70)
+      w.device.tails.mockClear()
+      w.dev.through = et(iso, ...at)
+      w.hub.post(minuteMessage(iso, et(iso, ...at) - (et(iso, ...at) % 60)))   // (even if the device said that it applied a minute)
+      await vi.advanceTimersByTimeAsync(20)
+      expect(w.device.tails, 'nothing is asked of the device').not.toHaveBeenCalled()
+      seen.push([all(w), w.request.mock.calls.length])
+    }
+    expect(seen[0]).toEqual(seen[1])
+    expect(seen[0][0].slice(1)).toEqual([null, null])
   })
 })
 

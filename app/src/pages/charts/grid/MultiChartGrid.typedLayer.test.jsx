@@ -9,7 +9,7 @@
  *   G5 the synced crosshair and range reach and leave the front chart alone, before a flip and after it
  *   G6 a flip writes no setting: neither the main chart's look nor a preference, and the grid keeps the ticker alone
  *   G7 the pointer crossing the grid renders no chart and moves no hidden one
- *   G8 the hidden chart asks the grid's shared price axis for nothing until it is the front
+ *   G8 the hidden chart asks the grid's shared price axis for nothing until it is the front; the column keeps its width for the one that left
  *   G9 another timeframe: the hidden chart follows it, and the next Enter flips on it
  *   G10 what the cell and the grid reach the chart by (the date, the toolbar's doors) is the front one's after a flip
  *   G11 a hidden chart that broke: the cell keeps its chart, and Enter is an ordinary switch
@@ -331,7 +331,26 @@ describe('a ticker typed into a cell of the grid', () => {
     expect(c1.get()).toBe(900)
     expect((await typed('c0', 'META')).front, why()).toBe(true)
     await wait(300)
-    expect(c1.get()).toBe(60)
+    // (pressSwitch `uct.grid.axisStill`: while somebody looks it stands still, and no other cell hears a word)
+    expect([c1.get(), told.at(-1)]).toEqual([900, 900])
+    expect(document.querySelectorAll('[data-axis-still]').length, 'the measurement can see it').toBe(1)
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    try { act(() => { document.dispatchEvent(new Event('visibilitychange')) }); await wait(1300) } finally { seen.mockRestore() }
+    expect(c1.get(), 'the page in the background').toBe(60)
+  }, 300_000)
+
+  it('G8b its switch off: the column narrows in the press', async () => {
+    M.sw.__setGridAxisStillForTests(false)
+    try {
+      await open()
+      await focus('c0'); await built('c0')
+      const c1 = H.share.get(keyOf(layer('c1', 'front'))), front = keyOf(layer('c0', 'front'))
+      H.wide.set(front, 900); H.axis.get(front)(900)
+      expect([c1.get(), document.querySelectorAll('[data-axis-still]').length]).toEqual([900, 0])
+      expect((await typed('c0', 'META')).front, why()).toBe(true)
+      await wait(300)
+      expect(c1.get()).toBe(60)
+    } finally { M.sw.__setGridAxisStillForTests(null) }
   }, 300_000)
 
   it('G9 another timeframe with a ticker standing ready', async () => {

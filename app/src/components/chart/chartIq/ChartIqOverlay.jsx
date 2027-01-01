@@ -16,8 +16,8 @@
 // placer; a label that fits nowhere is dropped, its glyph and hover stay). No at-mark text over the last 10 bars (C6).
 // The price-pane clip and the `py` off-pane rule (live site 2026-11-28: levels drawn in the VOLUME pane) are kept.
 // v9 display round: a trend projection runs at most PROJ_MAX_BARS past the last bar and stops where it leaves the price
-// pane; no label over the last EDGE_BARS (10) bars; a pattern chip never covers a candle; the chart opens on the plan's
-// default frame (plan.viewBars, ~6 months) once per payload, and the whole loaded history stays pannable / zoomable.
+// pane; no label over the last EDGE_BARS (10) bars; a pattern chip never covers a candle; the plan's own frame (plan.viewBars,
+// ~6 months) is the answer to a press on the button, never to a stock opened (chartIqFrame.js).
 // 12/08 (roadmap items 1, 2, 13): the plan's `view` (Focus | Full) is already applied by buildPlan; this layer adds, at the
 // price pane's bottom-left, the now chip (plan.now) and the separate "The chart's levels" card (plan.plan, ChartIqPlanCard).
 // 12/08 (roadmap items 8, 9): a click or a tap on any mark pins ChartIqMarkCard (why, numbers, "Set alert" through the
@@ -31,6 +31,7 @@ import { useLayerHand } from '../widgetChoices'
 import { findMark } from './chartIqMarkAlert'
 import { createScaleWatch } from '../priceScaleWatch.js'
 import { LIGHT_THEME, chartIsLight, paneColor, relightPlan } from './chartIqLight'
+import { useChartIqFrame } from './chartIqFrame'
 
 const TH = STYLE.theme
 const FONT = TH.label_px                      // 11
@@ -129,28 +130,6 @@ export function clipToPane(x0, x1, along, toY, paneH, step = 2) {
     out = Math.min(x, x1)
   }
   return out
-}
-
-/** The first frame (plan.viewBars sessions, plus a few empty bars on the right), applied ONCE per payload key so the
- * user's own pan / zoom is never taken back. Pure over the time scale's logical range API. */
-export function frameRange(n, viewBars, rightPad = 3) {
-  if (!(n > 0)) return null
-  const bars = Math.max(1, Math.min(n, viewBars || n))
-  return { from: n - bars - 0.5, to: n - 1 + rightPad }
-}
-
-function useDefaultFrame(chart, plan) {
-  const done = useRef(null)
-  const key = plan ? `${plan.lastT}|${plan.n}|${plan.viewBars}` : null
-  useEffect(() => {
-    if (!chart || !plan || !key || done.current === key) return
-    const r = frameRange(plan.n, plan.viewBars)
-    if (!r) return
-    try {
-      const ts = chart.timeScale()
-      if (typeof ts.setVisibleLogicalRange === 'function') { ts.setVisibleLogicalRange(r); done.current = key }
-    } catch { /* a chart that cannot frame keeps its own */ }
-  }, [chart, plan, key])
 }
 
 /** A monotone cubic (Fritsch-Carlson) through points with ascending x, as an SVG path: the bowl never overshoots its
@@ -307,7 +286,7 @@ function useDockRoom() {
 
 export default function ChartIqOverlay({ chart, series, containerRef, plan, candles, canvas = null }) {
   const [size, bump] = useRedraw(chart, containerRef, series)
-  useDefaultFrame(chart, plan)
+  useChartIqFrame(chart, series, plan)
   const [hover, setHover] = useState(null)
   // the click-to-pin mark card: { id, x, y }; the mark itself is re-read from the current plan on every render, so a
   // refreshed payload (a vote saved, a switch flipped) keeps the card on its mark or closes it when the mark is gone

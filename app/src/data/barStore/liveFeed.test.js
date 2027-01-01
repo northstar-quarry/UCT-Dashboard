@@ -1,11 +1,12 @@
 // liveFeed.js — ordering (push final vs poll vs tick) over P2a's seeded sessions, the tick
 // fallback gate (S6), one tick source at a time, and the D/W/M fold of the 1m stream.
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { reduce, initialState, isSealedRow, bucketEnd, inSealedSpan } from './reducer'
 import { createRegistry } from './registry'
 import { createLiveFeed, foldMinute, foldAnchor, SOURCE_QUIET_MS } from './liveFeed'
 import { forSeeds, simulateIntraday, withDuplicates, shuffled, etUnix, rng } from './__fixtures__/seededSeries'
 import { keyOf } from './types'
+import { __resetLiveSoonForTests } from './liveSoonSwitch'
 
 const N = Number(globalThis.process?.env?.BARSTORE_SEEDS || 300)
 afterEach(() => { vi.useRealTimers() })
@@ -148,7 +149,30 @@ describe('push feed build gate (VITE_REALTIME_BARS)', () => {
   }
 })
 
-describe('D/W/M fold of the 1m stream', () => {
+// (2026-12-31) a chart that is shown takes what waits for the page's pace (barsStreamManager takeNow)
+describe('takeNow asks the pair the key rides on', () => {
+  it('each kind of key, and never with the push feed off or for a chart at a past date', () => {
+    for (const on of [true, false]) {
+      const asked = [], registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+      const live = createLiveFeed({ registry, stream: { ...fakeStream(), takeNow: (...a) => asked.push(a) }, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => on })
+      for (const o of [{ tf: '5' }, { tf: '60', session: 'eth' }, { tf: '60' }, { tf: 'D' }, { tf: '5', window: { to: 1_790_000_000 } }]) live.takeNow(keyOf({ sym: 'PAIR', ...o }))
+      live.takeNow('nonsense')
+      expect(asked).toEqual(on ? [['PAIR', '5', 'rth'], ['PAIR', '60', 'eth'], ['PAIR', '60', 'rth'], ['PAIR', '1', 'rth']] : [])
+    }
+  })
+  it('a pool that cannot, or fails, breaks nothing', () => {
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+    for (const takeNow of [undefined, () => { throw new Error('no') }]) {
+      const live = createLiveFeed({ registry, stream: { ...fakeStream(), takeNow }, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true })
+      expect(() => live.takeNow(keyOf({ sym: 'PAIR', tf: '5' }))).not.toThrow()
+    }
+  })
+})
+
+// (each of them with the running day's own switch off and on, liveSoonSwitch `dayLiveOn`: what they say holds for both)
+describe.each([['0'], ['1']])('D/W/M fold of the 1m stream (uct.dayLive = %s)', (on) => {
+  beforeEach(() => { localStorage.setItem('uct.dayLive', on); __resetLiveSoonForTests() })
+  afterEach(() => { localStorage.removeItem('uct.dayLive'); __resetLiveSoonForTests() })
   const NF = Math.max(40, Math.floor(N / 5))   // each seed is a whole trading stretch through the feed
   const day = '2026-11-10'
   const dayT = Date.UTC(2026, 10, 10) / 1000
@@ -198,12 +222,13 @@ describe('D/W/M fold of the 1m stream', () => {
   it(`property: any interleaving of server developing answers and 1m frames never over-counts volume (v <= the true sum) (${NF} seeds)`, () => {
     forSeeds(NF, 160000, (r, seed) => {
       const sim = simulateDay(r)
-      let clock = minute(570) * 1000
+      const off = r.int(-2000, 2000)                 // (the page's estimate of the server's time is off by so much)
+      let clock = minute(570) * 1000, told = 0
       vi.setSystemTime(clock)
       const key = keyOf({ sym: 'SIM', tf: 'D' })
       const registry = createRegistry({ ctx: () => ({ nowMs: clock }) })
       const stream = fakeStream()
-      createLiveFeed({ registry, pushEnabled: () => true, stream, candle: fakeCandle(), prices: fakePrices(), now: () => clock }).attach(key)
+      createLiveFeed({ registry, pushEnabled: () => true, stream, candle: fakeCandle(), prices: fakePrices(), now: () => clock + off }).attach(key)
       for (const e of sim.events) {
         clock = e.arr
         vi.setSystemTime(clock)
@@ -214,11 +239,13 @@ describe('D/W/M fold of the 1m stream', () => {
             contract: 1, grid: 'plain', cache_key: 'b1:SIM:D:plain', series_rev: e.rev, history_rev: 1,
             complete_through: null, developing: { t: day, o: e.d.o, h: e.d.h, l: e.d.l, c: e.d.c, v: e.d.v, rev: e.rev },
           } }, { nowMs: clock })
+          told = Math.max(told, e.d.v)
         }
         const dv = registry.getSnapshot(key).developing
         if (!dv) continue
         const truth = sim.aggAt(clock)
         check(truth && dv.v <= truth.v, () => `seed ${seed}: folded v ${dv.v} > true ${truth?.v}`)
+        if (on === '1') check(dv.v >= told, () => `seed ${seed}: folded v ${dv.v} < ${told}, which the server has said already`)
         check(dv.h <= truth.h + 1e-9 && dv.l >= truth.l - 1e-9, () => `seed ${seed}: H/L outside the traded range`)
       }
     })

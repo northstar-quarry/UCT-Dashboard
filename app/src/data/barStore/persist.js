@@ -56,7 +56,7 @@ import { nextTask } from '../historyLake/source'
 import { deviceSource as _defaultDeviceSource } from '../deviceStore/source'
 import { deviceCopyFresh, deviceCopyOfLastNight, savedWmBehind } from '../deviceStore/fresh'
 import { isRthBar, etDateOf, etMinuteOfDay, RTH_CLOSE_MIN } from '../../components/chart/barTime'
-import { pressDayMarkOn, pressLeftWorkOn, pressPriceDisputeOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
+import { pressDayMarkOn, pressLeftWorkOn, pressListingDayOn, pressPriceDisputeOn, pressWholeCopyOn, pressWholeNameOn } from '../../components/chart/pressSwitch'
 import { deviceTfOf, askerExtended } from '../deviceStore/extHours'
 import { extBandEnd, sharedSessionKey, legacyBandRow } from './extBand'
 import { deviceDiagOn } from '../deviceStore/diag'
@@ -409,6 +409,7 @@ export function createPersist({
   registry, io = null, debounceMs = PERSIST_DEBOUNCE_MS, idle = _defaultIdle, now = () => Date.now(), stamp = now,
   setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (h) => clearTimeout(h), device = undefined,
   onDeviceKill = null, onScreen = null, answerPending = null, shown = onScreen,
+  lakeFrom = null,   // (key) -> the first second the history lake holds of it, by the index in this page, or null (`heldFromListing`)
   steady = now,   // the steady clock (lib/serverClock steadyNow): how long ago
   lastInput = _lastPressOrInput, pressNow = () => Date.now(), quietMs = INPUT_QUIET_MS, holdMaxMs = INPUT_QUIET_HOLD_MAX_MS,
   yieldTask = nextTask,   // a later task (`_buildAhead`: a local copy's rows built ahead of its dispatch, a chunk a task)
@@ -818,6 +819,8 @@ export function createPersist({
    *  server's answer refused included, and taken back when a newer one names the series without the listing (a night's pack whose
    *  daily series begins earlier). `heldFromListing` reads it. Bounded. */
   const listedFirst = new Map()
+  /** (2027-01-01) symbol → the first day ('YYYY-MM-DD') of its whole daily series, by the newest device copy offered. Bounded. */
+  const firstDay = new Map()
   /**
    * ⭐ A NEWER RE-READ THAT FOUND NOTHING IS NOT ASKED AGAIN AT ONCE (review of #2565, P6-L1). key → {through, at}: the held
    * copy's stamp a `newer` read was asked against, and when it answered "nothing newer". The device applies a minute's frame
@@ -956,6 +959,7 @@ export function createPersist({
     if (before.priceDispute && !before.restSeen) { _note(key, 'disputed', got, before); return false }   // (`_disputeOf`: only the server's answer ends it)
     if (got.rthListed === true) _noteListed(key, got.rthWholeFrom)
     else if (Number.isFinite(got.rthWholeFrom)) listedFirst.delete(key)
+    if (got.listedOn !== undefined) _noteDay(p.sym, got.listedOn)
     const held = devThrough.get(key)
     // What nearly every warm of a device-held key ends in. It reads no row: the count above is `got.n`, and for an
     // entry the device already holds `_joinRefused` returns before it reads one either. (The saving is the lazy
@@ -1067,6 +1071,11 @@ export function createPersist({
     listedFirst.delete(key)
     listedFirst.set(key, first)
     if (listedFirst.size > 1000) listedFirst.delete(listedFirst.keys().next().value)
+  }
+  function _noteDay(sym, day) {
+    firstDay.delete(sym)
+    if (day) firstDay.set(sym, day)
+    if (firstDay.size > 2000) firstDay.delete(firstDay.keys().next().value)
   }
   /** (rth_whole) the first bar of the copy the entry holds when the pack names it whole; forgotten for one it does not. */
   function _noteRth(key, first) {
@@ -1785,12 +1794,19 @@ export function createPersist({
      * 2026-03-26). A regular-session row that is EARLIER: the name is out of date, and more may come. Rows of the pre-market in
      * front of the bar are not looked at. Nor a copy with a hole marked in it (`localHoleFrom`: the reducer's rule for the mark
      * `whole_from` too). Never once this page has seen the device store's kill. Switch `uct.press.wholeName`.
+     * ⭐ (2027-01-01: five wide clicks of 69 waited for it) THE PACK NEED NOT NAME THE SERIES: 'day' when the first regular-session row
+     * is of the day the daily series begins AND the lake's index in this page names nothing older than the first row held. ⛔ BOTH: for
+     * 189 of 5,128 tickers listed since June 2023 the lake holds an earlier company's bars, which would join under the picture.
+     * Switch `uct.press.listingDay`.
      */
     heldFromListing(key) {
-      const f = listedFirst.get(key)
-      if (f === undefined || !pressWholeNameOn() || deviceStoreKillSeen()) return false
-      const s = registry.peek(key)
-      return !!s && s.localHoleFrom == null && s.bars.find((b) => isRthBar(b.t))?.t === f
+      if (deviceStoreKillSeen()) return false
+      const f = pressWholeNameOn() ? listedFirst.get(key) : undefined
+      const day = pressListingDayOn() ? firstDay.get(parseKey(key)?.sym) : undefined
+      const s = f === undefined && day === undefined ? null : registry.peek(key)
+      const first = s && s.localHoleFrom == null ? s.bars.find((b) => isRthBar(b.t))?.t : undefined
+      if (first === undefined) return false
+      return first === f || (day !== undefined && etDateOf(first) === day && lakeFrom?.(key) >= s.bars[0].t && 'day')
     },
     /** Write every pending key now (page hide / the app hidden / tests): the watched keys' and the warm answers' (writeSoon). */
     async flush() {

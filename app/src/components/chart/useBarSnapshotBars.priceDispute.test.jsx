@@ -3,12 +3,13 @@
 // cannot, the error the chart says ("Failed to load chart for ZNB", with Retry: StockChart showFatalError reads `error` and no bars).
 //   H1 W and M are not drawn from the held DAILY rows either: a copy of the days is one of the two again
 //   H2 ...the days the server answered are its own word: drawn from them
-//   H3 the server cannot be reached: no bars, and the error is there to say
+//   H3 the server cannot be reached: no bars, and once it has been away for AWAY_HOLD_MS the error is there to say
 import { it, expect, vi, beforeEach } from 'vitest'
-import { renderHook, act, waitFor } from '@testing-library/react'
+import { renderHook, act } from '@testing-library/react'
 import { useBarSnapshotBars } from './useBarSnapshotBars'
 import { getBarStore, _resetBarStoreForTests } from '../../data/barStore/index'
 import { ACTION, keyOf } from '../../data/barStore/types'
+import { AWAY_HOLD_MS } from '../../data/barStore/network'
 import { memClear } from '../../utils/barsMemCache'
 
 beforeEach(() => { _resetBarStoreForTests(); memClear(); vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {}))) })
@@ -69,9 +70,16 @@ it.each(['D', 'W', '5'])('H3 %s, the server cannot be reached: no bars, and the 
     land('5', ACTION.DEVICE_HIT, { sym: 'ZNB', bars: five(1), on_dispute: 'wait' })
     expect(land('5', ACTION.IDB_HIT, { bars: five(8), on_dispute: 'wait' }).priceDispute, 'NON-VACUITY').toBe(true)
   } else apart(tf)
-  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
-  const { result } = renderHook((p) => useBarSnapshotBars(p), { initialProps: { ...params(tf), isIntraday: tf === '5' } })
-  await waitFor(() => expect(result.current.error).toBeTruthy(), { timeout: 4000 })
-  expect(result.current.bars).toBeNull()
+  vi.useFakeTimers()
+  try {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
+    const { result, unmount } = renderHook((p) => useBarSnapshotBars(p), { initialProps: { ...params(tf), isIntraday: tf === '5' } })
+    await act(() => vi.advanceTimersByTimeAsync(AWAY_HOLD_MS - 4000))
+    expect([result.current.bars, result.current.error], 'a server that is away is not yet an error (network.serverAway.test.js)').toEqual([null, undefined])
+    await act(() => vi.advanceTimersByTimeAsync(8000))
+    expect(result.current.error).toBeTruthy()
+    expect(result.current.bars).toBeNull()
+    unmount()
+  } finally { vi.useRealTimers() }
   expect(getBarStore().peek(keyOf({ sym: 'ZNB', tf })).bars.length, 'no copy came back in').toBe(0)
 })

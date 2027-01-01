@@ -122,6 +122,8 @@ const _hit = (cols, eth = false) => {
     // `rthListed` (2026-12-30): ...and the symbol was listed on that very day (engine.js): nothing older exists, so the bar speaks
     // for ANY copy held that starts there, not only for the device's own (persist.heldFromListing).
     rthListed: cols.rthWhole === true && cols.rthListed === true,
+    // `listedOn` (2027-01-01): the first day of the symbol's whole daily series; null: not known; undefined: this copy does not say
+    listedOn: cols.listedOn,
     // `seriesFrom` (2026-12-09): the server's stated oldest row of the series (the pack trailer's `series_from`, the same
     // statement as an /api/bars full answer's): the bar store holds the whole series while its rows reach back to it
     // (reducer `wholeFrom`, persist._deviceHit). null: no claim.
