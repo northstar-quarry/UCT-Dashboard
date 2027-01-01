@@ -7,10 +7,10 @@ import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('./WidgetHost', () => ({
-  default: ({ widget }) => <div data-testid={`body-${widget.type}`}>{widget.type}</div>,
+  default: ({ widget, onMaximize }) => <div data-testid={`body-${widget.type}`} onClick={onMaximize}>{widget.type}</div>,
 }))
 vi.mock('./mobile/MobileChartsApp', () => ({ default: () => <div data-testid="mobile-charts-app">MOBILE</div> }))
-vi.mock('./grid/MultiChartGrid', () => ({ default: () => <div data-testid="multichart-grid">GRID</div> }))
+vi.mock('./grid/MultiChartGrid', () => ({ default: ({ mc }) => <div data-testid="multichart-grid" onClick={() => mc.setMaxId((id) => (id ? null : 'g1'))}>GRID</div> }))
 vi.mock('./grid/MultiChartMenu', () => ({ default: () => <div data-testid="multichart-menu">MC MENU</div> }))
 vi.mock('react-grid-layout', () => ({
   Responsive: ({ children, onLayoutChange }) => (
@@ -141,6 +141,48 @@ describe('the board holds the keys it seeded once', () => {
       mockPrefs = mine; sessionStorage.setItem(view, 'grid')
       renderWS()
       expect([says({}), says({ charts_workspace_groups: '{"A":"AMD"}' }), says({ multichart_state: grid('NVDA') })]).toEqual([true, true, false])
+    } finally { sessionStorage.removeItem(view); setBoardSeedHandlers(null) }
+  })
+
+  // what the board shows and keeps nowhere: the reload would lose it, so the board gives no answer, and the page stays (lib/quietReload.js `boardInFront`)
+  test('it answers for itself only in front, and only while all it shows is stored', async () => {
+    const log = seedLog(), view = 'uct.charts.lastMode.1.desktop'
+    const answers = () => typeof log.findLast(([w]) => w === 'seed')[1].asShown === 'function'
+    const press = async (id) => { screen.getByTestId(id).click(); await flush() }
+    const page = (props) => <MemoryRouter><ChartsWorkspace {...props} /></MemoryRouter>
+    try {
+      mockPrefs = { charts_workspace_layout: CHART_BOARD, charts_workspace_groups: '{"A":"AAPL"}' }
+      let shown = render(page())
+      expect(answers()).toBe(true)
+      await press('body-chart')                                              // one chart fills the board
+      expect(answers(), 'maximized').toBe(false)
+      await press('body-chart')
+      expect(answers(), 'the whole board again').toBe(true)
+      shown.rerender(page({ routeLayer: true, routeHidden: true }))          // another page is in front, this board stays mounted behind it
+      expect(answers(), 'behind another page').toBe(false)
+      shown.rerender(page({ routeLayer: true }))
+      expect(answers(), 'in front again').toBe(true)
+      shown.rerender(page({ hidden: true }))                                 // kept behind another page for its popped-out board
+      expect(answers(), 'kept for a pop-out').toBe(false)
+      shown.unmount()
+      const host = makeHost()                                                // the other way to keep it: its effects are torn down
+      shown = render(host.ui(false))
+      expect(answers()).toBe(true)
+      shown.rerender(host.ui(true))
+      expect(answers(), 'put aside').toBe(false)
+      shown.rerender(host.ui(false))
+      expect(answers(), 'back').toBe(true)
+      shown.unmount()
+      sessionStorage.setItem(view, 'grid')
+      shown = render(page())
+      expect(answers()).toBe(true)
+      await press('multichart-grid')
+      expect(answers(), 'one cell of the grid maximized').toBe(false)
+      shown.unmount()
+      sessionStorage.removeItem(view)
+      mqMatches = true                                                       // the phone: which of its pages is open is kept nowhere
+      shown = render(page())
+      expect(answers(), 'the phone').toBe(false)
     } finally { sessionStorage.removeItem(view); setBoardSeedHandlers(null) }
   })
 

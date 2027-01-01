@@ -8,6 +8,7 @@ import {
 } from './buildWatch'
 import { __resetReloadGuardForTests, isUpdateAnnounced, reloadNow } from './reloadGuard'
 import * as quietReload from './quietReload'
+import { noteBoardSeeded, releaseBoardSeeds } from '../hooks/usePreferences'
 
 // the reload itself is a stand-in (jsdom cannot navigate); every rule of the quiet reload is the real module's
 vi.mock('./reloadGuard', async (real) => ({ ...(await real()), reloadNow: vi.fn() }))
@@ -101,14 +102,16 @@ describe('build watcher singleton', () => {
 //   L8 a page in use, or loaded hours ago: the ten quiet minutes begin when the release is confirmed
 //   L9 release after release: a hidden page moves once in two hours
 //   L10 a browser whose alerts might no longer ring after it (Safari, Firefox): the note stays, no reload
+//   L11 no charts board in front (the Screener): the note stays, no reload; once there is one: it goes
 describe('the quiet reload is fetched before the release', () => {
   const MIN = 60_000, HOUR = 60 * MIN
   const OWN = 'assets/index-old.js', NEW = 'assets/index-new.js', NEWER = 'assets/index-newer.js'
   const BUILT = '2026-12-09T13:00:00.000Z', LATER = '2026-12-09T14:00:00.000Z', LATEST = '2026-12-09T14:30:00.000Z'
   const EVENING = '2026-12-09T23:00:00.000Z', SESSION = '2026-12-09T15:00:00.000Z'      // 18:00 and 10:00 in New York
   let server, load, release
+  const board = { asShown: () => true }                                    // a charts board in front, and the stored one is the one it shows
 
-  /** A page opened at `at`; the server has its build. `load` is the browser's import of the page's own quietReload file. */
+  /** A charts page opened at `at`; the server has its build. `load` is the browser's import of the page's own quietReload file. */
   function open(at = EVENING) {
     vi.setSystemTime(new Date(at))
     Object.defineProperty(navigator, 'userAgentData', { value: { brands: [] }, configurable: true })   // Chrome, Edge, the desktop app
@@ -118,6 +121,7 @@ describe('the quiet reload is fetched before the release', () => {
       if (!server.files) throw new TypeError('Failed to fetch dynamically imported module')
       return quietReload
     })
+    noteBoardSeeded(board, {})
     pageLoads(BUILT)
   }
   /** A page of the build stamped `builtAt` starts now: its age counts from here. */
@@ -145,6 +149,7 @@ describe('the quiet reload is fetched before the release', () => {
 
   beforeEach(() => { reloadNow.mockClear(); sessionStorage.clear() })
   afterEach(() => {
+    releaseBoardSeeds(board)
     release?.()
     quietReload.armForBuild(null)
     vi.restoreAllMocks()
@@ -418,5 +423,18 @@ describe('the quiet reload is fetched before the release', () => {
     expect(quietReload.armedBuild()).toBe(NEW)
     expect(isUpdateAnnounced()).toBe(true)
     expect(reloadNow).not.toHaveBeenCalled()
+  })
+
+  it('L11 on the Screener (no charts board in front) the note stands there and the page stays; back on Charts it goes', async () => {
+    open()
+    releaseBoardSeeds(board)
+    show('hidden')
+    await run(3 * HOUR)
+    ship()
+    await run(30 * HOUR)
+    expect([quietReload.armedBuild(), isUpdateAnnounced(), reloadNow.mock.calls.length]).toEqual([NEW, true, 0])
+    noteBoardSeeded(board, {})
+    await run(6 * MIN)
+    expect(reloadNow).toHaveBeenCalledTimes(1)
   })
 })

@@ -7,6 +7,7 @@
 //                                 Q13 a browser whose alerts might no longer ring after it
 //                                 Q14 another board is stored than the one on the screen: the reload would bring that one here
 //                                 Q15 the desktop app while another window is in front, or in the tray: it might come forward
+//                                 Q16 another page than a charts board of which all is stored: it might come back without what it shows
 //   PAGE        P1 an open dialog holds, a hidden one does not   P2 typed text holds, an empty focused field does not
 //               P3 a <video> or <audio> playing holds; paused or ended does not
 //   HOLDS       H1 holdReload / release   H2 a check that throws holds   H3 a preference write in flight or failed holds
@@ -23,7 +24,8 @@
 //               A9 the page asks its own browser about the sound
 //               A10 the hour around the session's two ends, for a visible page   A11 the server's board: asked last, and seldom again
 //               A12 no note, no reload   A13 the desktop app's page asks for the focus; a browser's does not
-//   BOARD       B1 no charts board here: nothing is asked   B2 every open board is asked (pages/charts/storedAsShown.test.js: what it says)
+//               A14 a page that is not known to come back as it is asks the server nothing
+//   BOARD       B1 no charts board here, or one without its voice: no, and nothing is asked   B2 every open board is asked (pages/charts/storedAsShown.test.js: what it says)
 //               B4 no answer: no
 //               B6 B7 with the real preferences: a ticker set by another device before the board opened; one set by a popup behind it
 //   RESTORE     R1 scroll back on the same URL, warm set always, once   R2 stale or another URL: no scroll
@@ -43,6 +45,7 @@ import {
   RESTORE_MAX_AGE_MS, HELD_KEYS_GLOBAL, WARMERS_GLOBAL, MAX_WARM, WARM_CHUNK, MIN_OPEN_MS, openFor, keepsSound,
   BEFORE_OPEN_MS, AFTER_CLOSE_MS, SPREAD_MS,
 } from './quietReload'
+import { setDeskHidden, __resetDeskVisibility } from './deskVisibility'
 import { emitWorkspaceConflict, __resetWorkspaceConflictsForTests } from './workspaceConflict'
 import {
   holdReload, addReloadCheck, reloadHolds, __resetReloadHoldsForTests, watchFieldInput, markFieldsSaved, fieldOf,
@@ -56,7 +59,7 @@ afterEach(() => { __resetReloadHoldsForTests(); document.body.innerHTML = ''; vi
 const H = 3600_000
 const base = {
   target: 'assets/index-new.js', announcedAt: 0, now: 2 * H, lastInputAt: 0, hidden: false, rth: false, openMs: MIN_OPEN_MS,
-  holds: [], popouts: false, looped: false, allowed: true, sound: true, board: true, front: true,
+  holds: [], popouts: false, looped: false, allowed: true, sound: true, board: true, front: true, known: true,
 }
 const d = (o) => decide({ ...base, ...o })
 
@@ -116,6 +119,9 @@ describe('Q the rules', () => {
   })
   it('Q15 the desktop app not in front: never, in the tray, idle behind another program, past the cap', () => {
     for (const o of [{}, { hidden: true }, { now: FORCE_AFTER_MS * 3 }]) expect(d({ ...o, front: false })).toMatchObject({ go: false, why: 'the desktop app is not in front' })
+  })
+  it('Q16 a page that is not known to come back as it is (the Screener with its picked stock, a maximized chart): never, past the cap too', () => {
+    for (const o of [{}, { hidden: true }, { now: FORCE_AFTER_MS * 3 }, { known: undefined }]) expect(d({ known: false, ...o })).toMatchObject({ go: false, why: 'it might not come back as it is' })
   })
 })
 
@@ -346,7 +352,7 @@ function armed({ justNow = false, ...o } = {}) {
     visible: () => w.visible, onDeskChange: () => () => {}, holds: () => w.holds, page: () => w.page,
     deferred: () => w.popouts, rth: () => w.rth, fetchHealth: (...a) => w.health(...a), board: (...a) => w.board(...a), spread: 0,
     reload: () => { w.reloads++ }, capture: () => ({ x: 0, y: 120, els: [] }), held: () => [['NVDA', '5']],
-    views: () => ({ c1: { date: '2026-03-02', width: 120 } }), open: () => w.openMs, sound: () => true, front: () => true,
+    views: () => ({ c1: { date: '2026-03-02', width: 120 } }), open: () => w.openMs, sound: () => true, front: () => true, known: () => true,
     setTimer: () => 0, clearTimer: () => {}, presses: () => () => {}, ...o,
   })
   if (!justNow) w.t += QUIET_IDLE_MS
@@ -592,17 +598,34 @@ describe('A armed', () => {
     expect(LOOP_GUARD_MS).toBeGreaterThan(MIN_OPEN_MS)                     // (a shorter one is over before the next page may go at all)
   })
 
-  it('A13 the desktop app goes only while its window is in front (its shell focuses every page it has loaded); a browser\'s page need not be', async () => {
+  it('A13 the desktop app goes only while its window is in front (its shell focuses every page it has loaded, in the tray too); a browser\'s page need not be', async () => {
     const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
     try {
       expect((await armed({ front: undefined }).ctl.check()).go).toBe(true)
       window.uctDesktop = { bridgeVersion: 1, capabilities: [] }
       const { ctl, w } = armed({ front: undefined })
-      expect((await ctl.check()).why).toBe('the desktop app is not in front')
+      const why = async () => (await ctl.check()).why
+      expect(await why()).toBe('the desktop app is not in front')
+      focus.mockReturnValue(true)                                          // loaded in the tray, and focused there
+      expect(await why()).toBe('the desktop app is not in front')
+      navigator.userActivation = { hasBeenActive: false }
+      expect(await why()).toBe('the desktop app is not in front')
+      navigator.userActivation = { hasBeenActive: true }                   // somebody has used this page,
+      setDeskHidden(true)                                                  // and every window of the app was put away since
+      expect(await why()).toBe('the desktop app is not in front')
       expect(w.health).not.toHaveBeenCalled()
-      focus.mockReturnValue(true)
+      setDeskHidden(false)
       expect((await ctl.check()).go).toBe(true)
-    } finally { focus.mockRestore(); delete window.uctDesktop }
+    } finally { focus.mockRestore(); delete window.uctDesktop; delete navigator.userActivation; __resetDeskVisibility() }
+  })
+
+  it('A14 a page that is not known to come back as it is asks the server nothing, and goes once it is', async () => {
+    const { ctl, w } = armed({ known: () => w.known })
+    expect((await ctl.check()).why).toBe('it might not come back as it is')
+    expect([w.health, w.board].map((f) => f.mock.calls.length)).toEqual([0, 0])
+    w.known = true
+    expect((await ctl.check()).go).toBe(true)
+    expect((await armed({ known: undefined }).ctl.check()).why).toBe('it might not come back as it is')     // by default: is a charts board in front?
   })
 
   it('A4b armForBuild: one watch per build, a new build replaces it, null disarms', () => {
@@ -872,7 +895,7 @@ describe('B the board the page would come back with', () => {
       return { ok: true, status: 200, headers, json: async () => structuredClone(body) }
     }))
     const prefs = await import('../hooks/usePreferences')
-    const { boardsAsShown: would } = await import('./quietReload')
+    const { boardsAsShown: would, boardInFront: known } = await import('./quietReload')
     const { storedAsShown } = await import('../pages/charts/storedAsShown')
     const { SWRConfig } = await import('swr')
     await prefs.refreshPreferences()
@@ -885,16 +908,22 @@ describe('B the board the page would come back with', () => {
       prefs.noteBoardSeeded(holder, drawn)
       return holder
     }
-    return { server, prefs, would, opens, cached }
+    return { server, prefs, would, known, opens, cached }
   }
 
-  it('B1 no charts board in this window: true, and nothing is asked', async () => {
+  it('B1 no charts board in this window, or one that does not answer for itself: not known to come back, and nothing is asked', async () => {
     const p = await page()
-    p.server.prefs[GROUPS] = '{"A":"TSLA"}'
-    expect([await p.would(), p.server.asked]).toEqual([true, []])
+    expect(p.known()).toBe(false)
+    const board = p.opens()
+    expect(p.known()).toBe(true)
+    const voice = board.asShown
+    board.asShown = null                                                   // behind another page, or a chart is maximized (ChartsWorkspace.adoptBoard.test.jsx)
+    expect(p.known()).toBe(false)
+    board.asShown = voice
+    board.isAlive = () => false                                            // the window was narrowed to the phone's layout and back: its element is another one
+    expect(p.known()).toBe(false)
     p.prefs.releaseBoardSeeds(p.opens())                                   // the member went to another page
-    p.opens().isAlive = () => false                                        // ...or its board went without a word
-    expect([await p.would(), p.server.asked]).toEqual([true, []])
+    expect([p.known(), p.server.asked]).toEqual([false, []])
   })
 
   it('B2 every open board is asked about what the server holds now, and told what this window saved last', async () => {

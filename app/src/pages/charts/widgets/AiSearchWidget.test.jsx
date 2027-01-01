@@ -130,6 +130,25 @@ describe('AiSearchWidget', () => {
     await waitFor(() => expect(reloadHolds()).toEqual([]))
   })
 
+  it.each([['refused', async () => ({ ok: false, status: 503 })], ['not reached', async () => { throw new TypeError('Failed to fetch') }]])(
+    'an answer that could not be stored (%s) is in this page only: it holds until the widget goes', async (_, answer) => {
+      const s = controllableSseStream()
+      global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: s.stream })
+      const { unmount } = render(<AiSearchWidget />)
+      const box = screen.getByLabelText('Ask anything about the markets')
+      fireEvent.change(box, { target: { value: 'what moved today' } })
+      fireEvent.keyDown(box, { key: 'Enter' })
+      global.fetch = vi.fn(answer)
+      s.push({ type: 'final', answer: 'Semis led.', citations: [] })
+      s.close()
+      await screen.findByText(/Semis led/)
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/ai-search/threads', expect.anything()), { timeout: 3000 })
+      await new Promise((r) => { setTimeout(r, 20) })
+      expect(reloadHolds()).toEqual(['an answer not stored yet'])
+      unmount()
+      expect(reloadHolds()).toEqual([])
+    })
+
   it('429 shows the friendly limit notice, not the red error', async () => {
     mockFetchOnce(429, { detail: "You've hit today's research limit — it resets at midnight ET." })
     render(<AiSearchWidget />)

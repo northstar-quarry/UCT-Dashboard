@@ -1086,7 +1086,7 @@ export default function AiSearchWidget({
               personal: !!e.personal,
             })),
           }),
-        }).catch(() => {}).finally(stored)
+        }).then((r) => { if (r.ok) stored() }).catch(() => {})     // (not stored: it is in this page only)
       } catch { stored() }
     }, 800)
     return () => { if (persistTimerRef.current) clearTimeout(persistTimerRef.current); stored() }

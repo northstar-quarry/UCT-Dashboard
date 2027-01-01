@@ -4063,10 +4063,15 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const gridSpikeRequested = isAdmin && typeof window !== 'undefined'
     && new URLSearchParams(window.location.search).has('gridspike')
   const gridMode = mc.state.mode === 'grid' || gridSpikeRequested
-  // (2027-01-01) before this page reloads itself (lib/quietReload.js): would the stored board come back as it is on the screen?
+  // (2027-01-01) before this page reloads itself (lib/quietReload.js): would the stored board come back as it is on the screen? Only the
+  // board in front answers, and only while it shows nothing that is kept nowhere: a maximized chart, the phone's open page.
+  const allStored = !(boardHidden || awayLive || isMobile || maxWidgetId != null || mc.maxId != null)
   useEffect(() => {
-    seedHolderRef.current.asShown = (stored, saved) => storedAsShown(stored, { grid: gridMode ? mc.state : null, tickers: groupSymsStore.get(), saved })
-  }, [gridMode, mc.state, groupSymsStore])
+    const h = seedHolderRef.current
+    if (!allStored) return undefined
+    h.asShown = (stored, saved) => storedAsShown(stored, { grid: gridMode ? mc.state : null, tickers: groupSymsStore.get(), saved })
+    return () => { h.asShown = null }
+  }, [allStored, gridMode, mc.state, groupSymsStore])
   // ⭐ SEAMLESS MODE SWITCH (owner 2026-12-23: "the transition from multi-chart to workspace … slow and clunky").
   // Under the layer keep both modes stay mounted once shown: the one behind is hidden IN PLACE (its boxes kept, so no
   // chart resizes) and paused through its board handle — the workspace's board in front exactly as a route keep pauses

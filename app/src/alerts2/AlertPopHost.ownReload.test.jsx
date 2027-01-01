@@ -13,7 +13,7 @@
 //   P8 the feed cannot be asked again on the return: what is known is shown
 //   P9 an answer the server could not give (it restarts at a release) is no empty feed: no old alert comes back as new after it
 //   P10 the member's settings are not here yet: it waits for them, and a group that is turned off stays silent
-//   P11 signed out and in again on that page: silent, as on a page just loaded
+//   P11 signed out and in again on that page: what the page before had seen no longer counts
 // The card AND the bell on one page, the desktop app, a refused answer: AlertPopHost.withBell.test.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, act, cleanup } from '@testing-library/react'
@@ -217,7 +217,7 @@ describe('an alert that went off around the page\'s own reload', () => {
     expect([await cards(), rings()]).toEqual([['BBB'], 1])
   })
 
-  it('P11 signed out and in again on a page that reloaded itself: silent', async () => {
+  it('P11 signed out and in again on a page that reloaded itself: what it took over does not come a second time', async () => {
     publishPrefsUser('m1')                                                 // (context/AuthContext.jsx says it at every change of member)
     page(); await pass()
     feed = [row('BBB'), row('AAA')]
@@ -225,8 +225,9 @@ describe('an alert that went off around the page\'s own reload', () => {
     const { rerender } = page('m1'); await pass()
     expect(await cards()).toEqual(['BBB'])
     publishPrefsUser(null); rerender(ui(null)); await pass()
-    feed = [row('CCC'), row('BBB'), row('AAA')]
     publishPrefsUser('m1'); rerender(ui('m1')); await pass(5 * MIN)
     expect(await cards()).toEqual([])
+    feed = [row('CCC'), row('BBB'), row('AAA')]; await pass(MIN)           // ...and what goes off from now on does, as ever
+    expect(await cards()).toEqual(['CCC'])
   })
 })

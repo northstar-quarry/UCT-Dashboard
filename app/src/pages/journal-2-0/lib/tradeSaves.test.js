@@ -75,10 +75,11 @@ describe('while the server does not have it', () => {
     const first = saveTradeNote('t1', 'my words', write, 'old')
     await answer(false)
     expect([await first, reloadHolds()]).toEqual([false, HELD])
-    saveTradeNote('t1', 'my words', write, 'old')
-    while (asked.open.length) await answer()
-    await settle()
-    expect([unsentNote('t1'), reloadHolds()]).toEqual([null, []])
+    const again = saveTradeNote('t1', 'my words', write, 'old')
+    await settle()                                     // what the server has by now is read first
+    expect(reloadHolds()).toEqual(HELD)
+    await answer()
+    expect([await again, unsentNote('t1'), reloadHolds()]).toEqual([true, null, []])
   })
 })
 

@@ -18,10 +18,12 @@
 //      that register by hand), no dialog or modal is open, no text is being typed into a focused field, no <video> or
 //      <audio> is playing, no pop-out window is open (a reload closes it) and this page is not a Terminal pop-out child
 //      (lib/reloadGuard.shouldDeferReload), and the alerts can still RING afterwards (`keepsSound`: Chrome, Edge and the
-//      desktop app; in any other browser the toast stays). AND THE PAGE WOULD COME BACK AS IT IS (`boardsAsShown`): the
-//      charts board, its linked tickers and the grid are stored once for a member, and the last window that saved them wins.
-//      Where the stored ones are not those on the screen, the reload would bring others here (owner decision D1: the chart
-//      never moves by itself), so this page waits, and the toast stays. AND NO WINDOW WOULD COME FORWARD (`appInFront`): the
+//      desktop app; in any other browser the toast stays). AND THE PAGE WOULD COME BACK AS IT IS, which only the charts
+//      board can say of itself (`boardInFront`, `boardsAsShown`): any other page in front may hold what is kept nowhere (the
+//      Screener: the stock picked in the list), and so may the board (a maximized chart, the phone's open page).
+//      The board, its linked tickers and the grid are stored once for a member, and the last window that saved them wins:
+//      where the stored ones are not those on the screen, the reload would bring others here (owner decision D1: the chart
+//      never moves by itself). Such a page waits, and the toast stays. AND NO WINDOW WOULD COME FORWARD (`appInFront`): the
 //      desktop app's shell gives every page it has loaded the focus, also in the tray and behind another program, where
 //      Windows may flash its button or bring it to the front: the app's page goes only while its window is the one in front;
 //   3. NEVER DURING INPUT OR A SWITCH: no input (pointer, key, wheel, touch) in the last INPUT_SETTLE_MS, even hidden
@@ -95,8 +97,11 @@ export const BOARD_KEYS = ['charts_workspace_layout', 'charts_active_template', 
  *  has clicked. Checked 2026-12-31: Chrome and Edge 159 keep the right when a page reloads itself, hidden or not, twice in a
  *  row too; the desktop app's engine always allows sound. Not known of Safari and Firefox (neither has `userAgentData`). */
 export const keepsSound = (nav = globalThis.navigator) => !!nav && 'userAgentData' in nav
-/** Is this the page the member has in front of them, as far as the desktop app goes? (A browser takes no window to the front for a page.) */
-export const appInFront = () => !isDesktopApp() || document.hasFocus()
+/** Is this the page the member has in front of them, as far as the desktop app goes? (A browser takes no window to the front for a page.)
+ *  ⛔ The focus alone does not say so: the shell gives it to a page that loads in the tray too, and the word "hidden" may come before anybody
+ *  here listens. Where somebody has pressed something since the load, its window was in front, and putting it away took the focus. */
+export const appInFront = () => !isDesktopApp()
+  || (isAppVisible() && document.hasFocus() && navigator.userActivation?.hasBeenActive === true)
 /** sessionStorage: what the reload puts back (scroll positions) and which build it reloaded toward. */
 export const RESTORE_KEY = 'uct.quietReload.restore'
 export const LAST_KEY = OWN_RELOAD_KEY
@@ -136,6 +141,7 @@ const TEXT_INPUT = /^(text|search|email|url|tel|number|password|date|time|dateti
  * @param {number} s.openMs            how long this page has been open (`openFor`)
  * @param {boolean} s.sound            its alerts can still ring after the reload (`keepsSound`)
  * @param {boolean} s.front            no window would come forward by it (`appInFront`)
+ * @param {boolean} s.known            a charts board is in front, and all it shows is stored (`boardInFront`)
  * @param {boolean|null} s.allowed     the server's switch (true: on; anything else: off). Asked LAST, by the caller.
  * @param {boolean} s.board            the page would come back with the board it shows (`boardsAsShown`). Asked last too.
  */
@@ -144,6 +150,7 @@ export function decide(s) {
   if (s.looped) return { go: false, why: 'already reloaded toward this build' }
   if (!s.sound) return { go: false, why: 'its alerts might no longer ring' }
   if (!s.front) return { go: false, why: 'the desktop app is not in front' }
+  if (!s.known) return { go: false, why: 'it might not come back as it is' }
   if (!(s.openMs >= MIN_OPEN_MS)) return { go: false, why: 'opened not long ago' }
   if (s.holds && s.holds.length) return { go: false, why: `would lose: ${s.holds.join(', ')}` }
   if (s.popouts) return { go: false, why: 'a pop-out window is open' }
@@ -158,15 +165,17 @@ export function decide(s) {
   return { go: true }
 }
 
-/** Would this page come back with the board it shows? True: no charts board is open here, or each one says so of what the server holds
- *  (pages/charts/storedAsShown.js). Anything else, no answer included: no. */
+/** Is a charts board in front here, and all it shows stored somewhere? (pages/charts/ChartsWorkspace.jsx: it takes its `asShown` away
+ *  otherwise. A board that lost its element, and so its voice, counts as none.) */
+export const boardInFront = () => { const boards = openBoards(); return boards.length > 0 && boards.every((b) => b.asShown) }
+
+/** Would this page come back with the board it shows? The board says so of what the server holds (pages/charts/storedAsShown.js).
+ *  Anything else, no answer included: no. */
 export async function boardsAsShown() {
-  const boards = openBoards()
-  if (!boards.length) return true
   const r = await fetch(`${PREFS_URL}?keys=${BOARD_KEYS.join(',')}`, { cache: 'no-store' })
   if (!r.ok) return false
   const stored = await r.json()
-  return boards.every((b) => b.asShown(stored, savedPref))
+  return openBoards().every((b) => b.asShown(stored, savedPref))
 }
 
 /** What open on the PAGE itself would be lost (beside the registered holds): an open dialog, text being typed, media
@@ -371,6 +380,7 @@ export function armQuietReload(target, {
   open = () => openFor(),
   sound = () => keepsSound(),
   front = appInFront,
+  known = boardInFront,
   setTimer = (fn, ms) => setInterval(fn, ms),
   clearTimer = (h) => clearInterval(h),
   presses = (cb) => onPress(cb, PRESSES),
@@ -405,7 +415,7 @@ export function armQuietReload(target, {
   function state() {
     return {
       target, announcedAt, now: now(), lastInputAt, hidden: !visible(), rth: session(sessionNow()),
-      holds: [...holds(), ...page(doc)], popouts: deferred(), looped: looped(), openMs: open(), sound: sound(), front: front(), allowed,
+      holds: [...holds(), ...page(doc)], popouts: deferred(), looped: looped(), openMs: open(), sound: sound(), front: front(), known: known(), allowed,
     }
   }
 
