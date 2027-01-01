@@ -2972,6 +2972,17 @@
       ]
     },
     {
+      "key": "uct.chartIq.frameOnPress",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart IQ: it moves the chart only at a press on its button, switch",
+      "files": [
+        "app/src/components/chart/chartIq/chartIqFrame.js"
+      ]
+    },
+    {
       "key": "uct.chartIq.planCardOpen",
       "store": "localStorage",
       "scope": "device-local",
