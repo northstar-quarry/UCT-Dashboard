@@ -1,0 +1,150 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2027-01-01) A length worked out from a setting moves with the setting (engine 163). Each rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "SL-1",
+      "mutant": "a length worked out from a setting forgets where it came from",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "return out !== node && out && out.type === 'num' ? keepParam(out, node) : out",
+      "to": "return out",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "a Hull average written out"
+    },
+    {
+      "id": "SL-2",
+      "mutant": "a shift worked out from a setting carries nothing",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "    return shiftNode(n, child, [count])\n",
+      "to": "    return shiftNode(n, child, [])\n",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "an average less the price that many bars ago"
+    },
+    {
+      "id": "SL-3",
+      "mutant": "a length that divided evenly at the author's number is not cut at a member's",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "? carryParam(cNum(folded.value), node, true) : folded",
+      "to": "? folded : folded",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "a Hull average written out"
+    },
+    {
+      "id": "SL-4",
+      "mutant": "linreg's own weight stays at the author's length",
+      "file": "app/src/components/chart/engine/ast/callExpansions.js",
+      "from": "carryParam(cNum(C), weight)",
+      "to": "cNum(C)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "ta.linreg, whose weights hold the length"
+    },
+    {
+      "id": "SL-5",
+      "mutant": "ta.roc reads the author's bar",
+      "file": "app/src/components/chart/engine/ast/callExpansions.js",
+      "from": "      const prev = shiftNode(n, a[0], [a[1]])",
+      "to": "      const prev = shiftNode(n, a[0], [])",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "ta.roc"
+    },
+    {
+      "id": "SL-6",
+      "mutant": "int() drops the setting it was worked out from",
+      "file": "app/src/components/chart/engine/ast/pine.js",
+      "from": "this.windowBoundInputs.add(name); return n }",
+      "to": "void name; return n }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "int() of a product"
+    },
+    {
+      "id": "SL-7",
+      "mutant": "a formula written out term by term still offers its length",
+      "file": "app/src/components/chart/builder/memberPane/memberPaneDefinition.js",
+      "from": "  for (const pid of [...withheld, ...notMoved]) delete manifest[pid]",
+      "to": "  for (const pid of withheld) delete manifest[pid]",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "ta.cog is written out bar by bar"
+    },
+    {
+      "id": "SL-8",
+      "mutant": "a length edited by hand leaves its setting offered",
+      "file": "app/src/components/chart/engine/paramInputs.js",
+      "from": "entry.fixed === true || broken.has(id) ||",
+      "to": "entry.fixed === true ||",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "a formula edited by hand"
+    },
+    {
+      "id": "SL-9",
+      "mutant": "a moved setting writes only its bare places",
+      "file": "app/src/components/chart/engine/paramInputs.js",
+      "from": "  for (const w of writes) write(w, w.value)",
+      "to": "  for (const w of []) write(w, w.value)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "one length and twice it"
+    },
+    {
+      "id": "SL-10",
+      "mutant": "a half bar is written as a length",
+      "file": "app/src/components/chart/engine/paramDerived.js",
+      "from": "  || (Number.isInteger(v) && v >=",
+      "to": "  || (v >=",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "refused in words"
+    },
+    {
+      "id": "SL-11",
+      "mutant": "a plotted level is written nowhere",
+      "file": "app/src/components/chart/builder/paramEdit.js",
+      "from": "    return { ...node, value }\n  }\n  const [head",
+      "to": "    return { ...node }\n  }\n  const [head",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "a plotted level"
+    },
+    {
+      "id": "SL-12",
+      "mutant": "an edit in the Builder moves one length of two",
+      "file": "app/src/components/chart/builder/paramEdit.js",
+      "from": "...worked.map((w) => [w, w.value])]",
+      "to": "]",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/paramDerived.test.js",
+      "expectRed": "in the one edit"
+    },
+    {
+      "id": "SL-13",
+      "mutant": "the server writes only the bare places",
+      "file": "api/services/param_inputs.py",
+      "from": "    for loc, v in worked:\n        put(loc, v)",
+      "to": "    for loc, v in []:\n        put(loc, v)",
+      "rail": "python -m pytest -q tests/test_param_derived.py",
+      "expectRed": "test_a_moved_setting_writes_the_same_formulas"
+    },
+    {
+      "id": "SL-14",
+      "mutant": "the server rounds a half toward even",
+      "file": "api/services/param_derived.py",
+      "from": "lambda x: _sign(x) * math.floor(abs(x) + 0.5)",
+      "to": "round",
+      "rail": "python -m pytest -q tests/test_param_derived.py",
+      "expectRed": "test_the_arithmetic_is_the_charts"
+    },
+    {
+      "id": "SL-15",
+      "mutant": "the server offers a setting whose length was edited by hand",
+      "file": "api/services/param_inputs.py",
+      "from": "entry.get(\"fixed\") is True or pid in broken",
+      "to": "entry.get(\"fixed\") is True",
+      "rail": "python -m pytest -q tests/test_param_derived.py",
+      "expectRed": "test_a_length_edited_by_hand_takes_the_setting_away"
+    },
+    {
+      "id": "SL-16",
+      "mutant": "an alert does not see a worked-out shift",
+      "file": "api/services/alert_user_series.py",
+      "from": "{\"locators\": places}]",
+      "to": "{\"locators\": None}]",
+      "rail": "python -m pytest -q tests/test_param_derived.py",
+      "expectRed": "test_the_alert_lane_sees_a_shift_worked_out_from_a_setting"
+    }
+  ]
+}

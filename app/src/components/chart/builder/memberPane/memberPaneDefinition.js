@@ -77,7 +77,8 @@ import { DEFAULT_LIMITS, LIMIT_PLAIN } from '../../engine/runtime/limits'
 import { runHalfProgramDigest, isGraphForm, RUN_HALF_PROGRAM_STAMP, RUN_HALF_PROGRAM_GRAPH_STAMP } from '../../engine/runHalfProgram'
 import { objectsOnlyPaneEnabled } from '../../engine/objectsOnlyPaneGate'
 import { memberInputTranslation, pineLineWidth } from '../builderInputs'
-import { manifestFromPlacements, paramLocatorsIn } from '../pineParamManifest'
+import { derivedFromTrees, manifestFromPlacements, paramLocatorsIn } from '../pineParamManifest'
+import { paramIdsOf } from '../../engine/ast/paramMarks.js'
 import {
   alertNoteForOutput, foldNotesForOutput, REQUIREMENT_NOTES,
 } from '../../engine/ast/parse'
@@ -1475,6 +1476,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     locators: paramLocatorsIn(t.inputParams || [], o.ast),
   }))
   const drawnParams = new Set(drawnPlacements.flatMap((p) => p.locators.map((l) => l.id)))
+  // (…or a length worked out from it: `close[2 * q]` reads `q` as surely as `close[q]` does)
+  const drawnTrees = drawable.map((o, i) => ({ treeIndex: singleTree ? null : keyAt(i), ast: o.ast }))
+  for (const o of drawable) for (const id of paramIdsOf(o.ast)) drawnParams.add(id)
   const manifest = manifestFromPlacements(t.inputParams || [], [
     ...drawnPlacements,
     ...conditionRows.map((cr) => ({
@@ -1511,10 +1515,17 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
     const tracked = from && manifest[from.param] ? from.param : null
     if (tracked) rows[i].displaceFrom = { param: from.param, scale: from.scale, add: from.add }
     for (const pid of (o._displaceParams || [])) {
-      if (pid !== tracked && manifest[pid]) withheld.add(pid)
+      if (pid !== tracked && drawnParams.has(pid)) withheld.add(pid)
     }
   })
-  for (const pid of withheld) delete manifest[pid]
+  // ⭐⭐ 2027-01-01 — A LENGTH WORKED OUT FROM A SETTING (`len / 2`, `2 * q`) MOVES WITH IT (`engine/paramDerived.js`). ⛔ And a
+  // setting part of whose work no address can reach (a loop it counts, a window written out term by term) is not offered:
+  // moving it would move some of the line and leave the rest, a line nobody wrote.
+  const conditionTrees = conditionRows.map((cr) => ({ treeIndex: cr.key, ast: cr.ast }))
+    .filter((c) => [...paramIdsOf(c.ast)].some((id) => drawnParams.has(id)))
+  const { derived, lost } = derivedFromTrees(t.inputParams || [], [...drawnTrees, ...conditionTrees], withheld)
+  const notMoved = [...lost].filter((id) => !withheld.has(id) && drawnParams.has(id))
+  for (const pid of [...withheld, ...notMoved]) delete manifest[pid]
   // ⭐⭐ e98 E3 — a displacement a SETTING decides, settled once the document's inputs are known (`settleDisplaceInputs`)
   const displacePending = new Map()
   drawable.forEach((o, i) => { if (o && o.displaceSetting && rows[i]) displacePending.set(rows[i], o.displaceSetting) })
@@ -1750,6 +1761,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
         ? { target: 'price', ...(joinsPriceScale(t) ? { joinPriceScale: true } : {}), ...((t.presentation || {}).inFront === true ? { inFront: true } : {}) }
         : { target: 'pane', pane: { height: MEMBER_PANE_HEIGHT } },
       paramManifest: Object.keys(manifest).length ? manifest : null,
+      paramDerived: derived,
       // ⭐⭐ R2 STEP 6 — THE OBJECT PROGRAM RIDES ON THE PANE DOCUMENT TOO, OR
       // THE TABLES CANNOT REACH A CHART.
       //
@@ -1970,6 +1982,15 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
       note: `\`${name}\` also sets where a plot is drawn (its \`offset\`), in a way this `
         + 'document cannot recompute from a new value — so it is not offered as an '
         + 'adjustable setting here. Change it in the script and paste it again.',
+    })
+  }
+  for (const pid of notMoved) {
+    const p = (t.inputParams || []).find((x) => x && x.id === pid)
+    const name = (p && (p.title || p.sourceName)) || pid
+    notes.push({
+      name,
+      note: `\`${name}\` decides how this formula is built, not only a number in it, so it is not offered as an `
+        + 'adjustable setting here: moving it would change part of the line and leave the rest. Change it in the script.',
     })
   }
   // ⭐⭐ T5b — THE DISCLOSURES RIDE ON THE SAVED DOCUMENT, OR THE MEMBER NEVER

@@ -29,6 +29,8 @@
 // (`api/services/call_expansions.py`); `tests/test_call_expansions_parity.py`
 // runs this module through node and requires byte-identical trees.
 
+import { carryParam, markLost, paramIdsOf, shiftNode } from './paramMarks.js'
+
 // ⚠️ A NEGATIVE LITERAL IS `u-` OF A POSITIVE ONE, because that is what the parser
 // produces when it reads the text the printer writes (`pine.js::cNum`, same rule).
 const cNum = (value) => (value < 0
@@ -132,8 +134,8 @@ export function supertrendTrees(factorNode, periodNode, warmup = SUPERTREND_WARM
   const close = cSeries('close')
   const prevClose = { type: 'offset', value: 1, args: [close] }
   const hl2 = cOp('/', [cOp('+', [cSeries('high'), cSeries('low')]), cNum(2)])
-  const atr = cCall('atrPine', [cSeries('high'), cSeries('low'), close, cNum(n)])
-  const band = (sign) => cOp(sign, [hl2, cOp('*', [cNum(f), atr])])
+  const atr = cCall('atrPine', [cSeries('high'), cSeries('low'), close, carryParam(cNum(n), periodNode)])
+  const band = (sign) => cOp(sign, [hl2, cOp('*', [carryParam(cNum(f), factorNode), atr])])
   const up = band('+')
   const dn = band('-')
   const W = cNum(warmup)
@@ -175,7 +177,7 @@ export function supertrendTrees(factorNode, periodNode, warmup = SUPERTREND_WARM
   // ⚠️ RESIDUAL, unchanged from the base: off the listing `atrPine` is an RMA seeded on this chart's
   // bar n-1, which converges to TradingView's only as (1 - 1/n)^k; at a long period (n = 50) bars
   // past the curtain can still differ at the 1e-6 level (`SUPERTREND_NOTE` says so).
-  const unknown = cCall('na', [cCall('accum', [cNum(0), cNum(0), cNum(2 * warmup + n - 1)])])
+  const unknown = cCall('na', [cCall('accum', [cNum(0), cNum(0), carryParam(cNum(2 * warmup + n - 1), cOp('+', [periodNode, cNum(2 * warmup - 1)]))])])
   const na = cOp('/', [cNum(0), cNum(0)])
   return {
     value: cOp('?:', [unknown, na, cOp('?:', [cOp('==', [direction, minusOne]), lower, upper])]),
@@ -348,8 +350,8 @@ export function fisherTree(lengthNode, warmup = FISHER_WARMUP) {
   if (!Number.isFinite(n)) return null
   // every use is a fresh node: a stored tree shares nothing
   const hl2 = () => cOp('/', [cOp('+', [cSeries('high'), cSeries('low')]), cNum(2)])
-  const lo = () => cCall('lowest', [hl2(), cNum(n)])
-  const hi = () => cCall('highest', [hl2(), cNum(n)])
+  const lo = () => cCall('lowest', [hl2(), carryParam(cNum(n), lengthNode)])
+  const hi = () => cCall('highest', [hl2(), carryParam(cNum(n), lengthNode)])
   const x = () => cOp('/', [cOp('-', [hl2(), lo()]), cOp('-', [hi(), lo()])])
   const raw = () => cOp('+', [
     cOp('*', [cNum(0.66), cOp('-', [x(), cNum(0.5)])]),
@@ -455,18 +457,18 @@ function laguerreRsiTree(a) {
 
 // ⭐ COOKBOOK helpers (2026-12-07), mirrored in `call_expansions.py` (`_atr_of`, `_atr_band`, `_chandelier`,
 // `_cross_confirmed`).
-const atrOf = (n) => cCall('atrPine', [cSeries('high'), cSeries('low'), cSeries('close'), cNum(n)])
+const atrOf = (n) => cCall('atrPine', [cSeries('high'), cSeries('low'), cSeries('close'), carryParam(cNum(Number(n.value)), n)])
 function atrBand(sign, a) {
   const n = windowOf(a[1], 1)
   if (!Number.isFinite(n) || !a[2]) return null
-  return cOp(sign, [a[0], cOp('*', [a[2], atrOf(n)])])
+  return cOp(sign, [a[0], cOp('*', [a[2], atrOf(a[1])])])
 }
 function chandelier(long, a) {
   const n = windowOf(a[0], 1)
   if (!Number.isFinite(n) || !a[1]) return null
   return long
-    ? cOp('-', [cCall('highest', [cSeries('high'), cNum(n)]), cOp('*', [a[1], atrOf(n)])])
-    : cOp('+', [cCall('lowest', [cSeries('low'), cNum(n)]), cOp('*', [a[1], atrOf(n)])])
+    ? cOp('-', [cCall('highest', [cSeries('high'), carryParam(cNum(n), a[0])]), cOp('*', [a[1], atrOf(a[0])])])
+    : cOp('+', [cCall('lowest', [cSeries('low'), carryParam(cNum(n), a[0])]), cOp('*', [a[1], atrOf(a[0])])])
 }
 function crossConfirmed(over, a) {
   const k = windowOf(a[2], 1)
@@ -474,9 +476,17 @@ function crossConfirmed(over, a) {
   const cross = cCall(over ? 'crossOver' : 'crossUnder', [a[0], a[1]])
   if (k === 1) return cross
   const held = over
-    ? cOp('>', [cCall('lowest', [cOp('-', [a[0], a[1]]), cNum(k)]), cNum(0)])
-    : cOp('<', [cCall('highest', [cOp('-', [a[0], a[1]]), cNum(k)]), cNum(0)])
-  return cOp('&&', [{ type: 'offset', value: k - 1, args: [cross] }, held])
+    ? cOp('>', [cCall('lowest', [cOp('-', [a[0], a[1]]), carryParam(cNum(k), a[2])]), cNum(0)])
+    : cOp('<', [cCall('highest', [cOp('-', [a[0], a[1]]), carryParam(cNum(k), a[2])]), cNum(0)])
+  return cOp('&&', [shiftNode(k - 1, cross, [cOp('-', [a[2], cNum(1)])]), held])
+}
+
+// A number these builders only take within measured bounds (`sar`'s steps, `laguerre`'s gamma): a setting that decides one
+// is not offered, because the chart would not hold it to them (`paramDerived.js::markLost`).
+function fixedHere(tree, args) {
+  const ids = new Set()
+  for (const a of args) paramIdsOf(a, ids)
+  return tree ? markLost(tree, ids) : tree
 }
 
 export const CALL_EXPANSIONS = Object.freeze({
@@ -486,7 +496,7 @@ export const CALL_EXPANSIONS = Object.freeze({
     build: (a) => {
       const n = windowOf(a[1], 1)
       if (!Number.isFinite(n)) return null
-      const prev = { type: 'offset', value: n, args: [a[0]] }
+      const prev = shiftNode(n, a[0], [a[1]])
       return cOp('/', [cOp('*', [cNum(100), cOp('-', [a[0], prev])]), prev])
     },
   },
@@ -496,7 +506,7 @@ export const CALL_EXPANSIONS = Object.freeze({
     build: (a) => {
       const n = windowOf(a[1], 1)
       if (!Number.isFinite(n)) return null
-      return cOp('-', [a[0], { type: 'offset', value: n, args: [a[0]] }])
+      return cOp('-', [a[0], shiftNode(n, a[0], [a[1]])])
     },
   },
   // ta.vwma = sma(src·volume, n) / sma(volume, n) — TradingView's published closed form.
@@ -511,7 +521,7 @@ export const CALL_EXPANSIONS = Object.freeze({
     build: (a) => {
       const n = windowOf(a[1], 1)
       if (!Number.isFinite(n)) return null
-      return cOp('-', [a[0], { type: 'offset', value: Math.floor(n / 2) + 1, args: [cCall('sma', [a[0], cNum(n)])] }])
+      return cOp('-', [a[0], shiftNode(Math.floor(n / 2) + 1, cCall('sma', [a[0], carryParam(cNum(n), a[1])]), [cOp('+', [cCall('floor', [cOp('/', [a[1], cNum(2)])]), cNum(1)])])])
     },
   },
   vwma: {
@@ -521,8 +531,8 @@ export const CALL_EXPANSIONS = Object.freeze({
       if (!Number.isFinite(n)) return null
       const vol = cSeries('volume')
       return cOp('/', [
-        cCall('sma', [cOp('*', [a[0], vol]), cNum(n)]),
-        cCall('sma', [vol, cNum(n)]),
+        cCall('sma', [cOp('*', [a[0], vol]), carryParam(cNum(n), a[1])]),
+        cCall('sma', [vol, carryParam(cNum(n), a[1])]),
       ])
     },
   },
@@ -533,12 +543,15 @@ export const CALL_EXPANSIONS = Object.freeze({
       const n = windowOf(a[1], 2)
       const off = a[2] === undefined ? 0 : (a[2] && a[2].type === 'num' ? Number(a[2].value) : NaN)
       if (!Number.isFinite(n) || !Number.isFinite(off)) return null
-      const total = cCall('sum', [a[0], cNum(n)])
-      const weighted = cCall('wma', [a[0], cNum(n)])
+      const total = cCall('sum', [a[0], carryParam(cNum(n), a[1])])
+      const weighted = cCall('wma', [a[0], carryParam(cNum(n), a[1])])
       const C = (6 * ((n - 1) / 2 - off)) / (n * (n - 1))
+      // (the same arithmetic as a tree, so a length that is a setting moves the weight with the windows: `paramDerived.js`)
+      const less1 = cOp('-', [a[1], cNum(1)])
+      const weight = cOp('/', [cOp('*', [cNum(6), cOp('-', [cOp('/', [less1, cNum(2)]), a[2] === undefined ? cNum(0) : a[2]])]), cOp('*', [a[1], less1])])
       return cOp('+', [
-        cOp('/', [total, cNum(n)]),
-        cOp('*', [cOp('-', [cOp('*', [cNum(n), weighted]), total]), cNum(C)]),
+        cOp('/', [total, carryParam(cNum(n), a[1])]),
+        cOp('*', [cOp('-', [cOp('*', [carryParam(cNum(n), a[1]), weighted]), total]), carryParam(cNum(C), weight)]),
       ])
     },
   },
@@ -550,10 +563,10 @@ export const CALL_EXPANSIONS = Object.freeze({
       if (!Number.isFinite(n)) return null
       const [x, y] = a
       const covariance = cOp('-', [
-        cCall('sma', [cOp('*', [x, y]), cNum(n)]),
-        cOp('*', [cCall('sma', [x, cNum(n)]), cCall('sma', [y, cNum(n)])]),
+        cCall('sma', [cOp('*', [x, y]), carryParam(cNum(n), a[2])]),
+        cOp('*', [cCall('sma', [x, carryParam(cNum(n), a[2])]), cCall('sma', [y, carryParam(cNum(n), a[2])])]),
       ])
-      return cOp('/', [covariance, cOp('*', [cCall('stdev', [x, cNum(n)]), cCall('stdev', [y, cNum(n)])])])
+      return cOp('/', [covariance, cOp('*', [cCall('stdev', [x, carryParam(cNum(n), a[2])]), cCall('stdev', [y, carryParam(cNum(n), a[2])])])])
     },
   },
   // ta.kc(src, n, mult) → [middle, upper, lower]: ema(src,n) ± mult·ema(tr,n) (pine.js `kc`).
@@ -562,7 +575,7 @@ export const CALL_EXPANSIONS = Object.freeze({
     build: (a) => {
       const n = windowOf(a[1], 1)
       if (!Number.isFinite(n)) return null
-      return cCall('ema', [a[0], cNum(n)])
+      return cCall('ema', [a[0], carryParam(cNum(n), a[1])])
     },
   },
   kcUpper: {
@@ -570,8 +583,8 @@ export const CALL_EXPANSIONS = Object.freeze({
     build: (a) => {
       const n = windowOf(a[1], 1)
       if (!Number.isFinite(n) || !a[2]) return null
-      const mid = cCall('ema', [a[0], cNum(n)])
-      return cOp('+', [mid, cOp('*', [a[2], cCall('ema', [trueRangeTree(), cNum(n)])])])
+      const mid = cCall('ema', [a[0], carryParam(cNum(n), a[1])])
+      return cOp('+', [mid, cOp('*', [a[2], cCall('ema', [trueRangeTree(), carryParam(cNum(n), a[1])])])])
     },
   },
   kcLower: {
@@ -579,8 +592,8 @@ export const CALL_EXPANSIONS = Object.freeze({
     build: (a) => {
       const n = windowOf(a[1], 1)
       if (!Number.isFinite(n) || !a[2]) return null
-      const mid = cCall('ema', [a[0], cNum(n)])
-      return cOp('-', [mid, cOp('*', [a[2], cCall('ema', [trueRangeTree(), cNum(n)])])])
+      const mid = cCall('ema', [a[0], carryParam(cNum(n), a[1])])
+      return cOp('-', [mid, cOp('*', [a[2], cCall('ema', [trueRangeTree(), carryParam(cNum(n), a[1])])])])
     },
   },
   // ta.bb(src, n, mult) → [middle, upper, lower]: sma(src,n) ± mult·stdev(src,n) — the SAME
@@ -591,7 +604,7 @@ export const CALL_EXPANSIONS = Object.freeze({
     build: (a) => {
       const n = windowOf(a[1], 1)
       if (!Number.isFinite(n)) return null
-      return cCall('sma', [a[0], cNum(n)])
+      return cCall('sma', [a[0], carryParam(cNum(n), a[1])])
     },
   },
   bbUpper: {
@@ -599,7 +612,7 @@ export const CALL_EXPANSIONS = Object.freeze({
     build: (a) => {
       const n = windowOf(a[1], 1)
       if (!Number.isFinite(n) || !a[2]) return null
-      return cOp('+', [cCall('sma', [a[0], cNum(n)]), cOp('*', [a[2], cCall('stdev', [a[0], cNum(n)])])])
+      return cOp('+', [cCall('sma', [a[0], carryParam(cNum(n), a[1])]), cOp('*', [a[2], cCall('stdev', [a[0], carryParam(cNum(n), a[1])])])])
     },
   },
   bbLower: {
@@ -607,7 +620,7 @@ export const CALL_EXPANSIONS = Object.freeze({
     build: (a) => {
       const n = windowOf(a[1], 1)
       if (!Number.isFinite(n) || !a[2]) return null
-      return cOp('-', [cCall('sma', [a[0], cNum(n)]), cOp('*', [a[2], cCall('stdev', [a[0], cNum(n)])])])
+      return cOp('-', [cCall('sma', [a[0], carryParam(cNum(n), a[1])]), cOp('*', [a[2], cCall('stdev', [a[0], carryParam(cNum(n), a[1])])])])
     },
   },
   // ta.supertrend(factor, atrPeriod)[0] / [1] — see `supertrendTrees` above.
@@ -631,12 +644,12 @@ export const CALL_EXPANSIONS = Object.freeze({
   sar: {
     min: 2, max: 2, signature: 'sar(step, maxStep)', describe: `Parabolic SAR: the stop that trails the trend and jumps to the other side when price crosses it, accelerating by \`step\` up to \`maxStep\` — the chart's own Parabolic SAR (step at least ${SAR_MIN_STEP}, maximum at least ${SAR_MIN_MAX_STEP}; shown after a ${SAR_WARMUP}-bar warm-up)`,
     vendorNote: SAR_NOTE,
-    build: (a) => { const t = sarTrees(a[0], a[1]); return t ? t.value : null },
+    build: (a) => { const t = sarTrees(a[0], a[1]); return t ? fixedHere(t.value, a) : null },
   },
   sarDirection: {
     min: 2, max: 2, signature: 'sarDirection(step, maxStep)', describe: 'the Parabolic SAR trend: 1 in an up-trend (the stop below price), −1 in a down-trend',
     vendorNote: SAR_NOTE,
-    build: (a) => { const t = sarTrees(a[0], a[1]); return t ? t.direction : null },
+    build: (a) => { const t = sarTrees(a[0], a[1]); return t ? fixedHere(t.direction, a) : null },
   },
   // Fisher Transform — `fisherTree` above. Engine 79 (#1871).
   fisher: {
@@ -647,11 +660,11 @@ export const CALL_EXPANSIONS = Object.freeze({
   // Laguerre Filter and Laguerre RSI — `laguerreStage` above. Engine 79 (#1882).
   laguerre: {
     min: 2, max: 2, signature: 'laguerre(source, gamma)', describe: 'the Laguerre Filter (Ehlers): four smoothing stages of `source`, each keeping `gamma` of itself, averaged with weights 1, 2, 2, 1. A larger gamma is smoother and slower',
-    build: (a) => laguerreFilterTree(a),
+    build: (a) => fixedHere(laguerreFilterTree(a), a.slice(1)),
   },
   laguerreRsi: {
     min: 2, max: 2, signature: 'laguerreRsi(source, gamma)', describe: 'the Laguerre RSI (Ehlers), 0 to 1: of the gaps between the four Laguerre stages of `source`, the share where an earlier stage is above the later one',
-    build: (a) => laguerreRsiTree(a),
+    build: (a) => fixedHere(laguerreRsiTree(a), a.slice(1)),
   },
   // ⭐ 2026-12-06 (door stability, A1443): the average of a RELEASE series' last n releases (a value
   // published weekly, monthly or quarterly and held flat between). Each new value counts once however many
@@ -667,8 +680,8 @@ export const CALL_EXPANSIONS = Object.freeze({
       const src = a[0]
       const isNew = cOp('!=', [src, { type: 'offset', value: 1, args: [src] }])
       const total = cCall('cum', [cCall('nz', [cOp('?:', [isNew, src, cNum(0)]), cNum(0)])])
-      const before = cCall('valuewhenOccurrence', [isNew, { type: 'offset', value: 1, args: [total] }, cNum(n - 1)])
-      return cOp('/', [cOp('-', [total, before]), cNum(n)])
+      const before = cCall('valuewhenOccurrence', [isNew, { type: 'offset', value: 1, args: [total] }, carryParam(cNum(n - 1), cOp('-', [a[1], cNum(1)]))])
+      return cOp('/', [cOp('-', [total, before]), carryParam(cNum(n), a[1])])
     },
   },
   // ⭐ COOKBOOK (2026-12-07): the building blocks a member's ask is assembled from (`api/data/cookbook_blocks.json`),
@@ -717,7 +730,7 @@ export const CALL_EXPANSIONS = Object.freeze({
     build: (a) => {
       const n = windowOf(a[2], 1)
       if (!Number.isFinite(n)) return null
-      const ret = (x) => cOp('*', [cNum(100), cOp('-', [cOp('/', [x, { type: 'offset', value: n, args: [x] }]), cNum(1)])])
+      const ret = (x) => cOp('*', [cNum(100), cOp('-', [cOp('/', [x, shiftNode(n, x, [a[2]])]), cNum(1)])])
       return cOp('-', [ret(a[0]), ret(a[1])])
     },
   },

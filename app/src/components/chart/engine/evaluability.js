@@ -118,9 +118,10 @@ const wholeBack = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1
  *  (`paramInputs.js::writeLiteral`'s two shapes). Twin of `alert_user_series._param_offset_ids`. */
 function paramOffsets(tree, compute) {
   const out = new Set()
-  const manifest = isObj(compute) ? compute.paramManifest : null
-  if (!isObj(manifest)) return out
-  for (const entry of Object.values(manifest)) {
+  const manifest = isObj(compute) && isObj(compute.paramManifest) ? compute.paramManifest : {}
+  // a shift WORKED OUT from a setting (`close[2 * len]`) moves with it too (`paramDerived.js`)
+  const worked = { locators: isObj(compute) && isObj(compute.paramDerived) ? compute.paramDerived.places : null }
+  for (const entry of [...Object.values(manifest), worked]) {
     const locators = isObj(entry) ? entry.locators : null
     if (!Array.isArray(locators)) continue
     for (const loc of locators) {

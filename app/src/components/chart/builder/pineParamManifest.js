@@ -48,6 +48,9 @@
 // trap" for exactly that reason — that door risks a MIXED, wrong computed
 // value; this one only ever risks under-offering a control).
 
+import { namesIn } from '../engine/ast/paramMarks.js'
+import { TABLE } from '../engine/ast/parse.js'
+
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
 /** Every `astPath` (list of string keys / numeric indices from the tree
@@ -159,6 +162,54 @@ export function buildParamManifest(inputParams, trees) {
     treeIndex: t.treeIndex,
     locators: paramLocatorsIn(inputParams, t.ast),
   })))
+}
+
+/** Every literal of one tree that was WORKED OUT from parameters (`paramMarks.js::carryParam`), with its arithmetic, and
+ *  the parameters something in the tree lost. */
+function derivedIn(root, path, places, lost, slots = null) {
+  if (Array.isArray(root)) { root.forEach((c, i) => derivedIn(c, [...path, i], places, lost, slots && slots[i])); return }
+  if (!isPlainObject(root)) return
+  for (const id of root.__uctParamLost || []) lost.add(id)
+  if (root.__uctParamFrom !== undefined) places.push({ astPath: root.type === 'offset' ? [...path, 'value'] : [...path], whole: root.type === 'offset' || slots === 'int', expr: root.__uctParamFrom })
+  const declared = root.type === 'call' && TABLE.functions[root.name]
+  for (const key of Object.keys(root)) derivedIn(root[key], [...path, key], places, lost, key === 'args' && declared ? declared.args : null)
+}
+
+/**
+ * The worked-out lengths of the trees a caller keeps → `compute.paramDerived` (null when there are none), and the
+ * parameters that cannot be settings at all: moving one would move part of a line.
+ * @param {Array} inputParams `translatePine(...).inputParams`
+ * @param {Array<{treeIndex: string|null, ast: object}>} trees every tree the document will hold
+ * @param {Iterable<string>} [fixed] parameters the caller already knows may not move
+ * @returns {{derived: object|null, lost: Set<string>}}
+ */
+export function derivedFromTrees(inputParams, trees, fixed = []) {
+  const entries = new Map((Array.isArray(inputParams) ? inputParams : []).map((p) => [p.id, p]))
+  const places = []
+  const lost = new Set(fixed)
+  for (const t of trees) {
+    const found = []
+    derivedIn(t.ast, [], found, lost)
+    for (const f of found) places.push({ treeIndex: t.treeIndex, ...f })
+  }
+  const reads = (p) => [...namesIn(p.expr)]
+  // a place whose parameter is not one of this script's cannot be written again; nothing that reads it may move
+  for (const p of places) if (reads(p).some((id) => !entries.has(id))) for (const id of reads(p)) lost.add(id)
+  const keep = places.filter((p) => reads(p).some((id) => !lost.has(id)))
+  if (!keep.length) return { derived: null, lost }
+  const exprs = []
+  const at = new Map()
+  const out = keep.map((p) => {
+    const k = JSON.stringify(p.expr)
+    if (!at.has(k)) { at.set(k, exprs.length); exprs.push(p.expr) }
+    return { treeIndex: p.treeIndex, astPath: p.astPath, e: at.get(k), ...(p.whole ? { whole: true } : {}) }
+  })
+  const params = {}
+  for (const id of new Set(keep.flatMap(reads))) {
+    const p = entries.get(id)
+    if (p) params[id] = { sourceName: p.sourceName, title: p.title, type: p.type, default: p.default, min: p.min, max: p.max, step: p.step, options: p.options, ...(lost.has(id) ? { fixed: true } : {}) }
+  }
+  return { derived: { exprs, places: out, params }, lost }
 }
 
 /** Exported for `pine.paramManifest.test.js` only — asserting the exact

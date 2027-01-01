@@ -1072,7 +1072,13 @@
  *  chain of comparisons Pine defines it as (`x = switch subject` already was). Rail: h2BlockReassign.test.js.
  *  ⭐⭐ THE SCRIPT'S OWN LAYOUT OF ITS SETTINGS (`group`, `inline`, `tooltip`) is kept on a formula's document too (`meta.inputLayout`), and is read when the
  *  group's name is held in a variable. Nothing drawn moves. Rail: pinePresentation.test.js. */
-export const SCRIPT_ENGINE_VERSION = 162
+/** 163 = A LENGTH WORKED OUT FROM A SETTING MOVES WITH THE SETTING. No line drawn at the author's own settings moves.
+ *  ⚰️ `wma(2 * wma(close, n / 2) - wma(close, n), round(sqrt(n)))`: moving `n` moved one window of the three, and the line was one nobody wrote; the same for
+ *  `sma(close, n) - close[n]`, `close[2 * n]`, and `linreg`'s own weights (Squeeze Momentum). `roc`, `mom`, `change`, and a script whose every length is worked
+ *  out (the Hull Suite) had no setting to move; a line that IS a setting (`plot(level)`) stayed where it was.
+ *  ⛔ A setting that decides how a formula is BUILT (how many terms it has) is not offered, and the pane says so.
+ *  Rail: paramDerived.test.js; faults: settings-move-every-length.json. */
+export const SCRIPT_ENGINE_VERSION = 163
 
 // ⭐⭐ COND-TA (coordinator ruling 2026-11-15) — THE PINE-IMPORT HOLD.
 // A screen or alert saved by the Import tab's APPLY is a FORMULA document: the translated text,

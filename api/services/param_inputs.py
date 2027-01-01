@@ -17,6 +17,7 @@ import copy
 import math
 from typing import Any, Mapping, Optional
 
+from api.services import param_derived
 from api.services.param_manifest import _literal_value, _walk
 
 PARAM_ID_PREFIX = "__uct_param_"
@@ -60,24 +61,48 @@ def attached_value(definition: Mapping, entry: Mapping) -> Optional[float]:
     return value
 
 
+def _held_at(definition: Mapping, loc: Mapping) -> Any:
+    tree = _tree(definition, loc.get("treeIndex"))
+    return _literal_value(_walk(tree, list(loc.get("astPath") or []))) if tree is not None else None
+
+
+def _stored_values(definition: Mapping):
+    """``id -> value`` in the stored document: what the parameter's literals hold, or the author's own where every use of
+    it is worked out (``param_derived``)."""
+    entries = param_derived.param_entries(definition)
+
+    def read(pid: str) -> Any:
+        entry = entries.get(pid)
+        if not isinstance(entry, Mapping):
+            return None
+        if isinstance(entry.get("locators"), list):
+            return attached_value(definition, entry)
+        v = entry.get("default")
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    return read
+
+
 def param_input_specs(definition: Mapping) -> list:
     """The settings a document's attached parameters become, in manifest order."""
     compute = definition.get("compute") if isinstance(definition, Mapping) else None
     if not isinstance(compute, Mapping) or compute.get("kind") != "ast":
         return []
-    manifest = compute.get("paramManifest")
-    if not isinstance(manifest, Mapping):
+    manifest = param_derived.param_entries(definition)
+    if not manifest:
         return []
+    stored = _stored_values(definition)
+    broken = param_derived.broken(definition, lambda loc: _held_at(definition, loc), stored)
     taken = {str(i.get("key")) for i in (definition.get("inputs") or [])
              if isinstance(i, Mapping) and not i.get("fromParam")}
     out = []
     for pid, entry in manifest.items():
-        if not isinstance(entry, Mapping) or entry.get("type") not in ("int", "float"):
+        if (not isinstance(entry, Mapping) or entry.get("fixed") is True or pid in broken
+                or entry.get("type") not in ("int", "float")):
             continue
         key = param_input_key(pid)
         if not key or key in taken:
             continue
-        value = attached_value(definition, entry)
+        value = stored(pid)
         if value is None or (entry.get("type") == "int" and not float(value).is_integer()):
             continue
         title = entry.get("title")
@@ -107,6 +132,9 @@ def param_value_refusal(spec: Mapping, value: Any) -> Optional[str]:
 
 def _write(node: Any, path: list, value: Any) -> None:
     """In-place write of ``value`` at ``path`` (the caller passes a deep copy)."""
+    if not path:    # the whole formula is the literal (``plot(level)``)
+        node["value"] = value
+        return
     for step in path[:-1]:
         node = node[step]
     last = path[-1]
@@ -148,16 +176,30 @@ def specialize(definition: Mapping, params: Optional[Mapping]) -> tuple:
     trees = compute.get("trees")
     scan = compute.get("scanPlot")
     scan_tree = trees.get(scan) if isinstance(trees, dict) and isinstance(scan, str) else None
+
+    def put(loc: Mapping, v: Any) -> None:
+        ti = loc.get("treeIndex")
+        path = list(loc.get("astPath") or [])
+        if ti is None:
+            if scan_tree is not None and scan_tree is not compute["ast"] and _same_literal_at(scan_tree, compute["ast"], path):
+                _write(scan_tree, path, v)
+            _write(compute["ast"], path, v)
+        else:
+            _write(compute["trees"][ti], path, v)
+
+    now = {spec["fromParam"]: v for spec, v in moved}
+    stored = _stored_values(definition)
+    worked, why = param_derived.writes(definition, now, lambda loc: _held_at(definition, loc),
+                                       lambda pid: now[pid] if pid in now else stored(pid))
+    if why:
+        said = " and ".join(f"{s['label']} at {v}" for s, v in moved)
+        return None, f"{said} does not fit this script: {why}"
+    entries = param_derived.param_entries(definition)
     for spec, v in moved:
-        for loc in compute["paramManifest"][spec["fromParam"]]["locators"]:
-            ti = loc.get("treeIndex")
-            path = list(loc.get("astPath") or [])
-            if ti is None:
-                if scan_tree is not None and scan_tree is not compute["ast"] and _same_literal_at(scan_tree, compute["ast"], path):
-                    _write(scan_tree, path, v)
-                _write(compute["ast"], path, v)
-            else:
-                _write(compute["trees"][ti], path, v)
+        for loc in entries[spec["fromParam"]].get("locators") or []:
+            put(loc, v)
+    for loc, v in worked:
+        put(loc, v)
     return out, None
 
 

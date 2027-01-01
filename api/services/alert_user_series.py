@@ -785,9 +785,11 @@ def _param_offset_ids(tree: Any, compute: Any) -> set:
     from api.services.param_manifest import _walk
     manifest = compute.get("paramManifest") if isinstance(compute, Mapping) else None
     out: set = set()
-    if not isinstance(manifest, Mapping):
-        return out
-    for entry in manifest.values():
+    # a shift WORKED OUT from a setting (``close[2 * len]``) moves with it too (``param_derived``)
+    worked = compute.get("paramDerived") if isinstance(compute, Mapping) else None
+    places = worked.get("places") if isinstance(worked, Mapping) else None
+    entries = [*(manifest.values() if isinstance(manifest, Mapping) else []), {"locators": places}]
+    for entry in entries:
         locators = entry.get("locators") if isinstance(entry, Mapping) else None
         if not isinstance(locators, list):
             continue
