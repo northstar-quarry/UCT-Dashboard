@@ -5,8 +5,7 @@
 // 5m, extended hours; all prices are synthetic.
 //   HS1 typed, whichever landed first, in the session, before it opens and on a closed day: the name in the press's own commit, nothing asked before it,
 //       never a blank, and such a candle in no picture, before or after the answer, which changes no candle either (one has other values in the
-//       file). CONTROL: with the switch off the old name stays until the
-//       answer, and the candles are in the page
+//       file). CONTROL: with the switch off the old name stays until the answer, and on a closed day the file's last candle is drawn even after it
 import { render, act } from '@testing-library/react'
 import { useLayoutEffect, useRef } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -135,7 +134,9 @@ describe.each(MOMENTS)('%s', (_, at) => {
       expect(b.shown(), on ? 'on' : 'off').toBe(on ? 'BBB' : 'AAA')
       const drawn = JSON.stringify(view(b.drawn()))
       await act(async () => { w.answer('BBB'); await vi.advanceTimersByTimeAsync(700) })
-      expect([b.shown(), b.blanks(), b.odd()]).toEqual(['BBB', 0, 0])
+      expect([b.shown(), b.blanks()]).toEqual(['BBB', 0])
+      // (CONTROL, a closed day: the file's candle after the last trade is newer than the answer's last one and stays in the picture after it, too)
+      expect(b.odd() > 0, on ? 'on' : 'off').toBe(!on && at < et(MON, 4))
       if (on) {
         expect(w.held().restSeen, 'NON-VACUITY: answered').toBe(true)
         expect(JSON.stringify(view(b.drawn())), 'the answer changes no candle').toBe(drawn)
