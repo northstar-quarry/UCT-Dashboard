@@ -13,7 +13,7 @@
 //     at the present (a date at or past today reads the plain key), on D/W/M, or with the bar store off.
 import { BARSTORE } from './barStoreSwitch'
 import { viewWindowOfDate } from './viewWindow'
-import { isIntradayTf } from '../../data/barStore/types'
+import { isIntradayTf, parseKey } from '../../data/barStore/types'
 import { getBarStore } from '../../data/barStore'
 import { viewKeyFor } from '../../data/barStore/prefetch'
 import { etDateLabel } from './barTime'
@@ -26,6 +26,11 @@ export const DATE_AHEAD_FIRST_YEAR = 2003
 /** A day long past: asked of the date box only for the span Go would frame at ANY past date (ChartWidget `onDateDraft`
  *  gives `ahead` the rows of that view; pages/charts/widgets/dateBoxNav `anchorFor`: the member's span, whatever the day). */
 export const DATE_AHEAD_SPAN_AT = Date.UTC(2004, 0, 2)
+
+/** (2027-01-01) The date box names the ticker whose rows stay in the store until its chart opens (`draft`).
+ *  `localStorage['uct.barStore.dateKeep'] = '0'`: it names none, as before. */
+export const DATE_KEEP_KEY = 'uct.barStore.dateKeep'
+const dateKeepOn = () => { try { return globalThis.localStorage?.getItem(DATE_KEEP_KEY) !== '0' } catch { return true } }
 
 const _touchTier = () => {
   try { return typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 1024px)')?.matches } catch { return false }
@@ -171,6 +176,10 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
           const key = viewKeyFor(sy, tf, { showExtended, window })
           if (!key) continue
           keys.push(key)
+          // ⛔⛔ (2027-01-01, two cloud counts: 111 of 292 intraday jumps read their window twice) ITS ROWS STAY UNTIL GO. They had landed
+          // before Enter and were gone at Enter: on a page at its bar budget the next landing (the row beside it, at this very date) took them
+          // out again, for no chart had shown them yet (registry `_evict`). The ticker box names its ticker for this (`expect`); so does a date.
+          if (sy === syms[0] && paneTf != null && !rest && tf === String(paneTf) && dateKeepOn()) { try { s?.registry?.expect?.('date', parseKey(key).sym) } catch { /* a warm only */ } }
           try { s?.primeLake?.(key, ac ? { signal: ac.signal } : undefined) } catch { /* a warm only */ }
           if (paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac, depth, sy === syms[0], drawn, showExtended ? 'eth' : 'rth')
         }
