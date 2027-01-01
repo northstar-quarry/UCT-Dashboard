@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 1128,
+  "passed": 1122,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 4,
+  "wall_s": 373.67,
+  "failed_files": [
+    "tests/test_notebook_campaign_clock.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 1122 passed, 4 skipped, 16 warnings in 373.67s (0:06:13)",
+  "ok": true
+}

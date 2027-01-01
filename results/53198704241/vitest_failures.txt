@@ -1,0 +1,16 @@
+src/floor2/Floor2.back.test.jsx :: The Floor: Back from a post > "Back to feed" closes the post and takes its entry back with it
+    Unable to find an element with the text: Breakout watch for semis. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.  Ignored nodes: comments, script, style [36m<body>[39m   [36m<div />[39m [36m</body>[39m  Ignored nodes: comments, script, style [36m<body>[39m   [36m<div />[39m [36m</body>[39m
+src/floor2/Floor2.back.test.jsx :: The Floor: Back from a post > CONTROL: on the feed itself there is no entry to pop
+    Unable to find an element with the text: Breakout watch for semis. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.  Ignored nodes: comments, script, style [36m<body>[39m   [36m<div />[39m [36m</body>[39m  Ignored nodes: comments, script, style [36m<body>[39m   [36m<div />[39m [36m</body>[39m
+src/styles/endlessAnimations.test.js :: no endless animation exists outside the reviewed list
+    New endless animation(s). Read the header of this test before adding to the baseline.: expected [ Array(1) ] to deeply equal []
+src/components/help/Conversations.more.test.jsx :: sending while signed out (401) > a reply: it says so, instead of "didn’t send, try again", and the words stay in the box and as a draft
+    expected 'Still blank' to be '' // Object.is equality
+src/context/AuthContext.drain503.test.jsx :: sign-in rides a deploy drain > login answered 503 then 200 signs in without the member resubmitting
+    [2mexpect([22m[31melement[39m[2m).toHaveTextContent()[22m  Expected element to have text content: [32m  member@uct.dev[39m Received: [31m  none[39m  Ignored nodes: comments, script, style [36m<html>[39m   [36m<head />[39m   [36m<body>[39m     [36m<div>[39m       [36m<div>[39m         [36m<div[39m           [33mdata-testid[39m=[32m"user"[39m         [36m>[39m           [0mnone[0m         [36m</div>[39m         [36m<button>[39m           [0mlogin[0m         [36m</button>[39m         [36m<button>[39m           [0mtotp[0m         [36m</button>[39m         [36m<button>[39m           [0mlogout[0m         [36m</button>[39m       [36m</div>[39m     [36m</div>[39m   [36m</body>[39m [36m</html>[39m
+src/floor2/Floor2.states.test.jsx :: a failed Community feed > says the conversations did not load, with Retry, and never "Be the first to post"
+    [2mexpect([22m[31melement[39m[2m).toBeInTheDocument()[22m  [31melement could not be found in the document[39m
+src/floor2/Floor2.states.test.jsx :: a post that did not load > a failed read says it did not load (Retry); a 404 still says "Post not found"
+    [2mexpect([22m[31melement[39m[2m).toBeInTheDocument()[22m  [31melement could not be found in the document[39m
+src/pages/journal-2-0/components/notebook/onboarding/tours/b4Styles.emptyNotebook.test.jsx :: the Community library tour on an EMPTY notebook (item 9) > the picker module still loading: the tour reaches its gallery step on the skeleton's anchor
+    expected null to be truthy

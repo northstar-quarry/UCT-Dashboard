@@ -1,0 +1,106 @@
+{
+  "verdict": "INVALID",
+  "counts": {
+    "new": 31,
+    "fixed": 11,
+    "unchanged": 39,
+    "missing": 3,
+    "baseline": 53,
+    "current": 70,
+    "current_ran": 289590,
+    "new_flaky": 0,
+    "flaky_size": 0,
+    "flaky_new": 0,
+    "flaky_fixed": 0,
+    "file_level_resolved": 0,
+    "coverage_lost": 3
+  },
+  "arithmetic": "baseline 53 = unchanged 39 + fixed 11 + missing 3  |  current 70 = unchanged 39 + new 31 + new-but-flaky 0",
+  "invalid_because": [
+    "current: vitest collected 154495 with no totals line \u2014 the frontend suite did not finish",
+    "current: vitest shards_success 5 of 6",
+    "current: vitest shards_without_totals = ['2']"
+  ],
+  "baseline_run_id": "52833029290",
+  "current_run_id": "53198704241",
+  "baseline_sha": "14f26a08104c463bc92c6c9812fc51983e32aa8e",
+  "current_sha": "9c410ac2372faf99b52900256c02d2f02fbcbb50",
+  "commit_range": "14f26a08104c463bc92c6c9812fc51983e32aa8e..9c410ac2372faf99b52900256c02d2f02fbcbb50",
+  "first_run": false,
+  "new": [
+    "pytest|tests.econ.test_scheduler|test_quota_provider_first_fetch_is_one_recent_window",
+    "pytest|tests.econ.test_service|test_status_snapshot_contents_and_no_secrets",
+    "pytest|tests.pattern_engine.primitives.test_lift_ledger|test_the_ledger_is_not_stale",
+    "pytest|tests.test_address_space|test_every_owned_named_table_is_an_address_kind_or_exempt_with_a_reason",
+    "pytest|tests.test_auth_surface_reads|test_the_SERVED_app_has_no_UNRECORDED_open_read_and_no_stale_entry",
+    "pytest|tests.test_breadth_library_serve|test_the_warm_loop_warms_uct_plus_the_participation_family",
+    "pytest|tests.test_breadth_path_grind_launcher|test_command_runs_the_grind_under_the_exchange_engine_and_resumes",
+    "pytest|tests.test_ffseed_server_candles|test_K10_in_the_build_and_the_one_writer_keeps_off_the_listed_copies",
+    "pytest|tests.test_ffseed_server_candles|test_O1_the_wider_pack_alone_in_one_build_and_the_one_writer_keeps_off_the_listed_copies",
+    "pytest|tests.test_ffseed_server_candles|test_O2_after_the_lists_last_day_the_one_writer_hands_over_the_rows_a_listed_copy_holds[1]",
+    "pytest|tests.test_ffseed_server_candles|test_O2_after_the_lists_last_day_the_one_writer_hands_over_the_rows_a_listed_copy_holds[3]",
+    "pytest|tests.test_ffseed_short_copies|test_O1_behind_the_left_out_names_in_one_build_main_and_wider_list",
+    "pytest|tests.test_flow_card_parity_audit|test_compare_survives_a_json_round_trip",
+    "pytest|tests.test_flow_card_parity_audit|test_overlap_counts_the_whole_page_not_the_top_ten_display_slice",
+    "pytest|tests.test_flow_card_parity_audit|test_self_check_passes",
+    "pytest|tests.test_flow_read_gate_manifest|test_every_read_path_test_file_is_classified",
+    "pytest|tests.test_flow_read_gate_manifest|test_manifest_batches_are_disjoint_and_present",
+    "pytest|tests.test_notebook_campaign_clock|test_i4_apply_sandbox_env_blanks_each_channel_never_pops_it",
+    "pytest|tests.test_notebook_campaign_clock|test_i4_every_channel_the_app_reads_is_on_the_kill_list_blank",
+    "pytest|tests.test_open_reads_gate|test_v_the_census_reflects_the_gating",
+    "pytest|tests.test_paywall_gate_free_tier|test_a_FREE_member_is_refused_402_on_every_gated_route",
+    "pytest|tests.test_paywall_gate_free_tier|test_an_ANONYMOUS_caller_is_refused_on_every_safely_probeable_route",
+    "pytest|tests.test_paywall_gate_free_tier|test_every_gated_route_carries_require_paid_in_its_DEPENDENCY_TREE[POST /api/flow-explain/]",
+    "pytest|tests.test_paywall_gate_free_tier|test_every_gated_route_carries_require_paid_in_its_DEPENDENCY_TREE[POST /api/flow-explain]",
+    "pytest|tests.test_paywall_gate_free_tier|test_every_require_paid_gate_is_a_REAL_paid_check",
+    "pytest|tests.test_paywall_gate_free_tier|test_every_route_this_file_names_EXISTS_on_the_real_app",
+    "pytest|tests.test_skill_whitelist|test_the_committed_whitelist_is_exactly_what_the_route_table_generates",
+    "vitest|src/components/help/Conversations.more.test.jsx|sending while signed out (401) > a reply: it says so, instead of \"didn\u2019t send, try again\", and the words stay in the box and as a draft",
+    "vitest|src/context/AuthContext.drain503.test.jsx|sign-in rides a deploy drain > login answered 503 then 200 signs in without the member resubmitting",
+    "vitest|src/pages/journal-2-0/components/notebook/onboarding/tours/b4Styles.emptyNotebook.test.jsx|the Community library tour on an EMPTY notebook (item 9) > the picker module still loading: the tour reaches its gallery step on the skeleton's anchor",
+    "vitest|src/styles/endlessAnimations.test.js|no endless animation exists outside the reviewed list"
+  ],
+  "missing": [
+    "pytest|tests.test_both_declined_says_the_script_reason|test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing",
+    "vitest|src/components/Layout.pageTitle.test.jsx|a route CP2 does not cover leaves document.title exactly as it was",
+    "vitest|src/pages/terminal/functions.metricHistory.test.js|METR's metrics are the server's > every metric is a Screener column with a format, and every column the server draws has a name here"
+  ],
+  "fixed": [
+    "pytest|api.services.journal_two.test_note_connectors_authoritative_parity|test_the_two_lists_agree",
+    "pytest|tests.test_ask_for_missing_data|test_no_gap_family_is_a_family_a_formula_can_read",
+    "pytest|tests.test_chart_edge_worker_interop|test_the_WORKER_test_suite_passes",
+    "pytest|tests.test_strategy_authoring|test_a_pin_landing_moves_the_brief_with_no_edit",
+    "pytest|tests.test_strategy_authoring|test_the_member_is_told_the_rule_in_the_engines_words",
+    "pytest|tests.test_strategy_authoring|test_the_member_told_of_an_unconfirmed_rule_is_offered_the_simulation",
+    "pytest|tests.test_strategy_authoring|test_the_rules_and_pins_are_read_from_the_engines_own_files",
+    "pytest|tests.test_the_assistant_writes_strategies|test_a_gate_refusal_for_an_unpinned_rule_is_converted_by_name",
+    "pytest|tests.test_token_slots|test_no_token_value_is_ever_written",
+    "pytest|tests.test_wm_source|test_one_owner_per_period_and_a_second_read_writes_nothing",
+    "vitest|src/pages/journal-2-0/components/notebook/widgets/SetsDialog.test.jsx|SetsDialog > an unreadable value says so and offers nothing to change"
+  ],
+  "new_flaky": [],
+  "flaky": [],
+  "file_level_resolved": [],
+  "coverage_lost": [
+    "pytest|tests.test_both_declined_says_the_script_reason|test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing",
+    "vitest|src/components/Layout.pageTitle.test.jsx|a route CP2 does not cover leaves document.title exactly as it was",
+    "vitest|src/pages/terminal/functions.metricHistory.test.js|METR's metrics are the server's > every metric is a Screener column with a format, and every column the server draws has a name here"
+  ],
+  "missing_buckets": {
+    "pytest|tests.test_both_declined_says_the_script_reason|test_CONTROL_a_script_with_no_answer_leaves_the_formula_answer_standing": [
+      "DE-COLLECTED",
+      "tests/test_both_declined_says_the_script_reason.py still exists and was neither deleted nor renamed in the diff \u2014 it stopped being COLLECTED"
+    ],
+    "vitest|src/components/Layout.pageTitle.test.jsx|a route CP2 does not cover leaves document.title exactly as it was": [
+      "UNATTRIBUTED",
+      "src/components/Layout.pageTitle.test.jsx is absent and no deletion is attributable in the diff"
+    ],
+    "vitest|src/pages/terminal/functions.metricHistory.test.js|METR's metrics are the server's > every metric is a Screener column with a format, and every column the server draws has a name here": [
+      "UNATTRIBUTED",
+      "src/pages/terminal/functions.metricHistory.test.js is absent and no deletion is attributable in the diff"
+    ]
+  },
+  "attribution": {},
+  "run_attempt": "1",
+  "rerun_flaky": []
+}

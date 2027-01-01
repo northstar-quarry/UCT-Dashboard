@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 7266,
+  "passed": 7228,
+  "failed": 18,
+  "errored": 0,
+  "skipped": 20,
+  "wall_s": 1110.45,
+  "failed_files": [
+    "tests/test_entity_master_admin.py",
+    "tests/test_entity_master_member_path.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "18 failed, 7228 passed, 20 skipped, 106 warnings in 1110.45s (0:18:30)",
+  "ok": true
+}

@@ -1,0 +1,277 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+F.....FF................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+.................................................................ssssss. [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+...............................................F..F..................... [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 27%]
+........................................................................ [ 30%]
+.....................s.................................................. [ 33%]
+........................................................................ [ 36%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 48%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 64%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 76%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 88%]
+........................................................................ [ 91%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+.................................................                        [100%]
+=================================== FAILURES ===================================
+____________________________ test_self_check_passes ____________________________
+
+    def test_self_check_passes():
+>       assert audit.self_check() == 0
+
+tests/test_flow_card_parity_audit.py:14: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    def self_check() -> int:
+        page = page_summary([
+            {"Dt": "9/24", "CP": "C", "K": 535, "E": "10/9", "P": 1_000_000, "D": "BULL"},
+            {"Dt": "9/24", "CP": "P", "K": 500, "E": "10/9", "P": 200_000, "D": "BEAR"},
+        ])
+        empty_card = card_summary({"contract_count": 0, "contracts": [], "net": {"dir": "NEUTRAL"}})
+        assert compare(page, empty_card)["problems"], "an empty card beside a live page must FIRE"
+        bear_card = card_summary({"contract_count": 1, "net": {"bull": 0, "bear": 5, "dir": "BEAR"},
+                                  "contracts": [{"cp": "P", "strike": 500, "exp": "10/9/2026", "premium": 5}]})
+        assert any("direction" in p for p in compare(page, bear_card)["problems"]), "a flipped direction must FIRE"
+        good_card = card_summary({"contract_count": 1, "net": {"bull": 9, "bear": 0, "dir": "BULL"},
+                                  "contracts": [{"cp": "C", "strike": 535, "exp": "10/9/2026", "premium": 9}]})
+        assert compare(page, good_card)["problems"] == [], "an agreeing card must stay QUIET"
+        alien = card_summary({"contract_count": 1, "net": {"bull": 9, "bear": 0, "dir": "BULL"},
+                              "contracts": [{"cp": "C", "strike": 999, "exp": "10/9/2026", "premium": 9,
+                                             "direction": "Bull"}]})
+        r = compare(page, alien)
+        assert r["problems"] == [] and any("side-less" in n for n in r["notes"]), (
+            "a card-sided contract the page left side-less is a NOTE, never a failure")
+        unsided = card_summary({"contract_count": 1, "net": {"bull": 0, "bear": 0, "dir": "NEUTRAL"},
+                                "contracts": [{"cp": "C", "strike": 999, "exp": "10/9/2026", "premium": 9,
+                                               "direction": "Unclear"}]})
+        assert compare(page, unsided)["notes"] == [], "an unsided card contract is not even a note"
+    
+        # ── the MIRROR of the empty-card case (added 2026-11-08) ──────────────────────────
+        # Planted from the real run that exposed the gap: NVDA 11/6, card BULL $35.7M, page
+        # zeroed by a caller bug. This must FIRE; it used to score AGREE at exit 0.
+        full_card = card_summary({"contract_count": 76,
+                                  "net": {"bull": 35_744_037, "bear": 12_006_018, "dir": "BULL"},
+                                  "contracts": [{"cp": "C", "strike": 185, "exp": "11/13/2026",
+                                                 "premium": 9, "direction": "Bull"}]})
+        assert any("page EMPTY" in p for p in compare(page_summary([]), full_card)["problems"]), (
+            "a full card beside an EMPTY page must FIRE -- the mirror of the empty-card clause")
+        # ...and a genuinely quiet symbol must stay quiet, or every thin name reads as a defect.
+        quiet = card_summary({"contract_count": 0, "contracts": [], "net": {}})
+        assert compare(page_summary([]), quiet)["problems"] == [], (
+            "no flow on EITHER side is a quiet symbol, not a disagreement")
+    
+        # ── the overlap statistic measures the FULL page key set, not the top-10 slice ─────
+        # Fifteen page contracts, descending premium: the card's one contract is the SMALLEST,
+        # so it sits outside `top`. Before the fix this read 0/1 and also claimed the page had
+        # left it side-less -- two wrong answers from one truncation.
+        many = page_summary([{"Dt": "9/24", "CP": "C", "K": 500 + i, "E": "10/9",
+                              "P": 100 - i, "D": "BULL"} for i in range(15)])
+        tail = card_summary({"contract_count": 1, "net": {"bull": 1, "bear": 0, "dir": "BULL"},
+                             "contracts": [{"cp": "C", "strike": 514, "exp": "10/9/2026",
+                                            "premium": 1, "direction": "Bull"}]})
+        r = compare(many, tail)
+>       assert r["card_contracts_on_page"] == 1, (
+            "a page contract outside the top-10 DISPLAY slice is still on the page")
+E       AssertionError: a page contract outside the top-10 DISPLAY slice is still on the page
+
+tools/flow_card_parity_audit.py:421: AssertionError
+---------------------------- Captured stdout setup -----------------------------
+[notebook-migration] migrated=0 skipped=0 errored=0
+_______ test_overlap_counts_the_whole_page_not_the_top_ten_display_slice _______
+
+    def test_overlap_counts_the_whole_page_not_the_top_ten_display_slice():
+        """`page_summary['top']` is ten rows for a human; `compare` must use `['keys']`.
+    
+        Fifteen page contracts in descending premium, and the card holds the SMALLEST one, so it
+        falls outside `top`. Before the fix this reported 0/1 overlap AND claimed the page had
+        left the contract side-less: two wrong answers from one truncation. Measured on the live
+        11/6 tape, the artifact read AMD 0/40 and NVDA 5/40 -- which looks like two surfaces
+        agreeing on nothing.
+        """
+        page = audit.page_summary([{"Dt": "9/24", "CP": "C", "K": 500 + i, "E": "10/9",
+                                    "P": 100 - i, "D": "BULL"} for i in range(15)])
+        assert len(page["top"]) == 10 and len(page["keys"]) == 15, "the premise of this test"
+        card = audit.card_summary({"contract_count": 1, "net": {"bull": 1, "bear": 0, "dir": "BULL"},
+                                   "contracts": [{"cp": "C", "strike": 514, "exp": "10/9/2026",
+                                                  "premium": 1, "direction": "Bull"}]})
+        r = audit.compare(page, card)
+>       assert r["card_contracts_on_page"] == 1
+E       assert 0 == 1
+
+tests/test_flow_card_parity_audit.py:76: AssertionError
+___________________ test_compare_survives_a_json_round_trip ____________________
+
+    def test_compare_survives_a_json_round_trip():
+        """`keys` holds tuples in process and lists after json.dumps/loads (--json, a saved run).
+    
+        `compare` normalizes with tuple() for that reason; without it a reloaded run silently
+        scores zero overlap, which is the truncation bug wearing a different hat.
+        """
+        import json
+        page = audit.page_summary([{"Dt": "9/24", "CP": "C", "K": 535, "E": "10/9",
+                                    "P": 1_000_000, "D": "BULL"}])
+        card = audit.card_summary({"contract_count": 1, "net": {"bull": 9, "bear": 0, "dir": "BULL"},
+                                   "contracts": [{"cp": "C", "strike": 535, "exp": "10/9/2026",
+                                                  "premium": 9, "direction": "Bull"}]})
+        rehydrated = json.loads(json.dumps({"page": page, "card": card}))
+        r = audit.compare(rehydrated["page"], rehydrated["card"])
+>       assert r["card_contracts_on_page"] == 1
+E       assert 0 == 1
+
+tests/test_flow_card_parity_audit.py:94: AssertionError
+_________________ test_every_read_path_test_file_is_classified _________________
+
+    def test_every_read_path_test_file_is_classified():
+        classified = _classified()
+        orphans = [f for f in _read_path_test_files() if f not in classified]
+>       assert orphans == [], (
+            "these test files reach a flow read-path module and NOTHING RUNS THEM:\n  "
+            + "\n  ".join(orphans)
+            + "\n\nPut each one in a batch in tools/flow_read_gate.py, or in EXCLUDED with a "
+              "reason. This is the position test_cream_meta_key was in for 54 days.")
+E       AssertionError: these test files reach a flow read-path module and NOTHING RUNS THEM:
+E           tests/test_massive_iv_solve.py
+E         
+E         Put each one in a batch in tools/flow_read_gate.py, or in EXCLUDED with a reason. This is the position test_cream_meta_key was in for 54 days.
+E       assert ['tests/test_..._iv_solve.py'] == []
+E         
+E         Left contains one more item: 'tests/test_massive_iv_solve.py'
+E         
+E         Full diff:
+E         - []
+E         + [
+E         +     'tests/test_massive_iv_solve.py',
+E         + ]
+
+tests/test_flow_read_gate_manifest.py:92: AssertionError
+________________ test_manifest_batches_are_disjoint_and_present ________________
+
+    def test_manifest_batches_are_disjoint_and_present():
+        seen: dict[str, str] = {}
+        for key, _why, files in gate.BATCHES:
+            for f in files:
+                assert f not in seen, (
+                    "%s is in both the %s and %s batches -- it would run twice and a failure "
+                    "would be reported against the wrong surface" % (f, seen[f], key))
+                seen[f] = key
+>               assert os.path.exists(os.path.join(REPO, f)), (
+                    "the manifest names %s, which is not on disk. pytest would collect nothing "
+                    "for it and still exit 0 on the rest, so this must fail here." % f)
+E               AssertionError: the manifest names tests/test_flow_explain.py, which is not on disk. pytest would collect nothing for it and still exit 0 on the rest, so this must fail here.
+E               assert False
+E                +  where False = <function exists at 0x7f774e7f3600>('/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_flow_explain.py')
+E                +    where <function exists at 0x7f774e7f3600> = <module 'posixpath' (frozen)>.exists
+E                +      where <module 'posixpath' (frozen)> = os.path
+E                +    and   '/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_flow_explain.py' = <function join at 0x7f774e31ccc0>('/home/runner/work/UCT-Dashboard/UCT-Dashboard', 'tests/test_flow_explain.py')
+E                +      where <function join at 0x7f774e31ccc0> = <module 'posixpath' (frozen)>.join
+E                +        where <module 'posixpath' (frozen)> = os.path
+
+tests/test_flow_read_gate_manifest.py:119: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_flow_tape_spool.py::test_collect_window_trades_assignment_and_junk
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_flow_tape_spool.py:57: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    hour = datetime.utcfromtimestamp(in_w0 / 1e9).strftime("%Y%m%d-%H")
+
+tests/test_flow_tape_spool.py::test_collect_window_trades_assignment_and_junk
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_flow_tape_spool.py:63: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    hour1 = datetime.utcfromtimestamp(in_w1 / 1e9).strftime("%Y%m%d-%H")
+
+tests/test_flow_tape_spool.py::test_collect_window_trades_assignment_and_junk
+tests/test_flow_tape_spool.py::test_iter_spool_lines_prefers_gz_over_plain_twin
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/flow_tape_spool.py:357: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    h0 = datetime.utcfromtimestamp(t0_ns / 1e9).strftime("%Y%m%d-%H")
+
+tests/test_flow_tape_spool.py::test_collect_window_trades_assignment_and_junk
+tests/test_flow_tape_spool.py::test_iter_spool_lines_prefers_gz_over_plain_twin
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/flow_tape_spool.py:358: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    h1 = datetime.utcfromtimestamp(t1_ns / 1e9 + 3600).strftime("%Y%m%d-%H")
+
+tests/test_fmp_guard_census.py::test_real_repo_has_zero_unquarantined_violations
+tests/test_fmp_guard_census.py::test_retired_quarantine_entries_are_genuinely_clean
+tests/test_fmp_guard_census.py::test_no_quarantine_entry_is_stale
+tests/test_fmp_helper_census.py::test_the_real_tree_matches_the_ratchet_exactly
+tests/test_fmp_helper_census.py::test_the_census_is_not_blind_on_the_real_tree
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/journal_two/note_connectors/providers/obsidian.py:964: SyntaxWarning: invalid escape sequence '\`'
+    taken off, cut at the first `?` or `#`, percent-decoded ONCE and every `\` read as `/`
+
+tests/test_fmp_helper_census.py::test_every_body_or_none_call_names_its_timeout
+tests/test_fmp_timeout_pinning.py::test_every_fmp_get_call_site_names_its_timeout
+tests/test_fmp_timeout_pinning.py::test_the_scan_ALSO_SEES_fmp_get_passed_as_a_REFERENCE
+tests/test_fmp_timeout_pinning.py::test_the_owner_reserved_exclusion_is_STILL_REAL
+tests/test_forced_tool_choice_guard.py::test_EVERY_forced_tool_call_in_the_backend_is_named_here
+tests/test_forced_tool_choice_guard.py::test_EVERY_forced_call_goes_through_a_check_of_its_model
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_follower_reference_reads.py::test_a_hand_off_is_answered_by_the_leader_and_the_marker_never_reaches_the_member
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/websockets/legacy/__init__.py:6: DeprecationWarning: websockets.legacy is deprecated; see https://websockets.readthedocs.io/en/stable/howto/upgrade.html for upgrade instructions
+    warnings.warn(  # deprecated in 14.0 - 2024-11-09
+
+tests/test_follower_reference_reads.py::test_a_hand_off_is_answered_by_the_leader_and_the_marker_never_reaches_the_member
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/uvicorn/protocols/websockets/websockets_impl.py:17: DeprecationWarning: websockets.server.WebSocketServerProtocol is deprecated
+    from websockets.server import WebSocketServerProtocol
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_flow_parts_only.py:64: flow-facts bundle not built
+SKIPPED [1] tests/test_flow_parts_only.py:73: flow-facts bundle not built
+SKIPPED [1] tests/test_flow_parts_only.py:81: flow-facts bundle not built
+SKIPPED [1] tests/test_flow_parts_only.py:89: flow-facts bundle not built
+SKIPPED [1] tests/test_flow_parts_only.py:98: flow-facts bundle not built
+SKIPPED [1] tests/test_flow_parts_only.py:122: flow-facts bundle not built
+SKIPPED [1] tests/test_flow_worker_watch_coverage.py:100: no diff against origin/master — nothing to judge (this is the on-master case, not a pass)
+FAILED tests/test_flow_card_parity_audit.py::test_self_check_passes - AssertionError: a page contract outside the top-10 DISPLAY slice is still on the page
+FAILED tests/test_flow_card_parity_audit.py::test_overlap_counts_the_whole_page_not_the_top_ten_display_slice - assert 0 == 1
+FAILED tests/test_flow_card_parity_audit.py::test_compare_survives_a_json_round_trip - assert 0 == 1
+FAILED tests/test_flow_read_gate_manifest.py::test_every_read_path_test_file_is_classified - AssertionError: these test files reach a flow read-path module and NOTHING RUNS THEM:
+    tests/test_massive_iv_solve.py
+  
+  Put each one in a batch in tools/flow_read_gate.py, or in EXCLUDED with a reason. This is the position test_cream_meta_key was in for 54 days.
+assert ['tests/test_..._iv_solve.py'] == []
+  
+  Left contains one more item: 'tests/test_massive_iv_solve.py'
+  
+  Full diff:
+  - []
+  + [
+  +     'tests/test_massive_iv_solve.py',
+  + ]
+FAILED tests/test_flow_read_gate_manifest.py::test_manifest_batches_are_disjoint_and_present - AssertionError: the manifest names tests/test_flow_explain.py, which is not on disk. pytest would collect nothing for it and still exit 0 on the rest, so this must fail here.
+assert False
+ +  where False = <function exists at 0x7f774e7f3600>('/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_flow_explain.py')
+ +    where <function exists at 0x7f774e7f3600> = <module 'posixpath' (frozen)>.exists
+ +      where <module 'posixpath' (frozen)> = os.path
+ +    and   '/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_flow_explain.py' = <function join at 0x7f774e31ccc0>('/home/runner/work/UCT-Dashboard/UCT-Dashboard', 'tests/test_flow_explain.py')
+ +      where <function join at 0x7f774e31ccc0> = <module 'posixpath' (frozen)>.join
+ +        where <module 'posixpath' (frozen)> = os.path
+5 failed, 2341 passed, 7 skipped, 21 warnings in 845.49s (0:14:05)

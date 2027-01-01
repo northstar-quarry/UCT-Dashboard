@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 2705,
+  "passed": 2698,
+  "failed": 6,
+  "errored": 0,
+  "skipped": 1,
+  "wall_s": 537.93,
+  "failed_files": [
+    "tests/test_paywall_gate_free_tier.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "6 failed, 2698 passed, 1 skipped, 17 warnings in 537.93s (0:08:57)",
+  "ok": true
+}

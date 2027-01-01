@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 4401,
+  "passed": 4363,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 36,
+  "wall_s": 691.46,
+  "failed_files": [
+    "tests/test_breadth_library_serve.py",
+    "tests/test_breadth_path_grind_launcher.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 4363 passed, 36 skipped, 7559 warnings in 691.46s (0:11:31)",
+  "ok": true
+}

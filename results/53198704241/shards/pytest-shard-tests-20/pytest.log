@@ -1,0 +1,246 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  6%]
+........................................................................ [ 12%]
+.......................................s................................ [ 19%]
+........[activity] Failed to log j2:notebook_ai_actions_planned for u1: FOREIGN KEY constraint failed
+................................................................ [ 25%]
+........................................................................ [ 31%]
+...............................ss....................................... [ 38%]
+.s..FF.................................................................. [ 44%]
+........................................................................ [ 51%]
+........................................................................ [ 57%]
+........................................................................ [ 63%]
+........................................................................ [ 70%]
+........................................................................ [ 76%]
+........................................................................ [ 82%]
+........................................................................ [ 89%]
+........................................................................ [ 95%]
+................................................                         [100%]
+=================================== FAILURES ===================================
+________ test_i4_every_channel_the_app_reads_is_on_the_kill_list_blank _________
+
+    def test_i4_every_channel_the_app_reads_is_on_the_kill_list_blank():
+        import hub_sandbox_boot as hub
+        names = _channel_names()
+        assert {"DISCORD_OPS_WEBHOOK_URL", "DISCORD_BUSINESS_WEBHOOK_URL", "RESEND_API_KEY", "STRIPE_SECRET_KEY",
+                "YT_OAUTH_REFRESH_TOKEN"} <= names, "the derivation found nothing: the rail is vacuous"
+        missing = sorted(n for n in names if hub.KILL_LIST.get(n) != "")
+>       assert not missing, f"outbound channels read in api/ but not blanked by the hub kill list: {missing}"
+E       AssertionError: outbound channels read in api/ but not blanked by the hub kill list: ['DISCORD_SHARE_CLIENT_SECRET']
+E       assert not ['DISCORD_SHARE_CLIENT_SECRET']
+
+tests/test_notebook_campaign_clock.py:602: AssertionError
+_________ test_i4_apply_sandbox_env_blanks_each_channel_never_pops_it __________
+
+tmp_path = PosixPath('/tmp/pytest-of-runner/pytest-0/test_i4_apply_sandbox_env_blan0')
+
+    def test_i4_apply_sandbox_env_blanks_each_channel_never_pops_it(tmp_path):
+        import subprocess
+        names = sorted(_channel_names())
+        prog = (
+            "import json, os, sys\n"
+            f"sys.path[:0] = [{str(REPO)!r}, {str(REPO / 'scripts')!r}]\n"
+            f"names = {names!r}\n"
+            "for n in names: os.environ[n] = 'https://live.example/' + n\n"
+            "import hub_sandbox_boot as h\n"
+            f"h.apply_sandbox_env({str(tmp_path / 'sb')!r}, reclaim_conftest_temp=False)\n"
+            "print(json.dumps({n: os.environ.get(n, '<POPPED>') for n in names}))\n")
+        r = subprocess.run([sys.executable, "-c", prog], capture_output=True, text=True, cwd=str(tmp_path), timeout=300)
+        assert r.returncode == 0, r.stderr[-2000:]
+        got = json.loads(r.stdout.strip().splitlines()[-1])
+>       assert got == {n: "" for n in names}
+E       AssertionError: assert {'ALPHA_GOLD_...URL': '', ...} == {'ALPHA_GOLD_...URL': '', ...}
+E         
+E         Omitting 40 identical items, use -vv to show
+E         Differing items:
+E         {'DISCORD_SHARE_CLIENT_SECRET': 'https://live.example/DISCORD_SHARE_CLIENT_SECRET'} != {'DISCORD_SHARE_CLIENT_SECRET': ''}
+E         
+E         Full diff:
+E           {
+E               'ALPHA_GOLD_EOD_WEBHOOK_URL': '',
+E               'BUZZ_DIGEST_WEBHOOK': '',
+E               'COT_WEEKLY_DISCORD_WEBHOOK_URL': '',
+E               'CREAM_EOD_WEBHOOK_URL': '',
+E               'DARKPOOL_EOD_WEBHOOK_URL': '',
+E               'DARKPOOL_SECTORS_WEBHOOK_URL': '',
+E               'DISCORD_ALERT_WEBHOOK': '',
+E               'DISCORD_BOT_TOKEN': '',
+E               'DISCORD_BREADTH_WEBHOOK_URL': '',
+E               'DISCORD_BUSINESS_WEBHOOK_URL': '',
+E               'DISCORD_EVENT_CALENDAR_TEST_WEBHOOK_URL': '',
+E               'DISCORD_EVENT_CALENDAR_WEBHOOK_URL': '',
+E               'DISCORD_FLOW_WEBHOOK_URL': '',
+E               'DISCORD_LIVE_FLOW_WEBHOOK_URL': '',
+E               'DISCORD_MASSIVE_WEBHOOK_URL': '',
+E               'DISCORD_NOTABLE_WEBHOOK_URL': '',
+E               'DISCORD_OPS_WEBHOOK_URL': '',
+E               'DISCORD_RECAP_WEBHOOK_URL': '',
+E               'DISCORD_RENDER_ALERT_WEBHOOK': '',
+E               'DISCORD_RS_TEST_WEBHOOK_URL': '',
+E               'DISCORD_RS_WEBHOOK_URL': '',
+E         -     'DISCORD_SHARE_CLIENT_SECRET': '',
+E         +     'DISCORD_SHARE_CLIENT_SECRET': 'https://live.example/DISCORD_SHARE_CLIENT_SECRET',
+E               'DISCORD_TSDR_WEBHOOK_URL': '',
+E               'DISCORD_WEBHOOK_URL': '',
+E               'LTR_LEADS_DISCORD_WEBHOOK': '',
+E               'NOTION_CLIENT_SECRET': '',
+E               'OI_MORNING_WEBHOOK_URL': '',
+E               'REDDIT_CLIENT_SECRET': '',
+E               'RESEND_API_KEY': '',
+E               'SNAPTRADE_CONSUMER_KEY': '',
+E               'SNAPTRADE_WEBHOOK_SECRET': '',
+E               'STANDING_FLOW_WEBHOOK_URL': '',
+E               'STRIPE_SECRET_KEY': '',
+E               'STRIPE_WEBHOOK_SECRET': '',
+E               'WEB_PUSH_VAPID_PRIVATE_KEY': '',
+E               'WEEKLY_FLOW_WEBHOOK_URL': '',
+E               'YT_OAUTH_CLIENT_ID': '',
+E               'YT_OAUTH_CLIENT_SECRET': '',
+E               'YT_OAUTH_REFRESH_TOKEN': '',
+E               'ZOOM_S2S_CLIENT_SECRET': '',
+E               'ZOOM_WEBHOOK_SECRET_TOKEN': '',
+E           }
+
+tests/test_notebook_campaign_clock.py:619: AssertionError
+=============================== warnings summary ===============================
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+api/baselines.py:456
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+tests/test_note_sync_router.py::test_start_initial_sync_never_raises_into_a_successful_connect
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/routers/note_sync.py:610: RuntimeWarning: coroutine '_start_initial_sync.<locals>._run' was never awaited
+    log.warning("[note_sync] no event loop; initial sync for %s deferred to the scheduler", source_id)
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_notebook_body_order.py::test_every_converted_route_has_a_request_body_schema_in_the_api_docs
+tests/test_notebook_body_order.py::test_documenting_the_bodies_changes_nothing_about_how_a_request_is_handled
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/openapi/utils.py:225: UserWarning: Duplicate Operation ID chart_markers_route_api_chart_markers__ticker__get for function chart_markers_route at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/routers/earnings.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_notebook_body_order.py::test_every_converted_route_has_a_request_body_schema_in_the_api_docs
+tests/test_notebook_body_order.py::test_documenting_the_bodies_changes_nothing_about_how_a_request_is_handled
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/openapi/utils.py:225: UserWarning: Duplicate Operation ID test_discord_post_api_live_test_discord_post_post for function test_discord_post at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/liveflow_router.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_notebook_body_order.py::test_every_converted_route_has_a_request_body_schema_in_the_api_docs
+tests/test_notebook_body_order.py::test_documenting_the_bodies_changes_nothing_about_how_a_request_is_handled
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/openapi/utils.py:225: UserWarning: Duplicate Operation ID admin_clear_before_date_api_live_admin_clear_before_date_post for function admin_clear_before_date at /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/liveflow_router.py
+    warnings.warn(message, stacklevel=1)
+
+tests/test_notebook_campaign_clock.py::test_every_spelling_in_scope_is_shifted_and_out_of_scope_is_not
+  /tmp/pytest-of-runner/pytest-0/test_every_spelling_in_scope_i0/clockprobe_pkg/early.py:11: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return {"now_utc": datetime.now(timezone.utc), "naive": datetime.now(), "utcnow": datetime.utcnow(),
+
+tests/test_notebook_campaign_clock.py::test_every_spelling_in_scope_is_shifted_and_out_of_scope_is_not
+  /tmp/pytest-of-runner/pytest-0/test_every_spelling_in_scope_i0/clockprobe_pkg/late.py:11: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return {"now_utc": datetime.now(timezone.utc), "naive": datetime.now(), "utcnow": datetime.utcnow(),
+
+tests/test_notebook_campaign_clock.py::test_w11_clock_rail_only_the_launcher_arms_the_shift
+tests/test_notebook_door_guard_flag.py::test_the_flag_INDEX_can_see_it
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_notebook_campaign_clock.py::test_w11_clock_rail_only_the_launcher_arms_the_shift
+tests/test_notebook_campaign_clock.py::test_control_the_arming_scan_finds_the_launchers_own_sites
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+tests/test_notebook_campaign_tooling.py::test_c2_a_use_that_needs_answers_without_a_preview_or_a_value_sends_nothing
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-495 (process_request_thread)
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/socketserver.py", line 697, in process_request_thread
+      self.finish_request(request, client_address)
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/socketserver.py", line 362, in finish_request
+      self.RequestHandlerClass(request, client_address, self)
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/socketserver.py", line 766, in __init__
+      self.handle()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/http/server.py", line 440, in handle
+      self.handle_one_request()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/http/server.py", line 428, in handle_one_request
+      method()
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_notebook_campaign_tooling.py", line 466, in _do
+      status, obj = stub.answer(self.command, self.path, dict(self.headers), body)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_notebook_campaign_tooling.py", line 860, in a
+      return answer(method, path, headers, body)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_notebook_campaign_tooling.py", line 890, in <lambda>
+      lib_two(stub, lambda *a: pytest.fail("a Use was sent"))
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/outcomes.py", line 178, in fail
+      raise Failed(msg=reason, pytrace=pytrace)
+  Failed: a Use was sent
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_note_upload_doors_media_policy.py:127: pi_heif is installed
+SKIPPED [2] tests/test_notebook_campaign_clock.py:71: a case-folded or deeper backslash spelling of the shared root is a Windows path; on POSIX it is a relative file name
+SKIPPED [1] tests/test_notebook_campaign_clock.py:481: junctions are a Windows reparse point
+FAILED tests/test_notebook_campaign_clock.py::test_i4_every_channel_the_app_reads_is_on_the_kill_list_blank - AssertionError: outbound channels read in api/ but not blanked by the hub kill list: ['DISCORD_SHARE_CLIENT_SECRET']
+assert not ['DISCORD_SHARE_CLIENT_SECRET']
+FAILED tests/test_notebook_campaign_clock.py::test_i4_apply_sandbox_env_blanks_each_channel_never_pops_it - AssertionError: assert {'ALPHA_GOLD_...URL': '', ...} == {'ALPHA_GOLD_...URL': '', ...}
+  
+  Omitting 40 identical items, use -vv to show
+  Differing items:
+  {'DISCORD_SHARE_CLIENT_SECRET': 'https://live.example/DISCORD_SHARE_CLIENT_SECRET'} != {'DISCORD_SHARE_CLIENT_SECRET': ''}
+  
+  Full diff:
+    {
+        'ALPHA_GOLD_EOD_WEBHOOK_URL': '',
+        'BUZZ_DIGEST_WEBHOOK': '',
+        'COT_WEEKLY_DISCORD_WEBHOOK_URL': '',
+        'CREAM_EOD_WEBHOOK_URL': '',
+        'DARKPOOL_EOD_WEBHOOK_URL': '',
+        'DARKPOOL_SECTORS_WEBHOOK_URL': '',
+        'DISCORD_ALERT_WEBHOOK': '',
+        'DISCORD_BOT_TOKEN': '',
+        'DISCORD_BREADTH_WEBHOOK_URL': '',
+        'DISCORD_BUSINESS_WEBHOOK_URL': '',
+        'DISCORD_EVENT_CALENDAR_TEST_WEBHOOK_URL': '',
+        'DISCORD_EVENT_CALENDAR_WEBHOOK_URL': '',
+        'DISCORD_FLOW_WEBHOOK_URL': '',
+        'DISCORD_LIVE_FLOW_WEBHOOK_URL': '',
+        'DISCORD_MASSIVE_WEBHOOK_URL': '',
+        'DISCORD_NOTABLE_WEBHOOK_URL': '',
+        'DISCORD_OPS_WEBHOOK_URL': '',
+        'DISCORD_RECAP_WEBHOOK_URL': '',
+        'DISCORD_RENDER_ALERT_WEBHOOK': '',
+        'DISCORD_RS_TEST_WEBHOOK_URL': '',
+        'DISCORD_RS_WEBHOOK_URL': '',
+  -     'DISCORD_SHARE_CLIENT_SECRET': '',
+  +     'DISCORD_SHARE_CLIENT_SECRET': 'https://live.example/DISCORD_SHARE_CLIENT_SECRET',
+        'DISCORD_TSDR_WEBHOOK_URL': '',
+        'DISCORD_WEBHOOK_URL': '',
+        'LTR_LEADS_DISCORD_WEBHOOK': '',
+        'NOTION_CLIENT_SECRET': '',
+        'OI_MORNING_WEBHOOK_URL': '',
+        'REDDIT_CLIENT_SECRET': '',
+        'RESEND_API_KEY': '',
+        'SNAPTRADE_CONSUMER_KEY': '',
+        'SNAPTRADE_WEBHOOK_SECRET': '',
+        'STANDING_FLOW_WEBHOOK_URL': '',
+        'STRIPE_SECRET_KEY': '',
+        'STRIPE_WEBHOOK_SECRET': '',
+        'WEB_PUSH_VAPID_PRIVATE_KEY': '',
+        'WEEKLY_FLOW_WEBHOOK_URL': '',
+        'YT_OAUTH_CLIENT_ID': '',
+        'YT_OAUTH_CLIENT_SECRET': '',
+        'YT_OAUTH_REFRESH_TOKEN': '',
+        'ZOOM_S2S_CLIENT_SECRET': '',
+        'ZOOM_WEBHOOK_SECRET_TOKEN': '',
+    }
+2 failed, 1122 passed, 4 skipped, 16 warnings in 373.67s (0:06:13)

@@ -1,0 +1,379 @@
+/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pytest_asyncio/plugin.py:208: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture caching scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to function scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session"
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+........................................................................ [  1%]
+........................................................................ [  3%]
+........................................................................ [  4%]
+........................................................................ [  6%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 11%]
+........................................................................ [ 13%]
+........................................................................ [ 14%]
+........................................................................ [ 16%]
+........................................................................ [ 17%]
+........................................................................ [ 19%]
+........................................................................ [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 24%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+.....................................................................sss [ 31%]
+ssssssssssssssss........................................................ [ 32%]
+........................................................................ [ 34%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 42%]
+........................................................................ [ 44%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 52%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 57%]
+........................................................................ [ 58%]
+........................................................................ [ 60%]
+........................................[breadth_universe_monitor] refresh: {'nasdaq': {'universe': 'nasdaq', 'mode': 'tail', 'skipped': 'no source rows'}, 'nyse': {'universe': 'nyse', 'skipped': 'sources not served'}}
+................................ [ 62%]
+........................................................................ [ 63%]
+........................................................................ [ 65%]
+.............................................sssss...................... [ 67%]
+........................................................................ [ 68%]
+........................................................................ [ 70%]
+........................................................................ [ 71%]
+.....................................................................F.. [ 73%]
+.....................................................ssssssssssss....... [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 78%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+.........F.............................................................. [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 91%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+........................................................................ [ 96%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+.........                                                                [100%]
+=================================== FAILURES ===================================
+__________ test_the_warm_loop_warms_uct_plus_the_participation_family __________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f8f0a672a50>
+
+    def test_the_warm_loop_warms_uct_plus_the_participation_family(monkeypatch):
+        """⭐ THE DELIBERATE WIDENING the previous rail asked for, and its new bound.
+    
+        That rail said the warm loop was UCT-only and that widening it "needs a
+        per-universe sealed-date probe and a throttle proven safe across four universes,
+        so update this rail deliberately". This is that update: a published PIT universe
+        is warmed for the PARTICIPATION FAMILY ONLY — seven series, the ones a member
+        opens a new universe to look at — and everything else stays lazy.
+    
+        ⛔ THE BOUND IS THIS LOOP'S OWN HISTORY. Warming the whole V1 catalogue across
+        three universes would be 54 cold builds per pass on the single web pod, which is
+        the shape of the churn that starved it once already.
+        """
+        seen = []
+        monkeypatch.setattr(bs, "_refresh_series",
+                            lambda sym, metric, *a, **k: seen.append(sym) or [])
+        monkeypatch.setattr(bs, "_WARM_GAP", 0)
+        monkeypatch.setenv("BREADTH_LIBRARY_UNIVERSES", "*")
+        bs.warm_breadth()
+        assert seen, "the warm loop did nothing at all"
+    
+        legacy = [x for x in seen if ":" not in x]
+        namespaced = [x for x in seen if ":" in x]
+        # UCT is untouched: the same 44, exactly as before
+        assert set(legacy) == set(bs.SYMBOLS)
+        # and every namespaced series is participation, for a published universe
+        assert namespaced, "a published PIT universe was not warmed at all"
+        # (2026-10-10) every family is warmed now; a pass REBUILDS at most WARM_PIT_MAX of them
+        # (the rest wait for the next pass, or are restored from their persisted series)
+>       assert len(namespaced) == bs.WARM_PIT_MAX, namespaced
+E       AssertionError: ['US:A5', 'US:A10', 'US:A20', 'US:A40', 'US:A50', 'US:A100', ...]
+E       assert 48 == 24
+E        +  where 48 = len(['US:A5', 'US:A10', 'US:A20', 'US:A40', 'US:A50', 'US:A100', ...])
+E        +  and   24 = bs.WARM_PIT_MAX
+
+tests/test_breadth_library_serve.py:197: AssertionError
+----------------------------- Captured stderr call -----------------------------
+2027-01-01 21:25:05,688 INFO breadth_symbols: [breadth_symbols] warm pass done: {'refreshed': 45, 'fresh': 0, 'pit': {'refreshed': 24, 'fresh': 0, 'disk': 0, 'deferred': 84, 'failed': 0, 'symbols': 108}, 'indicators': {'fresh': 5, 'restored': 0, 'rebuilt': 6, 'deferred': 52}, 'intraday': {'warmed': 4, 'ms': 1}, 'pack': {'ok': False, 'reason': 'no breadth series built yet'}}
+------------------------------ Captured log call -------------------------------
+INFO     breadth_symbols:breadth_symbols.py:1812 [breadth_symbols] warm pass done: {'refreshed': 45, 'fresh': 0, 'pit': {'refreshed': 24, 'fresh': 0, 'disk': 0, 'deferred': 84, 'failed': 0, 'symbols': 108}, 'indicators': {'fresh': 5, 'restored': 0, 'rebuilt': 6, 'deferred': 52}, 'intraday': {'warmed': 4, 'ms': 1}, 'pack': {'ok': False, 'reason': 'no breadth series built yet'}}
+______ test_command_runs_the_grind_under_the_exchange_engine_and_resumes _______
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f8f0a7f59d0>
+
+    def test_command_runs_the_grind_under_the_exchange_engine_and_resumes(monkeypatch):
+        monkeypatch.setenv("BREADTH_PATH_GRIND_TAG", "t1")
+        cmd = bpg.command("/x/uct.json", resume=True)
+        assert cmd[1].replace("\\", "/").endswith("tools/breadth_exch/run_overlay.py")
+        assert cmd[2].replace("\\", "/").endswith("tools/breadth_exch/path_grind.py")
+>       assert cmd[3:7] == ["t1", bpg.DEFAULT_LEDGER, "2009-06-11", "2008-01-02"]
+E       AssertionError: assert ['t1', '/tmp/... '2008-01-02'] == ['t1', '/tmp/... '2008-01-02']
+E         
+E         At index 1 diff: '/tmp/uct_warmth_gate_yjb8hxz2/_audit/exch_v1/venue_ledger_72eef1c2.json' != '/tmp/uct_tests_datadir_f36cbfk_/_audit/exch_v1/venue_ledger_72eef1c2.json'
+E         
+E         Full diff:
+E           [
+E               't1',
+E         -     '/tmp/uct_tests_datadir_f36cbfk_/_audit/exch_v1/venue_ledger_72eef1c2.json',
+E         ?                 --- ^^^^^^^^^^^^ ^^^
+E         +     '/tmp/uct_warmth_gate_yjb8hxz2/_audit/exch_v1/venue_ledger_72eef1c2.json',
+E         ?               +++++++++   ^^ ^^^^^
+E               '2009-06-11',
+E               '2008-01-02',
+E           ]
+
+tests/test_breadth_path_grind_launcher.py:31: AssertionError
+=============================== warnings summary ===============================
+api/baselines.py:456
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/baselines.py:456: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _baselines_last_loaded = datetime.utcnow()
+
+../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_bars_serialize_once.py::test_golden_intraday_full_then_memory_tier[15-5000]
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:5548: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = datetime.utcnow()
+
+tests/test_bars_series_start.py::test_processes_racing_on_the_first_write_leave_one_readable_highest_term
+tests/test_bars_series_start.py::test_processes_racing_on_the_first_write_leave_one_readable_highest_term
+tests/test_bars_series_start.py::test_processes_racing_on_the_first_write_leave_one_readable_highest_term
+tests/test_bars_series_start.py::test_processes_racing_on_the_first_write_leave_one_readable_highest_term
+tests/test_bars_series_start.py::test_processes_racing_on_the_first_write_leave_one_readable_highest_term
+tests/test_bars_series_start.py::test_processes_racing_on_the_first_write_leave_one_readable_highest_term
+tests/test_bars_series_start.py::test_processes_racing_on_the_first_write_leave_one_readable_highest_term
+tests/test_bars_series_start.py::test_processes_racing_on_the_first_write_leave_one_readable_highest_term
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/multiprocessing/popen_fork.py:66: DeprecationWarning: This process (pid=2334) is multi-threaded, use of fork() may lead to deadlocks in the child.
+    self.pid = os.fork()
+
+tests/test_bars_server_timing.py: 2 warnings
+tests/test_bars_wm_from_live_daily.py: 31 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:751: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    d = datetime.utcnow()
+
+tests/test_bars_snapshot_carries_indexes.py::test_the_snapshot_ships_every_expected_index_even_when_the_source_lacks_one
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_bars_snapshot_carries_indexes.py:84: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tar.extractall(out)
+
+tests/test_bars_snapshot_carries_indexes.py::test_every_index_created_on_ohlcv_is_one_the_snapshot_carries
+tests/test_bars_store_door.py::test_every_read_modify_write_caller_reads_raw_and_every_writer_is_classified
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:964: SyntaxWarning: invalid escape sequence '\`'
+
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[1]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[5]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[15]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[30]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[60]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_still_covers_a_whole_missing_session
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7015: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    gap_days = max(0, (datetime.utcnow().date() - _last_et_day).days)
+
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[1]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[5]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[15]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[30]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[60]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[1-2]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[5-5]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[15-14]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_still_covers_a_whole_missing_session
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7028: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=gap_days)).strftime("%Y-%m-%d")
+
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[1]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[5]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[15]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[30]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_window_starts_at_the_stored_tails_session[60]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[1-2]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[5-5]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[15-14]
+tests/test_bars_tail_first_and_budget.py::test_tail_only_still_covers_a_whole_missing_session
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7035: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date   = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[1-2]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[5-5]
+tests/test_bars_tail_first_and_budget.py::test_CONTROL_the_full_window_reaches_back_the_gapfill_span[15-14]
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/tests/test_bars_tail_first_and_budget.py:86: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    span = (datetime.utcnow().date() - datetime.strptime(_from_date(urls[0]), "%Y-%m-%d").date()).days
+
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T5a_a_universe_warm_whose_submit_loses_the_race_ends_with_its_status_right
+tests/test_bars_warm_pool_shutdown.py::test_T5b_a_universe_warm_stopped_with_work_queued_counts_every_submitted_job
+tests/test_bars_warm_pool_shutdown.py::test_R3_the_admin_stop_does_not_leave_a_running_universe_warm_hung
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:10182: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    "started_iso": datetime.utcnow().isoformat() + "Z",
+
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T2_after_the_stop_every_submitter_starts_nothing_and_raises_nothing
+tests/test_bars_warm_pool_shutdown.py::test_T5a_a_universe_warm_whose_submit_loses_the_race_ends_with_its_status_right
+tests/test_bars_warm_pool_shutdown.py::test_T5b_a_universe_warm_stopped_with_work_queued_counts_every_submitted_job
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:10221: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _warm_state["completed_iso"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_bars_warm_pool_shutdown.py::test_R3_the_admin_stop_does_not_leave_a_running_universe_warm_hung
+tests/test_bars_warm_pool_shutdown.py::test_R4_the_admin_stop_ends_a_multi_timeframe_warm_and_a_new_run_is_not_disturbed
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:10232: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _warm_state["completed_iso"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_bars_wm_completed_periods.py: 6 warnings
+tests/test_bars_wm_from_live_daily.py: 7 warnings
+tests/test_bars_wm_period_turn.py: 34 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:6584: DeprecationWarning: datetime.datetime.utcfromtimestamp() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.fromtimestamp(timestamp, datetime.UTC).
+    dt = datetime.utcfromtimestamp(bar["t"] / 1000)
+
+tests/test_bars_wm_partial_first_period.py::test_a_shallow_fetch_marks_its_partial_oldest_period_add_only[_fetch_monthly-M-2003-09-01]
+tests/test_bars_wm_partial_first_period.py::test_a_fetch_that_starts_on_the_periods_first_session_replaces_as_before[_fetch_monthly-M-2003-10-01]
+tests/test_bars_wm_partial_first_period.py::test_a_listing_fetched_whole_keeps_its_first_month_for_a_new_store
+tests/test_bars_wm_partial_first_period.py::test_the_stored_whole_month_survives_a_shallow_refetch
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7625: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_bars_wm_partial_first_period.py::test_a_shallow_fetch_marks_its_partial_oldest_period_add_only[_fetch_monthly-M-2003-09-01]
+tests/test_bars_wm_partial_first_period.py::test_a_fetch_that_starts_on_the_periods_first_session_replaces_as_before[_fetch_monthly-M-2003-10-01]
+tests/test_bars_wm_partial_first_period.py::test_a_listing_fetched_whole_keeps_its_first_month_for_a_new_store
+tests/test_bars_wm_partial_first_period.py::test_the_stored_whole_month_survives_a_shallow_refetch
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7627: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_bars_wm_partial_first_period.py::test_a_shallow_fetch_marks_its_partial_oldest_period_add_only[_fetch_weekly-W-2003-09-12]
+tests/test_bars_wm_partial_first_period.py::test_a_fetch_that_starts_on_the_periods_first_session_replaces_as_before[_fetch_weekly-W-2003-09-08]
+tests/test_bars_wm_partial_first_period.py::test_a_fetch_that_starts_on_the_periods_first_session_replaces_as_before[_fetch_weekly-W-2003-09-02]
+tests/test_bars_wm_partial_first_period.py::test_a_week_whose_daily_starts_on_the_tuesday_after_a_monday_session_is_add_only
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7581: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_bars_wm_partial_first_period.py::test_a_shallow_fetch_marks_its_partial_oldest_period_add_only[_fetch_weekly-W-2003-09-12]
+tests/test_bars_wm_partial_first_period.py::test_a_fetch_that_starts_on_the_periods_first_session_replaces_as_before[_fetch_weekly-W-2003-09-08]
+tests/test_bars_wm_partial_first_period.py::test_a_fetch_that_starts_on_the_periods_first_session_replaces_as_before[_fetch_weekly-W-2003-09-02]
+tests/test_bars_wm_partial_first_period.py::test_a_week_whose_daily_starts_on_the_tuesday_after_a_monday_session_is_add_only
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7583: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_base_fold_room.py: 37 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/data_sync.py:367: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tar.extractall(dest, members=None if keep_free is None else _that_fit(tar, dest, keep_free))
+
+tests/test_base_fold_room.py::test_a_store_without_bars_is_installed_whatever_is_free
+tests/test_base_fold_room.py::test_a_new_store_still_installs_the_base
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/data_sync.py:1436: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+    tar.extractall(tmpdir)
+
+tests/test_block_runs_server_lanes.py::test_the_backtest_route_replays_a_stored_definition_WITH_its_gates
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/pydantic/_internal/_generate_schema.py:2249: UnsupportedFieldAttributeWarning: The 'alias' attribute with value 'from' was provided to the `Field()` function, which has no effect in the context it was used. 'alias' is field-specific metadata, and can only be attached to a model field using `Annotated` metadata or by assignment. This may have happened because an `Annotated` type alias using the `type` statement was used, or if the `Field()` function was attached to a single member of a union type.
+    warnings.warn(
+
+tests/test_boot_does_not_wait_on_bars_db.py::test_lifespan_reaches_yield_while_a_writer_holds_bars_db
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:491: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["started_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_boot_member_hold.py::test_on_it_holds_until_min_served_and_no_member_waiting
+  /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/_pytest/threadexception.py:82: PytestUnhandledThreadExceptionWarning: Exception in thread cold-preload-pacer
+  
+  Traceback (most recent call last):
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/discord_render/cold_start_guard.py", line 153, in _paced_preload
+      with boot_pace.pace(f"cold-preload {name}"):
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "/opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/contextlib.py", line 144, in __exit__
+      next(self.gen)
+    File "/home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/boot_pace.py", line 137, in pace
+      _slot.release()
+  RuntimeError: release unlocked lock
+  
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+tests/test_breadth_bottoming.py: 2 warnings
+tests/test_breadth_brief.py: 10 warnings
+tests/test_breadth_brief_snapshot.py: 2 warnings
+tests/test_breadth_brief_writer.py: 6 warnings
+tests/test_breadth_cache_label.py: 5 warnings
+tests/test_breadth_charts_shots.py: 15 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7552: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_breadth_bottoming.py: 2 warnings
+tests/test_breadth_brief.py: 10 warnings
+tests/test_breadth_brief_snapshot.py: 2 warnings
+tests/test_breadth_brief_writer.py: 6 warnings
+tests/test_breadth_cache_label.py: 5 warnings
+tests/test_breadth_charts_shots.py: 15 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_fetch.py:7555: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
+
+tests/test_breadth_flat_days.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:268: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    to_date = datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/test_breadth_flat_days.py: 3639 warnings
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/rs_ranking.py:269: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    from_date = (datetime.utcnow() - timedelta(days=200)).strftime("%Y-%m-%d")
+
+tests/test_breadth_flat_days.py::test_the_sealed_day_takes_the_record_and_keeps_its_sealed_close
+  /home/runner/work/UCT-Dashboard/UCT-Dashboard/api/services/bars_reconciliation.py:460: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    _state["last_cycle_at"] = datetime.utcnow().isoformat() + "Z"
+
+tests/test_breadth_pagecache_flag.py::test_the_scan_can_see_this_flag_at_all
+tests/test_breadth_pagecache_flag.py::test_the_old_flag_name_is_read_nowhere
+tests/test_breadth_pagecache_flag.py::test_the_code_default_is_still_OFF_after_the_rename
+  <unknown>:7: SyntaxWarning: invalid escape sequence '\d'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: /home/runner/work/UCT-Dashboard/UCT-Dashboard/pytest-junit.xml -
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_base_draw_lab_parity.py:98: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:106: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:150: UCT_LAB_BASE_DRAW unset
+SKIPPED [15] tests/test_base_draw_lab_parity.py:166: UCT_LAB_BASE_DRAW unset
+SKIPPED [1] tests/test_base_draw_lab_parity.py:174: bars.db absent
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:80: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:91: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:120: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:137: durable grouped-daily frame cache not present on this machine
+SKIPPED [1] tests/test_breadth_forward_seal_e2e.py:163: durable grouped-daily frame cache not present on this machine
+SKIPPED [12] tests/test_breadth_live.py:1035: breadth_collector.py not on this machine
+FAILED tests/test_breadth_library_serve.py::test_the_warm_loop_warms_uct_plus_the_participation_family - AssertionError: ['US:A5', 'US:A10', 'US:A20', 'US:A40', 'US:A50', 'US:A100', ...]
+assert 48 == 24
+ +  where 48 = len(['US:A5', 'US:A10', 'US:A20', 'US:A40', 'US:A50', 'US:A100', ...])
+ +  and   24 = bs.WARM_PIT_MAX
+FAILED tests/test_breadth_path_grind_launcher.py::test_command_runs_the_grind_under_the_exchange_engine_and_resumes - AssertionError: assert ['t1', '/tmp/... '2008-01-02'] == ['t1', '/tmp/... '2008-01-02']
+  
+  At index 1 diff: '/tmp/uct_warmth_gate_yjb8hxz2/_audit/exch_v1/venue_ledger_72eef1c2.json' != '/tmp/uct_tests_datadir_f36cbfk_/_audit/exch_v1/venue_ledger_72eef1c2.json'
+  
+  Full diff:
+    [
+        't1',
+  -     '/tmp/uct_tests_datadir_f36cbfk_/_audit/exch_v1/venue_ledger_72eef1c2.json',
+  ?                 --- ^^^^^^^^^^^^ ^^^
+  +     '/tmp/uct_warmth_gate_yjb8hxz2/_audit/exch_v1/venue_ledger_72eef1c2.json',
+  ?               +++++++++   ^^ ^^^^^
+        '2009-06-11',
+        '2008-01-02',
+    ]
+2 failed, 4363 passed, 36 skipped, 7559 warnings in 691.46s (0:11:31)

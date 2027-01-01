@@ -1,0 +1,15 @@
+{
+  "suite": "pytest",
+  "collected": 3691,
+  "passed": 3460,
+  "failed": 1,
+  "errored": 0,
+  "skipped": 230,
+  "wall_s": 86.35,
+  "failed_files": [
+    "tests/pattern_engine/primitives/test_lift_ledger.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "1 failed, 3460 passed, 230 skipped, 9 xfailed, 2 warnings in 86.35s (0:01:26)",
+  "ok": true
+}

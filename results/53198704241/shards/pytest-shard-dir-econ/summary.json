@@ -1,0 +1,16 @@
+{
+  "suite": "pytest",
+  "collected": 985,
+  "passed": 983,
+  "failed": 2,
+  "errored": 0,
+  "skipped": 0,
+  "wall_s": 46.93,
+  "failed_files": [
+    "tests/econ/test_scheduler.py",
+    "tests/econ/test_service.py"
+  ],
+  "totals_line_found": true,
+  "runner_line": "2 failed, 983 passed, 16 warnings in 46.93s",
+  "ok": true
+}
