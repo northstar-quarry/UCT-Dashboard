@@ -498,14 +498,15 @@ def test_G2b_what_an_earlier_night_found_stands_when_a_later_one_writes_nothing(
 
 
 def test_G3_both_rounds_share_the_nights_time(api, monkeypatch):
-    for s in "ABCD":
+    names = ["ZZQA", "ZZQB", "ZZQC", "ZZQD"]             # (no real ticker: B took over another company's symbol and is cut)
+    for s in names:
         _put(s, _daily(DAYS[200:]))
         api[s] = _daily(DAYS)
     monkeypatch.setattr(ds, "time", SimpleNamespace(monotonic=lambda: float(len(api.asked)), time=ds.time.time))
     monkeypatch.setattr(ds, "BUDGET_S", 5.0)
     res = _night(api, go=ds.night)
-    assert api.asked == ["A", "B", "C", "D", "A"] and (res["found"], res["left"]) == ({"joined": 1}, 3)
-    assert min(_rows("A")) == DAYS[0] and min(_rows("B")) == DAYS[200] and _marks()["A"] is True
+    assert api.asked == [*names, "ZZQA"] and (res["found"], res["left"]) == ({"joined": 1}, 3)
+    assert min(_rows("ZZQA")) == DAYS[0] and min(_rows("ZZQB")) == DAYS[200] and _marks()["ZZQA"] is True
 
 
 def test_U1_no_answer_and_no_statement_change_nothing(api, monkeypatch):
