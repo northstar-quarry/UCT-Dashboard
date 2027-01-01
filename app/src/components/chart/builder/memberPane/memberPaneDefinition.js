@@ -109,6 +109,7 @@ import { CALC_BARS_REQUEST_GUARD, calcBarsRequestSentence } from '../../engine/c
 import { intradayHtfAdmitted } from '../../engine/intradayHtfGate.js'
 import { pointInkFieldsOf } from '../../engine/pointInkPrimitive.js'
 import { inputLayoutOf, pineSourceOf } from '../../engine/pinePresentation.js'
+import { scriptSettingsFor } from './scriptSettingsFor.js'
 
 // ─── ⭐⭐ SERVE OR REFUSE BY NAME (owner ruling 2026-11-17, delegated): A STRATEGY DRAWN WITHOUT ITS BACKTEST ─────
 //
@@ -680,6 +681,11 @@ export function memberPaneDefinition(args = {}) {
   return doorAnswer(withDoorDeadline(budgetMs, () => withMemberDoorClock(() => memberPaneDefinitionWithin(args)), doorClockForTests), budgetMs)
 }
 
+/** What was added to a document, left off where it alone takes the document past what can be saved. */
+function keptWhereItFits(out, def) {
+  return storedBytesOf(out) > storeCapOf(out) && storedBytesOf(def) <= storeCapOf(def) ? def : out
+}
+
 /** ⭐ The script's own sections, rows and tooltips for its settings (`pinePresentation.inputLayoutOf`), for a document that
  *  keeps no source to read them from. Put on before the store's size is counted, and left off where it alone would take the
  *  document past what the store keeps: a plain form is better than a script that cannot be saved. */
@@ -687,7 +693,15 @@ function withInputLayout(def, source) {
   const layout = pineSourceOf(def) === null ? inputLayoutOf(source) : null
   if (!layout) return def
   const out = { ...def, meta: { ...(def.meta || {}), inputLayout: layout } }
-  return storedBytesOf(out) > storeCapOf(out) && storedBytesOf(def) <= storeCapOf(def) ? def : out
+  return keptWhereItFits(out, def)
+}
+
+/** ⭐⭐ And the settings the formulas could not carry (`scriptSettingsFor.js`), under the same rule: never at the cost of a save. */
+function withScriptSettingsOf(def, source) {
+  const held = scriptSettingsFor(source, def)
+  if (!held) return def
+  const out = { ...def, meta: { ...(def.meta || {}), scriptSettings: held } }
+  return keptWhereItFits(out, def)
 }
 
 function memberPaneDefinitionWithin({ source, id, name, translation = null, enumInputs = true, routeHostPartial = true } = {}) {
@@ -1960,7 +1974,9 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // ⭐ e97 U7 — and each level the translation could not read, as the runtime document already said it, and each band
   // whose `display` it could not read (withheld by name, never drawn)
   // ⭐ e97 U8 — and each enum setting the translator withheld for its size (`pine.js::enumSwitch`): not offered, and why
-  const withheldSettingNotes = ((t && t.withheldKnobs) || []).map((w) => ({
+  // (a setting the chart applies by reading the script again is offered, so nothing is said of it: `scriptSettingsFor.js`)
+  const reread = new Set(((scriptSettingsFor(source, definition) || {}).settings || []).map((s) => s.key))
+  const withheldSettingNotes = ((t && t.withheldKnobs) || []).filter((w) => !reread.has(w.name)).map((w) => ({
     // the title the member reads, and the script's own name for it (two settings may share a title: artemis's two "Smoothing")
     name: w.title ? `"${w.title}" (\`${w.name}\`)` : `\`${w.name}\``,
     note: `${w.title ? `"${w.title}" (\`${w.name}\`)` : `\`${w.name}\``} is not offered as a setting: ${w.sentence}.`,
@@ -1976,6 +1992,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // read as "this script has no such setting".
   for (const pid of withheld) {
     const p = (t.inputParams || []).find((x) => x && x.id === pid)
+    if (p && reread.has(p.sourceName)) continue
     const name = (p && (p.title || p.sourceName)) || pid
     notes.push({
       name,
@@ -1986,6 +2003,7 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   }
   for (const pid of notMoved) {
     const p = (t.inputParams || []).find((x) => x && x.id === pid)
+    if (p && reread.has(p.sourceName)) continue
     const name = (p && (p.title || p.sourceName)) || pid
     notes.push({
       name,
@@ -2100,16 +2118,16 @@ function memberPaneDefinitionWithin({ source, id, name, translation = null, enum
   // A run half re-embeds the whole script; over the cap it is taken out again, so a document
   // the door mints is one the store will save.
   let runHalfOut = runHalf
-  let docOut = withInputLayout(definition, source)
+  let docOut = withScriptSettingsOf(withInputLayout(definition, source), source)
   let notesOut = notes
   if (runHalf && runHalf.runtimeObjects) {
     // ⭐⭐ ENGINE 54 — the program the run half rides beside, stamped (`runHalfProgram.js`)
-    docOut = withRunHalfProgramStamps(definition)
+    docOut = withScriptSettingsOf(withRunHalfProgramStamps(definition), source)
     const bytes = storedBytesOf(docOut)
     // ⭐ engine 147 — the run half may take the document to a run document's 128 KiB; the host part keeps its 64
     const cap = storeCapOf(docOut)
     if (bytes > cap || hostPartBytesOf(docOut) > DOCUMENT_BYTE_BUDGET) {
-      docOut = withInputLayout(withoutRunHalf(definition, t), source)
+      docOut = withScriptSettingsOf(withInputLayout(withoutRunHalf(definition, t), source), source)
       notesOut = notes.filter(notOnlyTheRunHalfs(definition, t)).map(withoutRunHalfSentence)
       // ⭐ A6 — THE SENTENCE NAMES THE TRUE CAUSE. ⚰️ It always blamed the run half: vdubus-pattern-gen-v2 read
       // "with the run half the document is 4095605 bytes", when its host document alone is 4,077,043 bytes (its

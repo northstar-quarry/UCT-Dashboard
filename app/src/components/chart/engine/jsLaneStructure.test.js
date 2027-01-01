@@ -48,6 +48,35 @@ describe('swing points', () => {
   })
 })
 
+// ⭐⭐ (2027-01-01) each swing says what it is, so no program works HH, HL, LH and LL out by hand (one had every low reversed)
+describe('a swing names itself', () => {
+  // left = right = 1; highs on bars 1, 3, 5, 9, 11: 12, 14, 13, 13, 16; lows on bars 2, 4, 7, 10: 9, 8, 6, 7
+  const BARS = mk([[10, 9.5], [12, 10], [11, 9], [14, 10], [12, 8], [13, 9], [11, 7], [10, 6], [11, 8], [13, 9], [12, 7], [16, 9], [11, 9.5]])
+  const list = (turns, keep = 20) => {
+    const SRC = `indicator({ pane: 'price', outputs: { v: { type: 'value' } },
+      compute(bar) { if (bar.isLast) bar.label('x', bar.index, bar.close, JSON.stringify(bar.ta.swings(1, 1, ${keep}, ${turns}).reverse().map((s) => [s.index, s.kind, s.n])), {}); return { v: 1 } } })`
+    return JSON.parse(runScript(Q, SRC, { bars: BARS }).drawings.find((d) => d.kind === 'label').props.text)
+  }
+  it('⭐ against the one before it on its own side, an equal one said to be equal', () => {
+    expect(list(false).map(([i, k]) => [i, k])).toEqual([
+      [1, null], [2, null], [3, 'HH'], [4, 'LL'], [5, 'LH'], [7, 'LL'], [9, 'EH'], [10, 'HL'], [11, 'HH']])
+  })
+  it('⭐ the oldest one kept is still named against the one dropped before it', () => {
+    expect(list(false, 2).map(([i, k]) => [i, k])).toEqual([[10, 'HL'], [11, 'HH']])
+  })
+  it('⭐ taking turns: of several in a row the most extreme stands, with the number of the one it replaced', () => {
+    // two highs in a row (bars 1 and 3: a higher one takes its place), two lows in a row (bars 4 and 6: a lower one does),
+    // then a second high under the first (bar 10: it does not stand)
+    const TWO = mk([[10, 9], [12, 9.9], [11, 9.95], [14, 10], [12, 8], [12.5, 9], [12.5, 7], [13, 8], [15, 9], [14, 10], [14.5, 10.5], [13, 10.6], [12.9, 10.7]])
+    const SRC = (turns) => `indicator({ pane: 'price', outputs: { v: { type: 'value' } },
+      compute(bar) { if (bar.isLast) bar.label('x', bar.index, bar.close, JSON.stringify(bar.ta.swings(1, 1, 20, ${turns}).reverse().map((s) => [s.index, s.isHigh, s.price, s.kind, s.n])), {}); return { v: 1 } } })`
+    const at = (turns) => JSON.parse(runScript(Q, SRC(turns), { bars: TWO }).drawings.find((d) => d.kind === 'label').props.text)
+    expect(at(false).map(([i]) => i)).toEqual([1, 3, 4, 6, 8, 10])
+    expect(at(true)).toEqual([[3, true, 14, null, 1], [6, false, 7, null, 2], [8, true, 15, 'HH', 3]])
+    expect(at('{ turns: true }')).toEqual(at(true))
+  })
+})
+
 describe('market structure: breaks of structure and changes of character', () => {
   // [high, low, close]; swings with left = right = 1
   const B = [[10, 9, 9.5], [12, 10, 11], [11, 9, 10], [13, 11, 12.5], [12, 8, 8.5], [9, 7, 8], [8.5, 7.5, 8], [8, 6, 6.5]]

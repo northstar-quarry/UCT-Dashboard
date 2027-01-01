@@ -38,6 +38,7 @@ const FIN_WORDS = {
   UCT_EPS_ESTIMATE_NEXT_Q: 'consensus EPS estimate for the next fiscal quarter',
   UCT_EPS_REVISION_30D: 'EPS estimate revision over 30 days (percent)',
   UCT_INSIDER_NET: 'net insider buying (dollars filed, purchases less sales)',
+  UCT_INSIDER_BUYS: 'insider buys (dollars of purchases filed: above 0 on a session insiders are seen to have bought)', UCT_INSIDER_SALES: 'insider sells (dollars of sales filed: above 0 on a session insiders are seen to have sold)',
   UCT_NEWS_COUNT: 'company news count (items that session)',
   UCT_GEX_CALL_WALL: 'GEX call wall', UCT_GEX_PUT_WALL: 'GEX put wall', UCT_GEX_ZERO_GAMMA: 'GEX zero gamma level',
   UCT_DARK_POOL_LEVEL: 'dark-pool zone price', UCT_DARK_POOL_ZONE_LOW: 'dark-pool zone low',

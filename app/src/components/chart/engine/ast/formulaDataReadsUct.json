@@ -6552,7 +6552,18 @@
       "field": "SECTOR:ETF",
       "period": null,
       "venue": "bars",
-      "words": "the closing price of the SPDR sector fund (XLK, XLF, ...) of the chart symbol's own sector, the sector as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back); a stock that changed sector reads its old sector's fund before the change",
+      "words": "the closing price of the SPDR sector fund (XLK, XLF, ...) of the chart symbol's own sector, the sector as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back); a stock that changed sector reads its old sector's fund before the change. It has no values before the record began: to compare a stock with its sector fund over months on a chart read SECTOR:FUND",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:FUND",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:FUND",
+      "period": null,
+      "venue": "bars",
+      "words": "the closing price of the SPDR sector fund (XLK, XLF, ...) of the chart symbol's own sector on every bar: the sector as UCT recorded it that session, and on the bars before UCT began recording the first one it recorded, assumed to have held then (say so in the reply)",
       "charts": [
         "D"
       ]

@@ -53,6 +53,7 @@ import {
 } from './memberPaneDefinition'
 import { memberDoorImage, memberDoorStateVersion } from './memberDoorImage'
 import { MEMBER_DOOR_JOB, restoreFaithful, BEAT } from './memberDoorProtocol'
+import { rememberScript } from '../../engine/ordinaryForm'
 import { replayRuntimeConsults, runtimeConsultPendingOf } from '../../engine/runtimeKill'
 
 /** How long past the door's own deadline a silent worker is given (its bundle load included) before the
@@ -190,6 +191,7 @@ function doorJob(budgetMs) {
       let error = null
       try {
         built = memberPaneDefinition(args)
+        rememberScript(args.source)
       } catch (err) {
         error = { message: String((err && err.message) || err) }
       }
@@ -202,6 +204,7 @@ function doorJob(budgetMs) {
         // worker's (`memberDoorWorkerCore.js`), asked for by this build's key and state
         const built = restoreFaithful({ value: reply.answer, hidden: reply.hidden })
         if (built && typeof built === 'object') DOOR_REFS.set(built, { key: entry.key, version })
+        if (entry.args) rememberScript(entry.args.source)
         return { built, error: null, consultPending: reply.consultPending === true, offThread: true, ms: reply.ms }
       }
       return { built: null, error: { message: (reply.error && reply.error.message) || 'no message' }, consultPending: false, offThread: true }

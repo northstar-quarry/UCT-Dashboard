@@ -201,6 +201,9 @@ function nearest(S, n, up) {                                                    
 }
 /** Every confirmed swing known by bar i, oldest first; a bar's high before its low. */
 const swingsBy = (S, left, right) => { const known = []; return times(S.n, (i) => { for (const up of [true, false]) { const a = up ? S.high : S.low; if (i - right >= 0 && isPivot(a, i - right, left, right, up)) known.push({ index: i - right, price: a[i - right], isHigh: up }) } return known.slice() }) }
+/** The same, each against the swing before it on its own side, and numbered from 1. */
+const namedSwings = (list) => list.map((s, k) => { const before = last(list.slice(0, k).filter((o) => o.isHigh === s.isHigh)), side = s.isHigh ? 'H' : 'L'
+  return { ...s, kind: before ? ['L', 'E', 'H'][Math.sign(s.price - before.price) + 1] + side : null, n: k + 1 } })
 function zigzag(S, pct) {
   const f = pct / 100; let dir = 0, hi = null, lo = null; const done = []
   return times(S.n, (i) => {
@@ -626,7 +629,7 @@ export const STRUCTURES = [
     "'ev', 5, { base: 'before' }": (S) => eventStats(S, fired(S.ev), 5, (j) => j - 1), "'ev', 0, { base: 'before' }": (S) => eventStats(S, fired(S.ev), 0, (j) => j - 1), "'ev', 5, { base: 'event' }": (S) => eventStats(S, fired(S.ev), 5) }, () => 1e-8),
   asked('seasonality', { '': (S) => seasonality(S, 'month'), "'quarter'": (S) => seasonality(S, 'quarter'), "'weekday'": (S) => seasonality(S, 'weekday') }, () => 1e-8),
   asked('volumeProfile', { '': (S) => volumeProfile(S, 100, 24, 70), '20, 7, 50': (S) => volumeProfile(S, 20, 7, 50) }, () => 1e-9),
-  asked('swings', { '': (S) => swingsBy(S, 5, 5).map((l) => l.slice().reverse().slice(0, 20)), '2, 1, 3': (S) => swingsBy(S, 2, 1).map((l) => l.slice().reverse().slice(0, 3)) }),
+  asked('swings', { '': (S) => swingsBy(S, 5, 5).map((l) => namedSwings(l).reverse().slice(0, 20)), '2, 1, 3': (S) => swingsBy(S, 2, 1).map((l) => namedSwings(l).reverse().slice(0, 3)) }),
   asked('structure', { '': (S) => structure(S, 5, 5), '2, 1': (S) => structure(S, 2, 1) }), asked('orderBlocks', { '3, 2, 6, 1.5': (S) => orderBlocks(S, 3, 2, 6, 1.5), '': (S) => orderBlocks(S, 5, 5, 10), '2, 1, 3': (S) => orderBlocks(S, 2, 1, 3) }),
   asked('fvg', { '': (S) => fvg(S, 0, 10), '0.5, 2': (S) => fvg(S, 0.5, 2) }, () => 1e-9),
   asked('divergence', { "'x'": (S) => divergence(S, S.x, DIV), "'x', { left: 2, right: 3, minBars: 1, maxBars: 30, on: 'osc' }": (S) => divergence(S, S.x, { left: 2, right: 3, minBars: 1, maxBars: 30, on: 'osc' }), "'g', { left: 2 }": (S) => divergence(S, S.g, { ...DIV, left: 2, right: 2 }) }),

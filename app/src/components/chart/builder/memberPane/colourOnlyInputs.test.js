@@ -31,10 +31,15 @@ const V5 = '//@version=5\nindicator("colour knob probe")\n'
 const ID = 'u_member-pane-colourknob'
 
 /** The pre-change door: the same two passes, without the colour-only declarations. */
-const legacyDoor = (src) => memberPaneDefinition({
-  source: src, id: ID,
-  translation: memberInputTranslation(translatePine, src, { paramManifest: true, strict: true }),
-})
+const legacyDoor = (src) => {
+  const r = memberPaneDefinition({
+    source: src, id: ID,
+    translation: memberInputTranslation(translatePine, src, { paramManifest: true, strict: true }),
+  })
+  // (and without the list of settings its formulas could not carry, engine 165: that door knew neither)
+  if (r.ok) delete r.definition.meta.scriptSettings
+  return r
+}
 const door = (src) => memberPaneDefinition({ source: src, id: ID })
 
 const ids = (r) => (r.translation.inputParams || []).map((p) => [p.id, p.sourceName, p.default])

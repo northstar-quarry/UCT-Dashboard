@@ -248,7 +248,7 @@ import { legendChips, siblingSuffixes, resolvedInputsOf, paneReadoutLabel, chipV
 // and Learn links resolve through the app's one Desk-video builder.
 import { scalarsFor } from './chart/engine/serverCompute'
 import { notifyColumnsLanded } from './chart/engine/serverCompute'
-import { registerOrdinaryFormBuilder } from './chart/engine/ordinaryForm'
+import { registerOrdinaryFormBuilder, registerScriptReader } from './chart/engine/ordinaryForm'
 import { chartShows, chartGone } from './chart/engine/serverCompute'
 // ⭐ UCT RS 3-09 — the server gate the chip menu reads (its Preset page, its readout actions).
 import { serverDeclares, subscribeServerDefinitions } from './chart/engine/serverCompute'
@@ -344,7 +344,7 @@ import {
 } from './chart/uctIntelligence'
 import UctIntelligencePanel, { useChartSetups } from './chart/UctIntelligencePanel'
 import { useSignatureIndicators } from '../hooks/useSignatureIndicators'
-import { useInstalledUserDefinitions, startUserDefinitionsBootRequest } from '../hooks/useUserDefinitions'
+import { useInstalledUserDefinitions, startUserDefinitionsBootRequest, readUserDefinition } from '../hooks/useUserDefinitions'
 import { useIsPaid } from '../context/AuthContext'
 import useHistoryUserId from './chart/useHistoryUserId'
 import IndicatorUndoToast from './chart/IndicatorUndoToast'
@@ -2236,6 +2236,12 @@ engineRegistry.registerRuntimeLaneLoader(() => (runtimePaneEnabled()
 registerOrdinaryFormBuilder(
   (source) => import('./chart/builder/memberPane/memberDoorAsync').then((m) => m.doorBuildOnce({ source })).then((landed) => landed && landed.built),
   () => notifyColumnsLanded('ordinary:form'))
+// (the script a saved formula came from, read from its own row when a setting only the script holds is changed: `engine/scriptSettings.js`)
+registerScriptReader((defId) => readUserDefinition(defId, { withSource: true }).then((r) => {
+  if (r.ok) return r.row.pine_source || null
+  if (r.status === 404 || r.status === 403) return null
+  throw new Error('the script was not read')
+}))
 
 // ⚡ PRELOAD (perf/pine-runtime-chunk-preload) — the same lane, WARMED: its loader chunk imported
 // and its worker spawned (`runtimeAsync.warmRuntimeLane`), so a saved per-bar script is drawn without

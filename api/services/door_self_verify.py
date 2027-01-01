@@ -1678,7 +1678,11 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         top = max(counts.values())
         if len(counts) < 2:
             continue                                   # one value: a highlight or `plots-flat`, not a machine
-        if top >= STATE_STUCK_SHARE * len(coloured):
+        # (2027-01-01, state_machine-004) a state that gives way to unpainted bars again and again is left each time, however
+        # few the other colours are: "once entered it almost never leaves" is false of it, and was said to a member
+        column = list(columns.get(key) or [])
+        since = next((i for i, v in enumerate(column) if v), 0)
+        if top >= STATE_STUCK_SHARE * len(coloured) and len(coloured) >= STATE_STUCK_SHARE * (len(column) - since):
             out.append(Finding("state-stuck", key,
                                f"`{_label(key, spec)}` shows one state on {top} of its {len(coloured)} coloured bars, so "
                                f"once entered it almost never leaves"))
@@ -2159,6 +2163,8 @@ def js_checks(source: Any, meta: Mapping[str, Any], columns: Mapping[str, Any], 
         # any indicator with no declared output (`defSchema.js` "at least one plot or one event")
         return [Finding("chart-refuses", NO_OUTPUT_GUARD, NO_OUTPUT_SAID)]
     found = run_checks(meta, columns, bars, intent, prefix) + check_js_drawings(source, drawings)
+    from api.services import door_swing_labels         # (2027-01-01) HH/HL/LH/LL labels against the prices they stand on
+    found += door_swing_labels.findings(drawings, bars)
     found += check_rearms(meta, columns)               # (2026-12-19, dev asks M035, M036) a cancel that re-arms at once
     found += check_hand_kept_position(meta, columns, book)   # (2026-12-21, capability N535) a position kept by hand
     # ⭐⭐ (2026-12-19, dev ask J028: a table in the price pane, a line added in a pane of its own; "the price pane holds
@@ -2426,6 +2432,7 @@ MEMBER_FACTS: Dict[str, Any] = {
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "hardcoded-asked", "from-high-lagged",
         "first-event-latch", "anchor-moves", "latest-that", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         "table-after-hours",                           # (2027-01-01) `door_after_hours`
+        "swing-labels-reversed",                       # (2027-01-01) `door_swing_labels`
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
         "shading-most-bars",                           # (2026-12-23) `door_crowded_marks`: an unasked shade on most bars

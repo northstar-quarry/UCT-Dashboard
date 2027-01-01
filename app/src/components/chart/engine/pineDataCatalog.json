@@ -405,6 +405,36 @@
           "disclosure": "net dollars of open-market insider purchases less sales filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings",
           "label": "net insider buying"
         },
+        "UCT_INSIDER_BUYS": {
+          "code": "IB",
+          "unit": "usd",
+          "periods": {
+            "D": "insider_buys"
+          },
+          "store": "insider_form4",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "sec_edgar",
+            "dataClass": "insider"
+          },
+          "disclosure": "dollars of open-market insider purchases alone (sales not counted) filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings",
+          "label": "insider purchases"
+        },
+        "UCT_INSIDER_SALES": {
+          "code": "IS",
+          "unit": "usd",
+          "periods": {
+            "D": "insider_sales"
+          },
+          "store": "insider_form4",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "sec_edgar",
+            "dataClass": "insider"
+          },
+          "disclosure": "dollars of open-market insider sales alone (purchases not counted) filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings",
+          "label": "insider sales"
+        },
         "UCT_CONGRESS_BUYS": {
           "code": "CB",
           "unit": "trades",

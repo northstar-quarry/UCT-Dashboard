@@ -1121,6 +1121,19 @@
       ]
     },
     {
+      "ticker": "EV-FIB-D0",
+      "family": "financial",
+      "field": "UCT_INSIDER_BUYS",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily insider buys (dollars of purchases filed: above 0 on a session insiders are seen to have bought) (dollars of open-market insider purchases alone (sales not counted) filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
       "ticker": "EV-FIC-D0",
       "family": "financial",
       "field": "UCT_INITIAL_CLAIMS",
@@ -1140,6 +1153,19 @@
       "period": "D",
       "venue": "@event",
       "words": "the latest daily net insider buying (dollars filed, purchases less sales) (net dollars of open-market insider purchases less sales filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings)",
+      "charts": [
+        "D",
+        "W",
+        "M"
+      ]
+    },
+    {
+      "ticker": "EV-FIS-D0",
+      "family": "financial",
+      "field": "UCT_INSIDER_SALES",
+      "period": "D",
+      "venue": "@event",
+      "words": "the latest daily insider sells (dollars of sales filed: above 0 on a session insiders are seen to have sold) (dollars of open-market insider sales alone (purchases not counted) filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings)",
       "charts": [
         "D",
         "W",

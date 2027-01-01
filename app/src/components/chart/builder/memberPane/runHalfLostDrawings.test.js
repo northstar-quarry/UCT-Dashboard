@@ -108,10 +108,16 @@ describe('⭐⭐ chart-pane only: the saved document is the host document', () =
     const off = memberPaneDefinition({ source: script(ATR_SR), id: ID }).definition
     expect(off.compute.runtimeObjects).toBeUndefined()
     // (2027-01-01) ...but for the script's settings layout: read from the run half's source there, carried by a document with none
-    const { inputLayout, ...meta } = off.meta
+    // ...and for the settings read from the script: a document with a run half lists only what neither half offers
+    const { inputLayout, scriptSettings, ...meta } = off.meta
+    expect(scriptSettings.settings.length).toBeGreaterThan(0)
+    const { scriptSettings: fewer, ...onMeta } = on.meta
+    const keys = (held) => held.settings.map((x) => x.key)
+    expect(keys(fewer).length).toBeLessThan(keys(scriptSettings).length)
+    expect(keys(scriptSettings)).toEqual(expect.arrayContaining(keys(fewer)))
     expect(inputLayout).toEqual(inputLayoutOf(script(ATR_SR)))
     expect(on.meta).not.toHaveProperty('inputLayout')
-    expect(JSON.stringify(withoutRunHalf(on))).toBe(JSON.stringify({ ...off, meta }))
+    expect(JSON.stringify(withoutRunHalf({ ...on, meta: onMeta }))).toBe(JSON.stringify({ ...off, meta }))
   })
 })
 

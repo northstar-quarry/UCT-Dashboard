@@ -117,7 +117,7 @@ export function withParamInputs(def) {
  *  runtime document's timeframe setting, `fromTimeframe`: `runtime/runtimeInputs.js`), for anything
  *  written back. */
 export function stripParamInputs(def) {
-  const projected = (i) => !!(i && (i.fromParam || i.fromRunHalf || i.fromSymbol || i.fromTimeframe))
+  const projected = (i) => !!(i && (i.fromParam || i.fromRunHalf || i.fromSymbol || i.fromTimeframe || i.fromScript))
   if (!isObj(def) || !Array.isArray(def.inputs) || !def.inputs.some(projected)) return def
   return { ...def, inputs: def.inputs.filter((i) => !projected(i)) }
 }

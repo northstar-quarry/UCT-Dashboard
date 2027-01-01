@@ -89,7 +89,7 @@ async function paste(source, onAttach = null) {
 }
 
 describe('the first paste of a script the server has not answered for', () => {
-  it('CONTROL: once admitted, the door mints the run-lane copy (13 settings), and before, the host copy', async () => {
+  it('CONTROL: once admitted, the door mints the run-lane copy (13 settings), and before, the host copy (12: what its formulas carry and, since engine 165, what only its script does)', async () => {
     server({ pending: 0 })
     await paste(STRATEGY)
     await advance(1000)
@@ -101,7 +101,7 @@ describe('the first paste of a script the server has not answered for', () => {
     server({ never: true })
     await paste(STRATEGY)
     expect(runLane(drawn())).toBe(false)
-    expect(settingsOf(drawn())).toHaveLength(5)
+    expect(settingsOf(drawn())).toHaveLength(12)
   })
 
   it('⭐ the busy server: "still being checked" past the request\'s own retries, then admitted — the preview ends as the run-lane copy within seconds', async () => {
