@@ -1537,17 +1537,21 @@ def test_R24_it_does_not_stay_noted_for_ever(w, monkeypatch):
     assert bls._again_at == {} and len(asked) > 40 and max(asked) < M1 + bls.RECENT1_S
 
 
-def test_R25_the_minutes_come_from_a_machine_that_is_behind(w, monkeypatch):
+@pytest.mark.parametrize("behind,restarted", [(70, False), (400, True)])
+def test_R25_the_minutes_come_from_a_machine_that_is_behind(w, monkeypatch, behind, restarted):
     """12:18 and 12:19 were never sent. Six seconds after the candle's end the vendor's 5m answer has all of it, and its 1m answer, from a
-    machine 70 s behind, neither of them: of 12:18, over for a minute, that was taken for its last word."""
+    machine 70 s behind, neither of them: of 12:18, over for a minute, that was taken for its last word. Or the processes are new and that
+    machine is minutes behind: nothing of the candle is known, and 12:19 alone was made into one."""
     monkeypatch.setattr(half, "LAG_S", 2)
     _feed_until(w, -3)
-    w.connect(B0 + 5, new_process=False)
+    w.connect(B0 + 5, new_process=restarted)
+    if restarted:
+        w.restart()
     w.pushes()
     w.now = B0 + 6
 
     def two(sym, mult, frm, to):
-        half.LAG_S = 70 if mult == 1 else 2
+        half.LAG_S = behind if mult == 1 else 2
         try:
             return w.fetch(sym, mult, frm, to)
         finally:
@@ -1560,6 +1564,50 @@ def test_R25_the_minutes_come_from_a_machine_that_is_behind(w, monkeypatch):
     assert set(bls._again_mins) == {("BBB", B0 - 300)}, "CONTROL: as a rule the other minutes are at hand, and one is asked for"
     assert _ask_again(w, B0 + 45) == {"read": 2, "found": 1, "failed": 0} and sorted(w.calls) == [("AAA", 1), ("AAA", 1), ("BBB", 1)]
     assert {s: _stored(s, B0 - 300) for s in NAMES} == {s: _whole(w, s, range(-5, 0)) for s in NAMES} and bls._again_at == {}
+
+
+def test_R25_a_second_socket_while_it_waits(w, monkeypatch):
+    """Both answers to the first repair lack 12:18, so that is what is known of the candle. The next socket's repair finds the vendor's own candle
+    fuller than that: what was known is no last word any more."""
+    monkeypatch.setattr(half, "LAG_S", 70)
+    monkeypatch.setattr(bf, "market_published_through", lambda now: (now - 2) // 60 * 60)
+    _feed_until(w, -3)
+    w.connect(B0 + 5, new_process=False)
+    w.pushes()
+    w.now = B0 + 6
+    w.repair("AAA")
+    assert B0 - 120 not in bls._again_mins[("AAA", B0 - 300)] and ("AAA", B0 - 120) not in bls._again_at, "NON-VACUITY: 12:18, by a wrong last word"
+    w.connect(B0 + 8, new_process=False)
+    w.pushes()
+    w.now = B0 + 9
+    real = w.fetch
+
+    def two(sym, mult, frm, to):
+        half.LAG_S = 70 if mult == 1 else 2
+        return real(sym, mult, frm, to)
+    monkeypatch.setattr(bls, "_fetch", two)
+    w.repair("AAA")
+    half.LAG_S = 2
+    monkeypatch.setattr(bls, "_fetch", real)
+    _ask_again(w, B0 + 60)
+    assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0)) and bls._again_at == {} == bls._again_mins
+
+
+def test_R26_a_1m_chart_whose_answer_had_the_running_minute(w):
+    """Both servers are new at 12:20:02, 12:19 was sent to nobody. A 1m chart opened at 12:20:03 stores a part of it, and the first trades of
+    12:20 behind it: the newest stored minute is the running one, and the repair looked no further back."""
+    _feed_until(w, -2)
+    w.connect(B0 + 2)
+    w.restart()
+    w.pushes()
+    w.now = B0 + 3
+    o, h, l, c, v = MINUTES[-1]
+    sq.put_bars("BBB", "1", [{"t": B0 - 60, "o": o, "h": o, "l": o, "c": o, "v": 1}, {"t": B0, "o": c, "h": c, "l": c, "c": c, "v": 1}])
+    w.now = B0 + 5
+    assert bls._repair1_one("BBB", bls._state["epoch_ms"])
+    assert _stored("BBB", B0 - 60, "1") == (o, o, o, o, 1) and ("BBB", B0 - 60) in bls._again_at, "a part of it, and noted"
+    _ask_again(w, B0 + 45)
+    assert _stored("BBB", B0 - 60, "1") == MINUTES[-1] and bls._again_at == {}
 
 
 @pytest.mark.parametrize("later", [False, True])

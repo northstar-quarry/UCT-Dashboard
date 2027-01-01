@@ -2410,7 +2410,10 @@ def _repair1_inner(sym: str, epoch) -> bool:
         start = (datetime.now(_ET) - timedelta(days=DEPTH1_DAYS)).strftime("%Y-%m-%d")
         bars = _fetch(sym, 1, start, end_ms)
     else:
-        bars = _fetch(sym, 1, min(frm, now_min - MINUTE_S) * 1000, end_ms)
+        # (the newest stored one may be the forming minute, from a chart's answer: the one before it may be there in part then, and is asked
+        # for, noted and written like the rest)
+        frm = min(frm, now_min - MINUTE_S)
+        bars = _fetch(sym, 1, frm * 1000, end_ms)
     closed = [b for b in bars if int(b["t"]) < now_min]
     unread = [m for m in unread if frm is None or m >= frm]
     try:
