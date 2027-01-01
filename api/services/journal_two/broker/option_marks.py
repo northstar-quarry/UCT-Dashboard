@@ -31,11 +31,11 @@ no bars for is omitted; the frontend falls back to the sync-time
 from __future__ import annotations
 
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from api.services import massive
+from api.services import massive, session_calendar
 from api.services.auth_db import get_connection
 from api.services.journal_two import timeutil
 from api.services.journal_two.broker.historical_equity import occ_symbol
@@ -85,6 +85,15 @@ def _bars_for(occ: str, *, today_et: date) -> list[dict]:
     _agg_cache.setdefault  # keep linters quiet about unused attr style
     _agg_cache[occ] = (now, bars or [])
     return _agg_cache[occ][1]
+
+
+def _session_shown(now_et: datetime) -> date:
+    """The session the page's "Today" is about (shownSessionET in utils/marketSession.js):
+    from 4:00 New York on a trading day that day, otherwise the last one before it."""
+    day = (now_et - timedelta(hours=4)).date()
+    while not session_calendar.is_trading_day(day):
+        day -= timedelta(days=1)
+    return day
 
 
 def _bar_date(bar: dict) -> date:
@@ -158,7 +167,9 @@ def get_option_marks(user_id: str, account_id: str | None = None,
         if owned:
             conn.close()
 
-    today_et = datetime.now(_ET).date()
+    now_et = datetime.now(_ET)
+    today_et = now_et.date()
+    shown = _session_shown(now_et)
     # Broker-imported strategies are single-leg by construction
     # (option_reconstruct's v1 non-goal). If a multi-leg row ever reaches
     # this query, the per-leg loop below would let the LAST leg silently
@@ -194,10 +205,12 @@ def get_option_marks(user_id: str, account_id: str | None = None,
             mark = last.get("c")
             if mark is None:
                 continue
-            if _bar_date(last) >= today_et and len(bars) >= 2:
+            # (2027-01-01) Of the session shown, not of the calendar day: from midnight on and all
+            # weekend the option said 0 beside a stock that still had Friday's move.
+            if _bar_date(last) >= shown and len(bars) >= 2:
                 prev = bars[-2].get("c")
             else:
-                # No trade today yet → last session close is both mark and
+                # No trade in it yet → last session close is both mark and
                 # baseline (day move 0). Honest, never fabricated.
                 prev = mark
         if prev is None:

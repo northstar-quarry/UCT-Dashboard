@@ -146,8 +146,10 @@ def test_overnight_row_keeps_the_closed_sessions_numbers(night):
 
 def test_outside_the_overnight_window_the_row_is_built_as_before(night, monkeypatch):
     """The control for the test above: with the window closed the same snapshot gives the
-    overnight print as `price`, which is what every night since 2026-12-06 served."""
+    overnight print as `price`, which is what every night since 2026-12-06 served. (On a trading
+    day: on a day the exchange is shut such a row is read as before the roll at any hour.)"""
     monkeypatch.setattr(lp, "_in_overnight_window", lambda now=None: False)
+    monkeypatch.setattr(lp, "is_trading_day", lambda day: True)
     row = lp._fetch_snapshots(_Client(_night_snapshot()), ["NVDA"], "post_market")["NVDA"]
     assert row["price"] == 132.12
     assert row["day_close"] is None

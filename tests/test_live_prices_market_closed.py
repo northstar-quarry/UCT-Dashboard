@@ -23,8 +23,11 @@ def _not_the_overnight_window(monkeypatch):
     """These rows are a weekend, a holiday or an evening before the vendor's 21:00 day roll. The
     builder reads the wall clock for the overnight window (20:00 to 04:00 ET), so it is pinned
     shut here: without the pin these tests fail when run at night. The overnight rows have their
-    own tests (tests/test_overnight_vendor_day_roll.py)."""
+    own tests (tests/test_overnight_vendor_day_roll.py). It reads the calendar too: an evening
+    row on a day the exchange is shut has its own tests (tests/test_market_holiday_session.py),
+    and without this pin the evening rows here failed when run at a weekend or on a holiday."""
     monkeypatch.setattr(lp, "_in_overnight_window", lambda now=None: False)
+    monkeypatch.setattr(lp, "is_trading_day", lambda day: True)
 
 
 def _batch_quotes_from_get(client, tickers):
