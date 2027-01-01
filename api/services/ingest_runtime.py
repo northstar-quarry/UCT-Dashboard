@@ -1030,6 +1030,21 @@ class IngestRuntime:
         self._price_dirty.add(su)
         self.side.on_event(su, payload, kind)
 
+    def on_trades(self, sym: str, trades: list) -> None:
+        """TRADES IN RUNS (ingest_core.apply_frames): `on_bar` for one ticker's trades [(t, p, s, conditions)], in the order they came."""
+        for name in tuple(self._asked_as.get(sym) or (sym,)):
+            self.bc.push_trades(name, trades)
+            su = name.upper()
+            if self._flow_events:
+                ev = self._flow_events.pop(su, None)
+                if ev is not None:
+                    ev.set()
+            for s in self.bc.take_reseeds():
+                self.counters["reseeds_on_flow"] += 1
+                self._schedule_seed(s)
+            self._price_dirty.add(su)
+            self.side.on_trades(su, trades)
+
     def _publish(self, sink, loop, msg: dict) -> None:
         """BarBroadcaster's publisher: called under its lock, in dispatch order."""
         if sink is not self.sink:   # a queue subscriber: not expected in this process
@@ -1610,7 +1625,8 @@ class IngestRuntime:
                 self.standby_policy.on_connected = self._on_vendor_connected
             # ONE socket-opening call (test_the_one_vendor_socket_path_is_behind_every_gate); the
             # standby argument rides along only when the standby is on.
-            standby = {"standby_policy": self.standby_policy} if self.standby_policy is not None else {}
+            standby = ({"standby_policy": self.standby_policy, "on_trades": self.on_trades}
+                       if self.standby_policy is not None else {})
             await bar_stream._run_websocket(self.on_bar, policy=self.policy, **standby)
 
         self._reader = loop.create_task(read())

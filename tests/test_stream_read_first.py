@@ -131,9 +131,11 @@ class LibrarySocket(FakeSocket):
         self.recv_messages.frames = self._Held(self.q)
 
 
-@pytest.fixture(params=["the library's queue is readable", "it is not"])
+@pytest.fixture(params=["the library's queue is readable", "it is not", "its trades in runs"])
 def both_ways(request, world, monkeypatch):  # noqa: F811
-    if request.param.startswith("the"):
+    monkeypatch.setattr(bs, "TRADE_RUNS", request.param.endswith("runs"))      # (tests/test_stream_trades_in_runs.py: what a run does;
+    monkeypatch.setattr(bs, "RUN_BYTES", 1)                                    # here they are of one frame each, for these tests count turns)
+    if request.param != "it is not":
         import websockets
         S = world["sockets"]
 
@@ -147,8 +149,12 @@ def both_ways(request, world, monkeypatch):  # noqa: F811
 
 
 async def running(on_bar, then, timeout=5.0):
-    """The real reader over the made-up sockets; `then(stop)` runs when both are live."""
-    task = asyncio.create_task(bs._run_websocket(on_bar, policy=mr.MaxConnLadder(min_gap_s=0.05), standby_policy=mr.MaxConnLadder(min_gap_s=0.05)))
+    """The real reader over the made-up sockets; `then(stop)` runs when both are live. (In runs each trade is given to `on_bar` too.)"""
+    def on_trades(sym, trades):
+        for t, p, s, c in trades:
+            on_bar(sym, {"t": t, "p": p, "s": s, "c": c}, "T")
+    task = asyncio.create_task(bs._run_websocket(on_bar, policy=mr.MaxConnLadder(min_gap_s=0.05), standby_policy=mr.MaxConnLadder(min_gap_s=0.05),
+                                                 on_trades=on_trades))
 
     async def stop():
         task.cancel()
@@ -467,13 +473,13 @@ def test_with_enough_waiting_nothing_more_is_taken_until_half_is_done(both_ways,
 def test_a_frame_that_cannot_be_worked_off_stops_nothing(both_ways, monkeypatch, caplog):
     got = []
     S = both_ways["sockets"]
-    real = ingest_core.apply_frame
+    real = ingest_core.read_frame
 
-    def work(raw, ctx):
+    def read(raw):
         if '"q":3,' in raw.replace(" ", ""):
             raise RuntimeError("made up")
-        return real(raw, ctx)
-    monkeypatch.setattr(ingest_core, "apply_frame", work)
+        return real(raw)
+    monkeypatch.setattr(ingest_core, "read_frame", read)
 
     async def then(_stop):
         for i in range(1, 9):
