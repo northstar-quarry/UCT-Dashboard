@@ -543,14 +543,12 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // another set (short of the view, a flip refused that was ready; covering, a short window let through)
     // (a date press: the member's date is still the one left, so the rows are counted on the chart, back from the date typed: the
     // frame and the lookback its averages draw from, or a history with nothing older to come)
-    if (d.flip && BARSTORE && report && datePress) {
-      if (rowsToDate < rowsLeftOfDate(anchorOfKey(anch)?.width) && !shadowWhole(report)) d = { flip: false, why: 'shadow-short' }
-    } else if (d.flip && BARSTORE && report) {
+    if (d.flip && BARSTORE && report) {
       // (2026-11-28) counted in the rows of the KEY the store holds: a custom timeframe's (4h, 2h) are its native base's
       // (heldRows reads that key), so the view's need is asked in base rows too (timeframes.baseBarsFor; native: unchanged)
-      const need = baseBarsFor(String(report.tf), viewNeed(member, report.tf))   // (review of #3081) back through a member date (D/W/M)
-      let rows = 0
-      try { rows = heldRows(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report), upTo: need }) || 0 } catch { rows = 0 }
+      const need = datePress ? rowsLeftOfDate(anchorOfKey(anch)?.width) : baseBarsFor(String(report.tf), viewNeed(member, report.tf))   // (review of #3081) back through a member date (D/W/M)
+      let rows = rowsToDate
+      if (!datePress) try { rows = heldRows(report.sym, report.tf, { showExtended: !!report.ext, viewWindow: reportWindow(report), upTo: need }) || 0 } catch { rows = 0 }
       // ...unless nothing more is coming for it (review of #2934, L3: the switch's own exemption, paintsWholeNow /
       // dailyHoldNeeded): a young listing's whole history is shorter than any view, and refusing it sent every press to
       // the normal switch for no gain (intradayWhole: the rows reach the series' first one, so the lake still
@@ -1625,9 +1623,9 @@ function clocks(t, s, now) {
   return { sinceSet: ms(t.set[s]), sinceReport: ms(t.report[s]), sinceAsk: ms(t.ask[s]), sinceSched: ms(t.sched), sincePress: ms(t.press) }
 }
 
-/** A press's decision, counted and logged in its commit (the timeframe and date presses under `symbol@timeframe`). */
+/** A press's decision, counted and logged in its commit (a timeframe press under `symbol@timeframe`; `press` says which kind). */
 function notePress(p) {
-  noteDecision(p.d, p.press === 'sym' ? p.sym : `${p.sym}@${p.tf ?? '?'}`,
+  noteDecision(p.d, p.press === 'tf' ? `${p.sym}@${p.tf ?? '?'}` : p.sym,
     { sinceSet: p.sinceSet, sinceReport: p.sinceReport, sinceAsk: p.sinceAsk, sinceSched: p.sinceSched, sincePress: p.sincePress, press: p.press, view: p.view, pend: !!p.pend, fresh: !!p.fresh })
 }
 

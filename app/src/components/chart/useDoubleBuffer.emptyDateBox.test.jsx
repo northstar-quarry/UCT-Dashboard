@@ -80,7 +80,26 @@ const WALKS = {
   'a hand-set price scale': [list, () => { panes[0].m = meta(null, { priceAuto: false }) }, () => go({ sym: 'BBB' }), settle],
   'another zoom': [list, () => { panes[0].m = meta(null, { frame: { fromRight: 72, toRight: -8, locked: false } }); now().viewChanged(0) }, () => go({ sym: 'BBB' }), settle],
 }
-const WAYS = {}
+const WAYS = {
+  "a ticker, then the next": ["0[AAA@D* BBB@D] r5 f0","1[AAA@D BBB@D*] r7 f0 sym:flip BBB@D:flip","1[CCC@D BBB@D*] r10 f0 sym:flip BBB@D:flip","0[CCC@D* BBB@D] r12 f0 sym:flip,sym:flip BBB@D:flip,CCC@D:flip","0[CCC@D* DDD@D] r15 f0 sym:flip,sym:flip BBB@D:flip,CCC@D:flip"],
+  "a ticker and back before the hidden chart moved": ["0[AAA@D* BBB@D] r5 f0","1[AAA@D BBB@D*] r7 f0 sym:flip BBB@D:flip","1[AAA@D BBB@D*] r7 f0 sym:flip BBB@D:flip","0[AAA@D* BBB@D] r9 f0 sym:flip,sym:flip BBB@D:flip,AAA@D:flip","0[AAA@D* BBB@D] r9 f0 sym:flip,sym:flip BBB@D:flip,AAA@D:flip"],
+  "a ticker the hidden chart does not hold": ["0[AAA@D* BBB@D] r5 f0","0[DDD@D* BBB@D] r7 f0 sym:shadow-other-row","0[DDD@D* DDD@W] r10 f0 sym:shadow-other-row","0[AAA@D* DDD@W] r12 f0 sym:shadow-other-row,sym:shadow-other-row","0[AAA@D* BBB@D] r15 f0 sym:shadow-other-row,sym:shadow-other-row"],
+  "a ticker whose candles moved": ["0[AAA@D* BBB@D] r5 f0","0[AAA@D* BBB@D] r5 f0","0[BBB@D* BBB@D] r7 f0 sym:stale","0[BBB@D* CCC@D] r10 f0 sym:stale"],
+  "a ticker before the hidden chart drew": ["0[AAA@D* BBB@D] r5 f0","1[AAA@D BBB@D*] r7 f0 sym:flip BBB@D:flip","1[AAA@D CCC@D*] r9 f0 sym:flip,sym:shadow-other-row BBB@D:flip","1[AAA@D DDD@D*] r11 f0 sym:flip,sym:shadow-other-row,sym:shadow-other-row BBB@D:flip","1[DDD@W DDD@D*] r14 f0 sym:flip,sym:shadow-other-row,sym:shadow-other-row BBB@D:flip"],
+  "a timeframe, no list": ["0[AAA@D* AAA@W] r5 f0","1[AAA@D AAA@W*] r7 f0 tf:flip AAA@W:flip","1[AAA@D AAA@W*] r7 f0 tf:flip AAA@W:flip","0[AAA@D* AAA@W] r9 f0 tf:flip,tf:flip AAA@W:flip,AAA@D:flip","0[AAA@D* AAA@W] r9 f0 tf:flip,tf:flip AAA@W:flip,AAA@D:flip","0[AAA@60* AAA@W] r11 f0 tf:flip,tf:flip,tf:shadow-other-tf AAA@W:flip,AAA@D:flip","0[AAA@60* AAA@D] r14 f0 tf:flip,tf:flip,tf:shadow-other-tf AAA@W:flip,AAA@D:flip"],
+  "a timeframe with a list, then the next ticker": ["0[AAA@D* BBB@D] r5 f0","0[AAA@W* BBB@D] r7 f0 tf:shadow-other-row","0[AAA@W* BBB@W] r10 f0 tf:shadow-other-row","1[AAA@W BBB@W*] r12 f0 tf:shadow-other-row,sym:flip BBB@W:flip","1[CCC@W BBB@W*] r15 f0 tf:shadow-other-row,sym:flip BBB@W:flip"],
+  "a ticker and a timeframe at once": ["0[AAA@D* BBB@D] r5 f0","0[BBB@W* BBB@D] r7 f0 sym:sym-and-tf","0[BBB@W* CCC@W] r10 f0 sym:sym-and-tf"],
+  "dates gone to, left, and a ticker at each": ["0[AAA@D* BBB@D] r5 f0","0[AAA@D* BBB@D] r6 f0","0[AAA@D* BBB@D] r6 f0","1[AAA@D BBB@D*] r8 f0 sym:flip BBB@D:flip","1[CCC@D BBB@D*] r11 f0 sym:flip BBB@D:flip","1[CCC@D BBB@D*] r12 f0 sym:flip BBB@D:flip","1[CCC@D CCC@D*] r14 f0 sym:flip,sym:anchor BBB@D:flip","1[DDD@D CCC@D*] r17 f0 sym:flip,sym:anchor BBB@D:flip","1[DDD@D CCC@D*] r18 f0 sym:flip,sym:anchor BBB@D:flip","1[DDD@D CCC@D*] r18 f0 sym:flip,sym:anchor BBB@D:flip","0[DDD@D* CCC@D] r20 f0 sym:flip,sym:anchor,sym:flip BBB@D:flip,DDD@D:flip","0[DDD@D* DDD@W] r21 f0 sym:flip,sym:anchor,sym:flip BBB@D:flip,DDD@D:flip"],
+  "a date gone to and a ticker before the hidden chart followed": ["0[AAA@D* BBB@D] r5 f0","0[AAA@D* BBB@D] r6 f0","0[BBB@D* BBB@D] r8 f0 sym:anchor","0[BBB@D* CCC@D] r11 f0 sym:anchor"],
+  "a date and a timeframe, no list": ["0[AAA@D* AAA@W] r5 f0","0[AAA@D* AAA@W] r6 f0","0[AAA@D* AAA@W] r6 f0","1[AAA@D AAA@W*] r8 f0 tf:flip AAA@W:flip","1[AAA@D AAA@W*] r8 f0 tf:flip AAA@W:flip","1[AAA@D AAA@W*] r9 f0 tf:flip AAA@W:flip","1[AAA@D AAA@W*] r9 f0 tf:flip AAA@W:flip"],
+  "a replay": ["0[AAA@D* BBB@D] r5 f0","0[AAA@D* BBB@D] r6 f0","0[AAA@D* BBB@D] r6 f0","1[AAA@D BBB@D*] r8 f0 sym:flip BBB@D:flip","1[CCC@D BBB@D*] r11 f0 sym:flip BBB@D:flip","1[CCC@D BBB@W*] r13 f0 sym:flip,tf:shadow-other-row BBB@D:flip","1[CCC@W BBB@W*] r16 f0 sym:flip,tf:shadow-other-row BBB@D:flip","1[CCC@W BBB@W*] r17 f0 sym:flip,tf:shadow-other-row BBB@D:flip","1[CCC@W BBB@W*] r17 f0 sym:flip,tf:shadow-other-row BBB@D:flip"],
+  "a typed name, Enter": ["0[AAA@D* BBB@D] r5 f0","0[AAA@D* DDD@D] r6 f0","0[AAA@D* DDD@D] r6 f0","1[AAA@D DDD@D*] r8 f0 sym:flip DDD@D:flip","1[DDD@W DDD@D*] r11 f0 sym:flip DDD@D:flip"],
+  "a typed name that runs out": ["0[AAA@D* BBB@D] r5 f0","0[AAA@D* DDD@D] r6 f0","0[AAA@D* DDD@D] r6 f0","0[AAA@D* BBB@D] r9 f0","0[AAA@D* BBB@D] r9 f0","1[AAA@D BBB@D*] r11 f0 sym:flip BBB@D:flip","1[CCC@D BBB@D*] r14 f0 sym:flip BBB@D:flip"],
+  "a row under the mouse, clicked": ["0[AAA@D* BBB@D] r5 f0","0[AAA@D* CCC@D] r6 f0","0[AAA@D* CCC@D] r6 f0","1[AAA@D CCC@D*] r8 f0 sym:flip CCC@D:flip","1[DDD@D CCC@D*] r11 f0 sym:flip CCC@D:flip"],
+  "a swap before React, and back": ["0[AAA@D* BBB@D] r5 f0","0[AAA@D* BBB@D] r5 f0","1[AAA@D BBB@D*] r7 f0 sym:flip BBB@D:flip","1[CCC@D BBB@D*] r10 f0 sym:flip BBB@D:flip","1[CCC@D AAA@D*] r12 f0 sym:flip,sym:shadow-other-row BBB@D:flip","1[BBB@D AAA@D*] r15 f0 sym:flip,sym:shadow-other-row BBB@D:flip"],
+  "a hand-set price scale": ["0[AAA@D* BBB@D] r5 f0","0[AAA@D* BBB@D] r5 f0","0[BBB@D* BBB@D] r7 f0 sym:view-price","0[BBB@D* CCC@D] r10 f0 sym:view-price"],
+  "another zoom": ["0[AAA@D* BBB@D] r5 f0","0[AAA@D* BBB@D] r5 f0","0[BBB@D* BBB@D] r7 f0 sym:view-zoom","0[BBB@D* CCC@D] r10 f0 sym:view-zoom"],
+}
 
 describe('with an empty date box every press goes the way it went', () => {
   it.each(Object.keys(WALKS))('%s', async (name) => {

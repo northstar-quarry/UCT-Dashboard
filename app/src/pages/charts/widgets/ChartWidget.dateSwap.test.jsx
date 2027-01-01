@@ -27,7 +27,7 @@ vi.mock('../../../components/StockChart', async () => {
   const metaOf = ({ sym, anchorDate, anchorWidth }) => {
     const bars = R.rows[sym] || [], last = bars.length - 1
     const ms = (i) => bars[i].t * 1000
-    const base = { rows: bars.length, firstMs: ms(0), lastMs: ms(last), firstYear: 2003, lastYear: 2026, fullyLoaded: true, activeRange: null, priceAuto: true, replay: { on: false } }
+    const base = { rows: bars.length, firstMs: ms(0), lastMs: ms(last), firstYear: 2000, lastYear: 2026, fullyLoaded: true, activeRange: null, priceAuto: true, replay: { on: false } }
     if (!(anchorWidth > 0)) return { ...base, rightMs: ms(last), frame: { fromRight: 160, toRight: -5, locked: false }, anchor: null, anchorFrame: null, anchorEarliest: false }
     const n = rowsThrough(bars, anchorDate)
     const at = n ? n - 1 : Math.ceil(anchorWidth) - 1
@@ -90,7 +90,7 @@ const weekdays = (from, seed) => {
   }
   return Object.freeze(out)
 }
-const ROWS = { AAA: weekdays('2003-01-02', 10), BBB: weekdays('2003-01-02', 20), CCC: weekdays('2003-01-02', 30) }
+const ROWS = { AAA: weekdays('2000-01-03', 10), BBB: weekdays('2000-01-03', 20), CCC: weekdays('2000-01-03', 30) }
 const S0 = Object.freeze({ chartType: 'candles', extendedHoursShading: false, preset: 'custom', header: { timeframes: ['D'] } })
 function Wrap() {
   const [store] = useState(() => createGroupSymsStore({ A: 'AAA', B: null, C: null, D: null }))
@@ -103,6 +103,8 @@ function Wrap() {
   return <MemoryRouter><WorkspaceContext.Provider value={value}><ChartWidget color="A" opts={opts} /></WorkspaceContext.Provider></MemoryRouter>
 }
 const settle = async (ms = 400) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+/** the candles are looked for after the paint, the hidden chart takes the date in a task after that render: a render each */
+const drawn = async (ms = 60) => { for (let k = 0; k < 4; k++) await settle(ms) }
 const layer = (role) => document.querySelector(`[data-db-layer="${role}"]`)
 const shows = (role) => { const el = layer(role)?.querySelector('[data-testid="chart-sym"]'); return el ? `${el.textContent} ${el.dataset.at || 'now'}` : null }
 const box = () => within(layer('front')).getByPlaceholderText('M/D/YYYY')
@@ -142,7 +144,7 @@ test('WS1 a date typed: the hidden chart gets the ticker at that date and width;
   await ready()
   mark()
   type('1/3/2006')
-  await settle(200)
+  await drawn()
   expect([shows('front'), shows('shadow')]).toEqual(['AAA now', `AAA 2006-01-03|${SPAN}`])
   expect(R.charts.filter((c) => c.endsWith('now')), 'the chart the member looks at').toEqual([])
   expect(log(), 'typing is no press').toEqual([])
@@ -151,7 +153,7 @@ test('WS1 a date typed: the hidden chart gets the ticker at that date and width;
 test('WS2 Enter SWAPS: nothing is rendered in the press, the shown chart never again for it; the next ticker at the date', async () => {
   await ready()
   type('1/3/2006')
-  await settle(300)
+  await drawn()
   const was = layer('front')
   mark()
   enter()
@@ -165,9 +167,9 @@ test('WS2 Enter SWAPS: nothing is rendered in the press, the shown chart never a
 
 test('WS3 from a date to another date: nothing is rendered in that press either', async () => {
   await ready()
-  type('1/3/2006'); await settle(300); enter()
+  type('1/3/2006'); await drawn(); enter()
   for (let k = 0; k < 4; k++) await settle(1000)
-  type('6/12/2009'); await settle(300)
+  type('6/12/2009'); await drawn()
   expect(shows('shadow')).toBe(`AAA 2009-06-12|${SPAN}`)
   mark()
   enter()
@@ -178,17 +180,17 @@ test('WS4 the candles not on the page yet: the next ticker stays; once they land
   R.rows.AAA = weekdays('2020-01-02', 10)
   await ready()
   type('1/3/2006')
-  await settle(500)
+  await drawn(150)
   expect(shows('shadow'), 'no candle at the date').toBe('BBB now')
   R.rows.AAA = ROWS.AAA
-  await settle(60)
+  await drawn(30)
   expect(shows('shadow')).toBe(`AAA 2006-01-03|${SPAN}`)
 })
 
 test.each([['before the first candle', '1/3/1999', '1999-01-03'], ['at the present', '9/16/2026', null]])('WS5 a date %s: nothing is prepared, Enter is the jump as it was', async (_n, text, iso) => {
   await ready()
   type(text)
-  await settle(500)
+  await drawn(150)
   expect(shows('shadow')).toBe('BBB now')
   const was = layer('front')
   enter()
@@ -198,7 +200,7 @@ test.each([['before the first candle', '1/3/1999', '1999-01-03'], ['at the prese
 test.each([['Escape', () => fireEvent.keyDown(box(), { key: 'Escape' })], ['a shorter text', () => fireEvent.change(box(), { target: { value: '1/3/200' } })]])('WS6 %s: the next ticker comes back', async (_n, leave) => {
   await ready()
   type('1/3/2006')
-  await settle(300)
+  await drawn()
   expect(shows('shadow')).toBe(`AAA 2006-01-03|${SPAN}`)
   act(() => { leave() })
   for (let k = 0; k < 3; k++) await settle(1000)
@@ -209,7 +211,7 @@ test('WS7 the key off: nothing is prepared, Enter renders the chart at the date 
   __setPressDateSwapForTests(false)
   await ready()
   type('1/3/2006')
-  await settle(500)
+  await drawn(150)
   expect(shows('shadow')).toBe('BBB now')
   const was = layer('front')
   mark()
@@ -220,7 +222,7 @@ test('WS7 the key off: nothing is prepared, Enter renders the chart at the date 
 
 test('WS8 Latest after a swap hands the date back on the chart shown', async () => {
   await ready()
-  type('1/3/2006'); await settle(300); enter()
+  type('1/3/2006'); await drawn(); enter()
   for (let k = 0; k < 4; k++) await settle(1000)
   act(() => { fireEvent.click(within(layer('front')).getByLabelText('Back to the latest bar')) })
   for (let k = 0; k < 4; k++) await settle(1000)
@@ -233,7 +235,7 @@ test('WS9 a day pressed in the calendar is a date typed: its click swaps', async
   act(() => { fireEvent.click(within(layer('front')).getByLabelText('Pick a date or year')) })
   const day = within(screen.getByRole('dialog', { name: 'Go to date' })).getByText('9')
   act(() => { fireEvent.pointerDown(day) })
-  await settle(100)
+  await drawn(30)
   expect(shows('shadow')).toBe(`AAA 2026-09-09|${SPAN}`)
   mark()
   act(() => { fireEvent.click(day) })

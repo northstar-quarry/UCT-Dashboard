@@ -17,7 +17,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 
 vi.mock('./barStoreSwitch', () => ({ BARSTORE: true }))
-vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { fn(); return () => false } }))
+vi.mock('../../utils/afterPaint', () => ({ afterPaint: (fn) => { const t = setTimeout(fn, 1); return () => clearTimeout(t) } }))   // after the press, as on a page
 const painted = vi.hoisted(() => [])
 vi.mock('./paintLog', async (orig) => ({ ...(await orig()), recordPaint: (...a) => { painted.push(a) } }))
 const S = vi.hoisted(() => ({ pending: false, hold: null }))
@@ -124,7 +124,7 @@ describe('a date press may swap', () => {
     expect(r.handles.map((x) => x.state)).toEqual(['hidden', 'visible'])
     expect(hist.slice(n).every((x) => x.front === 1 || x === hist[n]), 'the swap is the press\'s own render').toBe(true)
     expect(log()).toHaveLength(1)
-    expect(log()[0]).toMatchObject({ sym: 'AAA@D', why: 'flip', press: 'date' })
+    expect(log()[0]).toMatchObject({ sym: 'AAA', why: 'flip', press: 'date' })
     expect(painted.map((a) => [a[0], a[1], a[3]])).toEqual([['AAA', 'D', 'flip']])
     await settle(h)
     expect([now(h).front, now(h).syms, now(h).anchs], 'after the paint the next ticker, at the widget\'s date').toEqual([1, ['BBB', 'AAA'], [null, null]])
