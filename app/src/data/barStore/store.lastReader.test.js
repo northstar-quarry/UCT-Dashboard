@@ -6,7 +6,7 @@
 //   L2 (red first) the same for a chart that leaves, intraday and daily (its 1m pair is folded)
 //   L3 (red first) somebody else still reads the pair (on a 1m chart the header's price, or another chart): the one that leaves has the
 //      newest candle, the other keeps the page's pace
-//   L4 CONTROL what waited is put in by the store's own rule: not behind a gap in the rows, and never a closed candle made to run again
+//   L4 CONTROL what waited is put in by the store's own rule (`applyPush`): not behind a gap in the rows
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { installFakeBarsServer, OPEN } from './testing/fakeBarsServer'
