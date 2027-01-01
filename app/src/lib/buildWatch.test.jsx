@@ -268,6 +268,14 @@ describe('the quiet reload is fetched before the release', () => {
     expect(load).toHaveBeenCalledTimes(4)
   })
 
+  it('L4d in the browser\'s word of the failure the address ends with the file, whatever follows it', async () => {
+    open()
+    const FILE = 'https://site.test/assets/quietReload-Ab_12.js'
+    load = vi.fn(async () => { throw new TypeError(`Failed to fetch dynamically imported module: ${FILE}?t=17, sorry`) })
+    await run(WARM_AFTER_MS + 1 + WARM_RETRY_MS)
+    expect(load.mock.calls.map(([address]) => address.split('#')[0])).toEqual(['', FILE])
+  })
+
   it('L5 first open: nothing is asked for in the first minute; a page closed before never asks', async () => {
     open()
     await run(WARM_AFTER_MS - 1)

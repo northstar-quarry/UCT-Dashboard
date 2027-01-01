@@ -62,6 +62,16 @@ describe('the page does not reload itself', () => {
       resetDrafts()
     }
   })
+  it('while one is on its way whose words are gone from the box already', async () => {
+    const { promise, answer } = held()
+    setDraft('problem', 'The chart froze')
+    const sent = startSend('problem', () => promise)
+    clearDraft('problem')
+    expect(reloadHolds()).toEqual(HELD)
+    answer({ receipt: { no: 1 } }); await sent
+    expect(reloadHolds()).toEqual([])
+    resetDrafts()
+  })
 })
 
 describe('drafts', () => {

@@ -615,6 +615,10 @@ describe('A armed', () => {
       expect(await why()).toBe('the desktop app is not in front')
       expect(w.health).not.toHaveBeenCalled()
       setDeskHidden(false)
+      focus.mockReturnValue(false)                                         // on the screen, but another program is the one in use
+      expect(await why()).toBe('the desktop app is not in front')
+      expect(w.health).not.toHaveBeenCalled()
+      focus.mockReturnValue(true)
       expect((await ctl.check()).go).toBe(true)
     } finally { focus.mockRestore(); delete window.uctDesktop; delete navigator.userActivation; __resetDeskVisibility() }
   })
@@ -889,7 +893,7 @@ describe('B the board the page would come back with', () => {
         server.posts.push(b); server.prefs[b.key] = b.value
         return { ok: true, status: 200, headers, json: async () => ({ ok: true, version: 8 }) }
       }
-      server.asked.push(String(url))
+      server.asked.push(String(url)); server.cache = init?.cache
       const wanted = new URL(String(url), 'http://x').searchParams.get('keys')?.split(',')
       const body = wanted ? Object.fromEntries(Object.entries(server.prefs).filter(([k]) => wanted.includes(k))) : server.prefs
       return { ok: true, status: 200, headers, json: async () => structuredClone(body) }
@@ -931,6 +935,7 @@ describe('B the board the page would come back with', () => {
     p.opens()
     expect(await p.would()).toBe(true)
     expect(p.server.asked).toEqual(['/api/auth/preferences?keys=charts_workspace_layout,charts_active_template,charts_workspace_groups,multichart_state'])
+    expect(p.server.cache).toBe('no-store')                                // never an answer the browser kept
     const second = vi.fn(() => false)
     p.opens(second)
     expect(await p.would()).toBe(false)

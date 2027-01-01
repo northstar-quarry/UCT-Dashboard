@@ -6,9 +6,16 @@ import { Activity, StrictMode, useEffect, useRef } from 'react'
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
-vi.mock('./WidgetHost', () => ({
-  default: ({ widget, onMaximize }) => <div data-testid={`body-${widget.type}`} onClick={onMaximize}>{widget.type}</div>,
-}))
+const board = vi.hoisted(() => ({ ws: null }))      // what a widget of the board gets from it
+vi.mock('./WidgetHost', async () => {
+  const { useWorkspace } = await import('./WorkspaceContext')
+  return {
+    default: function Widget({ widget, onMaximize }) {
+      board.ws = useWorkspace()
+      return <div data-testid={`body-${widget.type}`} onClick={onMaximize}>{widget.type}</div>
+    },
+  }
+})
 vi.mock('./mobile/MobileChartsApp', () => ({ default: () => <div data-testid="mobile-charts-app">MOBILE</div> }))
 vi.mock('./grid/MultiChartGrid', () => ({ default: ({ mc }) => <div data-testid="multichart-grid" onClick={() => mc.setMaxId((id) => (id ? null : 'g1'))}>GRID</div> }))
 vi.mock('./grid/MultiChartMenu', () => ({ default: () => <div data-testid="multichart-menu">MC MENU</div> }))
@@ -137,6 +144,9 @@ describe('the board holds the keys it seeded once', () => {
       first.rerender(<MemoryRouter><ChartsWorkspace /></MemoryRouter>)
       await flush()
       expect([says({}), says({ charts_workspace_groups: '{"A":"AMD"}' })]).toEqual([true, false])
+      act(() => board.ws.setGroupSym('A', 'NVDA'))                           // the member picks another ticker: what counts is the one on the screen
+      await flush()
+      expect([says({}), says({ charts_workspace_groups: '{"A":"NVDA"}' })]).toEqual([false, true])
       first.unmount()
       mockPrefs = mine; sessionStorage.setItem(view, 'grid')
       renderWS()
