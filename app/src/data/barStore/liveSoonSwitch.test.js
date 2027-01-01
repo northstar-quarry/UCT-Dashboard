@@ -2,7 +2,7 @@
 // server's chart-speed kill over any key, and a page left open hears that kill too.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { CHART_SPEED_COOKIE, __resetChartSpeedForTests } from '../../lib/chartSpeed'
-import { dayOpensOn, liveSoonOn, shortProofOn, wholeFirstOn, DAY_OPENS_KEY, LIVE_SOON_KEY, SHORT_PROOF_KEY, WHOLE_FIRST_KEY, KILL_REREAD_MS, __resetLiveSoonForTests } from './liveSoonSwitch'
+import { dayLiveOn, dayOpensOn, liveSoonOn, shortProofOn, wholeFirstOn, DAY_LIVE_KEY, DAY_OPENS_KEY, LIVE_SOON_KEY, SHORT_PROOF_KEY, WHOLE_FIRST_KEY, KILL_REREAD_MS, __resetLiveSoonForTests } from './liveSoonSwitch'
 
 const kill = () => { document.cookie = `${CHART_SPEED_COOKIE}=0; path=/` }
 const clear = () => { document.cookie = `${CHART_SPEED_COOKIE}=; max-age=0; path=/` }
@@ -68,5 +68,24 @@ describe('the rules with a switch of their own (2026-12-30, 2027-01-01)', () => 
     expect(mine()).toBe(true)
     kill(); vi.setSystemTime(Date.now() + KILL_REREAD_MS)
     expect(mine()).toBe(false)
+  })
+})
+
+describe('the running day keeps up (2027-01-01): off until a browser asks for it', () => {
+  it.each([[null, false], ['0', false], ['yes', false], ['1', true]])('the key %j -> %s, the other rules as they are', (v, on) => {
+    if (v !== null) localStorage.setItem('uct.dayLive', v)
+    expect([dayLiveOn(), dayOpensOn(), liveSoonOn()]).toEqual([on, true, true])
+  })
+  it('storage refused: off', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('refused') })
+    expect(dayLiveOn()).toBe(false)
+  })
+  it('off with the early joining off, and under the server\'s kill', () => {
+    localStorage.setItem(DAY_LIVE_KEY, '1'); localStorage.setItem(LIVE_SOON_KEY, '0')
+    expect(dayLiveOn()).toBe(false)
+    localStorage.removeItem(LIVE_SOON_KEY); newPageLoad()
+    expect(dayLiveOn()).toBe(true)
+    kill(); vi.setSystemTime(Date.now() + KILL_REREAD_MS)
+    expect(dayLiveOn()).toBe(false)
   })
 })
