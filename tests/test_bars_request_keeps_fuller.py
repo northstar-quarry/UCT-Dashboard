@@ -163,10 +163,10 @@ def test_F3_only_a_requests_answer(w):  # noqa: F811
     assert _put(nullcontext()) == LESS, "the mark went with the request"
     with sq.provider_check(asked, True, asked - 400), sq.provider_check(asked + 40, True, asked):
         pass
-    with sq.provider_check(asked + 40, True, asked - 65):
-        with sq.provider_check(asked + 40, True, asked):
-            assert _put(nullcontext()) == LESS, "the inner request's own word"
-        assert _put(nullcontext()) == HELD, "and the outer one's after it"
+    with sq.provider_check(asked + 40, True, asked):
+        with sq.provider_check(asked + 40, True, asked - 65):
+            assert _put(nullcontext()) == HELD, "the inner request's own word"
+        assert _put(nullcontext()) == LESS, "and the outer one's after it"
 
 
 # ── F4 ───────────────────────────────────────────────────────────────────────────
