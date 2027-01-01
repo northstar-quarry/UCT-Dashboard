@@ -98,6 +98,46 @@ describe('developing bars: leading edge, then one dispatch per animation frame',
     spy.mockRestore()
   })
 
+  // (2026-12-31) a chart that is shown takes what waits: the first picture was an older price's, and the newest came up to 250 ms behind it
+  it('takeNow: what waits for the gap goes on at once, once, and only this pair\'s', () => {
+    const got = { AAPL: [], MSFT: [] }
+    for (const s of ['AAPL', 'MSFT']) bars.subscribe(s, '1', { onBar: (d) => got[s].push(d.bar.c) })
+    bars._flushRebuild()
+    const es = MockES.instances.at(-1), dev = (s, c) => es._emit('bar', { sym: s, tf: '1', bar: { t: 1, o: 1, h: 1, l: 1, c, v: 1 } })
+    es._open()
+    bars.takeNow('AAPL', '1')
+    expect(got.AAPL, 'nothing waits').toEqual([])
+    for (const c of [1.1, 1.2, 1.3]) { dev('AAPL', c); dev('MSFT', c) }
+    expect(got).toEqual({ AAPL: [1.1], MSFT: [1.1] })
+    bars.takeNow('aapl', 1)
+    expect(got).toEqual({ AAPL: [1.1, 1.3], MSFT: [1.1] })
+    bars.takeNow('AAPL', '1')
+    expect(got.AAPL).toEqual([1.1, 1.3])
+    vi.advanceTimersByTime(10)
+    bars.takeNow('AAPL', '1')
+    dev('MSFT', 1.4)
+    vi.advanceTimersByTime(6)
+    expect(got, 'the other one at its gap\'s end').toEqual({ AAPL: [1.1, 1.3], MSFT: [1.1, 1.4] })
+    dev('AAPL', 1.5); dev('AAPL', 1.6)
+    vi.advanceTimersByTime(8)
+    bars.takeNow('AAPL', '1')
+    dev('AAPL', 1.7)
+    vi.advanceTimersByTime(15)
+    expect(got.AAPL, 'the gap starts anew').toEqual([1.1, 1.3, 1.5, 1.6])
+    vi.advanceTimersByTime(300)
+    expect(got, 'and nothing is told twice').toEqual({ AAPL: [1.1, 1.3, 1.5, 1.6, 1.7], MSFT: [1.1, 1.4] })
+  })
+
+  it('takeNow: 60 minutes of the extended hours are a pair of their own', () => {
+    const got = { rth: [], eth: [] }
+    for (const s of ['rth', 'eth']) bars.subscribe('AAPL', '60', { session: s, onBar: (d) => got[s].push(d.bar.c) })
+    bars._flushRebuild()
+    for (const es of MockES.instances) { es._open(); for (const c of [1.1, 1.2]) es._emit('bar', { sym: 'AAPL', tf: '60', bar: { t: 1, o: 1, h: 1, l: 1, c, v: 1 } }) }
+    expect(got).toEqual({ rth: [1.1], eth: [1.1] })
+    bars.takeNow('AAPL', '60', 'eth')
+    expect(got).toEqual({ rth: [1.1], eth: [1.1, 1.2] })
+  })
+
   it('each pair has its own leading edge', () => {
     const a = []; const b = []
     bars.subscribe('AAPL', '1', { onBar: (d) => a.push(d.bar.c) })

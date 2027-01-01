@@ -148,6 +148,26 @@ describe('push feed build gate (VITE_REALTIME_BARS)', () => {
   }
 })
 
+// (2026-12-31) a chart that is shown takes what waits for the page's pace (barsStreamManager takeNow)
+describe('takeNow asks the pair the key rides on', () => {
+  it('each kind of key, and never with the push feed off or for a chart at a past date', () => {
+    for (const on of [true, false]) {
+      const asked = [], registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+      const live = createLiveFeed({ registry, stream: { ...fakeStream(), takeNow: (...a) => asked.push(a) }, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => on })
+      for (const o of [{ tf: '5' }, { tf: '60', session: 'eth' }, { tf: '60' }, { tf: 'D' }, { tf: '5', window: { to: 1_790_000_000 } }]) live.takeNow(keyOf({ sym: 'PAIR', ...o }))
+      live.takeNow('nonsense')
+      expect(asked).toEqual(on ? [['PAIR', '5', 'rth'], ['PAIR', '60', 'eth'], ['PAIR', '60', 'rth'], ['PAIR', '1', 'rth']] : [])
+    }
+  })
+  it('a pool that cannot, or fails, breaks nothing', () => {
+    const registry = createRegistry({ ctx: () => ({ nowMs: Date.now() }) })
+    for (const takeNow of [undefined, () => { throw new Error('no') }]) {
+      const live = createLiveFeed({ registry, stream: { ...fakeStream(), takeNow }, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true })
+      expect(() => live.takeNow(keyOf({ sym: 'PAIR', tf: '5' }))).not.toThrow()
+    }
+  })
+})
+
 describe('D/W/M fold of the 1m stream', () => {
   const NF = Math.max(40, Math.floor(N / 5))   // each seed is a whole trading stretch through the feed
   const day = '2026-11-10'
