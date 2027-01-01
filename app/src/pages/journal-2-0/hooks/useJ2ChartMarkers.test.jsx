@@ -48,6 +48,24 @@ describe('useJ2ChartMarkers — a fill logged with a date and no time', () => {
   })
 })
 
+describe('useJ2ChartMarkers — the stop line stands where the stop is now', () => {
+  const at = { symbol: 'NVDA', side: 'Long', shares: 50, entryPrice: 50, stopPrice: 47, entryDate: '2026-05-05T00:00:00+00:00' }
+  const moved = (to) => ({ raiseToBreakeven: true, breakevenStop: to })
+  it.each([
+    ['the first one', {}, [['Stop', 47]]],
+    ['raised to breakeven', moved(50), [['BE Stop', 50]]],
+    ['in profit', moved(55), [['Stop', 55]]],
+    ['moved up, still below the entry', moved(48.5), [['Stop', 48.5]]],
+    ['a broker’s position raised to breakeven', { source: 'broker', stopPrice: 50, ...moved(50) }, [['BE Stop', 50]]],
+    ['a broker’s position without one', { source: 'broker', stopPrice: 50 }, []],
+    ['logged without one', { stopPrice: 0 }, []],
+    ['a short in profit', { side: 'Short', stopPrice: 53, ...moved(45) }, [['Stop', 45]]],
+  ])('%s', (_name, more, lines) => {
+    rows.positions = [{ ...at, ...more }]
+    expect(overlay('D').priceLines.slice(1).map((l) => [l.title, l.price])).toEqual(lines)
+  })
+})
+
 describe('useJ2ChartMarkers — a fill with a time still lands on its own bar', () => {
   // US daylight saving began on 2026-03-08: the Friday before is UTC-5, the Monday after UTC-4. An intraday bar's
   // time is its New York wall clock read as UTC (barTime.js), so 10:31 is the 10:30 bar on both sides of the change.
