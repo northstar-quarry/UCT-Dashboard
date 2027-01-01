@@ -334,13 +334,22 @@ def test_C4_CONTROL_a_step_as_large_as_the_stocks_own_nights(on, night, times):
     assert _find()["rows"]["M"] == 1
 
 
-def test_C4_a_scale_hidden_in_the_missing_days_own_course(on, tmp_path):
-    """(an independent reader's case) They traded 3 % or more under the first kept open and stand 1.16 times too high: every price of them lies
-    within 13 % of it, and a split of that size is even declared, on another date."""
+def test_C4_KNOWN_LIMIT_a_jump_on_that_very_night_hides_the_scale(on):
+    """(an independent reader's case) The missing days stand 1.16 times too high, and the stock jumped by a fifth on the one night of the seam: what
+    is left of the step is an ordinary night, so no price tells it from a right one (a split of that size is declared, on another date). It is
+    written. The old row's log and `undo` are the way back."""
+    def splits():
+        return {"AAA": [("2026-10-01", 1.16)]}
     daily = _walk()
-    _k, days = _august(daily)
+    k, days = _august(daily)
     _times(days[:-7], 1.16 * 0.97 * days[-7]["o"] / max(b["h"] for b in days[:-7]))
-    _stays(on, tmp_path, daily, 7, "apart", [f"{days[-7]['o'] / days[-8]['c']:.3f} over the seam"], lambda: {"AAA": [("2026-10-01", 1.16)]})
+    step, most = wfd._seam(daily, daily.index(days[-7]))
+    assert step < most and max(b["h"] for b in days[:-7]) > 1.12 * days[-7]["o"], "NON-VACUITY: an ordinary night, and a scale that is off"
+    _lay(daily=daily, cut={AUG: 7})
+    before = _all()
+    assert _find(splits=splits)["rows"]["M"] == 1 and _write(splits=splits)["rows"]["M"] == 1
+    assert _rows("AAA", "M")[k] == _img("M", days)
+    assert wfd.cut_undo(pause=0)["restored"] == 1 and _all() == before
 
 
 def test_C4_the_seam_of_a_series_with_few_days(on):

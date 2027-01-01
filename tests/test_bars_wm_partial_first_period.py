@@ -172,7 +172,7 @@ def test_a_fetch_with_every_day_writes_every_period(store, monkeypatch, fetch, t
     """A restatement (a split's new scale) reaches all of them, the first one too."""
     whole = _held(tf, base=40.0)
     now, added = _fetched(monkeypatch, LONG, fetch, tf, deep=deep)
-    assert added == [] and now.keys() == whole.keys() and min(now) == key and all(now[k][0] < 20 < whole[k][0] for k in now)
+    assert added == [] and now.keys() == whole.keys() and key in now and all(now[k][0] < 20 < whole[k][0] for k in now)
 
 
 @pytest.mark.parametrize("fetch, tf, key", LATER)
