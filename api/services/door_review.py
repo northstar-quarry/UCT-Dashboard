@@ -30,6 +30,11 @@ TRACE = "review"
 REPAIRED = "review_repaired"
 #: a fault counts at this confidence or more (chosen on the tuning cases, held on cases it had not seen)
 SURE_MIN = 50
+#: ...and at this one when the program could not be run here: the code is all there is to go by (no build a grader passed
+#: was flagged this surely in the offline cases)
+SURE_UNRUN = 75
+NOT_RUN = ("The program could not be run here (a read this check cannot supply), so there are no values. That is not a fault. "
+           "Judge the code alone and report only what it makes certain.")
 #: the faults of a build; `REPLY_KIND` is a fault of the words
 BUILD_KINDS = ("logic", "missing", "edit broke", "not drawn", "look")
 REPLY_KIND = "reply untrue"
@@ -287,8 +292,9 @@ def review(message: Any, source: Any, reply: Any, verdict: Any, *, turns: Any, p
     """One review. ``{"faults": [...] , "usd", "input", "output"}``; no faults when it was not made. Never raises."""
     out: Dict[str, Any] = {"faults": [], "usd": 0.0, "input": 0, "output": 0}
     try:
-        if mode() == "off" or not isinstance(source, str) or not source.strip() or not getattr(verdict, "ran", False):
+        if mode() == "off" or not isinstance(source, str) or not source.strip():
             return out
+        ran = bool(getattr(verdict, "ran", False))
         from api.services import definition_conversation as dconv
         from api.services import script_reply
         if not dconv.another_call_fits("review", "js_repair"):
@@ -297,7 +303,7 @@ def review(message: Any, source: Any, reply: Any, verdict: Any, *, turns: Any, p
         note: Dict[str, Any] = {}
         got = script_reply._reply_call(
             SYSTEM, request(message, source, reply, turns=turns, prior_source=prior_source, chart=chart,
-                            seen=evidence(source, verdict)),
+                            seen=evidence(source, verdict) if ran else NOT_RUN),
             TRACE, last_call_s=0.0, user_id=user_id, market_date=market_date, cap_usd=cap_usd, calls=calls, trace=note,
             raw=True, effort=EFFORT, max_tokens=MAX_TOKENS, timeout_s=TIMEOUT_S)
         out.update({k: got[k] for k in ("usd", "input", "output")})
@@ -305,6 +311,7 @@ def review(message: Any, source: Any, reply: Any, verdict: Any, *, turns: Any, p
         if faults is None:
             trace[TRACE] = {"state": note.get(TRACE) if note.get(TRACE) not in (None, "said") else "unread"}
             return out
+        faults = [f for f in faults if ran or f["sure"] >= SURE_UNRUN]
         out["faults"] = faults
         trace[TRACE] = {"state": "read", "faults": [f"{f['kind']}:{f['sure']}" for f in faults][:6]}
         return out

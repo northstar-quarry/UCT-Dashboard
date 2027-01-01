@@ -76,10 +76,10 @@
   },
   {
    "id": "RV-9",
-   "mutant": "a build that did not run is reviewed",
+   "mutant": "an unrun build is held to the same bar as one that ran",
    "file": "api/services/door_review.py",
-   "from": " or not getattr(verdict, \"ran\", False):",
-   "to": ":",
+   "from": "if ran or f[\"sure\"] >= SURE_UNRUN",
+   "to": "if True",
    "rail": "python -m pytest tests/test_door_review.py -q -p no:cacheprovider -k \"did_not_run\"",
    "expectRed": "failed"
   }

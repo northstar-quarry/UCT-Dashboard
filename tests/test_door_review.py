@@ -234,6 +234,8 @@ def test_a_call_beside_the_review_that_fails_or_hangs_leaves_the_draft():
     assert slow.take(calls, {})["usd"] == 1.0 and slow.take(calls, {}) == {"reply": "late", "usd": 0.0, "input": 0, "output": 0}
 
 
-def test_IN_THE_TURN_a_build_that_did_not_run_is_not_reviewed(turn, monkeypatch):
-    monkeypatch.setattr(sv, "verify_js", lambda *a, **k: sv.Verdict(ran=False, skipped="no-chart"))
-    assert turn["go"](SRC)["script"]["source"] == SRC and turn["asked"] == []
+def test_IN_THE_TURN_a_build_that_did_not_run_is_read_from_its_code_and_needs_a_surer_fault(turn, monkeypatch):
+    monkeypatch.setattr(sv, "verify_js", lambda *a, **k: sv.Verdict(ran=False, skipped="declares-reads"))
+    out = turn["go"](SRC, review=[_says({**FAULT, "sure": rv.SURE_UNRUN - 1})])
+    assert out["script"]["source"] == SRC and rv.NOT_RUN in turn["asked"][0][1][0]["content"] and len(turn["messages"]) == 1
+    assert turn["go"](SRC, FIXED, review=[_says({**FAULT, "sure": rv.SURE_UNRUN})])["script"]["source"] == FIXED
