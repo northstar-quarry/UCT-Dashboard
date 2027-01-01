@@ -125,7 +125,6 @@ def _without(start, end):
     return [d for d in LONG if not start <= d <= end]
 
 
-FILL = F._fill_daily_tail_with_yf
 HOLE = _without("2003-12-01", "2003-12-15")            # the vendor's answer: nothing for two weeks and a day, everything before and after
 
 
@@ -257,20 +256,49 @@ def test_what_only_the_second_source_has_still_replaces_no_series(store, monkeyp
     assert len(delta("AKAM", last)) == len(_rows(tf)), "NON-VACUITY: as the vendor's own it does"
 
 
+@pytest.fixture
+def vendor(monkeypatch):
+    """The real `get_agg_bars` over a client that answers `vendor.says` (an exception: it is raised), and Yahoo with every day, on a scale of
+    its own."""
+    import api.services.massive as M
+    from types import SimpleNamespace
+
+    def get(url):
+        if isinstance(vendor.says, Exception):
+            raise vendor.says
+        return vendor.says
+    vendor = SimpleNamespace(says={"results": []}, yahoo=_bars(LONG))
+    monkeypatch.setattr(M, "_get_client", lambda: SimpleNamespace(_api_key="test", _get=get))
+    monkeypatch.setattr(F, "_fetch_daily_yf", lambda *a, **k: vendor.yahoo)
+    monkeypatch.setattr(F._roles, "leader_only", lambda *a, **k: None)
+    return vendor
+
+
 @pytest.mark.parametrize("fetch, tf, key", LATER)
-def test_a_call_the_vendor_refused_puts_no_second_source_over_the_stored_ones(store, monkeypatch, fetch, tf, key):
-    """`get_agg_bars` answers [] to an error too. What is left is Yahoo's whole history, here on another scale: it fills the period that is
-    missing, and only the newest one may move, as the newest day may."""
+def test_a_call_the_vendor_did_not_answer_puts_no_second_source_over_the_stored_ones(store, vendor, fetch, tf, key):
+    """It fills the period that is missing, and only the newest one may move, as the newest day may."""
     whole = _held(tf, base=40.0)
     c = S._conn()
     c.execute("DELETE FROM ohlcv WHERE ticker = 'AKAM' AND tf = ? AND ts = ?", (tf, key))
     c.commit()
-    _shallow(monkeypatch, [])
-    monkeypatch.setattr(F, "_fill_daily_tail_with_yf", FILL)
-    monkeypatch.setattr(F, "_fetch_daily_yf", lambda *a, **k: _bars(LONG))
+    vendor.says = TimeoutError("no answer")
     S.put_bars("AKAM", tf, fetch("AKAM", 600), date_tf=True)
     now, newest = _rows(tf), max(whole)
     assert now.keys() == whole.keys() and now[key][0] < 20 and now[newest][0] < 20, "NON-VACUITY: its answer was written"
     assert all(now[k] == whole[k] for k in whole if k not in (key, newest))
-    monkeypatch.setattr(F, "_fetch_daily_yf", lambda *a, **k: [])
+    vendor.yahoo = []
     assert fetch("AKAM", 600) == [], "neither source answers"
+
+
+@pytest.mark.parametrize("fetch, tf, key", LATER)
+def test_a_ticker_only_the_second_source_knows_is_written_whole_as_before(store, vendor, fetch, tf, key):
+    """"Nothing" that is an answer (an empty one, or the vendor's 404 for a ticker it has not): last week's takes its last day, and another
+    scale reaches every period."""
+    whole = _held(tf, days=[d for d in LONG if d < "2004-02-27"], base=40.0)
+    for says in ({"results": []}, type("NotFound", (Exception,), {"response": type("R", (), {"status_code": 404})})()):
+        vendor.says = says
+        got = fetch("AKAM", 600)
+        assert not any(isinstance(b, S.AddOnlyBar) for b in got) and len(got) == len(whole)
+    S.put_bars("AKAM", tf, got, date_tf=True)
+    now = _rows(tf)
+    assert now.keys() == whole.keys() and all(now[k][0] < 20 < whole[k][0] for k in now)

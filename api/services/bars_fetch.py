@@ -7542,13 +7542,22 @@ def _first_period_partial_add_only(daily: list[dict], periods: list[dict], tf: s
     return periods
 
 
-def _second_source_only_adds(daily: list[dict], periods: list[dict]) -> list[dict]:
-    """⛔ (2027-01-01) THE WEEKS AND MONTHS OF A WHOLE FETCH THE VENDOR ANSWERED NOTHING TO ONLY FILL WHAT THE STORE LACKS; the newest may move.
+def _vendor_days(ticker: str, from_date: str, to_date: str) -> tuple[list[dict], bool]:
+    """The vendor's daily bars, and whether it FAILED to answer: an error reads as "nothing" too (`get_agg_bars`)."""
+    from api.services.massive import get_agg_bars
+    with _provider_fault_scope.scope() as asked:
+        raw = get_agg_bars(ticker.upper(), from_date, to_date)
+    return _massive_raw_to_iso(raw, ticker), not asked.clean
 
-    WHY. "Nothing" is how an error reads too (`get_agg_bars`). The daily is then Yahoo's whole history, unjoined, and its days say so
-    (`_fill_daily_tail_with_yf`: `AddOnlyBar`s, all but the newest). The resample made ordinary periods of them: one refused call, and Yahoo's
-    weeks and months stood in the place of all the stored ones, on Yahoo's scale, until the next read. (The deep fetch: `_add_only_periods`.)"""
-    if not daily or not isinstance(daily[0], _sqlite.AddOnlyBar):
+
+def _second_source_only_adds(failed: bool, daily: list[dict], periods: list[dict]) -> list[dict]:
+    """⛔ (2027-01-01) AFTER A CALL THE VENDOR DID NOT ANSWER, YAHOO'S WEEKS AND MONTHS ONLY FILL WHAT THE STORE LACKS; the newest may move.
+
+    WHY. The daily is then Yahoo's whole history, unjoined, and its days say so (`_fill_daily_tail_with_yf`: `AddOnlyBar`s, all but the
+    newest). The resample made ordinary periods of them: one failed call, and Yahoo's weeks and months stood in the place of all the stored
+    ones, on Yahoo's scale, until the next read. (The deep fetch: `_add_only_periods`.) ⛔ Only after a FAILED call. Where the vendor says it
+    has nothing, Yahoo's are the only ones there are: last week's has to take its Friday, and a split has to reach all of them."""
+    if not failed or not daily or not isinstance(daily[0], _sqlite.AddOnlyBar):
         return periods
     return [_sqlite.AddOnlyBar(p) for p in periods[:-1]] + periods[-1:]
 
@@ -7634,12 +7643,12 @@ def _fetch_weekly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
         weekly = _add_only_periods(daily, _resample_weekly_iso(daily), "W")
         return _short_of_days_add_only(ticker, daily, weekly, "W")[-max_bars:]
     # Fast path: Massive recent + yfinance tail-fill when stale, resampled.
-    from api.services.massive import get_agg_bars
     to_date = datetime.utcnow().strftime("%Y-%m-%d")
     lookback = min(max_bars * 8, 10950)
     from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
-    daily = _fill_daily_tail_with_yf(ticker, _massive_raw_to_iso(get_agg_bars(ticker.upper(), from_date, to_date), ticker))
-    weekly = _second_source_only_adds(daily, _resample_weekly_iso(daily))
+    days, failed = _vendor_days(ticker, from_date, to_date)
+    daily = _fill_daily_tail_with_yf(ticker, days)
+    weekly = _second_source_only_adds(failed, daily, _resample_weekly_iso(daily))
     return _short_of_days_add_only(ticker, daily, _first_period_partial_add_only(daily, weekly, "W"), "W")[-max_bars:]
 
 
@@ -7679,12 +7688,12 @@ def _fetch_monthly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]
         monthly = _add_only_periods(daily, _resample_monthly_iso(daily), "M")
         return _short_of_days_add_only(ticker, daily, monthly, "M")[-max_bars:]
     # Fast path: Massive recent + yfinance tail-fill when stale, resampled.
-    from api.services.massive import get_agg_bars
     to_date = datetime.utcnow().strftime("%Y-%m-%d")
     lookback = min(max_bars * 35, 10950)  # ~35 calendar days per month
     from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
-    daily = _fill_daily_tail_with_yf(ticker, _massive_raw_to_iso(get_agg_bars(ticker.upper(), from_date, to_date), ticker))
-    monthly = _second_source_only_adds(daily, _resample_monthly_iso(daily))
+    days, failed = _vendor_days(ticker, from_date, to_date)
+    daily = _fill_daily_tail_with_yf(ticker, days)
+    monthly = _second_source_only_adds(failed, daily, _resample_monthly_iso(daily))
     return _short_of_days_add_only(ticker, daily, _first_period_partial_add_only(daily, monthly, "M"), "M")[-max_bars:]
 
 
