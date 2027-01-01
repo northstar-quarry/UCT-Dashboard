@@ -140,10 +140,11 @@ def _overnight_live() -> bool:
 #: `print_counts`' answer for a print the live feed does not notice at all (compared with `is`): the feed's own clock must
 #: not move by it either, or a name that last traded at the 16:00 close would lose its minutes (_RETAIN_MS) at 19:00.
 IGNORED = (False, False, False)
+_PRIOR_REFERENCE = 22          # the vendor's "Prior Reference Price"
 
 
 def print_counts(conditions, t_ms: int) -> tuple:
-    """What a print may move, (high / low, last, volume): `trade_conditions.classify3`, and one rule on top of it.
+    """What a print may move, (high / low, last, volume): `trade_conditions.classify3`, and two rules on top of it.
 
     ⭐ A PRINT THAT ADDS NO SHARES SETS NO PRICE OUTSIDE THE REGULAR SESSION (2026-12-31). At 19:00 ET the listing market
     reports a NYSE name's official close once more (condition 38, Corrected Consolidated Close). The vendor's table lets
@@ -151,9 +152,21 @@ def print_counts(conditions, t_ms: int) -> tuple:
     KO on 2026-12-30 at 94.11, where the last trade was 94.20 and the next one, at 19:19, 94.2655 (BHP and BCS alike;
     OWL's 19:00 half hour opened at 9.27 instead of 9.3379). It moved the last price of lists and headers the same way.
     The vendor's own minute bars leave it out, alone in its minute or not: of 302 bars of 19:00 ET with real trades in
-    them (48 NYSE names, 48 days) 7 % open at the official close, as in the minutes around it (3 to 6 %)."""
+    them (48 NYSE names, 48 days) 7 % open at the official close, as in the minutes around it (3 to 6 %).
+
+    ⭐ A BLOCK REPORTED LATER AT AN OLDER PRICE IS NO PART OF AN EXTENDED-HOURS CANDLE (2026-12-31). After the close, blocks
+    done at the official closing price are still being reported: Form T and "Prior Reference Price", 12 and 22. By the
+    vendor's table 22 may move high / low and the volume, and 12 is never held against an evening trade
+    (trade_conditions._SESSION_CODES). So until its minute ended the running candle of a liquid name had a wick to the
+    close and a multiple of its real volume. The vendor's own minute bars have neither its price nor its shares: in 10 of
+    10 such minutes (six liquid names, that evening) volume, high and low are those of the other prints. Inside the regular
+    session the table decides as before."""
     hl_ok, last_ok, vol_ok = trade_conditions.classify3(conditions, ts_ms=t_ms)
     if not vol_ok and (hl_ok or last_ok) and not trade_conditions.in_regular_session(t_ms):
+        return IGNORED
+    # (`not last_ok`: by the table 22 never sets the last price; with the filter off everything does, and this rule is off too)
+    if (not last_ok and isinstance(conditions, (list, tuple)) and _PRIOR_REFERENCE in conditions
+            and (12 in conditions or 13 in conditions) and not trade_conditions.in_regular_session(t_ms)):
         return IGNORED
     return hl_ok, last_ok, vol_ok
 
