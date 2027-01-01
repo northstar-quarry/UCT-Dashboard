@@ -146,7 +146,7 @@ export function useAlertCenterSettings() {
 
 /** The member's alert settings, plus writers. */
 export default function useAlertSettings() {
-  const { prefs, setPref, setPrefMerged } = usePreferences(true, { keys: KEYS })
+  const { prefs, setPref, setPrefMerged, loading } = usePreferences(true, { keys: KEYS })
   const raw = prefs[SETTINGS_KEY]
   const settings = useMemo(() => normalizeSettings(readBlob(raw)), [raw])
   const soundOn = prefs.alert_sound !== 'off'
@@ -158,5 +158,5 @@ export default function useAlertSettings() {
     (cur) => JSON.stringify(normalizeSettings({ ...(normalizeSettings(readBlob(cur)) || {}), ...patch }))), [setPrefMerged])
   const setSoundOn = useCallback((on) => setPref('alert_sound', on ? 'on' : 'off'), [setPref])
   const setDefaultSound = useCallback((key) => setPref('alert_sound_type', key), [setPref])
-  return { settings, save, soundOn, setSoundOn, defaultSound, setDefaultSound }
+  return { settings, save, soundOn, setSoundOn, defaultSound, setDefaultSound, loading }
 }

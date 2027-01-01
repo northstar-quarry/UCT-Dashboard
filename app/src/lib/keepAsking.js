@@ -10,10 +10,18 @@
 // in the same second. A refusal (4xx, lib/swrRetry.js) is not repeated, nothing is asked while nobody can see the app, and a
 // key that nothing shows any more ends by itself (`ask` finds no reader). A key without a timer is as before.
 //
+// ⭐ (2027-01-01) THE ALERT FEED GOES ON WHERE THE OTHERS STOP (reviews of #7040): its silence looks like no news. After a refusal too: one
+// stray 401, 403 or 404 would end the cards, the rings and the notifications until the page is loaded again. And in the desktop app also
+// while nobody can see it: Windows shows what goes off while the app is in the tray (hooks/useAlertVoice.js), and that reader's own timer
+// asks nothing while the key holds an error, whoever got it.
+//
 // No hook, and nothing on a render or a press: SWR calls these when an answer or an error has arrived.
 import { shouldRetryOnErrorAppWide } from './swrRetry'
+import { isDesktopApp } from './desktopBridge'
 
 export const AT_MOST_EVERY_MS = 60_000
+/** SWR's name of the alert feed's key, whoever reads it (alerts2/AlertPopHost.jsx, components/AlertBell.jsx, ...). */
+const ALERTS = /^@"\/api\/alerts\?/
 
 /** Is asking again of any use? Most fetchers put the status on the error (utils/jsonFetcher.js); the others say it in its words
  *  only ("403", "screener meta 404"). */
@@ -40,7 +48,8 @@ export function createKeepAsking({ ask, read, quick, isVisible = () => true, set
     setTimer(() => {
       waiting.delete(key)
       if (!read(key)?.error) return
-      if (!isVisible()) { wait(key); return }
+      // parity:counterpart the phone apps get what goes off while nobody sees them as push messages from the server
+      if (!isVisible() && !(ALERTS.test(key) && isDesktopApp())) { wait(key); return }
       slow.add(key)
       ask(key)
     }, Math.max(pace.get(key), AT_MOST_EVERY_MS) * (1 + random() / 2))
@@ -50,7 +59,7 @@ export function createKeepAsking({ ask, read, quick, isVisible = () => true, set
     onSuccess(data, key, config) { note(key, config, data); slow.delete(key) },
     onError(err, key, config) {
       note(key, config, read(key)?.data)
-      if (pace.has(key) && !waiting.has(key) && mayPass(err)) wait(key)
+      if (pace.has(key) && !waiting.has(key) && (mayPass(err) || ALERTS.test(key))) wait(key)
     },
     onErrorRetry(err, key, config, again, opts) { if (!slow.has(key)) quick(err, key, config, again, opts) },
   }

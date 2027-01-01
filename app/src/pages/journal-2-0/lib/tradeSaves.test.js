@@ -1,5 +1,6 @@
 // A trade's changes until the server has them (lib/tradeSaves.js), over a small stand-in for SWR's store and a server that answers when told.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { reloadHolds } from '../../../lib/reloadHolds'
 import { createLine, LONGEST } from './inLine'
 import { forgetTradeSaves, noteOnItsWay, saveTrade, saveTradeNote, tradeUrl, typedOn, unsentNote, withOpenChanges } from './tradeSaves'
 
@@ -59,6 +60,26 @@ describe('a setup, a stop, the tags', () => {
     expect(await second).toBe(false)
     expect(trade('t1')).toMatchObject({ setup: 'VCP', mistakeTags: [], notes: 'old' })
     expect(asked.reread).toEqual(['the Journal'])
+  })
+})
+
+// (2027-01-01) The page must not reload itself over these (lib/quietReload.js).
+describe('while the server does not have it', () => {
+  it('the page does not reload itself: a tag on its way, and a note until it is saved, however often that failed', async () => {
+    const HELD = ['a trade being saved']
+    expect(reloadHolds()).toEqual([])
+    saveTrade('t1', { mistakeTags: ['late'] }, write)
+    expect(reloadHolds()).toEqual(HELD)
+    await answer()
+    expect(reloadHolds()).toEqual([])
+    const first = saveTradeNote('t1', 'my words', write, 'old')
+    await answer(false)
+    expect([await first, reloadHolds()]).toEqual([false, HELD])
+    const again = saveTradeNote('t1', 'my words', write, 'old')
+    await settle()                                     // what the server has by now is read first
+    expect(reloadHolds()).toEqual(HELD)
+    await answer()
+    expect([await again, unsentNote('t1'), reloadHolds()]).toEqual([true, null, []])
   })
 })
 

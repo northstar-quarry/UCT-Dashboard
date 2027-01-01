@@ -16,6 +16,7 @@
 // ⛔ ONE MEMBER'S. When another member takes the page (clearOutbox) the `era` goes up. Every road out of here reads
 //    it back after each wait and BEFORE anything more leaves the page: a picture is never uploaded, and a report
 //    is never put in the queue, for a member who has gone (Release 3 fix, finding 6).
+import { addReloadCheck } from '../../lib/reloadHolds'
 import { TOO_MANY_LINE, refusalLine } from '../../lib/supportLimits'
 import { SIGNED_OUT_SEND, isSignedOut } from '../../lib/supportWords'
 import { PICTURES_OFF, RECORDINGS_OFF, SEND_FAILED, receiptWords } from './reportCopy'
@@ -283,6 +284,8 @@ export function releaseUpload(key, keep) {
 // kind -> { kind, message, token, context, picture, recording, tries, flying, settle }
 const queue = new Map()
 const watchers = new Set()
+// the page never reloads itself over a report that waits or a file on its way (lib/quietReload.js)
+addReloadCheck(() => (queue.size || [...uploads.values()].some((u) => u.state === 'sending') ? 'a report on its way' : null))
 let timer = 0
 
 /** Desktop browsers ask before leaving while a report waits (phones give no such prompt). */

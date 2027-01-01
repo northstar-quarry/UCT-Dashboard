@@ -36,6 +36,9 @@ function parseRaw(raw) {
   } catch { return null }
 }
 
+/** The grid as this page reads it from its stored copy (none, or not readable: the default one). */
+export const readGrid = (raw) => parseRaw(raw) || { mode: 'workspace', ...makeDefaultState() }
+
 /**
  * @param deviceClass MOB-08 — 'desktop' | 'mobile', from `deviceClassOf(isMobile)`
  *   in ChartsWorkspace. Defaults to 'desktop' so every existing caller and test
@@ -49,9 +52,7 @@ function parseRaw(raw) {
  */
 export default function useMultiChartState(deviceClass = 'desktop', userId = null) {
   const { prefs, setPref, loading: prefsLoading } = usePreferences(true, { keys: PREF_KEYS })
-  const [persisted, setState] = useState(
-    () => parseRaw(prefs?.multichart_state) || { mode: 'workspace', ...makeDefaultState() },
-  )
+  const [persisted, setState] = useState(() => readGrid(prefs?.multichart_state))
   // The ref feeds `scheduleSave`, so it MUST hold the persisted shape.
   const stateRef = useRef(persisted)
   stateRef.current = persisted
