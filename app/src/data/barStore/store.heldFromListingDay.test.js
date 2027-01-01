@@ -13,7 +13,8 @@
 //   LD6 the device's word is the symbol's (a 5m copy speaks for the 1h chart), and the newest one counts
 //   LD7 the extended-hours view: its rows, as before
 //   LD8 the ways back: `uct.press.listingDay` = '0', the server's chart-speed kill, the device store's; the other rule's key is its own
-//   LD9 (red first) the press itself: the prepare a wide view waits for reports at once and asks nothing; with '0' it asks and waits
+//   LD9 (red first) the press itself: the prepare a wide view waits for reports at once and asks nothing; with '0' it asks and waits;
+//       an index that is not in the page yet (a click on a row far away) ends the wait when it comes, before the server's answer
 //   LD10 the word for the press record (prefetch.byListingDay): only where nothing else lets the copy through
 //   LD11 what the lake is asked (historyFeed.lakeFrom): the first second of the key's own series; a daily key, a dated window: nothing
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
@@ -59,10 +60,11 @@ afterEach(() => {
 })
 
 /** The real store beside a lake that serves `index` (a document, a Response, or null: 404) and a device that holds `copies` ({tf: copy}). */
-function boot({ index = indexOf(), copies = {}, request = () => new Promise(() => {}) } = {}) {
+function boot({ index = indexOf(), copies = {}, lag = 0, request = () => new Promise(() => {}) } = {}) {
   const asked = [], sent = []
   const fetch = async (url) => {
     asked.push(url)
+    if (lag) await new Promise((r) => { setTimeout(r, lag) })
     if (!String(url).includes('/index/') || index === null) return new Response('{}', { status: 404 })
     return index instanceof Response ? index : new Response(JSON.stringify(index), { status: 200 })
   }
@@ -198,10 +200,11 @@ describe('a copy that begins on the listing day, the lake holding nothing older'
   })
 
   it('LD9 (red first) the prepare a wide view waits for: at once, nothing asked; switched off it asks the server and waits', async () => {
-    const reported = async () => {
+    const reported = async (o = {}) => {
       const body = { ticker: 'THIN', tf: '60', bars: ROWS[60], contract: 1, grid: 'rth-tv', session: 'rth', cache_key: 'b1:THIN:60:rth-tv', series_rev: 7000, history_rev: 7,
         verified_through: through, complete_through: through, tail_status: 'current', developing: null, held_from: Date.UTC(2003, 8, 10, 13, 30) / 1000 }
-      const b = await page({ tf: '60', request: () => new Promise((r) => { setTimeout(() => r(body), 180) }) })
+      const b = await page({ tf: '60', ...o, request: () => new Promise((r) => { setTimeout(() => r(body), 180) }) })
+      if (o.lag) await settle(5 * o.lag)
       let got = null
       const t0 = Date.now()
       void b.pf.prepareForDisplay('THIN', '60', { showExtended: false, need: WIDE }).then((out) => { got = [out, Date.now() - t0] })
@@ -210,6 +213,8 @@ describe('a copy that begins on the listing day, the lake holding nothing older'
     }
     const [out, ms, asked] = await reported()
     expect([out, ms < 50, asked]).toEqual(['current', true, 0])
+    const far = await reported({ prime: false, lag: 30 })
+    expect([far[0], far[1] >= 30, far[1] < 150], `the index came 30 ms after the press: ${far[1]} ms`).toEqual(['current', true, true])
     localStorage.setItem(PRESS_LISTING_DAY_KEY, '0'); reload()
     const off = await reported()
     expect([off[1] >= 180, off[2] >= 1], 'NON-VACUITY: nothing was waited for').toEqual([true, true])
