@@ -854,14 +854,15 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   // width and the store's candles; anything less is the jump as it was: nothing of the layers is written, only the reason logged.
   const draft = dateDraft && dateDraft !== anchor ? dateDraft : null
   const datePress = !!(eligible && anchor && !symPress && !tfMoved && !cutoff && !applied && draftRef.current === anchor && buf.syms[buf.front] != null)
-  if (datePress) {
+  // (the swap written below renders this hook again at once, the date still the one typed: decided already, `to` is the front)
+  if (datePress && !(pendingRef.current?.press === 'date' && pendingRef.current.to === buf.front)) {
     const f = buf.front
     const rev = _storeRev()
     const { d, report, s, view: viewSeenAs } = decide(buf.syms[f], buf, slotOk, settings, cutoff, anchor, null, { why: true, date: true })
     const now = _now()
     const t = timesRef.current
     const p = {
-      d, sym: buf.syms[f], from: f, tf: report?.tf ?? String(buf.tfs[f]), bars: report?.bars?.length || 1, press: 'date',
+      d, sym: buf.syms[f], from: f, to: s, tf: report?.tf ?? String(buf.tfs[f]), bars: report?.bars?.length || 1, press: 'date',
       pend: s != null && hasPendingCurrent(handles[s]), fresh: false, view: d.flip ? null : viewSeenAs, ...clocks(t, s, now),
       proof: d.flip && report && rev != null ? { rep: report, rev, tok: _taskNow() } : null,
     }

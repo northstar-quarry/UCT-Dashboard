@@ -53,7 +53,9 @@ vi.mock('../../../components/StockChart', async () => {
 })
 vi.mock('../../../components/chart/pane/samePaneProps', async (orig) => {
   const m = await orig()
-  return { ...m, samePaneProps: (a, b) => { const r = m.samePaneProps(a, b); if (!r) R.panes.push(b.sym); return r } }
+  const moved = (a, b) => Object.keys({ ...a, ...b }).filter((k) => !m.sameStructure(a?.[k], b?.[k], 1))
+  const named = (a, b) => moved(a, b).map((k) => (k === 'stockChartProps' || k === 'slots' ? `${k}.${moved(a[k], b[k]).join('+')}` : k))
+  return { ...m, samePaneProps: (a, b) => { const r = m.samePaneProps(a, b); if (!r) R.panes.push(`${b.sym}: ${named(a, b).join(', ')}`); return r } }
 })
 vi.mock('./ChartDetailDock', () => ({ default: ({ children }) => children }))
 vi.mock('../../../components/chart/SymbolSearch', async () => { const { forwardRef } = await import('react'); return { default: forwardRef(() => <span>search</span>) } })
