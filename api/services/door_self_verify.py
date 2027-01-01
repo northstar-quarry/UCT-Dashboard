@@ -2503,7 +2503,7 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
         hint += f" {HELD_HISTORY_HINT.format(n=held)}"
     if any(f.code == "state-stuck" for f in findings):
         from api.services import door_build_rules
-        hint += f" {door_build_rules.STAGE_COUNTER_RULE}"
+        hint += f" {door_build_rules.STAGE_COUNTER_RULE} {door_build_rules.STAGE_ENDS_RULE}"
     if any(f.code == "condition-missing" for f in findings):
         hint += (" Every condition the member named is in the build, with the number they gave (or a setting whose "
                  "default is that number): add the missing one, leave the rest exactly as it is.")
@@ -3899,9 +3899,14 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 and not v.findings and not supplied and not empty):
             # ⭐⭐ (2026-12-22, rig sets x / d / m) the member's chart runs every bar it loads: where a run that deep reads
             # the newest bars differently, the facts are that run's (`door_chart_depth`); an agreeing run changes nothing
+            # ⭐ (2027-01-01, state_machine-004) a state that holds for twenty years is not stuck in the newest six: the state
+            # colours are judged on the chart's whole history too
+            stuck: List[Finding] = []
             deep = door_chart_depth.at_depth(source=source, sym=sym, tf=tf, rows=probed[0], columns=reached[1],
                                              facts=v.facts, supply=supply, spent=time.monotonic() - started,
-                                             history=history)
+                                             history=history,
+                                             judge=lambda m, c: stuck.extend(check_states(m, c, intent_of(message))))
+            v.findings = v.findings + stuck
             if deep and deep.get("threw"):
                 return _threw(v, deep["threw"], started)
             if deep:

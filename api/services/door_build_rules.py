@@ -583,6 +583,12 @@ STAGE_COUNTER_RULE = (
     "stage began (distribution days since the follow-through day, failed tests since the base started), never events "
     "left over from the stage before; a rolling window inside a stage reads only bars since its start. Check the state "
     "once built: a state the member described as one of several, that once entered almost never leaves, is a bug.")
+#: (2027-01-01, state_machine-004: Waiting, Triggered, Extended, Stopped off one pivot; twenty years of bars in Extended, for
+#: nothing but a close under that first pivot ended it). Said in the stuck-state repair only, never to every build
+STAGE_ENDS_RULE = (
+    "A SETUP'S STATES BELONG TO ONE SETUP: every state needs a way out that ordinary bars reach. A state that ends the "
+    "setup (stopped, failed, target met, extended far past its level) goes back to the first state when the NEXT setup "
+    "forms, with that setup's own new level; a level fixed years ago never holds the state of today.")
 #: AVWAP: "VWAP from the latest earnings report" re-anchored at every report (a different indicator) and its fallback
 #: re-anchored at every new 63-bar volume high, unsaid
 ANCHOR_LATEST_RULE = (

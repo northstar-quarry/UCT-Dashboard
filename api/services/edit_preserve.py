@@ -45,6 +45,17 @@ def takes_away(message: Any) -> bool:
     return on and bool(MORE_TAKES_AWAY.search(message))
 
 
+#: (2027-01-01, edit_followup-002: "move it to a separate pane" read as words that take something away, so a colour setting the
+#: rewrite dropped was never asked back) a part moved to a place is still there: this "move" takes nothing away
+_MOVED_TO_A_PLACE = re.compile(r"\b(?:move|switch)\b(?=[^.;!?]{0,60}\b(?:panes?|panels?|below|above|under(?:neath)?|top|bottom|left|right|corner|"
+                               r"(?:price|main)\s+chart|own\s+(?:window|scale|axis))\b)", re.I)
+
+
+def takes_a_part_away(message: Any) -> bool:
+    """`takes_away`, with a part only moved to another place left out."""
+    return isinstance(message, str) and takes_away(_MOVED_TO_A_PLACE.sub(" ", message))
+
+
 def only_adds(message: Any) -> bool:
     """Do the member's words only ADD to the indicator?"""
     return isinstance(message, str) and bool(ADDS.search(message)) and not takes_away(message)

@@ -1144,7 +1144,7 @@ def lost_in_edit(prior_source: Any, source: Any, message: Any) -> List[str]:
     with its label is kept. The formula lane's rule (`edit_preserve.unasked_removals`), on a program. Never raises ([])."""
     try:
         from api.services import edit_preserve
-        if not isinstance(message, str) or edit_preserve.takes_away(message):
+        if not isinstance(message, str) or edit_preserve.takes_a_part_away(message):
             return []
         out: List[str] = []
         for kind, parse in (("setting", declared_inputs), ("output", declared_outputs)):

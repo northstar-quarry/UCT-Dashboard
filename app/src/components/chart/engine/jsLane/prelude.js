@@ -4230,6 +4230,8 @@ var __lib = (function () {
       // it is still the base it was, armed at the pivot it had
       if (found && cur && cur.status === "forming" && cur.kind !== "flat" && found.out.kind === "flat" && found.P === cur.start) found = null;
       if (found) {
+        // (2027-01-01, stats_table-022: a base of a year ago still "forming") the base this one follows, as it ended
+        if (cur && cur.start !== found.P) (st.ended = st.ended || []).push(cur);
         cur = st.cur = { kind: found.out.kind, status: "forming", start: found.P, end: e, pivot: found.out.pivot, depth: found.depth,
           low: found.L, lowIndex: found.Li, mid: found.out.mid, shape: found.out.pts, breakoutBar: null };
       } else if (cur && cur.status === "forming") {
@@ -4252,10 +4254,17 @@ var __lib = (function () {
       }
       return { kind: cur.kind, status: cur.status, age: cur.status === "forming" ? 0 : t - cur.end, start: cur.start, end: cur.end,
         pivot: cur.pivot, depth: cur.depth, length: len, weeks: len / wk, low: cur.low, lowIndex: cur.lowIndex, mid: cur.mid,
-        points: pts, breakout: breakout, breakoutBar: cur.breakoutBar };
+        points: pts, breakout: breakout, breakoutBar: cur.breakoutBar, before: st.ended ? st.ended.length : 0, ended: st.ended, wk: wk };
     });
-    if (!r) return none();
+    if (!r || r.kind === null) { var no = none(); no.past = []; return no; }
     var o = copy(r); o.points = r.points.map(function (p) { return p.slice(); });
+    // the bases before this one, newest first: how each ENDED ('replaced': a newer base formed first) and where it broke out
+    o.past = (r.ended || []).slice(Math.max(0, r.before - 20), r.before).reverse().map(function (b) {
+      var n = b.end - b.start + 1;
+      return { kind: b.kind, status: b.status === "forming" ? "replaced" : b.status, age: __i - b.end, start: b.start, end: b.end, pivot: b.pivot,
+        depth: b.depth, length: n, weeks: n / r.wk, low: b.low, lowIndex: b.lowIndex, mid: b.mid, breakoutBar: b.breakoutBar };
+    });
+    delete o.before; delete o.ended; delete o.wk;
     return o;
   }
   // ⭐⭐ (2026-12-20, set N N126 x3: "relative volume divides by an average that includes today", "readings meant in days use
@@ -5158,7 +5167,7 @@ var __lib = (function () {
 // touches both, the STOP is taken (no intrabar order is known: the conservative reading, said in the contract).
 var __trades = (function () {
   var st = null;
-  function reset() { st = { open: null, closed: [], last: null, eq: 1, grossEq: 1, skipped: 0, cost: 0 }; }
+  function reset() { st = { open: null, closed: [], last: null, eq: 1, grossEq: 1, skipped: 0, cost: 0, peak: 100, dd: 0, grossPeak: 100, grossDd: 0 }; }
   function pctOf(t, px) { return 100 * (t.side === "long" ? px - t.entry : t.entry - px) / t.entry; }
   // (2026-12-16, strategies) what is still held closes at px: the trade's return is every part's, weighted, less the costs of
   // both sides. ⭐ (2026-12-22, set x X034: "show net and gross results next to each other") grossPct is the same trade before
@@ -5174,7 +5183,17 @@ var __trades = (function () {
     var d = t.trail !== null ? t.trail : best * t.trailPct / 100, next = t.side === "long" ? best - d : best + d;
     if (t.stop === null || (t.side === "long" ? next > t.stop : next < t.stop)) t.stop = next;
   }
+  // ⭐⭐ (2027-01-01, strategy-014: "Max drawdown 8.5%" over an equity curve that fell 11%) THE DRAWDOWN IS THE CURVE'S: the
+  // equity marked at every bar's close, an open trade's loss in it, as buy and hold's is measured. Read off closed trades alone
+  // it missed every fall a trade came back from. The bar before is marked here, once nothing more can change it
+  function mark(j) {
+    if (st.open && __at("close", j) === null) return;             // no price there: nothing to mark
+    var n = marked(st.eq, j), g = marked(st.grossEq, j);
+    st.peak = Math.max(st.peak, n); st.dd = Math.max(st.dd, 100 * (1 - n / st.peak));
+    st.grossPeak = Math.max(st.grossPeak, g); st.grossDd = Math.max(st.grossDd, 100 * (1 - g / st.grossPeak));
+  }
   function step() {
+    if (__i > 0 && (st.open || st.closed.length)) mark(__i - 1);
     st.last = null;
     var t = st.open; if (!t || t.bar >= __i) return;
     var long = t.side === "long";
@@ -5350,9 +5369,11 @@ var __trades = (function () {
     // (2026-12-22, X034) 'gross': the same measures of the same trades before the costs, as they stood at this call. Worked
     // out only when it is read: a script that asks for stats() on every bar walks its trades once, as before
     stats: function () {
-      var n = st.closed.length, ge = marked(st.grossEq), o = measured("pct", n);
+      var n = st.closed.length, now = marked(st.eq), ge = marked(st.grossEq), o = measured("pct", n);
+      o.maxDrawdownPct = drawn(o.maxDrawdownPct, st.dd, st.peak, now);
+      var gdd = st.grossDd, gpk = st.grossPeak;
       o.equity = api.equity;   // (2026-12-16, capability K031: stats().equity plotted an empty pane) the curve is read here too
-      Object.defineProperty(o, "gross", { enumerable: true, configurable: true, get: function () { var g = measured("grossPct", n); g.equity = ge; return g; } });
+      Object.defineProperty(o, "gross", { enumerable: true, configurable: true, get: function () { var g = measured("grossPct", n); g.equity = ge; g.maxDrawdownPct = drawn(g.maxDrawdownPct, gdd, gpk, ge); return g; } });
       return o;
     }
   };
@@ -5369,9 +5390,11 @@ var __trades = (function () {
              avgWinPct: wins ? gain / wins : null, avgLossPct: n - wins ? -loss / (n - wins) : null, bestPct: best, worstPct: worst,
              avgBars: n ? held / n : null };
   }
-  // the open trade marked at this bar's close, on an equity of its own (net: 'eq', gross: 'grossEq')
-  function marked(eq) {
-    var c = st.open ? __at("close", __i) : null;
+  // the largest fall from a peak: of the closed trades, of every bar before this one, and of this bar. null before the first closed trade
+  function drawn(closed, held, peak, now) { return closed === null ? null : Math.max(closed, held, 100 * (1 - now / Math.max(peak, now))); }
+  // the open trade marked at this bar's close (or bar j's), on an equity of its own (net: 'eq', gross: 'grossEq')
+  function marked(eq, j) {
+    var c = st.open ? __at("close", j === undefined ? __i : j) : null;
     if (c !== null) eq *= 1 + (st.open.banked + st.open.left * pctOf(st.open, c)) / 100;
     return 100 * eq;
   }

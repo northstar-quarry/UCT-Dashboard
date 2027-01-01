@@ -454,6 +454,7 @@ function baseFrom(S, P, e, wk, o) {                                             
 function bases(S, wk, opts) {
   const o = { flatWeeks: 5, flatDepth: 15, cupWeeks: 7, cupDepth: [12, 35], handleWeeks: 1, handleDepth: 12, priorGain: 20, priorWeeks: 26, maxWeeks: 40, ...opts }, most = Math.round(o.maxWeeks * wk)
   let cur = null, from = 0
+  const ended = []                                                                        // the bases a newer one took the place of, oldest first
   return times(S.n, (i) => {
     const e = i - 1, c = S.close[i]; let breakout = false
     if (e >= 1) {
@@ -463,16 +464,19 @@ function bases(S, wk, opts) {
       let found = null
       if (top !== undefined) for (const P of [top, ...tops.reverse()].filter((q) => q >= from).slice(0, 7)) if (!found) found = baseFrom(S, P, e, wk, o)
       if (found && cur && cur.status === 'forming' && cur.kind !== 'flat' && found.kind === 'flat' && found.start === cur.start) found = null
+      if (found && cur && found.start !== cur.start) ended.push({ kind: cur.kind, status: cur.status === 'forming' ? 'replaced' : cur.status, start: cur.start, end: cur.end, pivot: cur.pivot, depth: cur.depth,
+        length: cur.end - cur.start + 1, weeks: (cur.end - cur.start + 1) / wk, low: cur.low, lowIndex: cur.lowIndex, mid: cur.mid, breakoutBar: cur.breakoutBar })
       if (found) cur = { ...found, status: 'forming', end: e, breakoutBar: null }
       else if (cur && cur.status === 'forming') { if (e - cur.start + 1 > most || (S.close[e] !== null && S.close[e] < cur.low)) cur.status = 'failed'; else cur.end = e }
       if (cur && cur.status === 'forming' && c !== null) {
         if (c > cur.pivot) { cur.status = 'breakout'; cur.breakoutBar = i; from = i; breakout = true } else if (!found && c < cur.low) cur.status = 'failed'
       }
     }
-    if (!cur) return { kind: null, status: null, age: null, start: null, end: null, pivot: null, depth: null, length: null, weeks: null, low: null, lowIndex: null, mid: null, points: [], breakout: false, breakoutBar: null }
+    if (!cur) return { kind: null, status: null, age: null, start: null, end: null, pivot: null, depth: null, length: null, weeks: null, low: null, lowIndex: null, mid: null, points: [], breakout: false, breakoutBar: null, past: [] }
     const length = cur.end - cur.start + 1, tail = S.close[cur.end]
     const points = cur.kind === 'flat' ? [[cur.start, cur.pivot], [cur.end, cur.pivot], [cur.end, cur.low], [cur.start, cur.low]] : [...cur.shape, ...(tail !== null && cur.end > last(cur.shape)[0] ? [[cur.end, tail]] : [])]
-    return { kind: cur.kind, status: cur.status, age: cur.status === 'forming' ? 0 : i - cur.end, start: cur.start, end: cur.end, pivot: cur.pivot, depth: cur.depth, length, weeks: length / wk, low: cur.low, lowIndex: cur.lowIndex, mid: cur.mid, points, breakout, breakoutBar: cur.breakoutBar } })
+    return { kind: cur.kind, status: cur.status, age: cur.status === 'forming' ? 0 : i - cur.end, start: cur.start, end: cur.end, pivot: cur.pivot, depth: cur.depth, length, weeks: length / wk, low: cur.low, lowIndex: cur.lowIndex, mid: cur.mid, points, breakout, breakoutBar: cur.breakoutBar,
+      past: ended.slice(-20).reverse().map((b) => ({ ...b, age: i - b.end })) } })
 }
 
 // ── chart patterns off alternating swings

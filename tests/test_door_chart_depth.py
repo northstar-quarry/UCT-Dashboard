@@ -157,6 +157,38 @@ def test_CONTROL_switched_off_the_short_run_stands(store, monkeypatch):
     assert v.facts["drawn"]["back"] < 260 and max(store["asked"]) <= dsv.confirm_cap("D")
 
 
+#: a state that is entered a few hundred bars in and has no way out: a fifth of six years, nearly all of the chart's history
+NEVER_LEAVES = """indicator({ name: 'Trade states', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: [],
+  outputs: { bg: { type: 'background', label: 'State' } },
+  compute(bar) {
+    const s = bar.state; s.n = (s.n ?? 0) + 1
+    if (s.n > %s) s.st = 2
+    return { bg: { value: true, color: s.st === 2 ? '#a78bfa33' : '#2962ff33' } }
+  },
+})"""
+STATES_ASK = "a state machine for a breakout: Waiting, Triggered, Extended, Stopped, and show the state as the background colour"
+
+
+def test_THE_FINDING_a_state_with_no_way_out_is_seen_on_the_charts_history(store):
+    """(2027-01-01, state_machine-004) BEFORE: six years held enough of the first state to pass, and the chart was one colour"""
+    v = dsv.verify_js(NEVER_LEAVES % 300, STATES_ASK, CHART)
+    assert v.ran and [f.code for f in v.findings] == ["state-stuck"], (v.skipped, [f.code for f in v.findings])
+    from api.services import door_build_rules
+    assert door_build_rules.STAGE_ENDS_RULE in dsv.repair_note(v.facts, v.findings)
+
+
+def test_CONTROL_a_state_machine_that_moves_on_is_clean_at_any_depth(store):
+    moves = NEVER_LEAVES.replace("if (s.n > %s) s.st = 2", "s.st = s.n %% 100 < %s ? 2 : 1")
+    v = dsv.verify_js(moves % 40, STATES_ASK, CHART)
+    assert v.ran and "state-stuck" not in [f.code for f in v.findings]
+
+
+def test_CONTROL_the_same_build_is_clean_on_the_shorter_history_alone(store, monkeypatch):
+    monkeypatch.setenv(depth.DEPTH_ENV, "off")
+    v = dsv.verify_js(NEVER_LEAVES % 300, STATES_ASK, CHART)
+    assert v.ran and "state-stuck" not in [f.code for f in v.findings]
+
+
 def test_THE_FINDING_a_level_never_broken_silences_the_signal_and_it_is_said(store):
     """BEFORE: "`Jump day` fired once" on a day inside the newest 1,500 bars; on the chart's history the level of the first
     jump is never closed below, so that day is not marked at all."""

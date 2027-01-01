@@ -48,6 +48,16 @@ def test_THE_RULE_a_dropped_setting_or_output_is_named_and_a_renamed_one_kept():
     assert sjs.lost_in_edit(PIVOTS, LABELLED, "add H labels") == []                      # CONTROL: nothing lost
 
 
+def test_THE_FINDING_a_part_moved_to_a_place_takes_nothing_away():
+    """(2027-01-01, edit_followup-002) the line moved, and its colour setting went with the rewrite, unsaid"""
+    before = "indicator({ inputs: { col: { type: 'color', default: '#2962ff', label: 'Line colour' } }, outputs: { a: { type: 'line', label: 'A' } } })"
+    after = "indicator({ inputs: {}, outputs: { a: { type: 'line', label: 'A', pane: 'own2' } } })"
+    for words in ("move it to its own panel", "Move the average below the chart", "switch it to the right scale"):
+        assert sjs.lost_in_edit(before, after, words) == ["the setting `Line colour`"], words
+    for words in ("remove the colour and move it to its own panel", "change it to a plain line", "swap it for a histogram"):
+        assert sjs.lost_in_edit(before, after, words) == [], words
+
+
 def test_CONTROL_words_that_take_away_are_obeyed():
     for words in ("remove the pivot bars setting", "just show the highs", "drop the lows", "replace it with fixed 5 bars"):
         assert sjs.lost_in_edit(PIVOTS, DROPPED, words) == [], words
