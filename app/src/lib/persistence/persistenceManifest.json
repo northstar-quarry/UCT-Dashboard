@@ -4753,6 +4753,17 @@
       ]
     },
     {
+      "key": "uct.press.dateSwap",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
       "key": "uct.press.dayMark",
       "store": "localStorage",
       "scope": "device-local",
