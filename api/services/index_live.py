@@ -28,7 +28,7 @@ WHAT
 ⛔ BETTER NO LIVE PRICE THAN A WRONG ONE
   * A price without a time of its own, older than `MAX_AGE_S`, from the future or from outside the session is not kept: it neither
     moves a candle nor opens one.
-  * A price far from the one before it waits for a second one that agrees.
+  * A price far from the one before it waits for a second one that agrees: a LATER one (the same quote is read up to seven times).
   * An index is shown live only AFTER ITS PRICE HAS PROVEN ITSELF against Yahoo's own finished candles, and no longer than it does
     (`check`). A feed that says "now" and means a quarter of an hour ago is found that way, and by nothing else. The proof of one day
     holds for the next one's first minutes, until that day's first finished candle has been compared.
@@ -76,7 +76,7 @@ BEHIND_S = {"^RUT": 900, "^VIX": 900}
 BEHIND_OTHERS_S = 40
 #: This long after the close every chart is Yahoo's alone again.
 AFTER_CLOSE_S = 20 * 60
-KEEP_MINUTES = 60
+KEEP_MINUTES = 90        # (an hour's candle whole, while Yahoo stands still behind it)
 #: A price further than this share from the one at most a minute before it waits for the next one to agree.
 JUMP = {"^VIX": 0.15}
 JUMP_OTHERS = 0.01
@@ -91,7 +91,7 @@ _lock = threading.Lock()
 #: vendor symbol -> its newest minutes, oldest first: [minute, open, high, low, close, first, last]. `first` / `last`: the seconds
 #: into the minute of its first and last price.
 _minutes: Dict[str, List[list]] = {}
-_waiting: Dict[str, float] = {}
+_waiting: Dict[str, Tuple[float, float]] = {}        # (its time, the price) of one that waits for a second one (`JUMP`)
 _proven: set = set()
 _seen: Dict[str, dict] = {}                          # vendor symbol -> what came of it since the last line in the log (`_say`)
 _state = {"asking": False, "failed": 0, "checked": 0.0, "said": 0.0, "looked": 0.0, "read": None, "off": False}
@@ -148,8 +148,8 @@ def record(sym: str, price, at, received: float) -> bool:
                 return _refused(sym, "older than the last", age)
             pause, far = t - before, JUMP.get(sym, JUMP_OTHERS)
             held = _waiting.get(sym)
-            if pause <= 60 and abs(p / was - 1) > far and (held is None or abs(p / held - 1) > far):
-                _waiting[sym] = p
+            if pause <= 60 and abs(p / was - 1) > far and (held is None or t <= held[0] or abs(p / held[1] - 1) > far):
+                _waiting[sym] = (t, p)
                 return _refused(sym, "far from the last", age)
         _waiting.pop(sym, None)
         if last is not None and last[0] == minute:
@@ -218,19 +218,23 @@ def fold(name: str, tf: str, series: list, saved_at, now: float) -> Optional[dic
         made = {"o": mine[0][1] / divisor, "h": max(m[2] for m in mine) / divisor, "l": min(m[3] for m in mine) / divisor,
                 "c": mine[-1][4] / divisor} if mine else None
         if start != newest["t"]:
-            # (the first: a candle from before the open is withheld, and none stands behind a hole)
+            # (the first: while the newest candle is withheld, none is laid in front of it)
             if len(out) < len(series) or not _covered(mine, start, gap) or (end <= now and end - until > gap):
                 break
             out.append({"t": start, **made, "v": 0})
             first, at = start if first is None else first, until
-        elif saved - late < end:                      # (asked for after its end and Yahoo's delay, it is final)
-            known = max(float(start), saved - late)   # Yahoo's part reaches at least this far
+        elif saved - late < end or end < closes:
+            # ⛔ Over and asked for long after: still not final while Yahoo has no later one. It may stand still, or be later than usual,
+            # and lack this one's end. Only the day's last has none to wait for.
+            known = max(float(start), saved - late) if saved - late < end else float(start)      # Yahoo's part reaches at least this far
             new = [m for m in mine if m[0] + m[6] >= known]
             whole = end > now or (_covered(new, known, gap if known == start else PAUSE_S) and end - until <= gap)
             if new and (whole or saved >= end):       # (a copy from before its end and no prices up to it: it stays withheld)
-                # (prices that stopped before Yahoo was asked may be older than Yahoo's last one)
-                close = made["c"] if until >= min(saved - BEHIND_S.get(sym, BEHIND_OTHERS_S), end) else newest["c"]
-                out[len(series) - 1:] = [{**newest, "h": max(newest["h"], made["h"]), "l": min(newest["l"], made["l"]), "c": close}]
+                # (prices that stopped before Yahoo was asked may be older than Yahoo's last one; and a wrong one goes once Yahoo has its time)
+                usual = saved - BEHIND_S.get(sym, BEHIND_OTHERS_S)
+                close = made["c"] if until >= usual or (whole and usual >= end and end < closes) else newest["c"]
+                high, low = max(m[2] for m in new) / divisor, min(m[3] for m in new) / divisor
+                out[len(series) - 1:] = [{**newest, "h": max(newest["h"], high), "l": min(newest["l"], low), "c": close}]
                 first, at = start, until
             if not whole:                             # over, and its end may be neither in Yahoo's copy nor in the prices
                 break
@@ -270,8 +274,13 @@ def check(now: float) -> None:
             mine = [m for m in minutes if b["t"] <= m[0] < b["t"] + 300]
             if _covered(mine, b["t"], gap) and b["t"] + 300 - mine[-1][0] - mine[-1][6] <= gap:
                 came = before["c"] if before["t"] >= session[0] else b["o"]
-                pairs.append((abs(mine[-1][4] / divisor - b["c"]), abs(b["c"] - came), b["c"], b["h"] - b["l"]))
+                out = max(0.0, max(m[2] for m in mine) / divisor - b["h"], b["l"] - min(m[3] for m in mine) / divisor)
+                pairs.append((abs(mine[-1][4] / divisor - b["c"]), abs(b["c"] - came), b["c"], b["h"] - b["l"], out))
         pairs = pairs[-PROOF_MOST:]
+        if pairs:                                       # (for `_say`. Closes alone do not show a wrong price inside a candle)
+            seen = _seen.setdefault(sym, {})
+            seen["near"] = sum(p[0] for p in pairs), sum(p[1] for p in pairs), len(pairs)
+            seen["out"] = max(seen.get("out", 0.0), *(p[4] for p in pairs))
         few = len(pairs) < PROOF_LEAST
         if not pairs or few and sym not in _proven:
             continue
@@ -310,7 +319,8 @@ def _look() -> None:
     now = time.monotonic()
     if now - _state["looked"] < 0.5:
         return
-    _state["looked"], off = now, os.path.exists(_path("_live.off"))
+    _state["looked"] = now                              # (before the disk answers: of several threads one looks)
+    off = os.path.exists(_path("_live.off"))
     if off != _state["off"]:
         _state["off"] = off
         logger.warning("[index_live] %s", "off: the file _live.off is there" if off else "on again: the file _live.off is gone")
@@ -336,7 +346,7 @@ def _look() -> None:
 
 # ── the thread ───────────────────────────────────────────────────────────────
 
-_COUNTS = ("age", "kept", "ages", "oldest", "pause", "long", "first", "copy")
+_COUNTS = ("age", "kept", "ages", "oldest", "pause", "long", "first", "copy", "near", "out")
 
 
 def _say(now: float) -> None:
@@ -355,6 +365,9 @@ def _say(now: float) -> None:
                 said.append(f"the newest {seen['age']:.0f} s old")
             if "copy" in seen:
                 said.append("Yahoo's newest 5m candle {:.0f} to {:.0f} s old when it was asked".format(*seen["copy"]))
+            if "near" in seen:
+                said.append("the closes {:.2f} from Yahoo's, which moved {:.2f} (over {})".format(*seen["near"])
+                            + f", a high or low up to {seen['out']:.2f} outside its candle")
             said.append("shown" if s in _proven and mode() == "on" and not _state["off"] else "proven" if s in _proven else "not proven")
             parts.append(f"{s} {', '.join(said)}")
         _seen.clear()
