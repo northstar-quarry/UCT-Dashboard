@@ -5028,6 +5028,17 @@
       ]
     },
     {
+      "key": "uct.barStore.dateKeep",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart date jump keep-rows switch",
+      "files": [
+        "app/src/components/chart/dateWarm.js"
+      ]
+    },
+    {
       "key": "uct.press.sideAfterDraw",
       "store": "localStorage",
       "scope": "device-local",
