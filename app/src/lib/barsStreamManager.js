@@ -122,7 +122,9 @@ let _timerAt = 0                  // when `_rebuildTimer` fires (Date.now ms)
 let _missAt = null                // when a chart asked for a pair no connection carries (ms): `_quick` is due from it (streamRebuildDelay.quickLeft)
 let _missShown = false            // ...and one such chart is on screen
 let _missEarly = false            // ...and one is not opened yet (`early`)
+let _missHidden = false           // ...and one is a hidden chart's
 let _quickAt = []                 // when the last quick connections opened (ms, oldest first)
+let _earlyAt = []                 // ...and those that took no chart's turn (`_turnIn`)
 let _regroupAt = -Infinity        // when a chart on screen last regrouped a full pool ahead of the quiet (ms)
 let _frame = null                 // a due quick connection waits for the coming frame's paint: cancels that wait
 let _watchdogTimer = null
@@ -372,6 +374,9 @@ export function subscribe(sym, tf, { onBar, onPrice, onReconnect, onStatus, sess
     if (!sub.early || !_subscribers.has(id)) return
     sub.early = false
     _scheduleRebuild()
+    // ⛔ (2026-12-31, review: AMD typed after another ticker, 5m and 1h in the extended hours) An early ask that found no room (the two there are
+    // were AMZN's, the likeliest one a letter before) is asked again now, as any chart that opens: it waited for the page's next regroup
+    _askSoon(sub.key, false)
   }
   return off
 }
@@ -535,13 +540,17 @@ const _failing = (b) => !!b.reconnectTimer || (!b.connected && Date.now() - b.la
  *  connection failing (its backoff decides, and a change waits for the quiet as ever: an outage never meets a page that asks
  *  faster). */
 const _quickIn = () => (_missAt == null || _frame || _gathering || _buckets.some(_failing) ? Infinity
-  : quickLeft(_missAt, _quickAt, _missShown ? QUICK_MAX_SHOWN : _missEarly ? QUICK_MAX_EARLY : QUICK_MAX))
+  : Math.min(_turnIn(), _missEarly ? quickLeft(_missAt, _earlyAt, QUICK_MAX_EARLY) : Infinity))
+/** ...by the charts' own bound. ⛔ (2026-12-31, review) A name typed and a row pointed at take none of their turns, they have a bound of their
+ *  own: the mouse came to a list row, the arrow keys began, and the third row's hidden chart found the three of its two seconds gone. */
+const _turnIn = () => (_missShown || _missHidden ? quickLeft(_missAt, _quickAt, _missShown ? QUICK_MAX_SHOWN : QUICK_MAX) : Infinity)
 
 function _askSoon(key, shown, early = false) {
   if (_carried(key)) return
   // the first ask counts; but a press gathers its own board's charts, never on the tail of a hidden chart's wait
   if (_missAt == null || (shown && !_missShown)) _missAt = Date.now()
   if (shown) _missShown = true
+  else if (!early) _missHidden = true
   // (the linked charts' early asks come in one task: nothing to gather)
   if (early) { _missEarly = true; _missAt = Math.min(_missAt, Date.now() - REBUILD_GATHER_MS) }
   _arm()
@@ -559,9 +568,10 @@ const _maxExtra = () => {
 /** The charts' pairs no connection carries get a connection of their own beside the open ones, whose charts miss no frame.
  *  Returns true when the pool must regroup now instead: no room for one more, and a chart on screen is waiting. */
 function _quick() {
-  const shown = _missShown
+  const shown = _missShown, turn = _turnIn() <= 0
   _missAt = null
   _missShown = false
+  _missHidden = false
   _missEarly = false
   const union = _union()
   const missing = union.pairs.filter(k => !_carried(k))
@@ -577,7 +587,7 @@ function _quick() {
   // a hidden chart's waits for the quiet; so does a chart on screen when one regrouped the pool less than QUICK_WINDOW_MS ago
   // (each regroup takes the page's other charts off the stream for a connect)
   if (full && (!shown || rebuildLeft(false, _regroupAt, QUICK_WINDOW_MS) > 0)) return false
-  _quickAt = [..._quickAt, Date.now()].slice(-QUICK_MAX_SHOWN)
+  if (turn) _quickAt = [..._quickAt, Date.now()].slice(-QUICK_MAX_SHOWN); else _earlyAt = [..._earlyAt, Date.now()].slice(-QUICK_MAX_EARLY)
   if (full) { _regroupAt = Date.now(); return true }
   for (const chunk of chunks) _buckets.push(Object.assign(_openBucket(chunk), { extra: true }))
   _keepWatch()
@@ -592,6 +602,7 @@ function _rebuild() {
   _gathering = false
   _missAt = null
   _missShown = false
+  _missHidden = false
   _missEarly = false
   // the early asks' own connections stay beside the page's until their chart opens, or the ask is let go
   const own = _killed() ? [] : [..._subscribers.values()].map(_apart)
@@ -675,18 +686,24 @@ function _takeOver(key, t, ks) {
 }
 
 /** The connection whose word counts for `key`: a chart's own pair's before a row ahead's (the server may have refused that one);
- *  while it is not open yet, an older one that goes on. */
+ *  while it is not open yet, an older one that goes on, or the small one its row was asked for on.
+ *  ⛔ (2026-12-31, review) A row was clicked and the mouse went on to the one beside it, which keeps the small one apart: for the 100 to 300 ms the
+ *  page's own took to open, the chart was told its stream was down, its prices still coming, and listened to the other price source. */
 function _carrierOf(key) {
   const own = _buckets.find(b => b.pairs.has(key) && !b.ahead.has(key)) || _buckets.find(b => b.pairs.has(key))
-  return (!own?.connected && _retiring.find(b => b.connected && b.pairs.has(key))) || own
+  return (!own?.connected && (_retiring.find(b => b.connected && b.pairs.has(key)) || _buckets.find(b => b.connected && _carries(b, key)))) || own
 }
 
-/** The connections nobody holds a pair of any more close: the quick ones, or `every` one. Did one? */
+/** The connections nobody holds a pair of any more close: the quick ones, or `every` one. Did one?
+ *  ⛔ (2026-12-31, review) With no room (`every`), nobody needs a quick one either whose held pairs the page's own connection delivers too. The mouse
+ *  came to a list row, whose rows beside it kept that one apart from the page's; the arrow keys began, and the second key's chart found no
+ *  room: 160 to 180 ms. */
 function _closeIdle(every = false) {
   const held = _held(), n = _buckets.length
   _buckets = _buckets.filter(b => {
-    if ((!every && !b.extra) || [...b.pairs].some(k => held.has(k))) return true
-    _breakLive(b.pairs)
+    const twice = (k) => every && b.extra && _buckets.some(x => !x.extra && x.connected && x.frameT?.has(k))
+    if ((!every && !b.extra) || [...b.pairs].some(k => held.has(k) && !twice(k))) return true
+    _breakLive([...b.pairs].filter(k => !twice(k)))
     _teardownBucket(b)
     return false
   })
@@ -779,8 +796,9 @@ function _connectBucket(bucket) {
     for (const sub of _subscribers.values()) {
       if (!bucket.pairs.has(sub.key)) continue
       const ks = _keyState.get(sub.key)
-      if (_retiring.some(b => b !== bucket && b.connected && b.pairs.has(sub.key))) {
-        // (`_retire`) an older connection went on delivering it: nothing was missed
+      if (_retiring.some(b => b !== bucket && b.connected && b.pairs.has(sub.key)) || _buckets.some(b => b !== bucket && b.connected && _carries(b, sub.key))) {
+        // (`_retire`) an older connection went on delivering it: nothing was missed. (2026-12-31) Nor when one an early ask keeps apart did
+        // (`_apart`): a list row the mouse rests on shares it with the rows beside it, and asked the chart server once more for every rest
       } else if (ks && ks.rejoin && Number.isFinite(ks.rejoinT)) {
         if (!_rejoinKick.has(sub.key)) {
           const key = sub.key
@@ -994,8 +1012,10 @@ export function _resetForTests() {
   _gathering = false
   _missAt = null
   _missShown = false
+  _missHidden = false
   _missEarly = false
   _quickAt = []
+  _earlyAt = []
   _regroupAt = -Infinity
   if (_frame) { _frame(); _frame = null }
   if (_watchdogTimer) { clearInterval(_watchdogTimer); _watchdogTimer = null }

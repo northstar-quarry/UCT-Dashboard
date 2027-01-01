@@ -203,18 +203,23 @@ async def audit_account(user_id: str, broker_account_id: str,
     conn = get_connection()
     try:
         rows = conn.execute(
-            "SELECT symbol, shares FROM j2_positions "
-            "WHERE user_id = ? AND account_id = ? AND source = 'broker'",
+            "SELECT symbol, side, shares FROM j2_positions "
+            "WHERE user_id = ? AND account_id = ? AND source = 'broker' AND closed_at IS NULL",
             (user_id, ba["j2AccountId"]),
         ).fetchall()
-        for r in rows:
-            ours[r["symbol"]] = ours.get(r["symbol"], 0.0) + (r["shares"] or 0.0)
+        for r in rows:      # sold short: below 0, as the broker has it (until 2026-12-30 every short position was one of "broker -10 vs journal 10")
+            ours[r["symbol"]] = ours.get(r["symbol"], 0.0) + (r["shares"] or 0.0) * (-1.0 if r["side"] == "Short" else 1.0)
     finally:
         conn.close()
+    activities = activities_store.get_activities(user_id, broker_account_id)
+    part = adapter.partition(activities)
+    since = balances.since_made(adapter.share_movements(part["equity_fills"], part["share_adjustments"]),
+                                holdings_synced_at.isoformat() if holdings_synced_at else None)
     mismatches = []
     for sym in sorted(set(broker_qty) | set(ours)):
         b, o = broker_qty.get(sym, 0.0), ours.get(sym, 0.0)
-        if abs(b - o) > _QTY_TOLERANCE:
+        # not when the broker made its list before the last trade, and the Journal knows that one (balances.reconcile_positions)
+        if abs(b - o) > _QTY_TOLERANCE and abs(balances.held_by_now(b, o, since.get(sym, [])) - o) > _QTY_TOLERANCE:
             mismatches.append(f"{sym}: broker {b} vs journal {o}")
     checks.append({
         "name": "position_parity", "ok": not mismatches,
@@ -238,7 +243,7 @@ async def audit_account(user_id: str, broker_account_id: str,
 
     # 3. unknown_activity_types — new-broker quirks show up here first.
     unknown = Counter()
-    for act in activities_store.get_activities(user_id, broker_account_id):
+    for act in activities:
         if isinstance(act, dict) and adapter.classify(act) == "unknown":
             unknown[str(act.get("type"))] += 1
     checks.append({

@@ -149,6 +149,59 @@ def test_partial_close_two_strategies(env):
     assert all(s["status"] == "closed" for s in _strategies())
 
 
+def _money(user="u1"):
+    conn = auth_db.get_connection()
+    try:
+        return [tuple(r) for r in conn.execute(
+            "SELECT status, fees, exit_fees, pnl_dollar, pnl_percent, result, setup FROM j2_option_strategies WHERE user_id = ? ORDER BY closed_at IS NULL, closed_at", (user,))]
+    finally:
+        conn.close()
+
+
+def test_a_position_closed_in_parts_pays_its_entry_fee_once(env):
+    evs = [
+        _ev("option_trade", "buy", "open", 4, 3.0, "2026-04-01", fee=2.60),
+        _ev("option_trade", "sell", "close", 1, 5.0, "2026-04-10", fee=0.65),
+        _ev("option_trade", "sell", "close", 2, 5.0, "2026-04-11", fee=1.30),
+    ]
+    oro.reconstruct_options("u1", "ba1", env["j2"], evs)
+    assert [(status, fees, exit_fees, pnl) for status, fees, exit_fees, pnl, *_ in _money()] == [
+        ("closed", 0.65, 0.65, 198.70), ("closed", 1.30, 1.30, 397.40), ("open", 0.65, 0.0, None)]
+
+
+def test_the_fees_arrive_on_a_trade_that_was_caught_without_them(env):
+    """A broker that sends the day alone: its record gives the id the day's fills gave. The trade kept "no fees" for good, and $4 instead
+    of $1.40. What the member wrote stays, and a record that names no fees takes none away."""
+    def evs(entry, exit_):
+        return [_ev("option_trade", "buy", "open", 2, 3.0, "2026-04-01", fee=entry), _ev("option_trade", "sell", "close", 2, 3.02, "2026-04-10", fee=exit_)]
+    conn = auth_db.get_connection()
+    conn.execute("UPDATE j2_accounts SET breakeven_range = ? WHERE id = ?", ('{"enabled": true, "unit": "$", "value": 2}', env["j2"]))
+    conn.commit()
+    oro.reconstruct_options("u1", "ba1", env["j2"], evs(0, 0))
+    conn.execute("UPDATE j2_option_strategies SET setup = 'Flag'")
+    conn.commit()
+    conn.close()
+    assert _money() == [("closed", 0.0, 0.0, 4.0, 0.0067, "Win", "Flag")]
+    for _ in range(2):
+        out = oro.reconstruct_options("u1", "ba1", env["j2"], evs(1.30, 1.30))
+        assert (out["imported"], out["skipped"]) == (0, 1)
+        assert _money() == [("closed", 1.30, 1.30, 1.40, 0.0023, "BE", "Flag")]
+    oro.reconstruct_options("u1", "ba1", env["j2"], evs(0, 0))
+    assert _money() == [("closed", 1.30, 1.30, 1.40, 0.0023, "BE", "Flag")]
+
+
+def test_a_trade_the_member_closed_by_hand_keeps_the_fees_they_wrote(env):
+    evs = [_ev("option_trade", "buy", "open", 1, 3.0, "2026-04-01")]
+    oro.reconstruct_options("u1", "ba1", env["j2"], evs)
+    conn = auth_db.get_connection()
+    conn.execute("UPDATE j2_option_strategies SET status = 'closed', closed_at = '2026-04-03', net_exit = 400, fees = 1, exit_fees = 2, pnl_dollar = 97")
+    conn.commit()
+    conn.close()
+    evs[0]["fee"] = 0.65
+    oro.reconstruct_options("u1", "ba1", env["j2"], evs)
+    assert [m[:4] for m in _money()] == [("closed", 1.0, 2.0, 97.0)]
+
+
 def test_inferred_open_close_without_explicit_flags(env):
     # Broker reports plain buy/sell (no open/close) → inferred from position.
     evs = [
@@ -221,6 +274,27 @@ def test_same_day_round_trip_with_expiration_event(env):
     s = _strategies()[0]
     assert s["status"] == "closed"
     assert s["net_exit"] == 500.0 and s["pnl_dollar"] == 200.0
+
+
+@pytest.mark.parametrize("ending, status, made", (("option_trade", "closed", 200.0), ("option_expiration", "expired", -300.0)))
+@pytest.mark.parametrize("the_day", ("2026-06-19T00:00:00Z", "2026-06-19T04:00:00Z"), ids=("the day alone", "midnight in New York"))
+def test_bought_at_a_time_and_ended_that_day_without_one(env, ending, status, made, the_day):
+    """The look for new fills saw the purchase, so it has its clock. The sale it missed, or the expiration on the day of the purchase, came
+    with the day alone: midnight counted as its hour, it stood before the purchase and closed nothing. The trade was missing."""
+    bought = _ev("option_trade", "buy", "open", 1, 3.0, "2026-06-19T14:00:00Z", aid="o")
+    ended = _ev(ending, *(("sell", "close", 1, 5.0) if status == "closed" else (None, None, 1, None)), the_day, aid="e")
+    out = oro.reconstruct_options("u1", "ba1", env["j2"], [ended, bought])
+    assert out["orphanCloses"] == 0
+    assert [(s["status"], s["strategy_type"], s["pnl_dollar"]) for s in _strategies()] == [(status, "long_call", made)]
+
+
+def test_sold_in_part_on_the_last_day_and_the_rest_expired(env):
+    """The expiration has the day alone, the sale its time: one is sold at its price, and only the other has expired."""
+    evs = [_ev("option_expiration", None, None, 1, None, "2026-06-19T00:00:00Z", aid="e"),
+           _ev("option_trade", "buy", "open", 2, 3.0, "2026-06-17T14:00:00Z", aid="o"),
+           _ev("option_trade", "sell", "close", 1, 5.0, "2026-06-19T19:00:00Z", aid="c")]
+    oro.reconstruct_options("u1", "ba1", env["j2"], evs)
+    assert sorted((s["status"], s["pnl_dollar"]) for s in _strategies()) == [("closed", 200.0), ("expired", -300.0)]
 
 
 def test_closed_strategies_carry_the_trading_day_spine(env):

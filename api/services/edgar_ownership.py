@@ -511,6 +511,10 @@ def fetch_form4_activity(sym: str, *, today: Optional[date] = None,
         "filings_read": read,
         "filings_unread": unread,
         "truncated_at_cap": len(listed) > MAX_FILINGS,
+        # (2026-12-31) more filings than one read takes, every one of those read: the picture is whole from the day after the
+        # oldest filing read (that day may hold more than were read), so a series of net dollars can begin there
+        "complete_from": ((date.fromisoformat(to_read[-1]["filing_date"][:10]) + timedelta(days=1)).isoformat()
+                          if len(listed) > MAX_FILINGS and not unread else None),
         "index_short": listing["index_short"],
         "other_issuer_filings": other_issuer,
     }

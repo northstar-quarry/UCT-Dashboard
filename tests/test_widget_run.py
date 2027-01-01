@@ -247,7 +247,23 @@ def test_data_stamp_per_source(conn):
         days = run.data_stamp(c, UID, "trading_days")
         pos = run.data_stamp(c, UID, "open_positions")
     assert closed and days.startswith(closed) and pos != closed
-    assert run.data_stamp.__doc__ and "same-length relabel" in run.data_stamp.__doc__
+    assert run.data_stamp.__doc__ and "two edits that cancel" in run.data_stamp.__doc__
+
+
+def test_a_word_changed_for_one_of_the_same_length_is_seen_at_once(conn):
+    """Until 2026-12-30 the stamp knew only how long the words are: "VCP" for "HTF", or a move to another account, waited for the cache."""
+    a = add_trade(conn, UID, day="2026-10-20", pnl=50, setup="VCP")
+    b = add_trade(conn, UID, day="2026-10-20", pnl=50, setup="HTF")
+    seen = [run.data_stamp(conn, UID, "closed_trades")]
+    for sql, args in (("UPDATE j2_trades SET setup = 'HTF' WHERE id = ?", (a,)), ("UPDATE j2_trades SET setup = 'VCP' WHERE id = ?", (b,)),
+                      ("UPDATE j2_trades SET account_id = 'one' WHERE id = ?", (a,)), ("UPDATE j2_trades SET account_id = 'two' WHERE id = ?", (a,)),
+                      ("UPDATE j2_trades SET mistake_tags = '[\"FOMO\"]' WHERE id = ?", (a,)), ("UPDATE j2_trades SET mistake_tags = '[\"Late\"]' WHERE id = ?", (a,)),
+                      ("UPDATE j2_trades SET symbol = 'AMZN' WHERE id = ?", (b,)), ("UPDATE j2_trades SET symbol = 'MSFT' WHERE id = ?", (b,))):
+        conn.execute(sql, args)
+        conn.commit()
+        seen.append(run.data_stamp(conn, UID, "closed_trades"))
+    assert len(set(seen)) == len(seen)
+    assert run.data_stamp(conn, UID, "closed_trades") == seen[-1]
 
 
 def test_settings_change_the_cache_key(conn, monkeypatch):
@@ -744,8 +760,12 @@ def test_run_plans_batch_cap_and_lanes(conn, monkeypatch):
     assert seen["n"] == 1                                        # ONE scan covers both closed-trades cards
     assert run._preview_gen_now(UID) == gen                      # never bumps or watches the preview counter
     assert daily_counters is not None and run._pending(UID) == 0  # not a counted run
+    stamps = []
+    real_stamp = run.data_stamp
+    monkeypatch.setattr(run, "data_stamp", lambda c, u, s, p=None: stamps.append(s) or real_stamp(c, u, s, p))
     again = run.run_plans_batch(UID, cards, now=NOW)
     assert again == out and seen["n"] == 1 and lanes == ["example"]    # the cache: nothing ran
+    assert stamps == ["closed_trades"]                           # one fingerprint for every card of one source
     add_trade(conn, UID, day="2026-10-23", pnl=10, setup="Flag")
     assert run.run_plans_batch(UID, cards, now=NOW)["cards"][2]["payload"]["count"] == 6   # the stamp busts it
 

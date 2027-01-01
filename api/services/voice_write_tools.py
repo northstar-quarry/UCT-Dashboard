@@ -275,11 +275,13 @@ def confirm_update_position(payload_args: dict) -> dict:
     field_camel = field_map.get(payload_args["field"], payload_args["field"])
 
     try:
-        j2_positions.update_position(
+        saved = j2_positions.update_position(
             user_id=user_id,
             position_id=pos["id"],
             patch={field_camel: payload_args["value"]},
         )
+        if saved is None:      # closed since it was looked for
+            return {"ok": False, "error": f"no open position found for {sym}"}
         return {
             "ok": True,
             "summary": f"{sym} {payload_args['field']} updated in Journal 2.0.",
@@ -386,16 +388,17 @@ def confirm_log_mistake(payload_args: dict) -> dict:
                     f"{prev_notes}\n\nMistake: {mistake_line}".strip()
                     if prev_notes else f"Mistake: {mistake_line}"
                 )
-                j2_positions.update_position(
+                saved = j2_positions.update_position(
                     user_id=user_id,
                     position_id=pos["id"],
                     patch={"notes": new_notes},
                 )
-                return {
-                    "ok": True,
-                    "summary": f"Mistake noted on {sym} J2 position.",
-                    "position_id": pos["id"],
-                }
+                if saved is not None:      # else it was closed since it was looked for
+                    return {
+                        "ok": True,
+                        "summary": f"Mistake noted on {sym} J2 position.",
+                        "position_id": pos["id"],
+                    }
             except Exception:  # noqa: BLE001
                 _log.exception("confirm_log_mistake: J2 position update failed; falling through to day-notes")
 

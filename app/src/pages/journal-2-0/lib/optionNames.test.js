@@ -1,7 +1,7 @@
 // What an option trade is called. The server names them too (a board's cards, the widgets in a note, the exported file), so both read
 // one list of examples: tests/test_option_names.py is the other reader.
 import { describe, expect, it } from 'vitest'
-import { optionClosedToRow, prettyStrategyType, strategyFace } from './optionCalcs'
+import { dayInOnePiece, optionClosedToRow, prettyStrategyType, strategyFace } from './optionCalcs'
 import names from './__fixtures__/optionNames.json'
 
 it.each([
@@ -22,6 +22,12 @@ describe('an option trade has one name', () => {
       if (face[price] == null) expect(got[price]).toBeNull()
       else expect(got[price]).toBeCloseTo(face[price], EPS)
     }
+  })
+
+  it('its day stays in one piece where the name needs a second line', () => {
+    const broken = names.trades.map((x) => x.face.symbol).filter((name) => !/[A-Z][a-z]{2}\u00a0\d{1,2}/.test(dayInOnePiece(name)))
+    expect(broken).toEqual([])
+    expect([dayInOnePiece('F 12/14 call debit spread Jan 5'), dayInOnePiece('NVDA'), dayInOnePiece(undefined)]).toEqual(['F 12/14 call debit spread Jan\u00a05', 'NVDA', undefined])
   })
 
   it('every kind of strategy by itself, in sentence case', () => {

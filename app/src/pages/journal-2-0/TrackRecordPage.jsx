@@ -37,9 +37,9 @@ const COLUMNS = [
   { key: 'r', label: 'R', cell: (t) => (t.rMultiple == null ? '—' : rMultiple(t.rMultiple)) },
 ]
 
-/** "236 closed trades on 198 days. 180 of them came from a connected broker." */
+/** "236 closed share trades on 198 days. 180 of them came from a connected broker." The server leaves option trades out of this page. */
 function madeOf({ tradeCount: n = 0, tradingDays: days, brokerTradeCount: fromBroker = 0 }) {
-  const trades = `${plural(n, 'closed trade')}${days ? ` on ${plural(days, 'day')}` : ''}.`
+  const trades = `${plural(n, 'closed share trade')}${days ? ` on ${plural(days, 'day')}` : ''}.`
   if (!n || !fromBroker) return trades
   if (fromBroker >= n) return `${trades} ${n === 1 ? 'It' : 'All of them'} came from a connected broker.`
   return `${trades} ${fromBroker} of them came from a connected broker.`

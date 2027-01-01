@@ -4,6 +4,7 @@
  * board's own stores are the real ones; asserted is what the hidden layer reads (doubleBuffer.nextShadowSym).
  *   T1 a mouse resting on a row makes it the next one, and its bars are asked for on every linked chart's timeframe; a row it only
  *      crossed is asked for on none
+ *   T7 (2026-12-31, red first) a row it comes to: the live prices of it and of the rows beside it are asked for, before its bars
  *   T2 a press with no rest names its row after its own paint; the click switches, and the name goes once the charts have moved
  *   T3 a finger and a right press name nothing, nor does a theme's own line
  *   T4 its switch off: no row is named (the rows ahead of an arrow still are)
@@ -20,10 +21,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 vi.mock('../../../components/StockChart', () => ({ default: () => null }))
 vi.mock('../../../components/CompanyLogo', () => ({ default: () => null }))
 vi.mock('../../../components/chart/pane/ChartPane', () => ({ default: () => null }))
-const seen = vi.hoisted(() => ({ warmed: [] }))
+const seen = vi.hoisted(() => ({ warmed: [], near: [] }))
 vi.mock('../../../utils/prefetchBars', () => ({
   prefetchBar: () => {}, prefetchBars: () => {}, prefetchBarsToIDB: () => {}, prefetchAllTimeframes: () => {}, prefetchListAllTimeframes: () => {},
   prewarmVisibleList: () => {}, warmMemFromIDB: () => {}, prefetchBarOnIntent: (sym, tf) => { seen.warmed.push(`${sym} ${tf}`) },
+  rowsNear: (sym, beside, tfs) => { seen.near.push([sym, beside, tfs]) },
 }))
 const hold = (sym, r) => ({ sym, name: `${sym} Inc`, returns: { '1d': r }, ref_prices: { '1d': 100 } })
 const THEME_DATA = { themes: [{ ticker: 'TESTTHEME', name: 'Test Theme', etf_name: null, group_return: { '1d': 1.5 }, holdings: [hold('AAPL', 1.5), hold('MSFT', 1), hold('NVDA', 0.5), hold('AMD', 0.2)] }] }
@@ -93,6 +95,15 @@ describe('a row of the Themes widget', () => {
     await rest(rowOf('NVDA').firstElementChild)
     expect(nextShadowSym('AAPL')).toBe('NVDA')
     expect(seen.warmed).toEqual(['NVDA D', 'NVDA 60'])
+  })
+
+  test('T7 the mouse comes to it: its live price and those of the rows beside it, never the charts\' own', async () => {
+    await open()
+    seen.near.length = 0
+    act(() => pointer('pointerOver', rowOf('MSFT').firstElementChild))
+    await settle(60)
+    expect(seen.near).toEqual([['MSFT', ['NVDA', 'AMD'], ['D', '60']]])
+    expect(seen.warmed).toEqual([])
   })
 
   test('T2 pressed, is the next chart after the press has painted; the click switches and the name goes', async () => {

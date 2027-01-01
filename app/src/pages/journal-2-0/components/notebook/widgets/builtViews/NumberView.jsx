@@ -39,7 +39,7 @@ export function boardFigures(p, measures, value, title, counts = true) {
   const say = (x) => [count(x), x.c.small ? SMALL_SAMPLE : ''].filter(Boolean).join(', ')
   const own = named && say(shown[0])
   const rest = shown.filter((x) => say(x) && !(own && x === shown[0]))
-  // One line for all of them: the same words, or the same count where one figure adds why ("58 of 63 trades, 5 have no stop").
+  // One line for all of them: the same words, or the same count where one figure adds why ("58 of 63 trades, 5 have no R").
   const told = [...new Set(shown.map(say).filter(Boolean))].sort((a, b) => b.length - a.length)
   const one = told.length > 0 && told.every((t) => t === told[0] || (told[0].startsWith(`${t}, `) && !told[0].endsWith(SMALL_SAMPLE)))
   const under = !one && rest.length > 0 && rest.every((x) => say(x).length <= UNDER_MAX)

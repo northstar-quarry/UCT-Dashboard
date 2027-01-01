@@ -257,6 +257,26 @@ def test_reconnect_reuses_the_account_it_previously_mapped(db):
     assert rows[0]["balance_source"] == "broker", "re-attached account is broker again"
 
 
+def test_linked_again_under_another_id_it_is_the_same_account(db):
+    """A member who disconnects is deleted at SnapTrade, and the same account has another id there when they link it again. It is known by
+    its broker and number: until 2026-12-30 it became a second one, with the whole history once more. Another number is another account,
+    and so is one whose number the broker does not say."""
+    from api.services.journal_two.broker import service
+
+    first = {n: db.map_snaptrade_account("u1", _raw_account(f"SNAP-{n}", n))["j2AccountId"] for n in ("1234567890", "1234569999", None)}
+    conn = auth_db.get_connection()
+    for j2_id in first.values():
+        service._revert_to_manual(conn, "u1", j2_id)
+    conn.commit(); conn.close()
+    db.delete_broker_user("u1")
+
+    again = {n: db.map_snaptrade_account("u1", _raw_account(f"OTHER-{n}", n))["j2AccountId"] for n in ("1234569999", "1234567890", "1234560000", None)}
+    assert (again["1234567890"], again["1234569999"]) == (first["1234567890"], first["1234569999"])
+    assert not {again["1234560000"], again[None]} & set(first.values())
+    # and one that is linked is nobody else's: another account of the same broker and number is a new one
+    assert db.map_snaptrade_account("u1", _raw_account("THIRD", "9994567890"))["j2AccountId"] not in {*first.values(), *again.values()}
+
+
 def test_reconnect_after_full_removal_creates_a_fresh_account(db):
     """When disconnect DELETED the account (nothing was logged against it),
     there is nothing to re-attach to — a reconnect must build a clean one."""

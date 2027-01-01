@@ -118,6 +118,35 @@ def mentions(norm_text: str, norm_term: str) -> bool:
 
 # ── the notes behind a trade, as they stood at entry ─────────────────────────────────────────
 
+def _with_notes(conn: sqlite3.Connection, user_id: str) -> set[tuple[str, str]]:
+    """The trades worth asking `_linked_note_ids` and `_notes_of_option` about, as ("equity_trade" | "option_strategy", id): the ones a
+    note names, and the ones a plan was frozen for. Every other trade has no note, and nothing is read for it."""
+    from api.services.journal_two.note_trade_links import trades_named_in_notes
+    out: set[tuple[str, str]] = set()
+    for kind in ("equity_trade", "option_strategy"):
+        try:
+            out.update((kind, i) for i in trades_named_in_notes(conn, user_id, kind))
+        except Exception:  # noqa: BLE001 -- as below: an unreadable link reads as "no link"
+            pass
+    try:
+        planned = {r["trade_ref"] for r in conn.execute(
+            "SELECT trade_ref FROM j2_trade_plan_links WHERE user_id = ? AND note_id IS NOT NULL", (user_id,)).fetchall()}
+    except sqlite3.OperationalError:
+        planned = set()
+    if planned:
+        rows = conn.execute("SELECT id, external_id, source FROM j2_trades WHERE user_id = ?", (user_id,)).fetchall()
+        out.update(("equity_trade", r["id"]) for r in rows if trade_ref_for_row(r) in planned)
+    return out
+
+
+def _notes_of_option(conn: sqlite3.Connection, user_id: str, strategy_id: str) -> list[str]:
+    from api.services.journal_two.note_trade_links import notes_linked_to_trade
+    try:
+        return sorted(set(notes_linked_to_trade(conn, user_id, strategy_id, "option_strategy")))
+    except Exception:  # noqa: BLE001 -- as below: an unreadable link reads as "no link"
+        return []
+
+
 def _linked_note_ids(conn: sqlite3.Connection, user_id: str, trade: sqlite3.Row) -> list[str]:
     from api.services.journal_two.note_trade_links import notes_linked_to_trade
     ids: set[str] = set()
@@ -197,8 +226,9 @@ def behaviour_patterns(conn: sqlite3.Connection, user_id: str, account_id: str |
     vocab = vocabulary(conn, user_id, account_id)
     trades = _closed_trades(conn, user_id, account_id)
     noted: dict[str, list[tuple[sqlite3.Row, list[dict[str, Any]], str]]] = {"Win": [], "Loss": []}
+    with_notes = _with_notes(conn, user_id)
     for t in trades:
-        notes = notes_before_trade(conn, user_id, t)
+        notes = notes_before_trade(conn, user_id, t) if ("equity_trade", t["id"]) in with_notes else []
         if notes:
             norm = normalize(" ".join(n["text"] for n in notes))
             noted[t["result"]].append((t, notes, norm))
@@ -250,9 +280,16 @@ def notes_by_setup(conn: sqlite3.Connection, user_id: str, setups: list[dict[str
     """For each setup record carrying `trades` (playbook_stats `with_trades=True`), the notes linked
     to any of its trades: {noteId, title, tradeCount}. A link list, not a statistic."""
     out: dict[str, list[dict[str, Any]]] = {}
+    with_notes = _with_notes(conn, user_id)
     for rec in setups:
         counts: dict[str, int] = {}
         for tr in rec.get("trades") or []:
+            if (("option_strategy", tr["strategyId"]) if tr.get("strategyId") else ("equity_trade", tr["id"])) not in with_notes:
+                continue
+            if tr.get("strategyId"):
+                for nid in _notes_of_option(conn, user_id, tr["strategyId"]):
+                    counts[nid] = counts.get(nid, 0) + 1
+                continue
             row = conn.execute("SELECT * FROM j2_trades WHERE user_id = ? AND id = ?", (user_id, tr["id"])).fetchone()
             if row is None:
                 continue

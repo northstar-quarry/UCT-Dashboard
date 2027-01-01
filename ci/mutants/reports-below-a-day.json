@@ -1,0 +1,77 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "RBD-1",
+   "mutant": "the list handed below a day is not used",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "return held && Array.isArray(held.known) && Array.isArray(held.on) ? held : null;",
+   "to": "return null;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEarningsBelowADay.test.js",
+   "expectRed": "first regular bar of the reaction session"
+  },
+  {
+   "id": "RBD-2",
+   "mutant": "a premarket bar can hold the report",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "var s = sessionOn(q), day = __tradeRegular(s) ? s.day : null, r = false;",
+   "to": "var s = sessionOn(q), day = s ? s.day : null, r = false;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEarningsBelowADay.test.js",
+   "expectRed": "first regular bar of the reaction session"
+  },
+  {
+   "id": "RBD-3",
+   "mutant": "a report is placed the session before it was known",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "held.known[next] <= day; next++",
+   "to": "held.on[next] <= day; next++",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEarningsBelowADay.test.js",
+   "expectRed": "first regular bar of the reaction session"
+  },
+  {
+   "id": "RBD-4",
+   "mutant": "the gap is from the bar before, after hours or not",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "pc = lastRegular >= 0 ? __at(\"close\", lastRegular) : null;",
+   "to": "pc = q > 0 ? __at(\"close\", q - 1) : null;",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEarningsBelowADay.test.js",
+   "expectRed": "first regular bar of the reaction session"
+  },
+  {
+   "id": "RBD-5",
+   "mutant": "an average move after reports starts a session early",
+   "file": "app/src/components/chart/engine/jsLane/prelude.js",
+   "from": "      if (__parts.onItsSession()) return q;\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEarningsBelowADay.test.js",
+   "expectRed": "runs from the last regular close"
+  },
+  {
+   "id": "RBD-6",
+   "mutant": "the chart hands the list in the order it is held",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "(a.knownFrom < b.knownFrom ? -1 : a.knownFrom > b.knownFrom ? 1 : 0)",
+   "to": "0",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneEarningsBelowADay.test.js",
+   "expectRed": "oldest first"
+  },
+  {
+   "id": "RBD-7",
+   "mutant": "an alert below a day is not handed the list",
+   "file": "api/services/alert_user_series.py",
+   "from": "str(tf or \"\").upper() not in (\"\", \"D\", \"W\", \"M\"):",
+   "to": "False:",
+   "rail": "python -m pytest -q tests/test_js_reports_below_a_day.py",
+   "expectRed": "first_regular_bar"
+  },
+  {
+   "id": "RBD-8",
+   "mutant": "the server hands the list in the order it is held",
+   "file": "api/services/door_chart_reads.py",
+   "from": "key=lambda p: p[\"knownFrom\"])",
+   "to": "key=lambda p: 0)",
+   "rail": "python -m pytest -q tests/test_js_reports_below_a_day.py",
+   "expectRed": "first_regular_bar"
+  }
+ ]
+}

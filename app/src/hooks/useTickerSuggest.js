@@ -13,6 +13,7 @@ import { parseRatio } from '../lib/ratioSymbol'
 import { POPULAR_RESULTS } from '../components/chart/symbolSearchModel'
 import { localSuggestionRows, mergeServerRows, typedFirst } from '../components/chart/localSuggestions'
 import { ensureTickerUniverse, ensureCommonShares, ensureEtfs } from '../lib/tickerUniverse'
+import { searchListsNow } from '../lib/searchListsAhead'
 import { historyScore } from '../lib/typedHistory'
 
 // Shown when the query is empty. Names are baked in so the dropdown is never
@@ -67,7 +68,7 @@ export default function useTickerSuggest(query, { enabled = true, limit = 12, ra
   // likeSymbolSearch: the universe the local rows come from (the chart's search holds it too; each loads once a page)
   useEffect(() => {
     if (!likeSymbolSearch || !enabled) return
-    try { ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() } catch { /* the server still answers */ }
+    try { searchListsNow(); ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() } catch { /* the server still answers */ }
   }, [likeSymbolSearch, enabled])
   // ...and the rows the text can become, at the keystroke (null: no universe held, or not ticker-shaped)
   const localRows = useMemo(

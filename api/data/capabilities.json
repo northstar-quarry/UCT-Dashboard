@@ -936,7 +936,7 @@
    "econ": 30,
    "econ_fred": 68,
    "financial": 248,
-   "fred": 37,
+   "fred": 38,
    "index": 4,
    "mi_breadth": 56,
    "mi_mcclellan": 6,
@@ -949,7 +949,7 @@
    "uct_universe_symbol": 12,
    "uct_volume_breadth": 4
   },
-  "reads_total": 928,
+  "reads_total": 929,
   "breadth": [
    {
     "id": "ADD",
@@ -1723,7 +1723,7 @@
     "id": "order_flow",
     "what": "real bid and ask, tick-by-tick trades or volume at each price inside a bar (UCT reads each bar's open, high, low, close and volume)",
     "words": "\\btick(?:-by-tick)?\\s+(?:data|volume|by\\s+tick)\\b|\\b(?:cumulative|volume|buy(?:ing)?|sell(?:ing)?|order)\\s+delta\\b|\\bdelta\\s+volume\\b|\\bbid[\\s/-]*(?:and\\s+|vs\\.?\\s+|versus\\s+)?ask\\b(?![\\s/-]*spreads?\\b)|\\bfootprint\\b|\\border[\\s-]*flow\\b|\\btime\\s*(?:&|and)\\s*sales\\b|\\baggressor\\b",
-    "stand_in": "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum",
+    "stand_in": "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum; a way of estimating it that the member names (close against open, up and down bars) is built THEIR way instead; and a footprint, volume at each price or a delta from smaller bars is estimated in a script from the minutes inside each bar (`bar.intrabars`)",
     "source": "data_catalogue.IMPOSSIBLE_FAMILIES"
    },
    {
@@ -1743,8 +1743,8 @@
    {
     "id": "future",
     "what": "a forecast of future prices (no data holds the future)",
-    "words": "\\bpredict(?:s|ed|ing|ion|ions)?\\b|\\bforecast(?:s|ing)?\\s+(?:the\\s+|its\\s+|a\\s+)?(?:price|close|stock|move)\\b|\\bprice\\s+forecast\\b|\\bwhere\\s+(?:the\\s+stock|it|the\\s+price|price|[A-Z]{1,5})\\s+will\\s+be\\b|\\btomorrow(?:'|’)?s\\s+(?:close|price|high|low|open)\\b",
-    "stand_in": "an expected range from recent volatility around the last close, named as a range and not a prediction",
+    "words": "\\bpredict(?:s|ed|ing|ion|ions)?\\b|\\bforecast(?:s|ing)?\\s+(?:the\\s+|its\\s+|a\\s+)?(?:price|close|stock|move)\\b|\\bprice\\s+forecast\\b|\\bwhere\\s+(?:the\\s+stock|it|the\\s+price|price|[A-Z]{1,5})\\s+will\\s+be\\b|\\btomorrow(?:'|’)?s\\s+(?:close|price|high|low|open)\\b|\\b(?:forecast|estimat|guess|project)\\w*\\b[^.?!\\n]{0,40}\\b(?:next|upcoming)\\s+earnings\\s+(?:gap|move|reaction)\\b|\\b(?:forecast|estimat|guess|project)\\w*\\b[^.?!\\n]{0,30}\\bgaps?\\b[^.?!\\n]{0,20}\\b(?:next|upcoming)\\s+earnings\\b|\\bhow\\s+(?:big|large|far|much)\\s+(?:will|might|could)\\b[^.?!\\n]{0,40}\\b(?:gap|move)\\b",
+    "stand_in": "an expected range from recent volatility around the last close, named as a range and not a prediction; for the next earnings gap or move, the size of the gaps its past reports made (their average and largest), never ordinary volatility",
     "source": "data_catalogue.IMPOSSIBLE_FAMILIES"
    },
    {

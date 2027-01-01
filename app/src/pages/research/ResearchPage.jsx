@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { parseResearchReturnParam, researchReturnTarget, researchReturnLabel } from '../../lib/journal-2-0'
@@ -39,6 +39,7 @@ import PaywallTeaser from './PaywallTeaser'
 import TickerResearchWorkspace from '../journal-2-0/components/notebook/TickerResearchWorkspace'
 import { notePath } from '../../hooks/useNoteBacklinks'
 import { useThemeVersion } from '../../lib/theme/useThemeInk'
+import { hasOpenPopouts } from '../../lib/popoutRegistry'
 import styles from './ResearchPage.module.css'
 
 // 2026-09-03 A6/A7 pass: "Filings & Events" corrected to "Filings" — the tab
@@ -154,19 +155,34 @@ export default function ResearchPage() {
   const navigate = useNavigate()
   const { isPaid, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, filingBlacklineEnabled, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, researchDepth, researchNotices, researchFmpDepthEnabled } = useAuth()
   const [searchParams] = useSearchParams()
-  const [rawActive, setActive] = useState(
-    () => SECTION_TO_TAB[(searchParams.get('section') || '').toLowerCase()] || 'Overview',
-  )
+  const sectionTab = () => SECTION_TO_TAB[(searchParams.get('section') || '').toLowerCase()] || 'Overview'
+  const [rawActive, setActive] = useState(sectionTab)
   // Seam 12 fix (Journal / Trade Lifecycle Convergence V1): a member arriving
   // via Full Research/Ask AI/Compare from a Trade or Position surface
   // otherwise has no way back except browser Back. Seeded once at mount,
   // same convention as `section` above -- this is a one-time entry marker,
   // not live state the tab-switching UI needs to track.
-  const [returnTo] = useState(() => parseResearchReturnParam(searchParams.get('from')))
+  const [returnTo, setReturnTo] = useState(() => parseResearchReturnParam(searchParams.get('from')))
   // `?section=depth&panel=<depth flag key>` (the /terminal EVTS / FTD / … "Full page" link)
   // lands on that one Depth panel. Seeded once, like `section`; DepthTab ignores a key that is
   // not one of its panels, so a stale or hand-typed value just opens the tab as before.
-  const [depthFocus] = useState(() => searchParams.get('panel') || null)
+  const [depthFocus, setDepthFocus] = useState(() => searchParams.get('panel') || null)
+  // ⭐ (2026-12-31) A NEW TICKER IS A NEW PAGE, EXCEPT ITS CHARTS. While the Overview's two charts are up this page is not built anew per address
+  // (ResearchChart.jsx useOnePage), so what it reads once from its address is read again here, it opens at its top, and everything else it shows is
+  // keyed by the ticker below. (With a chart window open elsewhere the page has always stayed as it was: lib/routePageKey.js.)
+  const [seededFor, setSeededFor] = useState(rawSym)
+  const [page, setPage] = useState(0)
+  if (seededFor !== rawSym) {
+    setSeededFor(rawSym)
+    if (!hasOpenPopouts()) {
+      setPage((n) => n + 1)
+      setActive(sectionTab())
+      setReturnTo(parseResearchReturnParam(searchParams.get('from')))
+      setDepthFocus(searchParams.get('panel') || null)
+    }
+  }
+  const pageRef = useRef(null)
+  useLayoutEffect(() => { if (pageRef.current && !hasOpenPopouts()) pageRef.current.scrollTop = 0 }, [rawSym])
   // Chart/Technical Intelligence Convergence ships DARK behind
   // RESEARCH_TECHNICAL_TAB_ENABLED (off by default, read per request off the
   // auth payload — see api/routers/auth.py::_access_payload). With it off the
@@ -218,13 +234,14 @@ export default function ResearchPage() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} ref={pageRef}>
       {returnTo && (
         <Link to={researchReturnTarget(returnTo)} className={styles.returnLink}>
           &larr; {researchReturnLabel(returnTo)}
         </Link>
       )}
       <ResearchHeader
+        key={`header ${sym}`}
         sym={sym}
         meta={data.meta}
         live={data.live}
@@ -233,7 +250,7 @@ export default function ResearchPage() {
         typedDoors={researchAhead() ? TYPED_DOORS : null}
       />
       {/* Lane R notices (D-9/D-11/D-12): each dark behind its own flag; renders nothing while all are off. */}
-      <ResearchNotices sym={sym} flags={researchNotices} />
+      <ResearchNotices key={`notices ${sym}`} sym={sym} flags={researchNotices} />
       <nav className={styles.tabs}>
         {tabs.map(t => (
           <button
@@ -243,6 +260,9 @@ export default function ResearchPage() {
           >{t}</button>
         ))}
       </nav>
+      {/* (every tab but the charts' own is built anew per ticker. The shell's page key does not do it for a page that was kept: back at the address it was
+          first opened with, that key is the one it still has, and a tab left open would keep the other ticker's content) */}
+      <Fragment key={active === 'Overview' ? 'charts' : `tab ${page}`}>
       {active === 'Overview' && <OverviewTab sym={sym} pick={pick} stats={data.stats} analyst={data.analyst} ai={data.ai} row={report.row} reportState={report.state} reportReason={report.reason} retryReport={report.retry} analystMissing={data.analystMissing} error={data.error} mutate={data.mutate} statsState={data.statsState} retryStats={data.retryStats} loading={data.loading} aiLoading={data.aiLoading} />}
       {active === 'News' && <NewsTab sym={sym} />}
       {active === 'Catalysts' && <CatalystsTab sym={sym} />}
@@ -270,6 +290,7 @@ export default function ResearchPage() {
       {active === 'My Research' && (
         <TickerResearchWorkspace symbol={sym} showBackLink={false} onOpenNote={(note) => navigate(notePath(note.id))} />
       )}
+      </Fragment>
     </div>
   )
 }

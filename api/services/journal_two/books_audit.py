@@ -5,9 +5,10 @@ Day pages, the Tax Center, the Options section. Each lens has its own
 DOCUMENTED convention (equity, calendar, day pages, distribution and attribution
 are all net of fees since 076b41b4e7 "one definition per statistic"; the tax book
 derives gross from price ×
-shares; calendar days include option strategies while analytics-equity is
-equity-only; analytics applies the FIX-C `analytics_excluded` predicate
-while the trade list deliberately does not). A silent bug in any one of
+shares and holds share trades alone; analytics and the calendar both count
+finished option trades (analytics since 2026-12-30); analytics applies the
+FIX-C `analytics_excluded` predicate while the trade list deliberately does
+not). A silent bug in any one of
 them shows up as two lenses disagreeing about the same trades.
 
 This audit CROSS-FOOTS them: every aggregate is recomputed independently
@@ -17,9 +18,10 @@ on a documented design choice. The mirror-check idiom, applied to the
 analytics layer instead of the broker feed.
 
 Checks (each returns {name, pass, expected, actual, delta, note}):
-  equity_realized      analytics equity (last point − start) vs Σ net P&L (SQL)
-  distribution_net     long+short totals vs Σ net P&L (SQL); GROSS until 076b41b4e7
-  r_sources_closure    stop + trueR + none == tradeCount
+  equity_realized      analytics equity (last point − start) vs Σ net P&L of
+                       shares and finished option trades (SQL)
+  distribution_net     long+short totals vs the same sum; GROSS until 076b41b4e7
+  r_sources_closure    stop + trueR + maxRisk + none == tradeCount == rows (SQL)
   options_headline     options headline totalPnl vs Σ strategy pnl (SQL)
   calendar_closure     Σ calendar-year day P&L vs included-net + options
                        (excluded trades absent from BOTH lenses — measured)
@@ -44,6 +46,7 @@ from api.services.alert_destination import ops_webhook as _ops_webhook
 from api.services.auth_db import get_connection
 from api.services.journal_two import analytics as analytics_service
 from api.services.journal_two import calendar as calendar_service
+from api.services.journal_two import option_trades
 from api.services.journal_two import tax_report as tax_service
 from api.services.journal_two.filters import ANALYTICS_INCLUDED_SQL
 
@@ -94,7 +97,7 @@ def run_books_audit(
         ).fetchone()
         opt = conn.execute(
             f"SELECT COUNT(*) AS n, COALESCE(SUM(pnl_dollar), 0) AS pnl "
-            f"  FROM j2_option_strategies WHERE {base} AND status != 'open'",
+            f"  FROM j2_option_strategies WHERE {base} AND {option_trades.FINISHED_SQL}",
             params,
         ).fetchone()
 
@@ -114,23 +117,23 @@ def run_books_audit(
             eq_realized = round(eq_curve[-1]["equity"] - start, 2)
         else:
             eq_realized = 0.0
+        net = float(inc["net"]) + float(opt["pnl"])
         checks.append(_check(
-            "equity_realized", float(inc["net"]), eq_realized,
-            note=f"analytics-included trades n={inc['n']} (net of fees)",
+            "equity_realized", net, eq_realized,
+            note=f"analytics-included trades n={inc['n']} (net of fees) + option trades n={opt['n']} (stored net)",
         ))
 
         dist = a["distribution"]["longVsShort"]
         checks.append(_check(
-            "distribution_net", float(inc["net"]),
+            "distribution_net", net,
             float(dist["long"]["totalPnl"]) + float(dist["short"]["totalPnl"]),
             note="long+short totals are NET of fees (076b41b4e7: one definition per statistic)",
         ))
 
         rs = a.get("rSources") or {}
         checks.append(_check(
-            "r_sources_closure", a["tradeCount"],
-            (rs.get("stop", 0) + rs.get("trueR", 0) + rs.get("none", 0)),
-            tol=0, note="every included trade has exactly one R source",
+            "r_sources_closure", inc["n"] + opt["n"], sum(rs.values()),
+            tol=0, note="every included trade, of either kind, has exactly one R source",
         ))
 
         opts_headline = ((a.get("options") or {}).get("headline") or {})
@@ -148,7 +151,7 @@ def run_books_audit(
             f"  FROM j2_trades WHERE {base} "
             f" UNION "
             f"SELECT DISTINCT substr(COALESCE(trading_day_et, closed_at), 1, 4) AS y "
-            f"  FROM j2_option_strategies WHERE {base} AND status != 'open'",
+            f"  FROM j2_option_strategies WHERE {base} AND {option_trades.FINISHED_SQL}",
             params + params).fetchall() if r[0]]
         cal_total = 0.0
         for y in sorted(years):
@@ -162,7 +165,7 @@ def run_books_audit(
         # absent from BOTH lenses, so closure = included-net + options.
         checks.append(_check(
             "calendar_closure",
-            float(inc["net"]) + float(opt["pnl"]),
+            net,
             cal_total,
             note=(f"calendar(net, incl. options) vs included-net + options "
                   f"(excluded trades absent from both lenses, n={exc['n']})"),
@@ -261,13 +264,17 @@ def run_books_audit(
 
 
 def _first_day_net(conn, base, params, first_day: str) -> float:
-    """Net P&L of the equity curve's FIRST day (analytics-included), so the
-    curve's implied starting balance can be recovered from its first point."""
+    """Net P&L of the equity curve's FIRST day (analytics-included, with the
+    option trades of that day), so the curve's implied starting balance can be
+    recovered from its first point."""
     row = conn.execute(
-        f"SELECT COALESCE(SUM(pnl_dollar - COALESCE(fees, 0)), 0) "
-        f"  FROM j2_trades WHERE {base} {ANALYTICS_INCLUDED_SQL} "
-        f"   AND substr(COALESCE(trading_day_et, exit_date), 1, 10) = ?",
-        params + [first_day],
+        f"SELECT (SELECT COALESCE(SUM(pnl_dollar - COALESCE(fees, 0)), 0) "
+        f"          FROM j2_trades WHERE {base} {ANALYTICS_INCLUDED_SQL} "
+        f"           AND substr(COALESCE(trading_day_et, exit_date), 1, 10) = ?) "
+        f"     + (SELECT COALESCE(SUM(pnl_dollar), 0) "
+        f"          FROM j2_option_strategies WHERE {base} AND status != 'open' "
+        f"           AND substr(COALESCE(trading_day_et, closed_at), 1, 10) = ?)",
+        (params + [first_day]) * 2,
     ).fetchone()
     return float(row[0])
 
@@ -275,14 +282,14 @@ def _first_day_net(conn, base, params, first_day: str) -> float:
 # ── Weekly sweep (Sunday 09:30 ET) — the audit as a standing guarantee ───────
 
 def run_weekly_sweep(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
-    """Audit every user who has j2 trades; ALWAYS post the weekly Discord
+    """Audit every user who has finished a trade of either kind; ALWAYS post the weekly Discord
     line (a silent-green monitor reads as dead — repo lesson), naming any
     failing users + checks. Read-only, bounded (one pass per week)."""
     own = conn is None
     conn = conn or get_connection()
     try:
         users = [r[0] for r in conn.execute(
-            "SELECT DISTINCT user_id FROM j2_trades").fetchall()]
+            "SELECT user_id FROM j2_trades UNION SELECT user_id FROM j2_option_strategies WHERE status != 'open'").fetchall()]
         failures: list[dict[str, Any]] = []
         for uid in users:
             try:

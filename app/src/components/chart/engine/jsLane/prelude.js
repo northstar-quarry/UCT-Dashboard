@@ -2312,15 +2312,18 @@ function __readAt(sym, tf, src, back) {
   return op === null ? null : (op + hi + lo + cl) / 4;
 }
 var __INTRABAR_FIELDS = ["open", "high", "low", "close", "volume", "time"];
-var __INTRABAR_CODES = ["D"];
-function __intrabars(code, src) {
+var __INTRABAR_CODES = ["D", "1", "5", "15", "30", "60"];   // crossContext.json::scriptIntrabarMinutes (held equal by jsLaneMinuteIntrabars.test.js)
+function __intrabars(code, src, opts) {
   var f = __tfOf(code, "bar.intrabars");
   src = src === undefined ? "close" : src;
   var who = "bar.intrabars(" + JSON.stringify(code) + ", " + JSON.stringify(src) + ")";
-  if (__INTRABAR_CODES.indexOf(f) < 0) throw new Error(who + ": the lower timeframe is one of " + __INTRABAR_CODES.join(", ") + " (the days inside a week or a month)");
-  if (__INTRABAR_FIELDS.indexOf(src) < 0 && src !== "hl2" && src !== "hlc3" && src !== "ohlc4") throw new Error(who + ": the source is one of " + __INTRABAR_FIELDS.join(", ") + ", hl2, hlc3 or ohlc4");
+  if (__INTRABAR_CODES.indexOf(f) < 0) throw new Error(who + ": the lower timeframe is one of " + __INTRABAR_CODES.join(", ") + " (the days inside a week or a month, or the bars of that many minutes inside a bar)");
+  // (2026-12-31) of the minutes alone: "minute", the New York time each starts at, and { extended: true }, the hours before and after
+  var mins = f !== "D", ext = !!(opts && opts.extended === true);
+  if (!mins && (ext || src === "minute")) throw new Error(who + ": extended hours and minute are read of bars in minutes, such as bar.intrabars('5', ...), not of days");
+  if (__INTRABAR_FIELDS.indexOf(src) < 0 && !(mins && src === "minute") && src !== "hl2" && src !== "hlc3" && src !== "ohlc4") throw new Error(who + ": the source is one of " + __INTRABAR_FIELDS.join(", ") + (mins ? ", minute" : "") + ", hl2, hlc3 or ohlc4");
   if (__readsSupplied === null) return [];
-  var one = function (name) { var a = __readCol("", f, name + "[]", 0)[__i]; return Array.isArray(a) ? a : []; };
+  var one = function (name) { var a = __readCol("", f, name + (ext ? "[x]" : "[]"), 0)[__i]; return Array.isArray(a) ? a : []; };
   var pick = function (name) { return one(name).map(function (x) { return __num(x); }); };
   if (src !== "hl2" && src !== "hlc3" && src !== "ohlc4") return pick(src);
   var hi = pick("high"), lo = pick("low"), cl = pick("close"), op = src === "ohlc4" ? pick("open") : null;
@@ -2983,11 +2986,49 @@ var __parts = (function () {
   // of such a bar against the close before is a week's or a month's move, not the report's gap, so 'gap' has no value there
   // and the indicator says so ('gapBlank'). A read with no value on any bar there is one the chart cannot place: 'reported'
   // has no value either, never "no report".
-  var EARN = "EV-FRD-D0", earnMemo = null, barDays = 0, gapAsked = false;
+  // ⭐⭐ (2026-12-31) BELOW A DAY the read is the last FINISHED day's, so its fall is seen a session late, on the first bar of the
+  // day after the reaction (a premarket one, where those are shown), and that bar's open against the bar before is no report's
+  // gap: a program anchored on the reaction began a day late or, asking for a regular bar, never. The host hands the sessions
+  // the reports became known in ('<read>|reports': {known, on}, two lists of dates), and the report is placed on the FIRST
+  // REGULAR BAR of that session, its gap that bar's open against the last regular close before it. Point in time: a session
+  // on or before the bar's own is all a bar reads. Handed none, it is as before.
+  var EARN = "EV-FRD-D0", earnMemo = null, barDays = 0, gapAsked = false, belowADay = false, sessionOn = null;
+  /** The reports the host handed beside the read on a chart below a day, or null. */
+  function reportsHeld() {
+    var held = belowADay ? __dvData[EARN + "|reports"] : null;
+    return held && Array.isArray(held.known) && Array.isArray(held.on) ? held : null;
+  }
+  function dayNumber(iso) { return Math.round(Date.parse(iso + "T00:00:00Z") / DAY); }
+  function reportsBelowADay(held, n) {
+    var rep = [], since = [], gap = [], days = [], last = -1, lastGap = null, lastDay = null, lastRegular = -1, next = 0, on = null;
+    for (var q = 0; q < n; q++) {
+      var s = sessionOn(q), day = __tradeRegular(s) ? s.day : null, r = false;
+      if (day !== null && day !== lastDay) {
+        for (; next < held.known.length && held.known[next] <= day; next++) {
+          on = held.on[next];
+          r = lastDay !== null || held.known[next] === day;          // one from before the chart's first session is no event here
+        }
+        if (r) {
+          var op = __at("open", q), pc = lastRegular >= 0 ? __at("close", lastRegular) : null;
+          last = q; lastGap = op !== null && pc !== null && pc > 0 ? (op / pc - 1) * 100 : null;
+        }
+        lastDay = day;
+      }
+      if (day !== null) lastRegular = q;
+      rep[q] = r; since[q] = last < 0 ? null : q - last; gap[q] = last < 0 ? null : lastGap;
+      days[q] = on && s ? dayNumber(s.day) - dayNumber(on) : null;
+    }
+    return { rep: rep, since: since, gap: gap, days: days, blank: held.known.length === 0 };
+  }
   /** Is bar t one a report is known from ('bar.earnings().reported')? False where the read is not listed or not supplied. */
   function reportedAt(t) { var d = __dataSeries && __dataSeries[EARN]; return !!d && !!reportsOf(d).rep[t]; }
   function reportsOf(d) {
     if (!earnMemo || earnMemo.col !== d) {
+      var held = reportsHeld();
+      if (held) {
+        earnMemo = reportsBelowADay(held, d.length); earnMemo.col = d;
+        return earnMemo;
+      }
       var rep = [], since = [], gap = [], last = -1, lastGap = null;
       for (var q = 0; q < d.length; q++) {
         var x = d[q], p = q > 0 ? d[q - 1] : null;
@@ -3014,7 +3055,7 @@ var __parts = (function () {
     if (barDays > 2) return { reported: m.blank ? null : !!m.rep[__i], barsSince: m.since[__i] === undefined ? null : m.since[__i],
       daysSince: d[__i] === undefined ? null : d[__i], get gap() { gapAsked = true; return null; } };
     return { reported: !!m.rep[__i], barsSince: m.since[__i] === undefined ? null : m.since[__i],
-             daysSince: d[__i] === undefined ? null : d[__i], gap: m.gap[__i] === undefined ? null : m.gap[__i] };
+             daysSince: m.days ? m.days[__i] : d[__i] === undefined ? null : d[__i], gap: m.gap[__i] === undefined ? null : m.gap[__i] };
   }
   // ── ⭐⭐ (2026-12-30) THE OPTIONS PICTURE AS IT STANDS NOW, on the newest bar of any chart: the walls, zero gamma and every strike
   // UCT read. The host hands it at the end of a column as long as the bars ('<id>|now', 'optionsNow.js'), newest bar first:
@@ -3199,7 +3240,7 @@ var __parts = (function () {
     // how long a bar is (its length, never a value of one): the shortest step between two. A chart of weeks holds no one session
     var gap = Infinity;
     for (var q = 1; q < times.length; q++) if (times[q] - times[q - 1] > 0) gap = Math.min(gap, times[q] - times[q - 1]);
-    barDays = daily && gap !== Infinity ? gap / DAY : 0; gapAsked = false;
+    barDays = daily && gap !== Infinity ? gap / DAY : 0; gapAsked = false; belowADay = !daily; sessionOn = sessionAt;
     var kind = !daily ? "intraday" : gap !== Infinity && gap > 2 * DAY ? null : "daily";
     var at = kind ? sessions(sessionAt, gap, kind) : null;
     function name(on, k, v) { if (!(k in on)) Object.defineProperty(on, k, { value: v, writable: true, configurable: true, enumerable: false }); }
@@ -3219,7 +3260,7 @@ var __parts = (function () {
     name(bar.ta, "pivothigh", function (l, r, src) { return typeof l === "string" ? pivot(r, src, l, true) : pivot(l, r, src, true); });
     name(bar.ta, "pivotlow", function (l, r, src) { return typeof l === "string" ? pivot(r, src, l, false) : pivot(l, r, src, false); });
   }
-  return { add: add, closeMinute: closeMinute, dayKind: dayKind, flush: flush, forget: forget, reportedAt: reportedAt, gapBlank: function () { return gapAsked; } };
+  return { add: add, closeMinute: closeMinute, dayKind: dayKind, flush: flush, forget: forget, reportedAt: reportedAt, onItsSession: function () { return !!reportsHeld(); }, gapBlank: function () { return gapAsked; } };
 })();
 // ⭐⭐⭐ (2026-12-12, change B of the plan to beat Deepvue) THE LIBRARY: the helpers a member's program used to write by hand
 // (session and anchored VWAP with bands, supertrend, DMI / ADX, percent rank and percentiles, linear regression, running
@@ -4427,7 +4468,8 @@ var __lib = (function () {
   // is the last close that did not know. BELOW A DAY the read is the last finished day's, so 'reported' is true a session
   // late, on the first bar of the session AFTER the reaction, and the bar before that one is the reaction's own last bar:
   // there the base is the last regular close before the reaction session (a report after the close trades that same evening,
-  // so an after-hours bar would know it).
+  // so an after-hours bar would know it). (2026-12-31) Handed the reports' own sessions, 'reported' is already on the first
+  // regular bar of the reaction, and the base is the last regular close before that session.
   function eventBase(e) {
     if (!__dvResolution().isintraday || !__parts.reportedAt(e)) return e - 1;
     var day = function (q) { var s = __sessionAt ? __sessionAt(q) : null; return __tradeRegular(s) ? s.day : null; };
@@ -4435,6 +4477,7 @@ var __lib = (function () {
     for (var q = e - 1; own && q >= 0; q--) {
       var d = day(q);
       if (d === null || d === own.day) continue;
+      if (__parts.onItsSession()) return q;
       if (react === null) react = d; else if (d !== react) return q;
     }
     return -1;                     // the chart does not hold that session: the report is not counted
@@ -5421,7 +5464,7 @@ function __run(IN) {
     // LOWER timeframe's bars INSIDE this bar, oldest first: the days of this week on a weekly chart (of this month on a
     // monthly one), the day itself on a daily chart. Pine's request.security_lower_tf. The bar still forming holds the days
     // so far. [] where they are not held (and on a check run, which reads nothing).
-    intrabars: function (code, src) { return __intrabars(code, src); },
+    intrabars: function (code, src, opts) { return __intrabars(code, src, opts); },
     tf: function (code, src, k) {
       var f = __tfOf(code, "bar.tf");
       if (!f) throw new Error("bar.tf needs a timeframe from the indicator's timeframes list");

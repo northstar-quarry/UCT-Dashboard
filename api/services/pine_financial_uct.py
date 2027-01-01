@@ -293,9 +293,14 @@ def insider_points(doc: Optional[dict]) -> list[dict]:
     filing days that session is the first one after, 0 when nothing was filed. A filing with no reported price makes
     its session a gap (the dollars are not known)."""
     pf = _pf()
-    if not isinstance(doc, dict) or doc.get("state") != "ok":
+    if not isinstance(doc, dict):
         return []
-    since = _day(doc.get("since"))
+    if doc.get("state") == "ok":
+        since = _day(doc.get("since"))
+    elif doc.get("state") == "partial" and doc.get("complete_from"):
+        since = _day(doc.get("complete_from"))       # more filings than one read takes: whole from this day on
+    else:
+        return []
     fetched = _num(doc.get("fetched_at"))
     if since is None or fetched is None:
         return []
@@ -557,8 +562,10 @@ def _levels():
 
 def read_all(sym: str) -> dict:
     """Every Unit 5-6 store for ``sym``, each read on its own: one that fails is None (its fields say so by name) and
-    never takes another down."""
+    never takes another down. ⭐ (2026-12-31) ``late``: the ones that could not answer YET (a read that failed, or insider
+    filings still being fetched), which the copy asks for again soon (`pine_financial.LATE_RETRY_S`)."""
     out: dict = {}
+    late: list = []
     for key, fn in (("rs_rating", lambda: read_rs_rating(sym)), ("uct20", read_uct20), ("exposure", read_exposure),
                     ("estimates", lambda: read_estimates(sym)), ("insider", lambda: read_insider(sym)),
                     ("news", lambda: read_news(sym)),
@@ -574,6 +581,7 @@ def read_all(sym: str) -> dict:
         except Exception:  # noqa: BLE001 -- the field says so by name
             log.exception("pine_financial %s read failed for %s", key, sym)
             out[key] = None
+            late.append(key)
     # (2026-12-11) each reported quarter the calendar gives no session for takes its earnings 8-K's (the calendar
     # answers only about its last month): the session read and the anchor reads cover the reports, not a month
     more = out.get("more")
@@ -582,7 +590,18 @@ def read_all(sym: str) -> dict:
             more["timing"] = _more().with_filed_sessions(more.get("timing"), more.get("filed"), out.get("earnings"))
         except Exception:  # noqa: BLE001 -- the calendar's own read stands
             log.exception("pine_financial filed sessions merge failed for %s", sym)
+    if insider_late(out.get("insider")):
+        late.append("insider")
+    late += [f"more:{k}" for k in ((more or {}).get("late") or [])] if isinstance(more, dict) else []
+    if late:
+        out["late"] = late
     return out
+
+
+def insider_late(doc: Optional[dict]) -> bool:
+    """Are the filings still on their way: queued, a fetch that failed, or one that left filings unread?"""
+    return isinstance(doc, dict) and (doc.get("state") in ("pending", "unavailable")
+                                      or (doc.get("state") == "partial" and bool(doc.get("filings_unread"))))
 
 
 # ── E107: earnings as events ────────────────────────────────────────────────────────────────────────────────────

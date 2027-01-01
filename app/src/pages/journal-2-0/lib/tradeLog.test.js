@@ -1,8 +1,9 @@
 // The trade log's figures: what a row shows and sorts by, what the trades come to together, and which finished options a filter adds.
 import { describe, expect, it } from 'vitest'
+import { sortRows } from '../../../lib/presentation/dataGrid/gridSort'
 import { standAt } from '../../../testing/clock'
 import {
-  FORMER_TRADE_DEFAULTS, PRIVATE_TRADE_COLUMNS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, TRADES_SORT, closedLast, everyMatch, netOf, optionInScope, tradeInScope, tradeDays, tradeFigures, tradeTotals,
+  FORMER_TRADE_DEFAULTS, PRIVATE_TRADE_COLUMNS, SPARE_TRADE_COLUMNS, TRADE_COLUMNS, TRADES_SORT, closedLast, everyMatch, netOf, noRWords, optionInScope, tradeInScope, tradeDays, tradeFigures, tradeTotals,
 } from './tradeLog'
 import { optionClosedToRow } from './optionCalcs'
 
@@ -31,6 +32,7 @@ describe('one row', () => {
   it('its days: once for a day trade', () => {
     expect(tradeDays({ entryDate: '2026-10-19', exitDate: '2026-10-23' })).toBe('Oct 19 – Oct 23')
     expect(tradeDays({ entryDate: '2026-10-19', exitDate: '2026-10-19' })).toBe('Oct 19')
+    expect(tradeDays({ entryDate: null, exitDate: '2026-10-23' })).toBe('Oct 23')      // nobody knows when it was opened: it said "— – Oct 23"
   })
 })
 
@@ -41,8 +43,30 @@ describe('the sort', () => {
     const at = (id, entryDate, exitDate) => ({ id, entryDate, exitDate })
     const held = at('held', '2026-10-01', '2026-12-28'), quick = at('quick', '2026-12-23', '2026-12-24'), same = at('same', '2026-12-20', '2026-12-28')
     expect([quick, held, same].sort(closedLast).map((t) => t.id)).toEqual(['same', 'held', 'quick'])
+    // Trades of one moment, in the server's order (filters.py `close_order`; tests/test_one_order_of_closed_trades.py sorts the same six): the one
+    // opened later first, a share trade before an option trade, then the broker's own name of it, then the id.
+    const day = '2026-12-28T00:00:00+00:00'
+    const six = [
+      { ...at('z', '2026-12-20', day), tradeRef: 'ext:a' }, { ...at('a', '2026-12-20', '2026-12-28'), tradeRef: 'ext:b' }, { ...at('m', '2026-12-21', day), isOption: true, tradeRef: 'id:m' },
+      { ...at('k', '2026-12-20', day), isOption: true, tradeRef: 'ext:zz' }, { ...at('late', '2026-12-01', '2026-12-28T01:30:00Z'), tradeRef: 'id:late' }, { ...at('b', '2026-12-20', day), tradeRef: 'id:b' },
+    ]
+    expect(six.sort(closedLast).map((t) => t.id)).toEqual(['m', 'a', 'z', 'b', 'k', 'late'])      // late: the evening of the 27th in New York
+    // one whose opening day is not known stands where it was first seen, as on the server (option_trades.py `first_seen`)
+    const listed = { ...at('m', null, day), isOption: true, firstSeen: '2026-12-21', tradeRef: 'id:m' }
+    expect([six[1], listed].sort(closedLast)[0]).toBe(listed)
+    expect(TRADES_SORT.tiebreak({ of: six[1] }, { of: six[2] })).toBeLessThan(0)
     expect(KEYS.filter((k) => TRADES_SORT.defaultDirFor(k) === 'asc')).toEqual(['symbol', 'side', 'account', 'setup', 'result'])
     expect(KEYS.filter((k) => !TRADES_SORT.isNumeric(k))).toEqual(['symbol', 'side', 'account', 'entryDate', 'exitDate', 'setup', 'result'])
+  })
+  // By the letters of the stamp "16:30Z" stood after "15:00-05:00", which is hours later.
+  it('a column of days goes by the moment, however the stamp is written, and a tie in it by the order of the log', () => {
+    const early = { id: 'a', entryDate: '2026-12-01', exitDate: '2026-12-28T16:30:00Z' }
+    const late = { id: 'b', entryDate: '2026-12-01', exitDate: '2026-12-28T15:00:00-05:00' }
+    const same = { id: 'c', entryDate: '2026-12-02', exitDate: '2026-12-28T20:00:00Z', isOption: true }      // the moment of `late`
+    const none = { id: 'd', entryDate: null, exitDate: null }
+    expect([early, late, same].sort(closedLast).map((t) => t.id)).toEqual(['c', 'b', 'a'])
+    const by = (key, dir) => sortRows([early, same, none, late].map((of) => ({ of, is: tradeFigures(of) })), { key, dir }, TRADES_SORT).map((r) => r.of.id).join('')
+    expect([by('exitDate', 'desc'), by('exitDate', 'asc'), by('entryDate', 'desc'), by('entryDate', 'asc')]).toEqual(['cbad', 'acbd', 'cbad', 'bacd'])
   })
 })
 
@@ -59,6 +83,13 @@ describe('the columns', () => {
   it('a set this table once saved by itself names only columns it had', () => {
     for (const { order, hidden } of FORMER_TRADE_DEFAULTS) expect([...order, ...hidden].filter((k) => !KEYS.includes(k))).toEqual([])
   })
+})
+
+it('why none of them has an R is said for the kinds they are', () => {
+  const [stock, option] = [{}, { isOption: true }]
+  expect(noRWords([stock, stock])).toBe('None of them had a stop, so there is nothing to compare them with.')
+  expect(noRWords([option, option])).toBe('An option trade has an R when you closed it in the Journal and its loss was limited.')
+  expect(noRWords([stock, option])).toBe('A share trade has an R when it had a stop, an option trade when you closed it in the Journal and its loss was limited.')
 })
 
 describe('what they come to together', () => {

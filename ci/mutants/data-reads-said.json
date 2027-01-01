@@ -1,0 +1,23 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "DRB-1",
+   "mutant": "a series with nothing on these dates says nothing",
+   "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+   "from": "    if (blank.length) notes.push(",
+   "to": "    if (false) notes.push(",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/jsInspection.supply.test.js",
+   "expectRed": "a blank pane explains nothing"
+  },
+  {
+   "id": "DRB-2",
+   "mutant": "UCT's own data is named by its code",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "  return /^EV-/.test(ticker) ? words :",
+   "to": "  return false ? words :",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/inspect/jsInspection.supply.test.js",
+   "expectRed": "is named in words, never by its code"
+  }
+ ]
+}

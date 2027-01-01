@@ -292,7 +292,7 @@ describe('the chart alone', () => {
 // ── RH extended-hours split (After-Hours / Overnight) ───────────────────────
 describe('extended-hours hero rows', () => {
   const positions = [
-    { symbol: 'AAPL', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01' },
+    { symbol: 'AAPL', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01', source: 'broker' },
   ]
 
   it('post-market: Today freezes at the close and After hours gets its own line', () => {

@@ -125,6 +125,20 @@ describe('DisciplineRecord', () => {
     expect(screen.getByText(/1 option trade is not graded\./)).toBeTruthy()
   })
 
+  it('a member who trades options only is not told to write a plan that is never checked', async () => {
+    answer = () => {
+      const record = sampled()
+      record.windows = record.windows.map((w) => ({ ...w, options: w.trades, planned: 0, unplanned: 0 }))
+      return { ok: true, status: 200, json: async () => record }
+    }
+    await opened()
+    expect(screen.getByText('A plan is checked against share trades, and all of these are option trades.')).toBeTruthy()
+    expect(screen.getByText('20 option trades')).toBeTruthy()
+    expect(screen.queryByText(/Write one before you enter|not graded|planned/)).toBeNull()
+    expect(screen.queryByRole('table')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Trades counted/ })).toBeTruthy()      // a longer look back may hold share trades
+  })
+
   it('keeps a too-few rate behind a reveal', () => {
     const stat = windowOf(20).entry                             // four of six: too few to judge
     expect(stat).toMatchObject({ band: 'too_few', k: 4, n: 6 })

@@ -18,7 +18,7 @@ import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import { fmtSignedDollar, todayET } from '../../lib/calendar'
 import { buildTaxCsv } from '../../lib/taxCsv'
 import LoadFailed from '../LoadFailed'
-import { plural } from './partWords'
+import { plural, whole } from './partWords'
 import { Figure, Figures, Nothing, Part, StatTable } from './parts'
 import s from './parts.module.css'
 
@@ -27,9 +27,6 @@ const fetcher = (url) => fetch(url, { credentials: 'include' }).then((r) => {
   return r.json()
 })
 const SHOWN = 8
-/** Words that stay on one line. */
-const whole = (words) => words.replace(/ /g, '\u00a0')
-
 export default function TaxCenterSection() {
   const [thisYear] = useState(() => Number(todayET().slice(0, 4)))
   const [year, setYear] = useState(thisYear)
@@ -42,6 +39,7 @@ export default function TaxCenterSection() {
   const { data, error, isLoading, mutate } = useMobileSWR(`/api/j2/tax-report?${params}`, fetcher, { revalidateOnFocus: false, refreshInterval: 0 })
   const lines = data?.lines || []
   const wash = lines.filter((l) => l.washSale)
+  const optionsOut = data?.coverage.optionsExcluded > 0 && `${plural(data.coverage.optionsExcluded, 'closed option trade is', 'closed option trades are')} not in it.`
 
   return (
     <>
@@ -54,7 +52,8 @@ export default function TaxCenterSection() {
         {error && <LoadFailed what="the tax report" error={error} onRetry={mutate} stale={!!data} />}
         {isLoading && !data && <Waiting kind="strip" n={4} />}
         {data && !data.coverage.eligible && !data.coverage.optionsExcluded && <Nothing>No closed trades in {year}.</Nothing>}
-        {data && (data.coverage.eligible > 0 || data.coverage.optionsExcluded > 0) && (
+        {data && !data.coverage.eligible && data.coverage.optionsExcluded > 0 && <Nothing>No closed share trades in {year}. {optionsOut}</Nothing>}
+        {data?.coverage.eligible > 0 && (
           <>
             <Figures>
               <Figure label="Short-term gain" value={fmtSignedDollar(data.totals.shortTermGain)} sign={data.totals.shortTermGain} money />
@@ -63,9 +62,9 @@ export default function TaxCenterSection() {
               <Figure label="Fees" value={money(data.totals.feesTotal)} money />
             </Figures>
             <p className={s.foot}>
-              {data.coverage.reported} of {plural(data.coverage.eligible, 'closed stock trade')} {data.coverage.reported === 1 ? 'is' : 'are'} in it.
+              {data.coverage.reported} of {plural(data.coverage.eligible, 'closed share trade')} {data.coverage.reported === 1 ? 'is' : 'are'} in it.
               {data.coverage.notComputable > 0 && ` ${plural(data.coverage.notComputable, 'trade has', 'trades have')} no entry or exit price.`}
-              {data.coverage.optionsExcluded > 0 && ` ${plural(data.coverage.optionsExcluded, 'closed option strategy is', 'closed option strategies are')} not in it.`}
+              {optionsOut && ` ${optionsOut}`}
             </p>
             {lines.length > 0 && privacy && <p className={s.foot}><PrivacyShareNote /></p>}
           </>

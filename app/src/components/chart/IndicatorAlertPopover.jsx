@@ -40,7 +40,7 @@ import { getDefinition } from './engine/nativeRegistry'
 import { calcTimeframeOf } from './engine/instanceTimeframe'
 import {
   policiesFor, DEFAULT_POLICY, compileTriggerPolicy, policyOf, policyLabel,
-  takesTriggerPolicy, signalAlertGate, outputTypeForAddress,
+  takesTriggerPolicy, signalAlertGate, outputTypeForAddress, alertTypeOf,
 } from './engine/triggerPolicy'
 import { NATIVE_TFS, tfLabel, isNativeTf } from './timeframes'
 import { startingAlertTf, chartTfNote, alertSetLine, inputWord, ALERTS_RUN_LINE, settingName } from './alertFormWords'
@@ -354,9 +354,7 @@ export default function IndicatorAlertPopover({
   // ⭐ (2026-12-12) the browser types a FORMULA's outputs from their trees; a JavaScript or Pine script's marker, arrow
   // or shaded bar is typed by the server from what the chart draws (`alert_user_series.drawn_signal`, served as
   // `output_type: 'events'`), which the browser's `outputTypeOf` cannot see (it reads every script plot as a number)
-  const typedFromTree = !!installedOutput && installedOutput.def?.compute?.kind === 'ast'
-  const servedType = plotEntry?.output_type ?? null
-  const signalType = typedFromTree || (installedOutput && !servedType) ? installedOutput.type : servedType
+  const { fromTree: typedFromTree, type: signalType } = alertTypeOf(installedOutput, plotEntry?.output_type)
   const isSignal = takesTriggerPolicy(signalType)
   const policies = policiesFor(plot)
   const policy = policies.some((p) => p.value === pickedPolicy) ? pickedPolicy : policies[0].value

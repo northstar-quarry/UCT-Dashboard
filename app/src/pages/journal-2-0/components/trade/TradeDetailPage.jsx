@@ -11,11 +11,13 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'react'
-import { Link, useNavigate, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
 import useTradeInk from '../../lib/useTradeInk'
+import { optionHref } from '../../lib/tradeLinks'
 import { closedLast, tradeInScope } from '../../lib/tradeLog'
 import { noteOnItsWay, saveTrade, saveTradeNote, tradeUrl, typedOn, unsentNote, withOpenChanges } from '../../lib/tradeSaves'
+import { useWayBack } from '../../lib/wayBack'
 import { SkeletonLine } from '../../../../components/Skeleton'
 import useJ2Trades from '../../hooks/useJ2Trades'
 import lazyChunk from '../../lib/lazyChunk'
@@ -109,7 +111,13 @@ function ReplayButton({ trade }) {
   )
 }
 
+/** "opt:<id>" is an option trade, as a row of closed trades names it beside its `strategyId`: it opens in its window. */
 export default function TradeDetailPage() {
+  const { id } = useParams()
+  return id?.startsWith('opt:') ? <Navigate to={optionHref(id.slice(4))} replace /> : <ShareTrade />
+}
+
+function ShareTrade() {
   const ink = useTradeInk()   // its marks on the chart
   const onPhone = useIsPhone()
   const { id } = useParams()
@@ -258,8 +266,10 @@ export default function TradeDetailPage() {
     if (words != null) sendNote(shown, words, symbol)
   }, [shown, symbol, sendNote])
 
-  // Opened from a link, it goes back to the trade log with the filters the address carries.
-  const back = <BackLink fallback={{ to: `/journal?j2tab=journal${location.search ? `&${location.search.slice(1)}` : ''}`, label: 'Trades' }} />
+  // Opened from a link, it goes back to the trade log with the filters the address carries. A deleted trade's page is left the same way.
+  const log = { to: `/journal?j2tab=journal${location.search ? `&${location.search.slice(1)}` : ''}`, label: 'Trades' }
+  const { to: wayBack } = useWayBack(log)
+  const back = <BackLink fallback={log} />
 
   if (isLoading && !data) {
     return (
@@ -482,7 +492,7 @@ export default function TradeDetailPage() {
 
     executions: () => (
       <Fold title="Executions" testId="trade-executions">
-        {trade.source === 'broker' && brokerActivities.length > 0 ? (
+        {brokerActivities.length > 0 ? (
           <>
             <table className={p.table}>
               <thead>
@@ -565,7 +575,7 @@ export default function TradeDetailPage() {
         <div className={p.acts}>
           <ReplayButton trade={trade} />
           <ResearchMenu symbol={trade.symbol} from="trade" fromId={trade.id} className={p.act}><span className={p.actWord}>Research</span></ResearchMenu>
-          <TradeMoreMenu trade={trade} tf={tf} onSaid={setSaid} buttonRef={moreRef} className={p.act}
+          <TradeMoreMenu trade={trade} tf={tf} onSaid={setSaid} onDeleted={() => navigate(wayBack, { replace: true })} buttonRef={moreRef} className={p.act}
             onCustomize={pageLayoutsEnabled() ? () => setCustomizing(true) : null} />
         </div>
       </header>

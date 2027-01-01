@@ -2,7 +2,7 @@
 // price") THE CHART A MEMBER IS ABOUT TO OPEN IS ON THE LIVE STREAM BEFORE THE PRESS (prefetch.liveAhead; the store's
 // watchEarly; liveFeed `early`). Real store and facade, a fake stream and a held fake server:
 //   L1  (red first) a name goes on the stream on the key its switch reads, asked `early`, with no request and no store entry of its own
-//   L2  (red first) a newer name lets the older one go; two lanes are two names
+//   L2  (red first) a newer name lets the older one go; the row under the pointer is a second one, until the next text is told (L30)
 //   L3  a name nobody opens goes EARLY_LIVE_MS after it was last told; told again, it stays
 //   L4  CONTROL off hours, a D/W/M chart, no name: nothing; at most EARLY_LIVE_MAX_KEYS charts of a name
 //   L5  (red first) whatever a lane asks the tail of is on the stream too, a copy that paints and a ticker never seen included
@@ -31,12 +31,29 @@
 //   L27 (red first) the press: the name chosen stays, the others leave at once; another symbol prepared meanwhile changes nothing
 //   L28 (red first) chosen before the text held: its chart waits for rows, so it goes on the stream at the press; one that paints asks itself
 //   L29 (red first) a name told beside an older one becomes the likeliest: it is on already, and is there before the older one goes
+//   L30 (red first) a text is typed: the row the pointer rested on gives its room to it where it takes both connections, and stays where one
+//   L31 (red first) a text that is no ticker (QQ) lets go the ticker the letter before was (Q); one the text still is stays, told or not
+//   L38 (red first) the charts go to a ticker in the press's own task, which asks no rows (`switchedTo`): whatever was asked for others leaves,
+//       but for the row under the pointer
+// ...and THE ROWS NEAR THE MOUSE (`rowsNear`):
+//   L32 (red first) the row it came to and at most ROWS_BESIDE_MAX beside it, on every linked intraday chart, in that task; no bars
+//   L33 (red first) the next row among them asks nothing more; one further on is asked, and only the ones left behind leave
+//   L34 (red first) ROWS_SETS_MAX times in ROWS_SETS_MS; from there on they leave, nothing is asked, and the rest's own ask has the room
+//   L35 (red first) the press keeps its row and lets the others go; while its chart waits for its rows the mouse asks nothing and takes
+//       nothing back; once it has them it does again
+//   L36 (red first) a text is typed: a ticker told alone goes on at once, and the rows leave with it; so do they told a guess; the mouse asks
+//       nothing and takes nothing back until a press chose, or the text's names have gone
+//   L37 CONTROL off hours, a daily chart, the switch off: nothing
+//   L40 (red first) the charts go to a row in the press's own task: the rows beside it leave, and the mouse is heard at once; so it is once a
+//       typed text's ticker was chosen
+//   L42 (red first) the row just clicked stays on while the mouse goes on over the list
+//   L41 CONTROL a row that takes both connections (a 1h chart in the extended hours beside another one): nothing before the rest
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { installFakeIndexedDB } from './testing/fakeIndexedDB'
 import { fakeStream, fakeCandle, fakePrices } from './testing/fakeFeeds'
 import { installFakeBarsServer, intradayRows, OPEN } from './testing/fakeBarsServer'
 import { createBarStore } from './index'
-import { createPrefetch, EARLY_LIVE_MS, EARLY_LIVE_MAX_KEYS, EARLY_PASSING_MS, TAIL_AHEAD_MAX, EARLY_BESIDE_MAX } from './prefetch'
+import { createPrefetch, EARLY_LIVE_MS, EARLY_LIVE_MAX_KEYS, EARLY_PASSING_MS, TAIL_AHEAD_MAX, EARLY_BESIDE_MAX, ROWS_BESIDE_MAX, ROWS_SETS_MAX, ROWS_SETS_MS } from './prefetch'
 import { idbPutMonotonic } from '../../utils/barsIDB'
 import { LIVE_SOON_KEY, __resetLiveSoonForTests } from './liveSoonSwitch'
 
@@ -93,14 +110,33 @@ describe('the chart about to open is on the live stream', () => {
     expect([w.candle.count(), w.prices.count()], 'the page\'s price sources are a chart\'s').toEqual([0, 0])
   })
 
-  it('L2 (red first) a newer name lets the older one go; two lanes are two names', () => {
+  it('L2 (red first) a newer name lets the older one go; the row under the pointer is a second one', () => {
     const w = boot(), [A, B, C] = [w.nm(), w.nm(), w.nm()]
     w.pf.liveAhead(A, '5', typed); w.pf.liveAhead(A, '60', typed)
+    w.pf.liveAhead(B, '5', typed); w.pf.liveAhead(B, '60', typed)
+    expect(w.on()).toEqual([`${B}:5`, `${B}:60`])
     w.pf.liveAhead(C, '5', { showExtended: false, lane: 'hover' })
-    w.pf.liveAhead(B, '5', typed)
-    expect(w.on()).toEqual([`${B}:5`, `${C}:5`].sort())
-    w.pf.liveAhead(B, '60', typed)
     expect(w.on()).toEqual([`${B}:5`, `${B}:60`, `${C}:5`].sort())
+  })
+
+  it('L30 (red first) a text is typed: the row the pointer rested on leaves where it takes both connections; its own ticker is not asked again', () => {
+    const tell = (w, s, tfs, lane, showExtended) => { for (const tf of tfs) w.pf.liveAhead(s, tf, { showExtended, lane }) }
+    const both = (s) => [`${s}:5`, `${s}:60`]
+    for (const lane of ['typed', 'guess']) {
+      const w = boot(), [ROW, T] = [w.nm(), w.nm()], asked = [], plain = w.stream.subscribe
+      w.stream.subscribe = (sym, tf, cbs) => { asked.push(sym); return plain(sym, tf, cbs) }
+      tell(w, ROW, ['5', '60'], 'hover', true); tell(w, T, ['5', '60'], lane, true)
+      expect(w.on(), lane).toEqual(both(T))
+      tell(w, ROW, ['5', '60'], 'hover', true); asked.length = 0
+      tell(w, ROW, ['5', '60'], lane, true)
+      expect([w.on().filter((k) => k.startsWith(ROW)), asked], `${lane}: the very ticker of that row`).toEqual([both(ROW), []])
+      // one connection is enough: the regular session, or no 1h chart beside another one
+      for (const [tfs, ext] of [[['5', '60'], false], [['5', '15'], true], [['60'], true]]) {
+        const v = boot(), [R, S] = [w.nm(), w.nm()], on = (s) => tfs.filter((tf) => v.stream.subsOf(`${s}:${tf}`).length)
+        tell(v, R, tfs, 'hover', ext); tell(v, S, tfs, lane, ext)
+        expect([on(R), on(S)], `${lane}: ${tfs} ${ext ? 'extended' : 'regular'}`).toEqual([tfs, tfs])
+      }
+    }
   })
 
   it('L3 a name nobody opens goes EARLY_LIVE_MS after it was last told; told again, it stays', async () => {
@@ -328,11 +364,11 @@ describe('the tickers a typed text may be', () => {
   const told = (w) => { const all = [], plain = w.stream.subscribe; w.stream.subscribe = (sym, tf, cbs) => { all.push(`${sym}:${tf}`); return plain(sym, tf, cbs) }; return all }
 
   it('L24 (red first) they go on the stream with the likeliest one; the next text rules some out, and the rest stays as it is', async () => {
-    const w = boot(), [BAC, BA, BABA, MORE] = [w.nm(), w.nm(), w.nm(), w.nm()]
+    const w = boot(), [BAC, BA, BABA, BAX, BAM, MORE] = Array.from({ length: 6 }, () => w.nm())
     const all = told(w)
-    tell(w, BAC, [BA.toLowerCase(), BABA, BA, BAC, MORE])       // (at most EARLY_BESIDE_MAX, each once, never itself)
-    expect(w.on(), 'in the very task the likeliest one is told').toEqual(both(BAC, BA, BABA))
-    expect(EARLY_BESIDE_MAX).toBe(2)
+    tell(w, BAC, [BA.toLowerCase(), BABA, BA, BAC, BAX, BAM, MORE])   // (at most EARLY_BESIDE_MAX, each once, never itself)
+    expect(w.on(), 'in the very task the likeliest one is told').toEqual(both(BAC, BA, BABA, BAX, BAM))
+    expect(EARLY_BESIDE_MAX).toBe(4)
     expect(w.server.calls.filter((c) => c.url.startsWith('/api/bars/') && [BA, BABA].includes(c.q.sym)), 'the stream alone').toEqual([])
     await w.run(200)
     tell(w, BABA, [])                                           // the next letter: BABA, and nothing else
@@ -341,7 +377,7 @@ describe('the tickers a typed text may be', () => {
     expect(w.on(), 'told again, its time starts again').toEqual(both(BABA))
     await w.run(200)
     expect(w.on()).toEqual([])
-    expect(all.sort(), 'asked once each').toEqual(both(BAC, BA, BABA))
+    expect(all.sort(), 'asked once each').toEqual(both(BAC, BA, BABA, BAX, BAM))
   })
 
   it('L25 (red first) the text\'s own ticker is one of them: on at once, on every chart it is told for, and kept while it is told', async () => {
@@ -402,6 +438,53 @@ describe('the tickers a typed text may be', () => {
     expect(w.on().filter((k) => k.startsWith(AAP) && !k.startsWith(AAPL)), 'its text held').toEqual(both(AAP))
   })
 
+  it('L31 (red first) the ticker an earlier text was leaves with the next text; the one the text still is stays', async () => {
+    const w = boot(), [Q, QQQ, QQQM, DI, DIS, DIA, ONE] = [w.nm(), w.nm(), w.nm(), w.nm(), w.nm(), w.nm(), w.nm()]
+    is(w, Q)                                                    // "Q", a ticker
+    expect(w.on()).toEqual(both(Q))
+    tell(w, QQQ, [QQQM])                                        // "QQ", none
+    expect(w.on(), 'in the very task the next text is told').toEqual(both(QQQ, QQQM))
+    const v = boot()
+    const on = () => [DI, DIS, DIA, ONE].flatMap((s) => ['5', '60'].filter((tf) => v.stream.subsOf(`${s}:${tf}`).length).map((tf) => `${s}:${tf}`)).sort()
+    is(v, DI); tell(v, DIS, [DI, DIA])                          // "DI", a ticker, told before its likelier one (another task of the same letter)
+    expect(on()).toEqual(both(DI, DIS, DIA))
+    v.pf.typedBeside?.(null); v.pf.liveAhead(ONE, '5', guess)   // a likeliest name told alone: nobody says what the text is
+    expect(on(), 'the text\'s own ticker stays').toEqual([...both(DI), `${ONE}:5`].sort())
+    vi.setSystemTime(NIGHT); tell(v, DIS, [DIA])
+    expect(on(), 'no session runs: it leaves all the same').toEqual([])
+    vi.setSystemTime(NOW)
+    const u = boot(), pairs = () => ['5', '15', '60'].filter((tf) => u.stream.subsOf(`${DIA}:${tf}`).length)
+    is(u, DIA, ['15']); tell(u, DIA, [DIS])                     // the likeliest one is the text itself: every chart it was told for keeps it
+    expect(pairs()).toEqual(['5', '15', '60'])
+  })
+
+  it('L38 (red first) the charts go to a ticker in the press\'s own task: whatever was asked for another one leaves at once', async () => {
+    const w = boot(), [BAC, BA, BABA, ROW, OLD, X] = [w.nm(), w.nm(), w.nm(), w.nm(), w.nm(), w.nm()]
+    const row = (s) => { for (const tf of ['5', '60']) w.pf.liveAhead(s, tf, { showExtended: false, lane: 'hover' }) }
+    tell(w, BAC, [BA, BABA]); row(ROW)
+    w.pf.tfsAhead(OLD, ['5', '15'], { showExtended: false })    // (the timeframe buttons of the ticker on show)
+    row(ROW)
+    expect(w.on(), 'NON-VACUITY').toEqual(both(BAC, BA, BABA, ROW))
+    w.pf.switchedTo(BA.toLowerCase())
+    expect(w.on(), 'the row under the pointer stays').toEqual(both(BA, ROW))
+    row(ROW); w.pf.switchedTo(ROW)
+    expect(w.on(), 'a row').toEqual(both(ROW))
+    tell(w, BAC, []); is(w, X); await w.run(40)                 // X, typed on the way to BAC, waits for its text to hold
+    w.pf.switchedTo(OLD); await w.run(EARLY_PASSING_MS)
+    expect(w.on(), 'neither was chosen: X never goes').toEqual(both(ROW))
+    tell(w, BAC, []); is(w, X); await w.run(40)
+    w.pf.switchedTo(X); await w.run(EARLY_PASSING_MS)
+    expect(w.on(), 'it is the one chosen: it goes as soon as it would have').toEqual(both(ROW, X))
+    expect(() => { w.pf.switchedTo(null); w.pf.switchedTo('') }).not.toThrow()
+    expect(w.on(), 'no ticker: nothing changes').toEqual(both(ROW, X))
+    is(w, OLD); expect(w.on(), 'a ticker told alone').toEqual(both(OLD, ROW))
+    w.pf.switchedTo(BA)
+    expect(w.on(), 'leaves too').toEqual(both(ROW))
+    w.pf.tfsAhead(BA, ['5', '15'], { showExtended: false }); expect(w.on(), 'the timeframe buttons').toEqual([`${BA}:15`, `${BA}:5`])
+    w.pf.switchedTo(X)
+    expect(w.on(), 'and what was asked for them').toEqual([])
+  })
+
   it('L29 (red first) a name told beside an older one becomes the likeliest: it stays on, and nothing is let go before what stays is told', async () => {
     const w = boot(), [VRT, VRTX, VRSK, NEXT] = [w.nm(), w.nm(), w.nm(), w.nm()]
     const order = [], plain = w.stream.subscribe
@@ -418,6 +501,133 @@ describe('the tickers a typed text may be', () => {
     expect(order.slice(0, 3), 'the new one first').toEqual([`+${NEXT}:5`, `-${VRTX}:5`, `-${VRTX}:60`])
     vi.setSystemTime(NIGHT); tell(w, VRT, [])
     expect(w.on(), 'no session runs: the older one leaves all the same').toEqual([])
+  })
+})
+
+describe('the rows near the mouse', () => {
+  const near = (w, sym, names, tfs = ['5', '60']) => w.pf.rowsNear(sym, names, tfs, { showExtended: false })
+  const pairs = (...syms) => syms.flatMap((s) => [`${s}:5`, `${s}:60`]).sort()
+
+  it('L32 (red first) the row it came to and the ones beside it go on the stream in that task, on every linked chart; no bars', () => {
+    const w = boot(), [A, B, C, D, E, F] = Array.from({ length: 6 }, () => w.nm())
+    near(w, A.toLowerCase(), [B, C, A, B, D, E, F], ['5', '60', 'D'])
+    expect(ROWS_BESIDE_MAX).toBe(4)
+    expect(w.on()).toEqual(pairs(A, B, C, D, E))
+    expect(w.asked(), 'no bars').toEqual([])
+  })
+
+  it('L33 (red first) the next row among them asks nothing more; one further on is asked, and the ones left behind leave', () => {
+    const w = boot(), R = Array.from({ length: 9 }, () => w.nm()), order = [], plain = w.stream.subscribe
+    w.stream.subscribe = (sym, tf, cbs) => { order.push(`+${sym}`); const off = plain(sym, tf, cbs); return () => { order.push(`-${sym}`); off() } }
+    near(w, R[2], [R[3], R[1], R[4], R[0]]); order.length = 0
+    near(w, R[3], [R[4], R[2], R[5], R[1]])
+    expect(w.on(), 'the one that joined them waits for a connection of its own').toEqual(pairs(R[1], R[2], R[3], R[4]))
+    expect(order.filter((x) => x.startsWith('+')), 'nothing asked').toEqual([])
+    order.length = 0
+    near(w, R[6], [R[7], R[5], R[8], R[4]])
+    expect(w.on()).toEqual(pairs(R[4], R[5], R[6], R[7], R[8]))
+    expect(order.filter((x) => x.startsWith('-')).sort(), 'one still beside it is never let go').toEqual([R[1], R[1], R[2], R[2], R[3], R[3]].map((x) => `-${x}`).sort())
+    expect(order.indexOf(`+${R[8]}`), 'the row and those beside it are told first').toBeLessThan(order.findIndex((x) => x.startsWith('-')))
+  })
+
+  it('L34 (red first) a mouse drawn down a list: ROWS_SETS_MAX times, then nothing before its rest, whose ask has the room', async () => {
+    const w = boot(), R = Array.from({ length: 12 }, () => w.nm())
+    for (let i = 0; i < ROWS_SETS_MAX; i++) { near(w, R[i * 3], [R[i * 3 + 1]]); await w.run(50) }
+    expect(w.on()).toEqual(pairs(R[3], R[4]))
+    near(w, R[8], [R[9]])
+    expect(w.on(), 'they leave, and nothing is asked').toEqual([])
+    w.pf.liveAhead(R[8], '5', { showExtended: false, lane: 'hover' })
+    expect(w.on(), 'the rest').toEqual([`${R[8]}:5`])
+    await w.run(ROWS_SETS_MS)
+    near(w, R[10], [R[11]])
+    expect(w.on(), 'two seconds on').toEqual(pairs(R[10], R[11]))
+  })
+
+  it('L35 (red first) the press keeps its row and lets the others go; until its chart has its rows the mouse asks nothing and takes nothing back', async () => {
+    const w = boot(), [A, B, C, D] = [w.nm(), w.nm(), w.nm(), w.nm()]
+    near(w, A, [B])
+    const ctl = new AbortController(), shown = w.pf.prepareForDisplay(A, '5', { showExtended: false, signal: ctl.signal }).catch(() => {})
+    expect(w.on(), 'B leaves').toEqual(pairs(A))
+    await w.run(400)
+    near(w, C, [D])
+    expect(w.on(), 'A waits for its rows').toEqual(pairs(A))
+    ctl.abort(); await w.run(50); await shown
+    near(w, C, [D])
+    expect(w.on(), 'its switch is over').toEqual(pairs(C, D))
+  })
+
+  it('L40 (red first) the charts go to a row in the press\'s own task: the rows beside it leave; the mouse is heard again, as after a text\'s ticker was chosen', () => {
+    const w = boot(), [A, B, C, D, E, F] = Array.from({ length: 6 }, () => w.nm())
+    near(w, A, [B, C])
+    w.pf.switchedTo(B)
+    expect(w.on()).toEqual(pairs(B))
+    for (const tf of ['5', '60']) w.pf.liveAhead(F, tf, typed)
+    near(w, D, [E])
+    expect(w.on(), 'a text is typed').toEqual(pairs(F))
+    w.pf.switchedTo(F)
+    expect(w.on()).toEqual(pairs(F))
+    near(w, D, [E])
+    expect(w.on(), 'its charts have it').toEqual(pairs(D, E))
+  })
+
+  it('L42 (red first) the row just clicked stays while the mouse goes on over the list, its chart may wait for its bars; one it only rested on leaves', () => {
+    const w = boot(), [A, B, C, D, E] = Array.from({ length: 5 }, () => w.nm())
+    const rest = (s) => { for (const tf of ['5', '60']) w.pf.liveAhead(s, tf, { showExtended: false, lane: 'hover' }) }
+    near(w, A, [B]); rest(A)
+    w.pf.switchedTo(A.toLowerCase())                            // clicked
+    expect(w.on()).toEqual(pairs(A))
+    near(w, C, [D])
+    expect(w.on(), 'the mouse goes on').toEqual(pairs(A, C, D))
+    rest(C)                                                     // ...and rests there: the pointer's one row is that one now
+    expect(w.on()).toEqual(pairs(C, D))
+    near(w, D, [E])
+    expect(w.on(), 'rested on and left').toEqual(pairs(D))
+  })
+  it('L41 CONTROL a row that takes both connections asks nothing before the rest, and a text\'s names keep their place', () => {
+    const w = boot(), [A, B, T] = [w.nm(), w.nm(), w.nm()]
+    const go = (s, tfs, showExtended) => w.pf.rowsNear(s, [B], tfs, { showExtended })
+    go(A, ['5', '60'], true); go(A, ['D', '1', '60'], true)
+    expect(w.on()).toEqual([])
+    for (const [tfs, ext, on] of [[['5', '15'], true, ['5', '15']], [['60', 'D'], true, ['60']], [['5', '60'], false, ['5', '60']]]) {
+      const v = boot(), C = w.nm(), D = w.nm()
+      v.pf.rowsNear(C, [D], tfs, { showExtended: ext })
+      expect([C, D].map((s) => on.filter((tf) => v.stream.subsOf(`${s}:${tf}`).length)), `${tfs} ${ext ? 'extended' : 'regular'}: one connection`).toEqual([on, on])
+    }
+    for (const tf of ['5', '60']) w.pf.liveAhead(T, tf, { showExtended: true, lane: 'typed' })
+    go(A, ['5', '60'], true)
+    expect(w.on()).toEqual(pairs(T))
+  })
+
+  it('L36 (red first) a text is typed: the rows leave with it, a ticker told alone goes on at once, and the mouse leaves the text\'s names alone', async () => {
+    const w = boot(), [A, B, F, FA, FAS] = Array.from({ length: 5 }, () => w.nm())
+    const tell = (sym, others) => { w.pf.typedBeside(sym, others); for (const tf of ['5', '60']) w.pf.liveAhead(sym, tf, { showExtended: false, lane: 'guess' }) }
+    near(w, A, [B])
+    for (const tf of ['5', '60']) w.pf.liveAhead(F, tf, typed)
+    expect(w.on(), 'one letter, a ticker, told alone').toEqual(pairs(F))
+    near(w, A, [B])
+    expect(w.on(), 'the mouse, over a letter').toEqual(pairs(F))
+    tell(FA, [FAS]); near(w, A, [B])
+    expect(w.on(), 'and over a guess').toEqual(pairs(FA, FAS))
+    const ctl = new AbortController(), shown = w.pf.prepareForDisplay(FA, '5', { showExtended: false, signal: ctl.signal }).catch(() => {})
+    ctl.abort(); await w.run(50); await shown
+    near(w, A, [B])
+    expect(w.on(), 'a press chose').toEqual(pairs(A, B))
+    tell(FA, [FAS])
+    expect(w.on(), 'told a guess').toEqual(pairs(FA, FAS))
+    await w.run(EARLY_LIVE_MS + 50)
+    near(w, B, [A])
+    expect(w.on(), 'a text nobody finished').toEqual(pairs(A, B))
+    near(w, F, [])
+    expect(w.on(), '...and the mouse goes on').toEqual(pairs(F))
+  })
+
+  it('L37 CONTROL off hours, a daily chart, the switch off: nothing', () => {
+    const w = boot(), [A, B] = [w.nm(), w.nm()]
+    near(w, A, [B], ['D', 'W'])
+    vi.setSystemTime(NIGHT); near(w, A, [B]); vi.setSystemTime(NOW)
+    localStorage.setItem(LIVE_SOON_KEY, '0'); __resetLiveSoonForTests()
+    near(w, B, [A])
+    expect(w.on()).toEqual([])
   })
 })
 

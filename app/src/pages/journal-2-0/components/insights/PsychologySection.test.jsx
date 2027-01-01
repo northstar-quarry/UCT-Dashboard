@@ -75,6 +75,16 @@ describe('PsychologySection', () => {
     expect(within(rowOf('Calm')).queryByText('Too few to judge')).toBeNull()
   })
 
+  it.each([[1, 'this is an option trade'], [9, 'all of these are option trades']])('%s ended option trades and no share trade: says where feelings are kept, and offers no tagging', (n, words) => {
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <PsychologySection analytics={{ psychology: { emotionOutcomes: [], taggedTradeCount: 0 }, shareTradeCount: 0, strategyCount: n }} />
+      </SWRConfig>,
+    )
+    expect(screen.getByText(`Feelings and mistakes are kept with share trades, and ${words}.`)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Tag / })).toBeNull()
+  })
+
   it('leads the mistakes with what they cost in all, and names them in words, never as codes', () => {
     const { container } = open()
     const all = [...document.querySelectorAll('dl > div')].find((d) => d.textContent.startsWith('All trades with a mistake'))

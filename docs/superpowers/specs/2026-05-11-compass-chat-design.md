@@ -292,10 +292,10 @@ Returns:
 {
   "winners": {"avg_days": 3.2, "median_days": 2.5, "count": 18},
   "losers": {"avg_days": 0.6, "median_days": 0.5, "count": 22},
-  "hint": "cutting_winners_short" | "holding_losers" | "balanced"
+  "hint": "holding_losers" | "balanced" | null
 }
 ```
-Heuristic: if `losers.avg_days < winners.avg_days * 0.4`, hint = `cutting_winners_short`. Inverse for `holding_losers`. Else `balanced`.
+Heuristic (corrected 2026-12-30: winners held longer than losers is what a trader wants, and was called `cutting_winners_short`): `holding_losers` when `losers.avg_days > max(winners.avg_days * 1.5, winners.avg_days + 1)`, else `balanced`; `null` when there are no winners or no losers to compare.
 
 #### `analyze_sequence`
 Args: `prior_outcome` (Win|Loss), `n=3`, `days=180`.

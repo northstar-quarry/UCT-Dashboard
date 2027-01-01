@@ -42,7 +42,8 @@ does. The night has little time left then, so the pass hands this step its own r
 A RECORD THE PACK HOLDS MAY BE MADE AGAIN (`Rule.renew`): a name is asked like a left-out one, a record that passes replaces
 the pack's, any refusal leaves the pack's as it is. The daily pack's rule (`ffseed_left_out_daily`) names the copies that
 are not what the server answers any more. The copies of the intraday packs that are short and that nobody calls whole are
-a step of their own, with a switch of its own, behind this one (`ffseed_short_copies`; `begin` makes both).
+a step of their own, with a switch of its own, behind this one (`ffseed_short_copies`), and so are the wider copies whose
+wrong candles take the server's prices (`ffseed_server_candles`; `begin` makes all of them).
 
 OTHER CALLERS. `read_judge` is the reading and the judging alone: any names, any `Rule`, nothing written.
 
@@ -111,10 +112,11 @@ def names_max() -> int:
 
 
 def armed_s() -> Optional[float]:
-    """The most seconds the reads of a build's armed steps may take: this one's and `ffseed_short_copies`'; None: both are
-    off."""
-    from api.services import ffseed_short_copies as short
-    on = [f() for how, f in ((mode(), budget_s), (short.mode(), short.budget_s)) if how != "off"]
+    """The most seconds the reads of a build's armed steps may take: this one's, `ffseed_short_copies`' and
+    `ffseed_server_candles`'; None: all of them are off."""
+    from api.services import ffseed_server_candles as candles, ffseed_short_copies as short
+    on = [f() for how, f in ((mode(), budget_s), (short.mode(), short.budget_s), (candles.mode(), candles.budget_s))
+          if how != "off"]
     return sum(on) if on else None
 
 
@@ -795,17 +797,19 @@ def _put(donor: fmt.PackBuilder, sym: str, t: Take) -> Optional[str]:
 
 def begin(asof: date, build: str, by_key: Dict[str, List[str]], store_only: Iterable[str] = (),
           room_s: Optional[float] = None) -> Optional[Run]:
-    """The left-out names of one build (`ffseed.build`'s `left_out`), and behind them its short copies
-    (`ffseed_short_copies`): None when both switches are off. `by_key`: {pack key: the names it was built for};
+    """The left-out names of one build (`ffseed.build`'s `left_out`), behind them its short copies
+    (`ffseed_short_copies`), and last the listed copies of the wider list (`ffseed_server_candles`): None when all three
+    switches are off. `by_key`: {pack key: the names it was built for};
     `store_only`: names no listing has, never asked. `room_s` (the pre-open rebuild: `ffseed_preopen._publish_main`): the
     seconds the night leaves these reads, where that is less than their budgets: they are over by then, each step's last
-    one too (LAST_READ_S). The left-out names' budget comes first, the short copies have what is left beside it."""
-    from api.services import ffseed_short_copies as short
+    one too (LAST_READ_S). The left-out names' budget comes first, each step behind it has what is left."""
+    from api.services import ffseed_server_candles as candles, ffseed_short_copies as short
     runs = [Run(asof, build, by_key, store_only, how=mode())] if mode() != "off" else []
-    if short.mode() != "off":                         # (one `Reads` for both: the door's pauses hold over the two)
-        runs.append(short.Run(asof, build, by_key, store_only, how=short.mode(),
-                              **({"reads": runs[0]._reads, "lake": runs[0]._lake} if runs else {})))
-    left = None if room_s is None else max(0.0, float(room_s) - LAST_READ_S * len(runs))
+    for step in (short, candles):
+        if step.mode() != "off":                      # (one `Reads` for all of them: the door's pauses hold over the steps)
+            runs.append(step.Run(asof, build, by_key, store_only, how=step.mode(),
+                                 **({"reads": runs[0]._reads, "lake": runs[0]._lake} if runs else {})))
+    left = None if room_s is None else max(0.0, float(room_s) - LAST_READ_S * sum(run.budget > 0 for run in runs))
     for run in runs:
         if left is not None:
             run._secs = run.budget = min(run.budget, left)

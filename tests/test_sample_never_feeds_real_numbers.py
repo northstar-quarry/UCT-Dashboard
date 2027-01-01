@@ -500,6 +500,9 @@ EXEMPT = {
     "api/services/journal_two/tweet_capture.py": "saves an imported post into the member's own note as a cited "
                                                  "excerpt (document, page, excerpt) and reads those rows back only to "
                                                  "de-duplicate and stamp it; the note itself, never a count or fact shown",
+    "api/services/journal_two/broker/open_positions.py": "whether a note names a position the broker no longer lists: "
+                                                         "then the position is kept as closed and not deleted; a "
+                                                         "yes/no, never a count or fact shown",
     "api/services/journal_two/tweet_capture_sync.py": "the nightly removal of saved posts that left X: which tweet "
                                                       "ids are captured and whether a note still holds one; "
                                                       "bookkeeping on the member's own captures, never a shown number",

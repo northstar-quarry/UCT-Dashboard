@@ -107,6 +107,10 @@ describe('where there is no figure', () => {
     table([{ ...CALL, optCurrent: null, optMarketValue: null, optPnlDollar: null, optPnlPercent: null }], { prices: {} })
     expect(why('CRWV Oct 16 $110C', 'P&L')).toBe('Its price comes with your broker’s next sync.')
   })
+  it('one that was moved out of its broker’s account waits for no sync', () => {
+    table([{ ...CALL, source: 'moved', optCurrent: null, optMarketValue: null, optPnlDollar: null, optPnlPercent: null }], { prices: {} })
+    expect(why('CRWV Oct 16 $110C', 'P&L')).toBe('No price for it yet.')
+  })
 })
 
 describe('sorting', () => {

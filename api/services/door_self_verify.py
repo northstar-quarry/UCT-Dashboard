@@ -2424,7 +2424,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "hardcoded-asked", "from-high-lagged",
-        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
+        "first-event-latch", "anchor-moves", "latest-that", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
         "shading-most-bars",                           # (2026-12-23) `door_crowded_marks`: an unasked shade on most bars
@@ -2658,7 +2658,18 @@ def data_start_line(built: Any, today: Optional[_dt.date] = None) -> Optional[st
         return None
 
 
+def whole_names(line: Optional[str]) -> Optional[str]:
+    """⭐⭐ (2026-12-31, a real member's ask run again) A NAME IN A CHECK'S LINE NEVER ENDS ITS SENTENCE. The line "`Heavy volume, est. buying`
+    fired 16 times" was cut at "est. " by a later step that reads a reply sentence by sentence, and the member read "buying` fired
+    16 times". A full stop inside a quoted name is left out where a space follows it, so every such step sees one sentence."""
+    return re.sub(r"`[^`]*`", lambda m: re.sub(r"[.!?]+(?=\s)", "", m.group(0)), line) if line else line
+
+
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
+    return whole_names(_line_for(verdict))
+
+
+def _line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if unfinished(verdict):
         return SELF_CHECK_UNFINISHED_LINE
     if verdict is None or not verdict.ran:
@@ -3481,6 +3492,13 @@ def _js_reads_supply(source: str, sym: str, tf: str) -> Optional[Any]:
         return lambda rows: {}
     if tfs == ["D"] and not syms and not data_ids and tf not in BAR_CAP:
         return js_daily_supply(sym, tf) if len(read_history(sym, "D", 30)) >= 30 else None
+    # ⭐⭐ (2026-12-31) the minutes inside each bar (`bar.intrabars('5', ...)`), from the store, asked before a higher timeframe
+    # is (a program on a 5-minute chart may read '1' inside its bars and '60' above them). Too few held here: not run
+    inside = [t for t in tfs if sjs._read_inside(source, t) and (not str(tf).isdigit() or int(t) < int(tf))]
+    if inside:
+        held = minutes_held(sym, tf, inside)
+        upper = _js_reads_supply(_without_timeframes(source, inside), sym, tf) if held else None
+        return None if upper is None else _with_minutes_inside(upper, tf, syms, tfs, inside, held)
     # ⭐⭐ (2026-12-19) a higher intraday timeframe on an intraday chart: the chart's own engine resamples its bars
     # (a list that is `['D']` alone keeps its own supply, `js_daily_supply`, below)
     minute = ([t for t in tfs if str(t).isdigit() or t in ("D", "W", "M")]
@@ -3577,6 +3595,47 @@ def _with_intrabars(upper: Any, sym: str, tf: str, syms: List[str], tfs: List[st
                 return {"v": col} if col is not None else {"guard": "script:intrabars-chart", "message": "not on this chart"}
             if k and k["tf"] == "D":
                 return {"v": [None] * len(rows)}
+            return inner(key) if callable(inner) else {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
+        out["reads"] = {"symbols": list(syms), "timeframes": list(tfs), "read": read}
+        return out
+    return kwargs
+
+
+#: the most store bars one check reads inside its bars, newest first: what the chart itself asks for (`lowerTf.js::BARS_ROUTE_MAX`)
+MINUTE_ROWS_MAX = 60_000
+#: the days of minutes a check needs before it says anything: about 30 bars of the chart. ⚰️ On 15 days of them "Average first-hour
+#: volume has no value on any bar" was said of a right 20-day average: the check ran out of history, the indicator did not
+MINUTE_DAYS_NEEDED = {"D": 44, "W": 210, "M": 900}
+
+
+def minutes_held(sym: str, tf: str, codes: Sequence[str]) -> Optional[Dict[str, List[Mapping[str, Any]]]]:
+    """``{store timeframe: its bars}`` for the minutes read inside ``tf`` bars, or None when too few are held to check on."""
+    from api.services import script_server_lane as ssl
+    held = {}
+    for src in {ssl.minute_source(c) for c in codes}:
+        rows = read_history(sym, src, MINUTE_ROWS_MAX)
+        if not rows or rows[-1]["t"] - rows[0]["t"] < MINUTE_DAYS_NEEDED.get(str(tf), 1) * 86400:
+            return None
+        held[src] = rows
+    return held
+
+
+def _with_minutes_inside(upper: Any, tf: str, syms: List[str], tfs: List[str], codes: List[str],
+                         held: Mapping[str, List[Mapping[str, Any]]]) -> Any:
+    """``upper``'s supply with the minutes inside each bar added (``script_server_lane.minute_intrabar_column``)."""
+    from api.services import script_server_lane as ssl
+
+    def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
+        out = dict(upper(rows) or {})
+        inner = (out.get("reads") or {}).get("read")
+        cut: Dict[Any, Any] = {}          # each timeframe's bars are cut to the session once, not once a field
+
+        def read(key: str) -> Dict[str, Any]:
+            k = ssl.parse_read_key(key)
+            if k and k.get("intrabars") and k["tf"] in codes:
+                col = ssl.minute_intrabar_column(list(rows), held[ssl.minute_source(k["tf"])], tf, k["tf"], k["field"],
+                                                 bool(k.get("extended")), cut)
+                return {"v": col} if col is not None else {"guard": "script:intrabars-chart", "message": "not on this chart"}
             return inner(key) if callable(inner) else {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
         out["reads"] = {"symbols": list(syms), "timeframes": list(tfs), "read": read}
         return out

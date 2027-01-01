@@ -8,7 +8,7 @@ import process from 'node:process'
 import { lookInside, readJsBar, chartRunOf, readNotesOf } from './jsInspection'
 import { computeFor } from '../../engine/nativeRegistry'
 import { storeTickerOf } from '../../engine/otherSymbols'
-import { resetScriptColumns, warmScriptLane, scriptColumnsFor, missingReadSentence, noDataWhyOf } from '../../engine/scriptColumns'
+import { resetScriptColumns, warmScriptLane, scriptColumnsFor, missingReadSentence, noDataWhyOf, readLabel } from '../../engine/scriptColumns'
 import { otherSymbolReport } from '../../engine/astColumns'
 import { loadSandbox, runScript } from '../../engine/jsLane/jsSandbox.js'
 import { definitionFromScript } from '../authoring/jsScriptAnswer'
@@ -116,7 +116,21 @@ describe('a look fed by the chart', () => {
 
   it('⛔ CONTROL: with no reason from the server the note is the plain one, unchanged', async () => {
     const look = await lookInside(PROGRAM, chartWith([runOf({ ctx: () => ctxOf(emptyWith(null)) })]))
-    expect(look.notes).toEqual(['UCT holds no data for CBOE:VVIX on this chart, so it reads empty.'])
+    expect(look.notes).toEqual([`UCT holds no data for ${readLabel('CBOE:VVIX')} on this chart, so it reads empty.`])
+    expect(readLabel('CBOE:VVIX')).toContain('CBOE:VVIX')
+  })
+
+  it('⭐ (2026-12-31) a series that arrived with no value on these dates says so: a blank pane explains nothing', async () => {
+    const old = SECONDARY(); old.set(storeTickerOf('CBOE:VVIX'), { ...VVIX, bars: VVIX.bars.map((b, i) => ({ ...b, t: `2001-01-${String((i % 28) + 1).padStart(2, '0')}` })).slice(0, 28) })
+    const look = await lookInside(PROGRAM, chartWith([runOf({ ctx: () => ctxOf(old) })]))
+    expect(look.notes.join(' ')).toMatch(/VVIX.* has no value on any bar here, so it reads empty\./)
+    expect((await lookInside(PROGRAM, chartWith([runOf()]))).notes.join(' '), 'CONTROL: values on these bars').not.toContain('no value on any bar')
+  })
+
+  it('⭐ (2026-12-31) UCT\'s own data is named in words, never by its code; a symbol keeps the ticker the member knows', () => {
+    expect(readLabel('EV-FMX-D0')).toBe('the current max pain strike')
+    expect(readLabel('SPY')).toBe('SPY')
+    expect(readLabel('NYSE:MCS')).toContain('NYSE:MCS')
   })
 
   it('the chart\'s own strip says the same reason, and the rest of the indicator still draws', async () => {
@@ -148,6 +162,26 @@ describe('a look fed by the chart', () => {
       const waiting = SECONDARY(); waiting.delete(storeTickerOf('CBOE:VVIX'))
       expect(await readNotesOf(PROGRAM, chartWith([runOf({ ctx: () => ctxOf(waiting) })]))).toEqual({ pending: true, notes: [] })
       expect(await readNotesOf(PROGRAM, { bars: BARS, ctx: { sym: 'AAPL', tf: 'D' } })).toEqual({ pending: true, notes: [] })
+    })
+    it('⭐ (2026-12-31) minutes read inside each bar: from which day they are held, or that none are', async () => {
+      const inner = "indicator({ timeframes: ['5'], outputs: { n: { type: 'line' } }, compute(bar) { return { n: bar.intrabars('5').length || null } } })"
+      const T = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '..', 'tests/fixtures/js_minute_intrabars.json'), 'utf8'))
+      const asked = (bars, rows) => readNotesOf(inner, chartWith([runOf({ bars, ctx: () => ({ ...ctxOf(SECONDARY()), lowerTf: new Map([['5', { status: 'available', bars: rows }]]) }) })]))
+      expect((await asked(T.charts.D, T.rows)).notes[0]).toContain('held from 2026-11-25')
+      expect((await asked(T.charts.D.slice(1), T.rows)).notes).toEqual([])
+      expect((await asked(T.charts.D, [])).notes[0]).toContain('UCT holds no 5-minute bars of AAPL')
+      const loading = await readNotesOf(inner, chartWith([runOf()]))
+      expect(loading, 'still loading: asked again, nothing said yet').toEqual({ pending: true, notes: [] })
+    })
+    it('⭐ (2026-12-31) a read that FAILED is late, never "no data": asked for again, and named so', async () => {
+      const failed = SECONDARY(); failed.set(storeTickerOf('SPY'), { status: 'error', bars: [], retryAt: 1 })
+      const got = await readNotesOf(PROGRAM, chartWith([runOf({ ctx: () => ctxOf(failed) })]))
+      expect(got.pending).toBe(true)
+      expect(got.notes).toEqual(['`SPY` has not arrived yet and is being asked for again. It reads empty here.'])
+      expect(got.notes.join(' ')).not.toContain('holds no data')
+      const none = SECONDARY(); none.set(storeTickerOf('SPY'), { status: 'no_data', bars: [] })
+      expect(await readNotesOf(PROGRAM, chartWith([runOf({ ctx: () => ctxOf(none) })])), 'CONTROL: truly none is a final answer')
+        .toEqual({ pending: false, notes: ['UCT holds no data for SPY on this chart, so it reads empty.'] })
     })
     // ⭐ (2026-12-29) the chart's own last word on this very text (`run.said`, `binder.scriptRuns`)
     const STOP = { guard: 'interpret:timeframe', sentence: 'not drawn: it reads the 60-minute timeframe, and this chart\'s bars are a day or longer' }

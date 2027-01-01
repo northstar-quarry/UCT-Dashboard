@@ -115,6 +115,18 @@ async def test_detects_stranded_connect(env):
 
 
 @pytest.mark.asyncio
+async def test_a_member_who_deleted_their_only_account_is_not_stranded(env):
+    """The broker stays connected, and no account comes in because its member does not want it here."""
+    env["mk_user"]("u-deleted")
+    ba = _mk_conn_with_account("u-deleted")
+    conn = auth_db.get_connection()
+    connections.end_link(conn, ba["id"], "account deleted")
+    conn.execute("UPDATE j2_broker_users SET consent_at=?", (_iso(datetime.now(timezone.utc) - timedelta(hours=2)),))
+    conn.commit(); conn.close()
+    assert (await fleet_monitor.run_fleet_check())["findings"] == [] and env["pings"] == []
+
+
+@pytest.mark.asyncio
 async def test_detects_stale_sync_and_still_broken(env):
     env["mk_user"]("u-stale"); env["mk_user"]("u-broken")
     _mk_conn_with_account(

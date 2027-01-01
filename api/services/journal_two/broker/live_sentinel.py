@@ -45,7 +45,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from api.services.auth_db import get_connection
-from api.services.journal_two.broker import live_cash
+from api.services.journal_two.broker import live_cash, mirror_check
 from api.services.journal_two.broker.notifications import _post_discord
 
 logger = logging.getLogger("broker_live_sentinel")
@@ -94,6 +94,20 @@ def _f(v: Any) -> float | None:
         return x if x == x and x not in (float("inf"), float("-inf")) else None
     except (TypeError, ValueError):
         return None
+
+
+def _rightly_apart(conn, user_id: str, broker_account_id: str, synced: datetime) -> tuple[float, float]:
+    """What the mirror check of the sync that made the anchor excused (`rightlyApart`)."""
+    row = conn.execute("SELECT checked_at, detail_json FROM j2_broker_mirror_checks WHERE user_id = ? AND broker_account_id = ?",
+                       (user_id, broker_account_id)).fetchone()
+    checked = _ts(row["checked_at"]) if row else None
+    if checked is None or checked < synced:
+        return 0.0, 0.0
+    try:
+        low, high = (json.loads(row["detail_json"] or "{}") or {}).get("rightlyApart") or (0.0, 0.0)
+        return min(0.0, float(low)), max(0.0, float(high))
+    except (ValueError, TypeError):
+        return 0.0, 0.0
 
 
 def check_account(user_id: str, broker_account_id: str, j2_account_id: str,
@@ -174,7 +188,9 @@ def check_account(user_id: str, broker_account_id: str, j2_account_id: str,
 
     # Fully-reflected expectation: each fill moved cash AND the book
     # (buy: −cost/+cost; sell: +proceeds/−basis) → composed ≈ anchor.
-    residual = composed - anchor
+    # The anchor's book is the sum of the broker's list as the last sync read it. An option that has ended and is still on it, or one
+    # bought since it was made, sets the two apart by its worth: the mirror check of that sync wrote down by how much.
+    residual = mirror_check.beyond(composed, anchor, _rightly_apart(conn, user_id, broker_account_id, synced))
     # Legacy diagnostic (kept in the payload): none-reflected expectation.
     residual_lag = composed - (anchor + lc["adjustment"])
 

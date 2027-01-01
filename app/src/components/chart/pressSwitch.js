@@ -39,6 +39,9 @@
 //     at once however few rows it holds, also when its rows are the server's (data/barStore/persist heldFromListing).
 //     ⭐ ON FOR EVERYONE since 2026-12-30, under the server's kill, as the early fit.
 //   AN INDEX'S COPY IS JUDGED BY WHEN THE SERVER READ IT   localStorage 'uct.press.indexClock'   build VITE_PRESS_INDEX_CLOCK
+//     Its day counts as final 45 minutes after the close, a stock's 5, and is asked for twice more that evening (data/barStore/indexFeed.js `daySettleMs`,
+//     `dayAgainMs`). In the session its answer from before the open is asked again first (`dayOpensMs`), and later one more than five minutes old (`dayGoodMs`;
+//     'open' in the key, or in the build, leaves that one out): the page has no price of an index. And:
 //     (2026-12-30) The server says nothing of the tail of SPX, NDX, RUT, DJX or VIX, so outside regular hours every press on one asked
 //     again, and VIX, 15 minutes late at its source, could show a candle still being made as finished. The answer's own `refreshed_at`
 //     settles both (data/barStore/indexFeed.js). ⭐ ON FOR EVERYONE, under the server's kill, as the early fit.
@@ -66,6 +69,12 @@
 //     it the server's whole daily (data/barStore/status.deviceDayProvenOf). No build variable. Its way
 //     back for everyone is the server's chart-speed kill (lib/chartSpeed, CHART_SPEED_ENABLED=0), an open page's too; the key lets
 //     one browser be compared with the others.
+//   WHILE NO SESSION RUNS, NO CHART WAITS FOR A CANDLE THAT CANNOT EXIST   localStorage 'uct.press.offHours'   (no build variable)
+//     (2026-12-31) In the first minutes after midnight in New York the clock took yesterday's 23:xx for the newest finished candle, so every
+//     copy counted as short and a timeframe press waited for the server (utils/marketSession expectedLatestCompletedBar). And a device copy
+//     complete through the close counted as short once the history files had joined it, for a name whose last trade was hours before that close
+//     (data/barStore/prefetch `_deviceSettled`).
+//     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
 //   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
 //     (chart/samePicture). Under the same kill.
 //   A HOVER'S OWN DRAWING IS NOT A BUSY PAGE   localStorage 'uct.press.ownDraw'   build VITE_PRESS_OWN_DRAW
@@ -85,6 +94,10 @@
 //     board's hidden charts do: Enter shows it when the double buffer's own proofs allow. Only with the lasting axis share above on.
 //     Read when the grid opens.
 //     ⭐ ON FOR EVERYONE since 2026-12-31, with the early fit's ways back: '0' in the key, VITE_GRID_TYPED_LAYER=0, the server's kill.
+//   ENTER IN A GRID'S CELL SHOWS THE HIDDEN CHART IN THE PRESS'S OWN FRAME   localStorage 'uct.grid.ownFrame'   (no build constant)
+//     (2026-12-31) The cell swaps to its hidden chart in the key's own task (hooks/useSymbolHandoff swapInPress), as a linked board's
+//     charts do, instead of after React's second render, one or two screen frames later. Only where the typed layer above is.
+//     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the ones marked ON: no member gets a change until its count test and the
@@ -275,8 +288,17 @@ export function pressIndexClockOn() {
   if (_indexClock === null) _indexClock = resolvePressSwitchOn({ stored: _storedIndexClock(), buildConst: _buildIndexClock })
   return _indexClock
 }
-/** Tests: force the switch (null re-reads it); the kill still wins. */
-export function __setPressIndexClockForTests(v) { _indexClock = v === null || v === undefined ? null : !!v }
+/** Pure: is an index's day good for five minutes in the session (data/barStore/indexFeed.js dayGoodMs)? Not where the key, or with none the build, says 'open'. */
+export const resolvePressIndexDay = ({ stored = null, buildConst } = {}) => stored === '1' || (stored !== 'open' && buildConst !== 'open')
+
+let _indexDay = null
+/** ...on this page: a part of the index clock, so never without it. */
+export function pressIndexDayOn() {
+  if (_indexDay === null) _indexDay = resolvePressIndexDay({ stored: _storedIndexClock(), buildConst: _buildIndexClock })
+  return _indexDay && pressIndexClockOn()
+}
+/** Tests: force the switch (null re-reads it; 'open': on without that part); the kill still wins. */
+export function __setPressIndexClockForTests(v) { _indexClock = v === null || v === undefined ? null : !!v; _indexDay = v === null || v === undefined ? null : v !== 'open' }
 
 export const PRESS_TURN_KEY = 'uct.press.turn'
 
@@ -355,6 +377,24 @@ export function pressDayMarkOn() {
 }
 /** Tests: force the switch (null re-reads it). */
 export function __setPressDayMarkForTests(v) { _dayMark = v === null || v === undefined ? null : !!v }
+
+export const PRESS_OFF_HOURS_KEY = 'uct.press.offHours'
+
+function _storedOffHours() {
+  try { return globalThis.localStorage?.getItem(PRESS_OFF_HOURS_KEY) ?? null } catch { return null }
+}
+
+let _offHours = null
+/** Is a chart outside its session judged by that session's last close alone (utils/marketSession expectedLatestCompletedBar), and a device copy
+ *  there by its own word, whatever older candles joined it (data/barStore/prefetch `_deviceSettled`)? Yes, unless the
+ *  browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
+export function pressOffHoursOn() {
+  if (chartSpeedKilled()) return false
+  if (_offHours === null) _offHours = resolvePressSwitchOn({ stored: _storedOffHours() })
+  return _offHours
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressOffHoursForTests(v) { _offHours = v === null || v === undefined ? null : !!v }
 
 export const PRESS_NAME_AHEAD_KEY = 'uct.press.nameAhead'
 
@@ -470,3 +510,20 @@ export function gridTypedLayerOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setGridTypedLayerForTests(v) { _gridTypedLayer = v === null || v === undefined ? null : !!v }
+
+export const GRID_OWN_FRAME_KEY = 'uct.grid.ownFrame'
+
+function _storedGridOwnFrame() {
+  try { return globalThis.localStorage?.getItem(GRID_OWN_FRAME_KEY) ?? null } catch { return null }
+}
+
+let _gridOwnFrame = null
+/** Does Enter in a Multi Chart cell show the hidden chart that holds the ticker in the press's own task (hooks/useSymbolHandoff
+ *  swapInPress)? Yes, unless the browser turned it off; never under the server's kill, as above. */
+export function gridOwnFrameOn() {
+  if (chartSpeedKilled()) return false
+  if (_gridOwnFrame === null) _gridOwnFrame = resolvePressSwitchOn({ stored: _storedGridOwnFrame() })
+  return _gridOwnFrame
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setGridOwnFrameForTests(v) { _gridOwnFrame = v === null || v === undefined ? null : !!v }

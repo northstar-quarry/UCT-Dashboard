@@ -32,10 +32,10 @@
 //                                        tickers and are not the member's own notes.
 //
 // ⛔ EVERY NUMBER IS THE JOURNAL'S OWN. Nothing here re-derives a result, an R or a win rate:
-//   * the closed-trade list is the union the Journal's Trade Journal tab builds (its stock trades
-//     plus its closed option strategies as `optionClosedToRow` rows), and the stats are that tab's
-//     own `summaryStats` over it (lib/journal-2-0/calculations.js). myHistoryModel.test.js pins the
-//     two together on one fixture;
+//   * the closed-trade list is the union the Journal's trade log builds (its stock trades plus its
+//     option strategies that are over, as `optionClosedToRow` rows), each result after fees as the
+//     log shows it (`netOf`), and the stats are the Journal's `summaryStats` over it
+//     (lib/journal-2-0/calculations.js). myHistoryModel.test.js pins the two together on one fixture;
 //   * a trade's R is the row's own `rMultiple`, the number the Journal's R column prints. A stock
 //     trade with no stop logged (a broker import stores none) has NO R: it says so, and it is left
 //     out of the average, never counted as zero. The average R is the plain mean of the R values
@@ -53,6 +53,7 @@ import {
 } from '../../../lib/journal-2-0'
 import { buildStrategyLabel, classifyDebitCredit, optionClosedToRow } from '../../journal-2-0/lib/optionCalcs'
 import { noteHref } from '../../journal-2-0/lib/noteHref'
+import { closedLast, netOf } from '../../journal-2-0/lib/tradeLog'
 import { CONFIDENCE_MIN, performanceCommandArgs } from './performanceModel'
 
 /** The terminal code this panel is registered under (the panel reads the live one from its frame). */
@@ -135,18 +136,16 @@ export function positionsRead(body, sym) {
 /**
  * Pure: the option-strategies answer, kept to exactly this underlying.
  *   open    the strategies held now
- *   closed  the ones the Journal's Trade Journal tab lists (status `closed`)
- *   other   how many ended another way (`expired`, `assigned`, `rolled`): the Journal's trade list
- *           does not include those, so neither do the numbers here; the panel says how many
+ *   closed  the ones that are over, as the Journal's trade log lists them: closed, expired, assigned
+ *           or rolled. (Until 2026-12-30 only the closed ones, and an option that ran out worthless
+ *           was a loss the numbers here did not have.)
  */
 export function optionsRead(body, sym) {
-  const none = { state: 'failed', open: [], closed: [], other: 0 }
+  const none = { state: 'failed', open: [], closed: [] }
   if (!isObj(body) || !Array.isArray(body.strategies)) return none
   const s = tickerOf(sym)
   const mine = body.strategies.filter((x) => isObj(x) && tickerOf(x.underlying) === s)
-  const open = mine.filter((x) => x.status === 'open')
-  const closed = mine.filter((x) => x.status === 'closed')
-  return { state: 'ok', open, closed, other: mine.length - open.length - closed.length }
+  return { state: 'ok', open: mine.filter((x) => x.status === 'open'), closed: mine.filter((x) => x.status !== 'open') }
 }
 
 /**
@@ -173,12 +172,15 @@ export function notesRead(body) {
 }
 
 /**
- * Pure: the closed-trade list the Journal's Trade Journal tab shows for this stock: its stock
- * trades, then its closed option strategies as the SAME `optionClosedToRow` rows that tab builds.
- * Nothing is recomputed; these rows are what `summaryStats` and the table below read.
+ * Pure: the closed-trade list the Journal's trade log shows for this stock: its stock trades with
+ * their result after fees, then its option strategies as the SAME `optionClosedToRow` rows the log
+ * builds (after fees too). These rows are what `summaryStats` and the table below read.
  */
 export function journalRows({ trades = [], closedStrategies = [] } = {}) {
-  return [...(Array.isArray(trades) ? trades : []), ...(Array.isArray(closedStrategies) ? closedStrategies : []).map(optionClosedToRow)]
+  return [
+    ...(Array.isArray(trades) ? trades : []).map((t) => ({ ...t, pnlDollar: netOf(t) })),
+    ...(Array.isArray(closedStrategies) ? closedStrategies : []).map(optionClosedToRow),
+  ]
 }
 
 const stat = (key, label, kind, rest) => ({ key, label, kind, state: 'ok', value: null, n: null, min: null, of: null, why: null, note: null, ...rest })
@@ -222,7 +224,7 @@ export function historyStats(rows) {
       : sampled(summary.winRate, decisive, 'wins and losses')),
     stat('total', 'Total result', 'signedUsd', {
       value: summary.totalPnl,
-      note: options === 0 ? 'Before fees.' : options === n ? 'After fees.' : 'Stock trades before fees, option trades after.',
+      note: 'After fees.',
     }),
     stat('average', 'Average result per trade', 'signedUsd', summary.avgPnlPerTrade === null
       ? { state: 'none', why: 'No closed trades yet.' }
@@ -237,8 +239,8 @@ export function historyStats(rows) {
       ? { value: summary.largestLoss }
       : { state: 'none', why: 'No losing trade yet.' }),
     stat('hold', 'Average hold', 'days', summary.avgHold === null
-      ? { state: 'none', why: 'No closed trades yet.' }
-      : sampled(summary.avgHold, n, 'trades')),
+      ? { state: 'none', why: n ? 'Nobody knows since when these were held.' : 'No closed trades yet.' }
+      : sampled(summary.avgHold, summary.holdCount, summary.holdCount === n ? 'trades' : 'trades with a known opening day')),
   ]
   return { summary, stats, r, options, excluded: list.filter((t) => t.analyticsExcluded === true).length }
 }
@@ -253,7 +255,7 @@ export function rCoverageSentence(r, total, count = String) {
     parts.push(`${count(r.stockNoStop)} stock ${r.stockNoStop === 1 ? 'trade has' : 'trades have'} no stop logged (a broker import carries none), so ${r.stockNoStop === 1 ? 'it has' : 'they have'} no R and ${r.stockNoStop === 1 ? 'is' : 'are'} left out of the average, never counted as zero.`)
   }
   if (r.optionNoRisk) {
-    parts.push(`${count(r.optionNoRisk)} option ${r.optionNoRisk === 1 ? 'trade has' : 'trades have'} no set maximum risk, so no R either.`)
+    parts.push(`${count(r.optionNoRisk)} option ${r.optionNoRisk === 1 ? 'trade has' : 'trades have'} no R: an option trade has one when you closed it in the Journal and its loss was limited.`)
   }
   return parts.join(' ')
 }
@@ -262,16 +264,16 @@ const SINGLE_LEG = new Set(['long_call', 'long_put', 'short_call', 'short_put'])
 const dateKey = (v) => text(v)
 
 /**
- * Pure: the closed trades as table rows, newest close first.
+ * Pure: the closed trades as table rows, newest close first, in the order of the Journal's trade log.
  *   { key, isOption, closed, opened, name (an option's label, else null), side, size, sizeUnit,
  *     fractional, entry, exit (null for a strategy of several legs), result, r, rWhy, setup, excluded }
  * `rWhy` says why a row has no R: 'no-stop' (a stock trade with no stop logged) or 'no-risk' (an
- * option trade with no set maximum risk). `strategies` are the closed strategies the option rows
+ * option trade whose risk is not on record). `strategies` are the closed strategies the option rows
  * came from: one of several legs is named the way the Journal's Open Positions tab names it.
  */
 export function tradeRows(rows, strategies = []) {
   const byId = new Map((Array.isArray(strategies) ? strategies : []).filter(isObj).map((s) => [String(s.id), s]))
-  const out = (Array.isArray(rows) ? rows : []).filter(isObj).map((t, i) => {
+  return (Array.isArray(rows) ? rows : []).filter(isObj).sort(closedLast).map((t, i) => {
     const isOption = t.isOption === true
     const strategy = isOption ? byId.get(String(t.id)) || null : null
     const several = !!strategy && !SINGLE_LEG.has(strategy.strategyType)
@@ -297,17 +299,10 @@ export function tradeRows(rows, strategies = []) {
       excluded: t.analyticsExcluded === true,
     }
   })
-  // Newest close first; a row with no close date sinks last; ties keep the Journal's own order.
-  return out.map((row, i) => [row, i]).sort(([a, ai], [b, bi]) => {
-    if (a.closed === b.closed) return ai - bi
-    if (!a.closed) return 1
-    if (!b.closed) return -1
-    return a.closed < b.closed ? 1 : -1
-  }).map(([row]) => row)
 }
 
 /** The words for a row with no R (the table cell and the phone card say the same thing). */
-export const NO_R_TEXT = Object.freeze({ 'no-stop': 'No stop logged', 'no-risk': 'No set risk' })
+export const NO_R_TEXT = Object.freeze({ 'no-stop': 'No stop logged', 'no-risk': 'Risk not recorded' })
 
 /**
  * Pure: what the member holds in this stock now.
@@ -362,7 +357,7 @@ export function holdingRows({ positions = [], openStrategies = [], prices = null
       contracts: num(leg.qty),
       entry: single ? num(leg.entryPrice) : null,
       net: single || net === null ? null : { kind: classifyDebitCredit(net), amount: Math.abs(net) },
-      opened: dateKey(s.entryDate) || null,
+      opened: s.entryEstimated === true ? null : dateKey(s.entryDate) || null,
       accountId: text(s.accountId) || null,
     })
   }
