@@ -87,4 +87,18 @@ describe('whenDateBarsIn', () => {
     expect(got).toHaveLength(1)
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  it.each([['before the keystroke\'s paint', 0], ['while it looks', 300]])('cancelled %s: candles that land afterwards, well inside the wait, call nothing', async (_n, ms) => {
+    vi.useFakeTimers()
+    S.pending = false
+    const got = []
+    const a = { sym: 'AAA', tf: 'D', key: `${iso(3)}|50` }
+    const off = whenDateBarsIn(a, () => got.push('cancelled'))
+    whenDateBarsIn(a, () => got.push('kept'))
+    await vi.advanceTimersByTimeAsync(ms)
+    off()
+    held = days(40)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(got, 'NON-VACUITY: the one not cancelled is told').toEqual(['kept'])
+  })
 })
