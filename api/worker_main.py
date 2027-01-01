@@ -1268,7 +1268,7 @@ def main():
         _hpb.start_background()
     except Exception as e:
         log.warning(f"history proof backfill did not start (non-fatal): {e}")
-    try:   # W / M rebuilt from the store's own daily, nightly (DARK: not started unless BARS_WM_FROM_D=1)
+    try:   # W / M rebuilt from the store's own daily, nightly (DARK: not started unless BARS_WM_FROM_D or BARS_WM_CUT is set)
         from api.services import wm_from_daily as _wfd
         _wfd.start_nightly_loop()
     except Exception as e:

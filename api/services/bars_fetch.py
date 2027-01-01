@@ -6750,8 +6750,9 @@ def _joined(ticker: str, tf: str, got: list[dict], new: list[dict], last_ts: int
             return new
         whole = {"D": _fetch_daily, "W": _fetch_weekly, "M": _fetch_monthly}[tf](ticker, 60000, deep=True)
         # (Massive's read can fail the second time, and what comes back is then Yahoo's: `AddOnlyBar`s, or its newest bar
-        # alone. Only an answer that holds THIS day again, as Massive's, replaces the series.)
-        again = {int(b["t"].replace("-", "")) for b in whole if not isinstance(b, _sqlite.AddOnlyBar)}
+        # alone. Only an answer that holds THIS day again, as Massive's, replaces the series. One of Massive's own that lacks a
+        # day of the store's is Massive's all the same: its stored row stays where it holds that one, and the others come in.)
+        again = {int(b["t"].replace("-", "")) for b in whole if isinstance(b, _ShortOfDays) or not isinstance(b, _sqlite.AddOnlyBar)}
         return whole if int(r[0]) in again else []
     return new
 
@@ -7518,7 +7519,7 @@ def _first_period_partial_add_only(daily: list[dict], periods: list[dict], tf: s
     THE RULE: when some NYSE session of the oldest period falls BEFORE the fetch's first daily row, that period is an
     `AddOnlyBar`. A store that holds the period keeps its row (the deep fetch's whole month, or the earlier answer);
     a store that does not gets this one (a listing's first period is partial by nature and is the server's answer, as
-    before). Every later period is whole and replaces as before.
+    before). Every later period is whole and replaces as before (one that is not: `_short_of_days_add_only`).
 
     ⛔ THE SHALLOW FETCH ONLY, NEVER THE DEEP ONE. The shallow fetch's window is a truncation (Massive's start, or its
     lookback), so its oldest period is never a better answer than the stored one. The deep fetch's oldest period is the
@@ -7542,6 +7543,81 @@ def _first_period_partial_add_only(daily: list[dict], periods: list[dict], tf: s
             return [_sqlite.AddOnlyBar(periods[0]), *periods[1:]]
         d += timedelta(days=1)
     return periods
+
+
+def _vendor_days(ticker: str, from_date: str, to_date: str) -> tuple[list[dict], bool]:
+    """The vendor's daily bars, and whether it FAILED to answer: an error reads as "nothing" too (`get_agg_bars`)."""
+    from api.services.massive import get_agg_bars
+    with _provider_fault_scope.scope() as asked:
+        raw = get_agg_bars(ticker.upper(), from_date, to_date)
+    return _massive_raw_to_iso(raw, ticker), not asked.clean
+
+
+def _second_source_only_adds(failed: bool, daily: list[dict], periods: list[dict]) -> list[dict]:
+    """⛔ (2027-01-01) AFTER A CALL THE VENDOR DID NOT ANSWER, YAHOO'S WEEKS AND MONTHS ONLY FILL WHAT THE STORE LACKS; the newest may move.
+
+    WHY. The daily is then Yahoo's whole history, unjoined, and its days say so (`_fill_daily_tail_with_yf`: `AddOnlyBar`s, all but the
+    newest). The resample made ordinary periods of them: one failed call, and Yahoo's weeks and months stood in the place of all the stored
+    ones, on Yahoo's scale, until the next read. (The deep fetch: `_add_only_periods`.) ⛔ Only after a FAILED call. Where the vendor says it
+    has nothing, Yahoo's are the only ones there are: last week's has to take its Friday, and a split has to reach all of them."""
+    if not failed or not daily or not isinstance(daily[0], _sqlite.AddOnlyBar):
+        return periods
+    return [_sqlite.AddOnlyBar(p) for p in periods[:-1]] + periods[-1:]
+
+
+class _ShortOfDays(_sqlite.AddOnlyBar):
+    """A week or month of the vendor's that lacks days the store has: add-only like Yahoo's unjoined ones, and not one of them (`_joined`)."""
+
+
+def _short_of_days_add_only(ticker: str, daily: list[dict], periods: list[dict], tf: str) -> list[dict]:
+    """⛔ (2027-01-01) A W / M PERIOD OF A FETCH THAT LACKS DAYS THE STORE'S OWN DAILY HAS IS ADD-ONLY, wherever it stands.
+
+    WHY. `_first_period_partial_add_only` holds back the FIRST period of a shallow fetch. Two ways led past it, and each put the last days of
+    a month over the whole month, until the next deep read turned it back:
+      * the vendor has nothing for the years a stock had another symbol, and everything after them: QQQ's March 2011 stands in the MIDDLE
+        of its answer and begins on the 23rd;
+      * a deep fetch whose second source refused (`_fetch_daily_yf`: []) is the vendor's answer alone, and no rule looked at it.
+
+    THE RULE. The store's daily, as it is served, has a day WITH TRADES in the period that the fetch has not, older than the fetch's newest
+    day (the days after that are late, not missing): the period fills a key the store lacks and replaces nothing. A fetch with every day the
+    store knows writes as before: a restatement, a split's new scale, a listing's own first month. No daily in the store: nothing to judge by.
+    ⛔ Only a stored row that HOLDS the fetched one is kept: a whole always holds its part. One on another scale (a split since it was written)
+    or cut off itself does not, and a day short on the right scale is better than that between right ones for good. Never judged by the close:
+    a period that lacks its last day closes elsewhere.
+    One that is add-only already is not judged again: every stock older than the vendor's history has such a first month, and the whole daily
+    would be put into its served form for it on each fetch."""
+    if not daily or not periods:
+        return periods
+    have = {str(b["t"])[:10].replace("-", "") for b in daily}
+    newest, keys = max(have), {str(p["t"])[:10].replace("-", "") for p in periods if not isinstance(p, _sqlite.AddOnlyBar)}
+
+    def short(days) -> set:
+        """The periods with one of these (YYYYMMDD, volume) the fetch has not."""
+        return {k for d, v in days if v and d < newest and d not in have and (k := str(_wm_key_of(tf, int(d)))) in keys}
+    try:
+        T = ticker.upper()
+        raw = _sqlite.get_bars(T, "D", _SHORT_ROWS)
+        if not short((str(int(r[0])), r[5]) for r in raw):
+            return periods
+        from api.services import bars_sanitize
+        with bars_sanitize.suppress_meta_warm():     # (the days as served: never another company's, or one without a session)
+            lacking = short((b["t"].replace("-", ""), b.get("v")) for b in _fmt_sqlite_bars(raw, "D", T))
+        if lacking:
+            from api.services import bars_corrections as _cor
+            part = {str(p["t"])[:10].replace("-", ""): p for p in periods}
+            with _cor.raw_reads():
+                held = {str(int(r[0])): r for r in _sqlite.get_bars(T, tf, _SHORT_ROWS)}
+            lacking = {k for k in lacking if k not in held or (held[k][2] >= part[k]["h"] * (1 - _JOIN_TOL)
+                                                               and held[k][3] <= part[k]["l"] * (1 + _JOIN_TOL))}
+    except Exception as e:  # noqa: BLE001 - a store that cannot be read: the fetch writes as it did
+        import logging as _log
+        _log.getLogger(__name__).warning("[bars] %s %s: the store's daily cannot be read beside the fetch (%s)", ticker, tf, type(e).__name__)
+        return periods
+    return [_ShortOfDays(p) if str(p["t"])[:10].replace("-", "") in lacking else p for p in periods]
+
+
+#: every stored daily row of a ticker
+_SHORT_ROWS = 60000
 
 
 def _fetch_daily(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
@@ -7578,14 +7654,15 @@ def _fetch_weekly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]:
         # to cover max_bars weeks: ~5 trading days/week + buffer.
         daily = _fetch_daily(ticker, max_bars * 7, deep=True)
         weekly = _add_only_periods(daily, _resample_weekly_iso(daily), "W")
-        return weekly[-max_bars:]
+        return _short_of_days_add_only(ticker, daily, weekly, "W")[-max_bars:]
     # Fast path: Massive recent + yfinance tail-fill when stale, resampled.
-    from api.services.massive import get_agg_bars
     to_date = datetime.utcnow().strftime("%Y-%m-%d")
     lookback = min(max_bars * 8, 10950)
     from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
-    daily = _fill_daily_tail_with_yf(ticker, _massive_raw_to_iso(get_agg_bars(ticker.upper(), from_date, to_date), ticker))
-    return _first_period_partial_add_only(daily, _resample_weekly_iso(daily), "W")[-max_bars:]
+    days, failed = _vendor_days(ticker, from_date, to_date)
+    daily = _fill_daily_tail_with_yf(ticker, days)
+    weekly = _second_source_only_adds(failed, daily, _resample_weekly_iso(daily))
+    return _short_of_days_add_only(ticker, daily, _first_period_partial_add_only(daily, weekly, "W"), "W")[-max_bars:]
 
 
 def _resample_monthly(daily_bars: list[dict]) -> list[dict]:
@@ -7622,14 +7699,15 @@ def _fetch_monthly(ticker: str, max_bars: int, deep: bool = False) -> list[dict]
     if deep:
         daily = _fetch_daily(ticker, max_bars * 25, deep=True)  # ~21 trading days/month
         monthly = _add_only_periods(daily, _resample_monthly_iso(daily), "M")
-        return monthly[-max_bars:]
+        return _short_of_days_add_only(ticker, daily, monthly, "M")[-max_bars:]
     # Fast path: Massive recent + yfinance tail-fill when stale, resampled.
-    from api.services.massive import get_agg_bars
     to_date = datetime.utcnow().strftime("%Y-%m-%d")
     lookback = min(max_bars * 35, 10950)  # ~35 calendar days per month
     from_date = (datetime.utcnow() - timedelta(days=lookback)).strftime("%Y-%m-%d")
-    daily = _fill_daily_tail_with_yf(ticker, _massive_raw_to_iso(get_agg_bars(ticker.upper(), from_date, to_date), ticker))
-    return _first_period_partial_add_only(daily, _resample_monthly_iso(daily), "M")[-max_bars:]
+    days, failed = _vendor_days(ticker, from_date, to_date)
+    daily = _fill_daily_tail_with_yf(ticker, days)
+    monthly = _second_source_only_adds(failed, daily, _resample_monthly_iso(daily))
+    return _short_of_days_add_only(ticker, daily, _first_period_partial_add_only(daily, monthly, "M"), "M")[-max_bars:]
 
 
 def _bar_volume(bar: dict) -> float:
