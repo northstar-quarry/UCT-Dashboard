@@ -13,7 +13,7 @@
 //     at the present (a date at or past today reads the plain key), on D/W/M, or with the bar store off.
 import { BARSTORE } from './barStoreSwitch'
 import { viewWindowOfDate } from './viewWindow'
-import { isIntradayTf, parseKey } from '../../data/barStore/types'
+import { isIntradayTf } from '../../data/barStore/types'
 import { getBarStore } from '../../data/barStore'
 import { viewKeyFor } from '../../data/barStore/prefetch'
 import { etDateLabel } from './barTime'
@@ -27,7 +27,7 @@ export const DATE_AHEAD_FIRST_YEAR = 2003
  *  gives `ahead` the rows of that view; pages/charts/widgets/dateBoxNav `anchorFor`: the member's span, whatever the day). */
 export const DATE_AHEAD_SPAN_AT = Date.UTC(2004, 0, 2)
 
-/** (2027-01-01) The date box names the ticker whose rows stay in the store until its chart opens (`draft`).
+/** (2027-01-01) The date box names the one window whose rows stay in the store until its chart opens (`draft`).
  *  `localStorage['uct.barStore.dateKeep'] = '0'`: it names none, as before. */
 export const DATE_KEEP_KEY = 'uct.barStore.dateKeep'
 const dateKeepOn = () => { try { return globalThis.localStorage?.getItem(DATE_KEEP_KEY) !== '0' } catch { return true } }
@@ -178,8 +178,9 @@ export function createDateWarm({ store = getBarStore, enabled = BARSTORE, touch 
           keys.push(key)
           // ⛔⛔ (2027-01-01, two cloud counts: 57 of 204 intraday jumps read their window twice) ITS ROWS STAY UNTIL GO. They had landed
           // before Enter and were gone at Enter: on a page at its bar budget the next landing (the row beside it, at this very date) took them
-          // out again, for no chart had shown them yet (registry `_evict`). The ticker box names its ticker for this (`expect`); so does a date.
-          if (sy === syms[0] && paneTf != null && !rest && tf === String(paneTf) && dateKeepOn()) { try { s?.registry?.expect?.('date', parseKey(key).sym) } catch { /* a warm only */ } }
+          // out again, for no chart had shown them yet (registry `_evict`). The ticker box names its ticker for this (`expect`); a date
+          // names this ONE KEY (review of #7156: naming the ticker kept the windows of the dates typed before it too, twice the budget at the widest zoom).
+          if (sy === syms[0] && paneTf != null && !rest && tf === String(paneTf) && dateKeepOn()) { try { s?.registry?.expect?.('date', key) } catch { /* a warm only */ } }
           try { s?.primeLake?.(key, ac ? { signal: ac.signal } : undefined) } catch { /* a warm only */ }
           if (paneTf != null && tf === String(paneTf)) _readAhead(s, key, ac, depth, sy === syms[0], drawn, showExtended ? 'eth' : 'rth')
         }
