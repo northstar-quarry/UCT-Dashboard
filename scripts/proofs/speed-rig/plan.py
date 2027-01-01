@@ -164,6 +164,11 @@ def live_passes() -> list[dict]:
     # (2026-12-31) A CHART NOBODY TOUCHES, longer than the servers' host lets a connection live (15 minutes): both sides open at once on one
     # machine, on the first name given (stay_open.mjs; read by stay_read.mjs): the live price and every minute's volume at the connection's end
     out.append({"name": "LIVE-stay", "args": ["--minutes=20"], "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": []})
+    # (2027-01-01) THE NEW DAY'S CANDLE on charts that stood open since before 9:30 (day_watch.mjs): Monday 2027-01-04, and three minutes of it as a trial
+    for what, when, first in (("day", "--until=2027-01-04T14:52:00Z", "--first=2027-01-04T14:31:30Z"), ("daytry", "--minutes=3", "")):
+        for show, ls in (("stand", ""), ("grid", ""), ("away", ""), ("away-on", "--ls=uct.dayLive=1")):
+            out.append({"name": f"LIVE-stay-{what}-{show}", "args": [x for x in (f"--show={show.split('-')[0]}", when, first if show.startswith("away") else "", ls) if x],
+                        "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": [], "tool": "day_watch.mjs"})
     return out
 
 
@@ -432,7 +437,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
         if args.dry:
             extra = ["--dry=1"]
         plan["passes"][p["name"]] = {"args": [*COMMON, *p["args"], *extra], "kind": p["kind"], "board": p["board"], "zoom": p["zoom"],
-                                     "tickers": pk}
+                                     "tickers": pk, **({"tool": p["tool"]} if p.get("tool") else {})}
     # every lane is bound to one account, and no account has more lanes than it may carry at once, so any number of
     # lanes at once keeps each account under its limit; 12 is the larger runner's ceiling
     plan["maxParallel"] = max(1, min(args.max_parallel, 12, len(plan["lanes"])))

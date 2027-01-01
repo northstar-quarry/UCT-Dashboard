@@ -218,7 +218,7 @@ def runs_of(plan: dict, lane: dict, sides: list[dict], reps: int = 1) -> list:
     return out
 
 
-STAY_TIMEOUT_S = 2400
+STAY_TIMEOUT_S = 5400
 
 
 def run_stay(a, name: str, spec: dict, sides: list[dict]) -> int:
@@ -229,7 +229,7 @@ def run_stay(a, name: str, spec: dict, sides: list[dict]) -> int:
         d = os.path.join(a.out, side["side"]) if side else a.out
         os.makedirs(d, exist_ok=True)
         log = open(os.path.join(d, f"{name}.log"), "w", encoding="utf-8")
-        cmd = ["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), "stay_open.mjs"), os.path.join(d, f"{name}.jsonl"),
+        cmd = ["node", os.path.join(os.path.dirname(os.path.abspath(__file__)), spec.get("tool") or "stay_open.mjs"), os.path.join(d, f"{name}.jsonl"),
                *[x for x in spec["args"] if not x.startswith("--port=")],   # (the plan's own port is one for all: each side needs its own)
                *([f"--dist={side['dist']}"] if side and side["dist"] else []), f"--port={9431 + i}"]
         running.append((side, d, log, subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)))
