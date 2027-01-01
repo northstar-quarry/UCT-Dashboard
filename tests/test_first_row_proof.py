@@ -196,6 +196,80 @@ def test_A3_dry_asks_keeps_and_logs_what_1_would_state(world, monkeypatch, caplo
     assert said(T, "15") == buckets("15", TRADED)[0] and len(v.asked) == n, "1 states at once what dry kept"
 
 
+def named(caplog):
+    """The starts the job's lines name."""
+    got = [r.getMessage() for r in caplog.records if r.getMessage().startswith("[first-row] (dry) starts")]
+    return [m.split("(dry) ", 1)[1] for m in got]
+
+
+def test_A4_the_next_turn_names_what_a_turn_cut_by_a_restart_has_kept(world, monkeypatch, caplog):
+    v, clock = world
+    for tk in ("CUTA", "CUTB", "OLDR", "YNGA"):
+        fill(tk, TRADED, tfs=("15",))
+        v.bars[tk] = TRADED
+    v.bars["OLDR"] = [TRADED[0] - 40 * 86400, *TRADED]           # an older bar at the vendor: no start, in no line
+    monkeypatch.setenv(frp.ENV, "dry")
+    done = []
+
+    def killed(s):
+        clock.sleep(s)
+        done.extend([s] if s >= 1 else [])                       # (the pause after a ticker, not the plan's)
+        if len(done) == 3:
+            raise SystemExit
+    with caplog.at_level("WARNING"):
+        with pytest.raises(SystemExit):
+            frp.run_once(clock=clock, sleep=killed, wait=lambda: None)
+        assert named(caplog) == [] and [tk for tk in ("CUTA", "CUTB", "OLDR", "YNGA") if frp.rows_of(tk)] == [
+            "CUTA", "CUTB", "OLDR"], "kept, and in no line"
+        assert turn(clock)["asked"] == 1
+        assert named(caplog) == ["starts 1 of 1: YNGA 2026-12-29",
+                                 "starts kept earlier 2 of 2: CUTA 2026-12-29, CUTB 2026-12-29"]
+        caplog.clear()
+        assert turn(clock)["asked"] == 0
+        assert named(caplog) == ["starts kept earlier 3 of 3: CUTA 2026-12-29, CUTB 2026-12-29, YNGA 2026-12-29"]
+
+
+@pytest.mark.parametrize("gone", ["an older row", "an older day", "a renamed company", "ten days"])
+def test_A5_only_what_1_would_state_now_is_named(world, monkeypatch, gone):
+    v, clock = world
+    for tk in ("CUTA", "YNGA"):
+        fill(tk, TRADED, tfs=("15",))
+        v.bars[tk] = TRADED
+    turn(clock)
+    pauses = []
+    assert frp.kept_earlier(clock.ts(), set(), rest=pauses.append) == ["CUTA 2026-12-29", "YNGA 2026-12-29"]
+    assert pauses == [frp.PLAN_REST_S] * 2, "a pause before each ticker it reads"
+    assert frp.kept_earlier(clock.ts(), {"YNGA"}) == ["CUTA 2026-12-29"], "this turn has named it"
+    if gone == "an older row":
+        fill("CUTA", [TRADED[0] - 86400, *TRADED], tfs=("15",))
+    elif gone == "an older day":
+        daily("CUTA", "2026-10-01")
+    elif gone == "a renamed company":
+        monkeypatch.setattr(frp, "_renamed", lambda: frozenset({"CUTA"}))
+    else:
+        clock.now += timedelta(days=11)
+    want = [] if gone == "ten days" else ["YNGA 2026-12-29"]
+    assert frp.kept_earlier(clock.ts(), set()) == want and [said(tk, "15") is not None for tk in ("CUTA", "YNGA")] == [
+        False, bool(want)], "the lines say what an answer says"
+
+
+def test_A6_a_log_line_never_costs_the_turn(world, monkeypatch, caplog):
+    v, clock = world
+    assert frp.kept_earlier(clock.ts(), set()) == [], "no table yet"
+    fill(T, TRADED, tfs=("15",))
+    v.bars[T] = TRADED
+    monkeypatch.setenv(frp.ENV, "dry")
+    monkeypatch.setattr(frp, "kept_earlier", lambda *a, **k: 1 / 0)
+    with caplog.at_level("WARNING"):
+        st = frp.step(clock=clock, sleep=clock.sleep, wait=lambda: None)
+        assert st["ended"] == "all asked" and named(caplog) == ["starts 1 of 1: YNGA 2026-12-29"]
+        assert frp._done["window"] == "2026-12-30 evening", "the turn is over, not tried again"
+        caplog.clear()
+        monkeypatch.setattr(frp, "kept_earlier", lambda *a, **k: [f"N{i:03d} 2026-12-29" for i in range(130)])
+        turn(clock)
+    assert [x.split(":")[0] for x in named(caplog)] == ["starts kept earlier 100 of 130", "starts kept earlier 130 of 130"]
+
+
 # ---- B: the word is gone --------------------------------------------------------------------------------------------
 
 def test_B1_a_wipe_and_a_shallow_refill_void_it(world):
@@ -785,6 +859,15 @@ def test_H3_what_the_job_keeps_and_logs_of_a_reused_symbol(asked, monkeypatch, c
     assert turn(clock)["names"] == 0 and len(v.asked) == n, "held: not asked every evening"
     clock.now = datetime(2027, 1, 5, 16, 30, tzinfo=ET)
     assert turn(clock)["asked"] == 2, "renewed like any other"
+
+
+def test_H14_a_reused_symbols_start_is_named_again_by_a_later_turn(asked, monkeypatch, caplog):
+    v, clock, _ = asked
+    monkeypatch.setenv(frp.ENV, "dry")
+    turn(clock)
+    with caplog.at_level("WARNING"):
+        assert turn(clock)["asked"] == 0
+    assert named(caplog) == ["starts kept earlier 2 of 2: LEDR 2026-11-06, SONN 2026-11-20"]
 
 
 def test_H11_its_rows_are_counted_from_its_own_first_day(asked, monkeypatch):
