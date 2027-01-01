@@ -42,8 +42,8 @@
    "id": "PZ5",
    "mutant": "the door calls the guard zero adjustable",
    "file": "api/services/definition_conversation.py",
-   "from": "            if not running_value_owns(root_tree, segs) and not fixed_zero(root_tree, segs):",
-   "to": "            if not running_value_owns(root_tree, segs):",
+   "from": "            if (not running_value_owns(root_tree, segs) and not fixed_zero(root_tree, segs)\n",
+   "to": "            if (not running_value_owns(root_tree, segs)\n",
    "rail": "python -m pytest -p no:cacheprovider -q tests/test_fixed_zeros.py",
    "expectRed": "test_a_reply_calling_the_guard_zero_adjustable_is_refused"
   },

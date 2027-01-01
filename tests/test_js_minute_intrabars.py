@@ -151,3 +151,14 @@ def test_A_NAME_WITH_A_FULL_STOP_NEVER_CUTS_THE_LINE():
     facts = {"bars": 1499, "tf": "D", "events": [{"label": "Vol. spike", "count": 2, "on": 2, "last": "31 Jul"}]}
     verdict = dsv.Verdict(ran=True, findings=[], facts=facts) if hasattr(dsv, "Verdict") else None
     assert "`Vol spike`" in (dsv.line_for(verdict) or "")
+
+
+def test_the_check_reads_only_the_minutes_the_setting_is_on():
+    """(2027-01-01) "use 1 minute" is a setting over three: the check waited for bars of all three, and ran for none."""
+    from api.services import door_self_verify as dsv
+    src = ("indicator({ inputs: { inner: { type: 'choice', options: ['1', '5', '15'], default: '5', label: 'Inside bars' } }, "
+           "compute(bar) { return { n: bar.intrabars(bar.input.inner, 'close').length } } })")
+    assert dsv.minutes_chosen(src, ["1", "5", "15"]) == ["5"]
+    assert dsv.minutes_chosen(src + " // bar.intrabars('15', 'open')", ["1", "5", "15"]) == ["5", "15"]
+    # CONTROL: a call that does not say reads every one declared, as before
+    assert dsv.minutes_chosen(src.replace("bar.input.inner", "pick(bar)"), ["1", "5", "15"]) == ["1", "5", "15"]

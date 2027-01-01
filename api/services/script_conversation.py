@@ -1314,6 +1314,7 @@ def script_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls
         # ⭐⭐ (2026-12-06, rulings 1 and 2) a claim the code does not back is corrected in UCT's words, and loops likely to
         # meet the chart's step limit are said in one plain sentence (`reply_claims`)
         from api.services import reply_claims
+        said = reply_claims.cut_loaded_length(said) or said
         if not prior:                                      # (2026-12-10, drawing_set-018) nothing built before
             said = reply_claims.cut_carryover(said)
         unbacked = reply_claims.unbacked_claims(reply, pine)

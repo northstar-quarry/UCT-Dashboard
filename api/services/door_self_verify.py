@@ -3560,7 +3560,7 @@ def _js_reads_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     # is (a program on a 5-minute chart may read '1' inside its bars and '60' above them). Too few held here: not run
     inside = [t for t in tfs if sjs._read_inside(source, t) and (not str(tf).isdigit() or int(t) < int(tf))]
     if inside:
-        held = minutes_held(sym, tf, inside)
+        held = minutes_held(sym, tf, minutes_chosen(source, inside))
         upper = _js_reads_supply(_without_timeframes(source, inside), sym, tf) if held else None
         return None if upper is None else _with_minutes_inside(upper, tf, syms, tfs, inside, held)
     # ⭐⭐ (2026-12-19) a higher intraday timeframe on an intraday chart: the chart's own engine resamples its bars
@@ -3673,6 +3673,25 @@ MINUTE_ROWS_MAX = 60_000
 MINUTE_DAYS_NEEDED = {"D": 44, "W": 210, "M": 900}
 
 
+_INSIDE_CALL = re.compile(r"\bbar\s*\.\s*intrabars\s*\(\s*(?:(['\"])(\w+)\1|bar\s*\.\s*input\s*\.\s*([A-Za-z_$][\w$]*)\s*[,)]|)")
+
+
+def minutes_chosen(source: str, codes: Sequence[str]) -> List[str]:
+    """⭐⭐ (2027-01-01) Of ``codes`` (the minutes a program declares to read inside each bar), the ones its settings are on as written:
+    a `choice` over ['1', '5', '15'] reads one of them, and the check waited for all three, so it ran for none
+    (`scriptIntrabars.js::scriptMinuteCodes`, its twin). Every one where a call does not say."""
+    on = set()
+    for m in _INSIDE_CALL.finditer(source):
+        if m.group(2):
+            on.add(m.group(2))
+            continue
+        default = m.group(3) and re.search(r"\b" + re.escape(m.group(3)) + r"\s*:\s*\{[^{}]*?\bdefault\s*:\s*['\"](\w+)['\"]", source)
+        if not default:
+            return list(codes)
+        on.add(default.group(1))
+    return [c for c in codes if c in on] or list(codes)
+
+
 def minutes_held(sym: str, tf: str, codes: Sequence[str]) -> Optional[Dict[str, List[Mapping[str, Any]]]]:
     """``{store timeframe: its bars}`` for the minutes read inside ``tf`` bars, or None when too few are held to check on."""
     from api.services import script_server_lane as ssl
@@ -3697,6 +3716,8 @@ def _with_minutes_inside(upper: Any, tf: str, syms: List[str], tfs: List[str], c
 
         def read(key: str) -> Dict[str, Any]:
             k = ssl.parse_read_key(key)
+            if k and k.get("intrabars") and k["tf"] in codes and ssl.minute_source(k["tf"]) not in held:
+                return {"v": [[] for _ in rows]}        # an option the setting is not on: nothing in hand for it
             if k and k.get("intrabars") and k["tf"] in codes:
                 col = ssl.minute_intrabar_column(list(rows), held[ssl.minute_source(k["tf"])], tf, k["tf"], k["field"],
                                                  bool(k.get("extended")), cut)

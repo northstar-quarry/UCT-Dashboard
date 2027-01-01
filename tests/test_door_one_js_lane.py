@@ -184,9 +184,32 @@ def test_a_program_that_does_not_come_leaves_the_turn_to_the_lanes_it_always_had
     assert route(lanes, message)["ok"] and lanes[0] == "js" and lanes[-1] in ("formula", "pine"), lanes
 
 
-@pytest.mark.parametrize("message", ["write it in Pine: let me click a price on the chart, alert when price crosses it",
-                                     "alert me when price enters the zone between 100 and 110"])
-def test_CONTROL_pine_named_and_an_ask_any_lane_can_answer_are_routed_as_before(lanes, message):
+def test_CONTROL_pine_named_is_routed_as_before(lanes):
     trace = {}
-    route(lanes, message, trace=trace)
-    assert "only_js" not in trace and lanes and lanes[0] != "js", lanes
+    route(lanes, "write it in Pine: let me click a price on the chart, alert when price crosses it", trace=trace)
+    assert "only_js" not in trace and "state_to_js" not in trace and lanes and lanes[0] != "js", lanes
+
+
+def test_an_alert_that_needs_a_program_is_written_in_javascript_unless_pine_is_named(lanes, monkeypatch):
+    """(2027-01-01, event_memory-018) an alert is kept from the JavaScript lane's first try for the formula lane; one that lane cannot
+    hold went on to Pine, which nobody asked for."""
+    message, trace = "alert me when price enters the zone between 100 and 110", {}
+    assert route(lanes, message, trace=trace)["ok"] and lanes == ["js"], lanes
+    assert trace["state_to_js"] is True and trace["one_lane_formula"] == "alert" and "only_js" not in trace
+    lanes.clear()                                                # CONTROL: the switch off is the route as it was
+    monkeypatch.setenv(dc.ONE_LANE_ENV, "off")
+    route(lanes, message, trace={})
+    assert lanes and lanes[0] != "js", lanes
+
+
+def test_a_built_in_varied_beyond_itself_is_written_in_javascript_first(lanes, monkeypatch):
+    """(2027-01-01, volatility_regime-002) a measure the window has a built-in for, asked with more than it holds, came back as Pine."""
+    monkeypatch.setattr(dc, "door_answers_by_name", lambda *a, **k: True)        # as the door's own reader answers for it
+    message, trace = "historical volatility over 15 and 40 days, with a triangle when the short one is under half the long one", {}
+    assert dc.customised_built_in_read(message, {"sym": "AAPL", "tf": "D"})[0], "the built-in's own route"
+    assert route(lanes, message, trace=trace)["ok"] and lanes == ["js"], (lanes, trace)
+    assert trace["beyond_to_js"] is True
+    for control in ("in Pine: " + message, "historical volatility over 15 days"):       # Pine named; a plain length of the built-in
+        lanes.clear()
+        route(lanes, control, trace=(seen := {}))
+        assert "beyond_to_js" not in seen, (control, lanes)

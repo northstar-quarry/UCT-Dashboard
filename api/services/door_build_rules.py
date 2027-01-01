@@ -810,7 +810,55 @@ MISSING_DAY_RULE = (
 ALERT_LEVEL_RULE = (
     "AN ALERT OR A MARK AT A FIXED LEVEL DRAWS THAT LEVEL: in the indicator's own pane, a dashed `hline` at the number it waits "
     "for, moved by the same setting, so the member sees how near it is.")
-ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE)
+#: ⭐⭐ (2027-01-01, a fresh run's volume-022: two extremes of one year shipped as "at or above 95% of the
+#: year" beside a 20-bar spread, because the strict rule is rare)
+STATED_EXTREME_RULE = (
+    "AN EXTREME THE MEMBER STATES IS BUILT AS THAT EXTREME. \"Biggest volume in a year\", \"the widest bar\", \"a 52-week low\" is "
+    "this bar at or beyond every other bar of that span, by default: `bar.volume >= bar.ta.highest('volume', bar.input.len)`, "
+    "never a percentile, a top few percent or a shorter window in its place. Two extremes named together (the biggest volume "
+    "with the widest spread) share the one span the member gave. A strict rule that is rare is still the rule: build it, "
+    "say in `reply` how it is built, and offer the looser one; never ship the looser one as the default.")
+#: ⭐⭐ (2027-01-01, a fresh run's event_memory-004: every bar of a run-up within 1% of a level that moved up with it was
+#: marked a "retest")
+RETEST_RULE = (
+    "A RETEST NEEDS A DEPARTURE FIRST. A level (the prior high a breakout closed above) is fixed on the breakout bar, never moves, "
+    "and ends on a close back below it. Every FRESH breakout (a close above the prior high where the bar before did not close above "
+    "its own) starts a level of its own, kept in a list in `bar.state` and judged alone: an old level that still stands years later "
+    "never stops a new one from starting (one level at a time marks nothing in a long rise). A retest is price COMING BACK: after the breakout, a bar's low must first stand clear of the level (further from it than the tolerance), "
+    "and only then does a bar whose low comes within the tolerance count. One return is one retest: mark its first bar, and count "
+    "the next only after price has stood clear again. Draw the level itself from the breakout bar to its end, and say all of "
+    "this in `reply`.")
+#: ⭐⭐ (2027-01-01, a fresh run's session_seasonal-013 and multi_timeframe-011: "3 prior sessions" was a third copied block and
+#: "use 1 minute" a rewritten literal, and neither is in the settings)
+HOW_MANY_RULE = (
+    "HOW MANY, AND WHICH BARS INSIDE, ARE SETTINGS. A count of repeated things (the prior two sessions, the last three pivots, five "
+    "levels) is one `int` setting read by ONE loop over a list kept in `bar.state`, never a block written out once per item; \"make "
+    "it N\" then changes that default and nothing else. The bars read inside each bar (`bar.intrabars`) are a `choice` setting of "
+    "codes (`['1', '5', '15']`), every option listed in `timeframes`, read as `bar.intrabars(bar.input.inner, src)`.")
+#: ⭐⭐ (2027-01-01, a fresh run's multi_part-017: a panel of percent off the 65-day high, then "flag" the deep ones, got a pattern
+#: detector and four new settings, and the flag never fired)
+OWN_MEASURE_RULE = (
+    "A FOLLOW-UP'S NUMBER IS READ ON WHAT IS ALREADY DRAWN. When the indicator already draws the measure a flag, mark, colour or "
+    "alert is asked on (its depth, its distance, its ratio), the condition is that very value against the number given: one new "
+    "threshold setting, and the first bar it is passed unless every bar is asked for. Never bring in a second definition of the "
+    "same word (a pattern detector for \"base\" beside a base depth line), and no setting nobody asked for.")
+#: ⭐⭐ (2027-01-01, a fresh run's style_heavy-005: a third of history painted stage 3 because only a stage 4 could end it)
+STAGE_RULE = (
+    "STAGE ANALYSIS READS THE 30-WEEK AVERAGE (150 days on a daily chart), ITS SLOPE AND THE PRICE, FRESH ON EVERY BAR. Stage 2: the "
+    "close above a rising average. Stage 4: the close below a falling one. Anything else is a pause, named by the trend before "
+    "it: after stage 4 it is stage 1, after stage 2 it is stage 3. A pause ends the moment price and slope agree again, either "
+    "way, so a rally out of stage 3 is stage 2 once more. Rising and falling compare the average with itself some bars ago "
+    "beyond a small flat band (a setting, in percent), and a new stage counts only once it has held a few bars in a row (a "
+    "setting, 5 by default), so stages last weeks, never days.")
+#: ⭐⭐ (2027-01-01, a fresh run's drawing_set-015 and drawing_set-013: the ratios of a retracement written into the code)
+LEVEL_SET_RULE = (
+    "THE LEVELS OF A SET ARE SETTINGS. Each ratio of a retracement or an extension, each multiple of a band or a projection, is "
+    "a `float` setting of its own in one group (\"Levels\"), labelled by its place (\"Level 1\"), where 0 draws none; the two ends "
+    "of a swing are always drawn. Two spare ones start at 0, so the member adds a level in the settings. Write each level's text "
+    "ABOVE its line at the newest bar, never on it.")
+ONLY_IN["js"] += (OWN_MEASURE_RULE, STAGE_RULE, LEVEL_SET_RULE)
+ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE,
+                  STATED_EXTREME_RULE, RETEST_RULE, HOW_MANY_RULE)
 
 
 def text(lane: str = "script") -> str:
@@ -837,6 +885,15 @@ _STATE_WORDS = (r"\bthen\b|stage|state|phase|step|sequence|regime|setup|armed|\b
 _SESSION_WORDS = (r"intraday|minute|\bmins?\b|hour|session|open|premarket|pre-market|vwap|\bhod\b|\blod\b|of (the )?day|"
                   r"today|\borb\b|lunch|morning|afternoon|\d+ ?m\b|\d+-min|close of|first \d+|last \d+ minutes")
 JS_GATES = (
+    (OWN_MEASURE_RULE, r"\b(flag|mark|highlight|shade|colou?r|alert)\w*\b.{0,60}\b(deeper|shallower|above|below|over|under|more than|less than|"
+                       r"at least|wider|tighter|bigger|smaller|higher|lower)\b.{0,20}\d"),
+    (STAGE_RULE, r"\bstage[\s-]*(one|two|three|four|[1-4])\b|weinstein|stage analysis"),
+    (LEVEL_SET_RULE, r"\bfib\w*|retrace\w*|\bextension levels?|golden pocket|measured move|projection levels?"),
+    (STATED_EXTREME_RULE, r"\b(biggest|largest|highest|widest|greatest|heaviest|lowest|smallest|narrowest|tightest|quietest|most|least|"
+                          r"record)\b.{0,60}\b(year|years|month|months|week|weeks|days?|bars?|sessions?|ever|quarter)\b|climax"),
+    (RETEST_RULE, r"re-?test|(comes?|came|pull\w*|returns?|falls?|drops?) (right )?back (in)?to|throwback|successful test"),
+    (HOW_MANY_RULE, r"\b(prior|previous|last|past) (\d+|two|three|four|five|six|few|several) |\b(\d+|two|three|four|five) (prior|previous|past|"
+                    r"more)\b|lower.?time.?frame|intra.?bar|\b\d+ ?-?min(ute)?s?\b"),
     (STANDARD_ERROR_RULE, r"standard error"),
     (PARABOLIC_SAR_RULE, r"\bsar\b|parabolic"),
     (KLINGER_RULE, r"klinger"),

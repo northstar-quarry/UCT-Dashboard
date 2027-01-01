@@ -87,6 +87,21 @@ describe('the minutes inside each bar', () => {
     expect(columnErrors(cols).n.message).toContain('longer timeframe')
   })
 
+  it('⭐⭐ a setting that picks the minutes: only the picked ones are fetched and waited for', () => {
+    const src = "indicator({ inputs: { inner: { type: 'choice', options: ['1', '5', '15'], default: '5' } }, timeframes: ['1', '5', '15'], compute(bar) { return { n: bar.intrabars(bar.input.inner, 'close').length } } })"
+    const def = { ...doc(src, ['1', '5', '15']), inputs: [{ key: 'inner', type: 'enum', options: ['1', '5', '15'], default: '5' }] }
+    expect(scriptMinuteCodes(def, 'D')).toEqual(['5'])
+    expect(scriptMinuteCodes(def, 'D', { inner: '1' })).toEqual(['1'])
+    expect(scriptMinuteWindows([{ defId: 'u_min', inputs: { inner: '15' } }], () => def, 'D', 100).map((w) => w.tf)).toEqual(['15'])
+    expect(scriptMinuteSupply(def, held(), 'D').pending, 'the 1 and the 15 are never waited for').toBeUndefined()
+    expect(scriptMinuteSupply(def, held(), 'D', { inner: '1' })).toEqual({ pending: true })
+    // CONTROL: a call that does not name its minutes, or names a setting with no options, reads every one declared
+    expect(scriptMinuteCodes({ ...def, compute: { ...def.compute, source: src.replace('bar.input.inner', 'pick(bar)') } }, 'D')).toEqual(['1', '5', '15'])
+    expect(scriptMinuteCodes({ ...def, inputs: [] }, 'D')).toEqual(['1', '5', '15'])
+    // ...and one written out beside the picked one is read too
+    expect(scriptMinuteCodes({ ...def, compute: { ...def.compute, source: `${src} // bar.intrabars('15', 'open')` } }, 'D')).toEqual(['5', '15'])
+  })
+
   it('the chart asks for bars only where a visible program reads them, as deep as its history, and waits while they load', () => {
     const def = doc(COUNT.replace('EXT', 'false'))
     const insts = [{ instanceId: 'a', defId: 'u_min', inputs: {} }]

@@ -380,7 +380,7 @@ function frameSerial(frame) {
  * `{sig: ''}` (it declares none), `{refused: {guard, message}}`, `{pending: true}` (a symbol's bars are not in hand
  * yet), or `{sig, supply: {symbols, timeframes, read}}` where `read(key)` computes ONE read through the formula lane.
  */
-export function readSupply(def, bars, ctx, computeFor) {
+export function readSupply(def, bars, ctx, computeFor, inputs = null) {
   if (!scriptHasReads(def)) return { sig: '', missing: [] }
   const whole = scriptReadRefusal(def)
   if (whole) return { refused: whole }
@@ -415,7 +415,7 @@ export function readSupply(def, bars, ctx, computeFor) {
       + 'not computed' } }
   }
   const ib = ctx && Array.isArray(ctx.intrabarDays) ? ctx.intrabarDays : null
-  const inner = scriptMinuteSupply(def, ctx && ctx.lowerTf, ctx && ctx.tf)   // (2026-12-31) the minutes inside each bar
+  const inner = scriptMinuteSupply(def, ctx && ctx.lowerTf, ctx && ctx.tf, inputs)   // (2026-12-31) the minutes inside each bar
   const sig = `${otherSymbolsSignature(def, secondary, ctx && ctx.tf)}|tf:${(ctx && ctx.tf) || ''}|ext:${ctx && ctx.extended === true ? 1 : 0}`
     + (ib ? `|ib:${ib.length}:${ib.length ? ib[ib.length - 1].t : ''}:${ib.length ? ib[ib.length - 1].c : ''}` : '')
     + Object.entries((ctx && ctx.intrabarSymbols) || {}).map(([s, r]) => `|ib:${s}:${r.length}:${r.length ? `${r[r.length - 1].t}:${r[r.length - 1].c}` : ''}`).join('')
@@ -812,7 +812,7 @@ export function scriptSupplyFor(def, bars, inputs, ctx, computeFor) {
   if (usesSupply.pending) return { pending: true }
   // ⭐⭐ (2026-11-30, gap #1) its declared reads: refused or still loading decide the answer before any run
   // (2026-12-13, rank 4) the member's symbol settings are reads too
-  const reads = readSupply(at, list, ctx, computeFor)
+  const reads = readSupply(at, list, ctx, computeFor, inputs)
   if (reads.refused) return { refused: reads.refused }
   if (reads.pending) return { pending: true }
   return { data: { ...dataSupply.columns, ...usesSupply.columns }, reads, noData: [...(dataSupply.missing || []), ...(reads.missing || [])],

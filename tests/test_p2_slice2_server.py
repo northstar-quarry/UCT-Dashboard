@@ -113,29 +113,14 @@ def test_the_model_contract_REQUIRES_disposition_and_the_engine_file_does_not(co
 
 # ═══ the deterministic pre-flight ══════════════════════════════════════════
 
-def test_PREFLIGHT_other_symbol_ZERO_calls_ZERO_cost_through_the_endpoint(conv, model, http):
-    """ASKED: "compare AAPL with SPY" on an XRPN chart (P3: the imperative -- the question
-    form now reaches the model; see test_p3_truth_talk). CLAIMED: refused before
-    the model. DID: 200 ok:false, member-safe reason, attempts 0, cost 0, the model
-    never called, the member's spend ledger unchanged (REFUSAL, EXACT)."""
-    from api.services import definition_concierge as dc
-    # ⭐ PHASE 5: another symbol is AUTHORABLE now; the symbol refusal the pre-flight
-    # keeps is an AMBIGUOUS spelling ("use XSP"; VIX is the CBOE:VIX read since 2026-12-02, SPX the INDEX:SPX read since lane D1).
-    client = model([])                                   # an unarmed call would FAIL
-    before = dc.spend_for("u1", dc._market_date())
-    r = http.post(ENDPOINT, json={"message": "use XSP", "view": ema_view(1),
-                                  "chart": {"sym": "XRPN", "tf": "D"}})
-    body = r.json()
-    assert r.status_code == 200 and body["ok"] is False, body
-    assert body["gate"] == "unsupported:symbol-ambiguous" and body["disposition"] == "unsupported"
-    assert body["preflight"] is True and body["attempts"] == 0 and body["cost_usd"] == 0
-    assert body["tokens"] == {"input": 0, "output": 0}
-    assert client.calls == []
-    assert dc.spend_for("u1", dc._market_date()) == before
-    # member-safe: no AST node names, no gate codes, no ids in the sentence
-    assert "XSP" in body["reason"] and "index or commodity" in body["reason"]
-    for leak in ("sym", "node", "unsupported:", "tree", "{"):
-        assert leak not in body["reason"].replace("symbol", "")
+def test_PREFLIGHT_a_market_name_REACHES_the_model_with_what_it_is_here(conv, model, http):
+    """⭐⭐ (2027-01-01) this pinned a refusal before the model ("use XSP": which instrument can't be settled here), which ended
+    "RS vs DJI" too, where UCT reads the Dow. The model is called, and told the nearest it can read."""
+    client = model([emits(env(1, [], disposition="answer", reply="XSP is the S&P 500 over 10; UCT reads the index itself."))] * 2)
+    body = http.post(ENDPOINT, json={"message": "use XSP", "view": ema_view(1),
+                                     "chart": {"sym": "XRPN", "tf": "D"}}).json()
+    assert body.get("gate") != "unsupported:symbol-ambiguous" and client.calls
+    assert "INDEX:SPX divided by 10" in json.dumps(client.calls[0], default=str)
 
 
 def test_PREFLIGHT_a_named_lower_timeframe_REACHES_the_model(conv, model, http):
@@ -186,10 +171,11 @@ def test_PREFLIGHT_without_a_chart_never_guesses_a_lone_ticker(conv, model, http
 
 def test_the_router_bounds_the_chart_field(conv, model, http):
     """Only {sym, tf} strings ride along, each cut to 24 characters."""
-    model([])
-    body = http.post(ENDPOINT, json={"message": "use XSP", "view": ema_view(1),
-                                     "chart": {"sym": "AAPL", "tf": "D", "secret": {"x": 1}}}).json()
-    assert body["gate"] == "unsupported:symbol-ambiguous"
+    client = model([emits(env(1, [], disposition="answer", reply="It reads this chart's bars."))] * 2)
+    http.post(ENDPOINT, json={"message": "what does this read?", "view": ema_view(1),
+                              "chart": {"sym": "AAPL", "tf": "D" + "z" * 40, "secret": {"x": "zzsecretzz"}}})
+    sent = json.dumps(client.calls[0], default=str)
+    assert "zzsecretzz" not in sent and "z" * 30 not in sent
 
 
 def test_the_SHARED_case_table(conv):

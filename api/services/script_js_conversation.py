@@ -220,16 +220,22 @@ def tool_gate_on() -> bool:
     return (os.environ.get(TOOL_GATE_ENV) or "on").strip().lower() not in ("0", "off", "false", "no")
 
 
+_OWN_BASE = re.compile(r"""\bindicator\s*\(\s*\{\s*name\s*:\s*['"][^'"\n]{0,60}\bbase\b""")
+
+
 def gated_tools(named: Optional[str]) -> List[str]:
     """The gated helpers (by table key) this conversation names; [] when none, the gate is off, or nothing is named
     (a tool is an offer, never a rule: unlike the rule gate, nothing to read means no tool)."""
     if not tool_gate_on() or not isinstance(named, str):
         return []
     low = named.lower()
+    # ⭐⭐ (2027-01-01, multi_part-017 of a fresh run) the program on screen names a base measure of its own ("Base depth", off the
+    # 65-day high) and detects no pattern: "flag bases deeper than 33%" is that measure's, never the pattern detector's
+    own = {"bases"} if _OWN_BASE.search(low) and "ta.bases(" not in low else set()
     # (`unless`: words taken out before the trigger is read, "keltner channel" is no line fill; a lookbehind in this
     # JSON would ship in the app bundle, where `agentNoLookbehindStrings.test.js` pins every one)
     return [key for key, g in (_helper_doc().get("gated") or {}).items()
-            if re.search(g["when"], re.sub(g["unless"], " ", low) if g.get("unless") else low)]
+            if key not in own and re.search(g["when"], re.sub(g["unless"], " ", low) if g.get("unless") else low)]
 
 
 def gated_tools_text(named: Optional[str], also: Sequence[str] = (), notes: Sequence[str] = ()) -> Tuple[str, Tuple[str, ...]]:
@@ -1214,6 +1220,75 @@ def _colour_settings(source: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _hue_alpha(hexa: str) -> Tuple[str, str]:
+    """``('#22c55e', '2e')`` of ``#22c55e2E``; the second is '' for a solid colour."""
+    h = hexa.lstrip("#")
+    h = "".join(c * 2 for c in h) if len(h) in (3, 4) else h
+    return "#" + h[:6], h[6:8].lower()
+
+
+#: what a see-through colour is for: a shade, a zone, columns or a line that may be faint on purpose
+_TAKES_A_SHADE = re.compile(r"""\btype\s*:\s*['"](?:background|fill|area|histogram|line|step|candles|barcolor|hline|level)['"]|"""
+                            r"\bbar\s*\.\s*(?:box|fill|line|table|rows|profile|polyline|shape|rect)\w*\s*\(")
+
+
+def solid_marks(source: Any) -> Any:
+    """⭐⭐ (2027-01-01, edit_followup-009 of a fresh run) A MARK IS NEVER PRINTED IN A SHADING'S COLOUR. Green shading turned into a
+    "TT" label kept the shading's own colour setting, 18% of full strength, and the reply said "the label may look pale". In a
+    program that draws marks and labels alone, a colour setting under half strength is that colour, solid. Never raises."""
+    try:
+        if not isinstance(source, str) or _TAKES_A_SHADE.search(source):
+            return source
+        out = source
+        for c in reversed(_colour_settings(source)):
+            hue, alpha = _hue_alpha(c["value"])
+            if alpha and int(alpha, 16) < 128:
+                out = out[:c["at"]] + hue + out[c["at"] + len(c["value"]):]
+        return out
+    except Exception:                                   # noqa: BLE001 -- the script as written
+        return source
+
+
+_PANE_OF = re.compile(r"""\bpane\s*:\s*(['"])(price|own[234]?|under)\1""")
+_DRAWS_BY_CALL = re.compile(r"\bbar\s*\.\s*(?:box|line|label|table|rows|polyline|fill|profile|shape|rect|hline)\w*\s*\(")
+
+
+def panes_closed_up(source: Any) -> Any:
+    """⭐⭐ (2027-01-01, multi_part-006 of a fresh run) NO EMPTY PANE. "Only show the ratio" took the lines out of the indicator's own
+    pane and left the ratio in the second one: an empty pane stood above it. When nothing is drawn in `own`, `own2` becomes
+    `own`, and the ones after it move up. Left alone when the program also draws by call (a drawing's pane is not read
+    here) or stands on the candles. Never raises."""
+    try:
+        if not isinstance(source, str) or _DRAWS_BY_CALL.search(source) or declared_pane(source) != "own":
+            return source
+        at = _OUTPUTS_AT.search(source)
+        if not at:
+            return source
+        body = _block(source, at.end() - 1)
+        used, spans, i = set(), [], 0
+        for e in re.finditer(r"([A-Za-z_$][\w$]*)\s*:\s*\{", body):
+            if e.start() < i:
+                continue
+            inner = _block(body, e.end() - 1)
+            i = e.end() + len(inner)
+            pane = _PANE_OF.search(inner)
+            if pane:
+                spans.append((at.end() + e.end() + pane.start(2), pane.group(2)))
+            if not re.search(r"""\btype\s*:\s*['"](?:value|barcolor)['"]""", inner):
+                used.add(pane.group(2) if pane else "own")
+        own = sorted(p for p in used if p.startswith("own"))
+        want = {p: ("own" if k == 0 else f"own{k + 1}") for k, p in enumerate(own)}
+        if not own or "own" in own or all(p == w for p, w in want.items()):
+            return source
+        out = source
+        for start, pane in reversed(spans):
+            to = want.get(pane, "own" if pane.startswith("own") else pane)
+            out = out[:start] + to + out[start + len(pane):]
+        return out
+    except Exception:                                   # noqa: BLE001 -- the script as written
+        return source
+
+
 def kept_colour_settings(prior_source: Any, source: Any, message: Any) -> Any:
     """⭐⭐ (2026-12-19, dev ask M033 again: "make rising mean higher than 3 days ago" came back as a whole new script whose
     'Downtrend colour' had moved from the member's red to another red, which the candle-colour check then turned orange)
@@ -1232,6 +1307,11 @@ def kept_colour_settings(prior_source: Any, source: Any, message: Any) -> Any:
         out = source
         for c in reversed(_colour_settings(source)):          # last first: an earlier offset stays true
             was = by_key.get(c["key"]) or by_label.get(c["label"])
+            # (2027-01-01) the member's COLOUR, at the strength the new script gives it: a shade turned into a label is solid
+            if was and _hue_alpha(was)[0].lower() == _hue_alpha(c["value"])[0].lower():
+                continue
+            if was and _hue_alpha(was)[1] != _hue_alpha(c["value"])[1]:
+                was = _hue_alpha(was)[0] + _hue_alpha(c["value"])[1]
             if was and was.lower() != c["value"].lower():
                 out = out[:c["at"]] + was + out[c["at"] + len(c["value"]):]
         return out
@@ -2305,6 +2385,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     _NAMED.set(named_text(message, turns, prior or maybe, kept, refused, picture))   # (2026-12-16) what the rule gates read
     out: List[dict] = [{"role": "user", "content": (_request_text(message, chart) + _sc.recent_turns_text(turns)
                                                     + _sc.edit_text(prior, "js") + door_maybe_edit.text(maybe) + _sc.kept_text(kept))}]
+    from api.services import data_registry
+    out[0]["content"] += data_registry.market_names_text(message)   # (2027-01-01) "RS vs DJI", "the NYSE TICK": what each is here
     out[0]["content"] += run_facts or ""   # ⭐⭐ (2026-12-19, dev asks M034, M036) a question: the working build's run
     # ⭐⭐ (2026-12-12, change B / J2) a NEW build is handed the closest proven programs (`js_examples`); an edit has its own
     # program, and a pasted Pine script is converted, never matched
@@ -2865,6 +2947,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             if source and door_reply_facts.claims_one_trade(reply):
                 reply = door_reply_facts.with_trade_book(reply, verified(source), trace["js"])
             reply = reply_voice.plain_words(reply, message)      # (2026-12-09, audit D6) a trader's words
+            reply = reply_claims.cut_loaded_length(reply)        # (2027-01-01) a guess at how much history is loaded
             said = reply or door_reply(source)
             if not prior:                                  # (2026-12-10, drawing_set-018) nothing built before
                 said = reply_claims.cut_carryover(said) or door_reply(source)
@@ -3088,7 +3171,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     trace.pop("carried_new", None)
                 maybe = None
             reply = answer.get("reply") if isinstance(answer, dict) else None
-            reply = reply_voice.fit(reply.strip(), REPLY_MAX_CHARS) if isinstance(reply, str) else ""   # never mid-word
+            reply = reply_voice.fit(reply_voice.list_said(reply).strip(), REPLY_MAX_CHARS) if isinstance(reply, str) else ""   # never mid-word
             if isinstance(answer, dict) and answer.get("disposition") == "clarify":
                 # ⭐⭐ (2026-12-13) a vague NEW ask: the one question, answered as the formula lane answers its own
                 asked = clarify_answer(answer, reply, contract_id, revision, prior=prior, picture=picture)
@@ -3170,6 +3253,14 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if held != source:
                     trace["js"]["colours_kept"] = True
                     source = answer["source"] = held
+            closed = panes_closed_up(source)
+            if closed != source:
+                trace["js"]["panes_closed_up"] = True
+                source = answer["source"] = closed
+            solid = solid_marks(source)
+            if solid != source:
+                trace["js"]["solid_marks"] = True
+                source = answer["source"] = solid
             # ⭐⭐ (2026-12-21, rig set m M032 / M024: "a small green triangle" kept the house teal) a green the member GAVE
             # to something, standing as the house teal, is written as the authority's green here, with no call
             greened = asked_colours.mended(source, message)

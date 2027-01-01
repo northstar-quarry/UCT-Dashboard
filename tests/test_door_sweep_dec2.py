@@ -480,9 +480,10 @@ def test_VIX_a_bare_vix_in_a_request_resolves_to_the_spot_read(words):
     got = dc.understand_turn(words, DAILY)
     assert got["refusal"] is None and got["other_sym"] is None
     assert got["notes"]["index_reads"][0]["read"] == "CBOE:VIX"
-    # CONTROL: an index the vocabulary does not serve stays ambiguous; VIX futures stay unheld
-    # (lane D1: SPX is a read now, INDEX:SPX; XSP is SPX scaled, no read)
-    assert conversation_preflight.check("use XSP", DAILY)["gate"] == conversation_preflight.GATE_SYMBOL_AMBIGUOUS
+    # CONTROL: an index the vocabulary does not serve is no index read, and its own note says the nearest (2027-01-01); VIX
+    # futures stay unheld
+    xsp = dc.understand_turn("use XSP", DAILY)["notes"]
+    assert not xsp.get("index_reads") and "INDEX:SPX" in str(xsp["market_names"])
     assert [m["what"] for m in data_catalogue.unheld_markets("vix futures term structure VX1 VX2")] == [
         "vix futures", "VX1", "VX2"]
 

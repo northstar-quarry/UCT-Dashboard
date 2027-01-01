@@ -117,7 +117,7 @@ function chartSupply(Q, source, run, maxBars, ticker, copies = []) {
       ? copyColumns(Q, d, b, i, ticker, c, compute)
       : run.registry.computeFor(d, b, i, c))
     const got = scriptSupplyFor(def, bars, inputs, at, compute)
-    const minutes = scriptMinuteSupply(def, at.lowerTf, at.tf)          // (2026-12-31) the minutes inside each bar still loading
+    const minutes = scriptMinuteSupply(def, at.lowerTf, at.tf, inputs)          // (2026-12-31) the minutes inside each bar still loading
     if (got.pending || (minutes && minutes.pending)) return { bars, inputs, data: {}, reads: null, notes: [WAITING] }
     if (got.refused) return { bars, inputs, data: {}, reads: null, notes: [`The chart cannot hand this program one of its reads, so it reads empty here: ${got.refused.message}`] }
     const notes = []
