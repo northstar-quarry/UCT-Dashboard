@@ -10,7 +10,7 @@ import s from './PortfolioWidget.module.css'
 
 const nice = (day, today) => `${MONTHS[Number(day.slice(5, 7)) - 1].slice(0, 3)} ${Number(day.slice(8, 10))}${today && day.slice(0, 4) !== today.slice(0, 4) ? `, ${day.slice(0, 4)}` : ''}`
 /** What was closed in the session the prices show: "Closed today", at a weekend "Closed Dec 18". */
-const closedWords = (session, today) => (session === today ? 'Closed today' : `Closed ${nice(session, today)}`)
+const closedWords = (session, today) => (session === today ? 'Closed today' : `Closed ${nice(session)}`)
 const MONEY = new Set(['usd', 'usd0', 'usdSigned', 'qty'])
 const tone = (v) => (v > 0 ? s.up : v < 0 ? s.down : '')
 const tint = (v, full) => (v ? { background: `color-mix(in srgb, var(${v > 0 ? '--pf-up' : '--pf-down'}) ${Math.round(Math.min(1, Math.abs(v) / full) * 30 + 14)}%, var(--pf-solid))` } : undefined)
