@@ -113,6 +113,9 @@ SEED_RETRY_MAX = 64
 #: the allowance for the vendor's minute aggregates to include the newest trades.
 SEED_WAIT_T_S = float(os.environ.get("INGEST_SEED_WAIT_T_S", "5"))
 SEED_LAG_S = float(os.environ.get("INGEST_SEED_LAG_S", "1.0"))
+#: T asked for again this soon after it was given up: trades of the old subscription may still wait here (bar_broadcaster._T_AGAIN_MS;
+#: none waits longer than bar_stream.LINE_MAX_S)
+T_AGAIN_S = 60.0
 #: Coverage: a trades tape that does not yet hold the first live trade is asked again this often,
 #: up to TAPE_RETRY_MAX times, before the slow seed backoff takes over.
 TAPE_RETRY_S = 0.5
@@ -366,6 +369,7 @@ class IngestRuntime:
         self._first_seed: set = set()            # first seed scheduled, not finished
         self._seed_gen: dict = {}                # sym -> bumped each time T restarts (stale-seed guard)
         self._seed_attempts: dict = {}           # sym -> retries spent since its last T restart
+        self._t_left: dict = {}                  # sym -> the second its T was given up (T_AGAIN_S)
         self._tape_attempts: dict = {}           # sym -> quick re-asks while the tape lags B
         # tickers kept on the tape after their last chart (CHART_KEEP_S): sym -> [channels, None while a chart shows it, else
         # the second its last chart closed]; `_keep_held`: what KEEP_CLIENT holds in the union now
@@ -470,8 +474,11 @@ class IngestRuntime:
         #    can neither release this hold nor end it early (its fetch predates the restart).
         t_started = {s for s, ch in delta.subscribe.items() if "T" in ch}
         charted = {s for s, _ in self._keys}
+        now = self._now()
+        self._t_left.update((s, now) for s, ch in delta.unsubscribe.items() if "T" in ch)
         for sym in sorted(t_started):
-            self._restart_coverage(sym, forget_failure=False)
+            left = self._t_left.pop(sym, None)
+            self._restart_coverage(sym, forget_failure=False, again=left is not None and now - left < T_AGAIN_S)
             if sym in charted and self.seeding:
                 self._seed_hold[sym] = self._now()     # a fresh hold, not an older seed's
         for sym in sorted(new_syms | (t_started & charted)):
@@ -1268,7 +1275,7 @@ class IngestRuntime:
             self._restart_coverage(sym, forget_failure=True)
             self._schedule_seed(sym)
 
-    def _restart_coverage(self, sym: str, forget_failure: bool) -> None:
+    def _restart_coverage(self, sym: str, forget_failure: bool, again: bool = False) -> None:
         """T (re)started for `sym` (a new subscription or a vendor reconnect): the minute map
         lacks every trade before now. Forget the seed, move the seed generation on (a fetch
         already in flight predates this and is dropped) and tell the broadcaster, which then
@@ -1278,7 +1285,7 @@ class IngestRuntime:
         self._seed_attempts.pop(sym, None)
         self._tape_attempts.pop(sym, None)
         if self.seeding:      # no seeding = nothing could ever fill the gap: keep the old behavior
-            self.bc.trades_started(sym)
+            self.bc.trades_started(sym, again=again)
 
     # ── the Massive reader ──────────────────────────────────────────────────
 
