@@ -2237,10 +2237,11 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     for t in sorted(late | short):
         if _heal5(sym, t, repair=True, got=known.get(t), unread=[m for m in unread if t <= m < t + BUCKET_S]) == "short":
             _note_unread(sym, t + BUCKET_S - MINUTE_S, candle=True)
-    # (the vendor's own 5m candle has more than its minutes: those came from one of its machines that is behind. What is known of them is
-    # no last word then, so all of the candle is asked for again)
+    # (the vendor's own 5m candle, asked for BEFORE its minutes, has more range or volume than they give: those came from one of its machines
+    # that is behind. What is known of them is no last word then, so all of the candle is asked for again. A close of its own says nothing:
+    # a minute in part has one)
     behind = {t for t in late if (b := theirs.get(t)) and (not known[t] or _has_more(
-        (t, b["o"], b["h"], b["l"], b["c"], b["v"]), t, known[t], [m for m in unread if t <= m < t + BUCKET_S]))}
+        (t, b["o"], b["h"], b["l"], b["c"], b["v"]), t, known[t]))}
     with _lock:
         for t in behind:
             _again_mins.pop((sym, t), None)

@@ -1500,7 +1500,7 @@ def test_R24_each_leaves_it_to_the_other(w, monkeypatch, candle):
     ts = B0 if candle == "the boundary one" else B0 - 300
     first, at = (0, B0 + 126) if ts == B0 else (-2, B0 + 6)
     _only_a_part_of_it(w, monkeypatch, final_s=72)
-    monkeypatch.setattr(bf, "market_published_through", lambda now: ts + 60 * (first % 5))
+    monkeypatch.setattr(bf, "market_published_through", lambda now: ts + 60 * (first % 5) if now < at + 15 else now // 60 * 60 - 60)
     _feed_until(w, first - 1)
     w.connect(at - 3)
     w.pushes()
@@ -1612,18 +1612,24 @@ def test_R26_a_1m_chart_whose_answer_had_the_running_minute(w):
 
 @pytest.mark.parametrize("later", [False, True])
 def test_R26_the_first_1m_chart_after_a_new_socket(w, monkeypatch, later):
-    """BBB's 12:16 was sent with a high of 103 that the vendor has taken back since. Nobody had its 1m chart open; now somebody does, and the
-    answer is right. Its repair goes back to the newest stored minute only. `later`: nor does a minute that is found afterwards bring it back."""
-    right = w.bars["BBB"][B0 - 240]
-    w.bars["BBB"][B0 - 240] = (right[0], 103.0, *right[2:])
-    _feed_until(w, -2)
-    w.bars["BBB"][B0 - 240] = right
+    """BBB's 12:11 was sent with a high of 103 that the vendor has taken back since; the repair after the new socket does not look that far
+    back. Nobody had its 1m chart open; now somebody does, and the answer is right. Its own repair goes back to the newest stored minute only.
+    `later`: nor does a minute that is found afterwards bring it back."""
+    old, right = B0 - 540, (99.0, 99.2, 98.9, 99.1, 7)
+    w.bars["BBB"][old] = (right[0], 103.0, *right[2:])
+    w.connect(B0 - 3000)
+    w.pushes()
+    bls._backfill_pass()
+    for k in range(-9, -1):
+        w.minute(k)
+        w.pushes()
+    w.bars["BBB"][old] = right
     w.connect(B0 - 55, new_process=False)
     w.pushes()
     w.repair("BBB")
     w.now = B0 - 10
-    sq.put_bars("BBB", "1", [b for b in w.fetch("BBB", 1, (B0 - 300) * 1000, B0 * 1000)])
-    assert _stored("BBB", B0 - 240, "1") == right and bls._recent1[B0 - 240]["BBB"][1] == 103.0, "NON-VACUITY"
+    sq.put_bars("BBB", "1", [b for b in w.fetch("BBB", 1, old * 1000, B0 * 1000)])
+    assert _stored("BBB", old, "1") == right and bls._recent1[old]["BBB"][1] == 103.0, "NON-VACUITY"
     w.now = B0 + 6 if later else B0 - 9
     if later:
         w.minute(-1, at=B0 + 1)
@@ -1633,7 +1639,7 @@ def test_R26_the_first_1m_chart_after_a_new_socket(w, monkeypatch, later):
     if later:
         bls._rewrite1("BBB", bls._state["epoch_ms"])
         assert _stored("BBB", B0 - 60, "1") == MINUTES[-1], "NON-VACUITY: what this socket sends is written"
-    assert _stored("BBB", B0 - 240, "1") == right
+    assert _stored("BBB", old, "1") == right
 
 
 def test_R26_what_its_repair_asked_for_is_written(w):
