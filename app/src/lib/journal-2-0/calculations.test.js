@@ -1182,6 +1182,16 @@ describe('brokerLiveSummary — live option marks (Phase 2)', () => {
     expect(out.today).toBeCloseTo(-210)
   })
 
+  it('says since when the options can have made their part: the first fill, when all of them were bought in this session', () => {
+    const mark = (o) => ({ currentValue: 2100, prevCloseValue: 2310, entryEstimated: false, ...o })
+    const since = (strategies, marks) => brokerLiveSummary(account, [], strategies, {}, TODAY, marks).optionsFrom
+    const ten = strat({ entryDate: '2026-08-20T14:00:00Z' }), eleven = strat({ id: 's2', entryDate: '2026-08-20T15:00:00Z' })
+    expect(since([eleven, ten], { s1: mark(), s2: mark() })).toBe(Date.parse('2026-08-20T14:00:00Z') / 1000)
+    expect(since([eleven, strat()], { s1: mark(), s2: mark() })).toBe(0)                            // one of them was held before
+    expect(since([ten], { s1: mark({ entryEstimated: true }) })).toBe(0)                             // nobody knows since when
+    expect(since([ten], null)).toBe(Infinity)                                                       // without a price it made nothing
+  })
+
   it('short strategies (negative signed values) flow through correctly', () => {
     const marks = { s1: { currentValue: -300, prevCloseValue: -350, entryEstimated: false } }
     const out = brokerLiveSummary(

@@ -20,6 +20,7 @@ import { bookOf, buildIntradayEquitySeries } from '../lib/intradayEquity'
 
 // TERM-033: the marker a FAILED bars read resolves to (never an empty session).
 const BARS_FAILED = Symbol('bars read failed')
+const NOTHING = { account: undefined, points: null, at: null }
 
 const etDateOf = (epochSeconds) =>
   new Date(epochSeconds * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
@@ -34,19 +35,20 @@ function sinceFill(bars, p) {
 }
 
 export default function useIntradayEquityCurve({
+  account = null,                                       // whose line it is
   positions = [],
-  options = [],                                         // not in the line; but when one is sold, the day is read once more (bookOf)
+  options = [],                                         // not in the line; but when one is bought or sold, the day is read once more
   prices = {},
   enabled = false,
 }) {
-  const [series, setSeries] = useState(null)
+  const [line, setLine] = useState(NOTHING)
   const [loading, setLoading] = useState(false)
   const [failedSymbols, setFailedSymbols] = useState([])
   const [asked, setAsked] = useState(0)                 // Try again reads the bars once more
 
   const held = useMemo(() => positions.filter((p) => p && !p.isOption && Number.isFinite(p.shares)), [positions])
-  const symbols = useMemo(() => [...new Set(held.map((p) => p.symbol))], [held])
-  const heldKey = bookOf(held, options)
+  const symbols = useMemo(() => [...new Set(held.map((p) => p.symbol))].sort(), [held])
+  const heldKey = bookOf(held), optionsKey = bookOf([], options)
   // Key ONLY on prev_close (stable all day) — keying on price/change_pct made
   // the effect re-run on EVERY live tick, re-firing the whole per-position
   // /api/bars fan-out every ~2s (the 524-class fetch storm). The price-derived
@@ -65,24 +67,30 @@ export default function useIntradayEquityCurve({
   // itself. A new session is read anyway, below.
   const slot = Math.floor(serverNow() / 300_000)
   const away = document.hidden
-  const last = useRef({ slot, session })
+  const last = useRef({ slot, session, heldKey, optionsKey })
+  const readIn = useRef(slot)                           // the five minutes the bars were read in
   const again = useRef(false)
   useEffect(() => {
     if (away) return
     const was = last.current
-    if (enabled && was.session === session && (slot - was.slot > 2 || (again.current && slot !== was.slot))) setAsked((n) => n + 1)
-    last.current = { slot, session }
-  }, [enabled, slot, session, away])
+    // An option bought or sold: what was noted until then is of another book (dayNotes). Not when the options only arrive after the shares:
+    // the bars are of this minute then. Until 2027-01-01 every opening of an account with options read all of them twice.
+    const traded = heldKey === was.heldKey && optionsKey !== was.optionsKey && slot !== readIn.current
+    if (enabled && was.session === session && (slot - was.slot > 2 || traded || (again.current && slot !== was.slot))) setAsked((n) => n + 1)
+    last.current = { slot, session, heldKey, optionsKey }
+  }, [enabled, slot, session, away, heldKey, optionsKey])
 
   useEffect(() => {
     if (!enabled || !symbols.length) {
-      setSeries(null)
+      setLine(NOTHING)
       setFailedSymbols([])
       setLoading(false)                                 // of an account whose bars were still on their way
       return undefined
     }
     let cancelled = false
     setLoading(!again.current)                          // asked by itself: nothing on the page moves
+    const at = Math.floor(serverNow() / 1000)
+    readIn.current = Math.floor(at / 300)
 
     Promise.all(
       symbols.map((sym) =>
@@ -106,10 +114,10 @@ export default function useIntradayEquityCurve({
       if (cancelled) return
       const failed = pairs.filter(([, bars]) => bars === BARS_FAILED).map(([sym]) => sym)
       setFailedSymbols(failed)
-      const of = `${heldKey}|${session}`
+      const of = `${account}|${heldKey}|${session}`
       if (failed.length) {
         again.current = drawn.current === of
-        if (!again.current) setSeries(null)             // a line already drawn from the same holdings' bars of this session stays
+        if (!again.current) setLine({ ...NOTHING, account })       // a line already drawn from the same holdings' bars of this session stays
         setLoading(false)
         return
       }
@@ -122,10 +130,10 @@ export default function useIntradayEquityCurve({
         start: todayReferenceFor(p, latestPrices?.[p.symbol], session),
         bars: countsFromFill(p, latestPrices?.[p.symbol], session) ? sinceFill(barsOf[p.symbol], p) : barsOf[p.symbol],
       }))
-      const line = buildIntradayEquitySeries(holdings)
-      drawn.current = line && of
-      again.current = !line
-      setSeries(line)
+      const points = buildIntradayEquitySeries(holdings)
+      drawn.current = points && of
+      again.current = !points
+      setLine({ account, points, at })
       setLoading(false)
     })
 
@@ -133,7 +141,15 @@ export default function useIntradayEquityCurve({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, heldKey, prevKey, asked, session])
+  }, [enabled, account, heldKey, prevKey, asked, session])
 
-  return { series, loading, failedSymbols, retry: () => setAsked((n) => n + 1) }
+  // ⛔ (2027-01-01) Until its own bars are there, an account has no line. It wore the one of the account before it, under its own "Today".
+  const mine = line.account === account
+  return {
+    series: mine ? line.points : null,
+    readAt: mine ? line.at : null,                      // epoch seconds
+    loading: loading || (enabled && symbols.length > 0 && !mine),
+    failedSymbols: mine ? failedSymbols : [],
+    retry: () => setAsked((n) => n + 1),
+  }
 }

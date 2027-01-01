@@ -185,12 +185,30 @@ describe('an option', () => {
   const call = (o) => ({ id: 's1', accountId: 'b', underlying: 'CCC', strategyType: 'long_call', status: 'open', source: 'broker', entryDate: '2026-12-28', netEntry: 300, fees: 0,
     legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 50, expiration: '2027-02-19', qty: 1, entryPrice: 3 }], ...o })
   const opened = (o) => { const b = book({ accounts: [broker], options: [call(o), call({ id: 's2', status: 'closed', closedAt: '2026-12-29T18:00:00Z', pnlDollar: 40, ...o })] }); return [b.rows[0].opened, b.done[0].opened] }
-  it('held over a night and sold, it adds nothing to a linked account’s day: the days before have what it made', () => {
-    const day = (account, o) => { const b = book({ accounts: [account], options: [call({ accountId: account.id, status: 'closed', closedAt: '2026-12-31T15:00:00Z', pnlDollar: 5000, ...o })], today: '2026-12-31' }); return [b.today, b.closedToday.length] }
+  it('held for days and sold, it adds nothing to a linked account’s day: the days before have what it made', () => {
+    const day = (account, o, on = '2026-12-31') => { const b = book({ accounts: [account], options: [call({ accountId: account.id, status: 'closed', closedAt: `${on}T15:00:00Z`, pnlDollar: 5000, ...o })], today: on }); return [b.today, b.closedToday.length] }
     expect(day(broker, { entryDate: '2026-12-21' })).toEqual([0, 1])
+    expect(day(broker, { entryDate: '2026-12-29' })).toEqual([0, 1])
+    expect(day(broker, { entryDate: '2026-12-30' })).toEqual([5000, 1])                           // one night
+    expect(day(broker, { entryDate: '2026-12-31' }, '2027-01-04')).toEqual([5000, 1])             // one night too: over New Year and the weekend
+    expect(day(broker, { entryDate: '2026-12-30' }, '2027-01-04')).toEqual([0, 1])
     expect(day(broker, { entryDate: '2026-12-31', entryEstimated: true })).toEqual([0, 1])       // nobody knows since when
     expect(day(broker, { entryDate: '2026-12-31' })).toEqual([5000, 1])
     expect(day(typed, { entryDate: '2026-12-21' })).toEqual([5000, 1])                            // typed in: its days before have nothing of it
+  })
+  it('exercised or assigned in a linked account, it takes back what it was worth at the close before, and its shares bring the rest', () => {
+    // the stock closed at $60 and stands at $61
+    const day = (o, leg, shares) => book({
+      accounts: [broker], today: '2026-12-31', prices: { CCC: { price: 61, prev_close: 60 } },
+      options: [call({ status: 'closed', entryDate: '2026-12-10', closedAt: '2026-12-31T21:00:00Z', netExit: 0, pnlDollar: -300, legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 50, expiration: '2026-12-31', qty: 1, entryPrice: 3, ...leg }], ...o })],
+      ...shares,
+    }).today
+    const bought = (side, at) => ({ positions: [pos({ accountId: 'b', source: 'broker', symbol: 'CCC', side, shares: 100, entryPrice: at, entryDate: '2026-12-31T21:00:00Z' })] })
+    expect(day({}, {}, bought('Long', 50))).toBeCloseTo(100, 6)                                                                                   // a call at $50: −$1,000 and +$1,100
+    expect(day({ strategyType: 'long_put' }, { contractType: 'put', strike: 70 }, bought('Short', 70))).toBeCloseTo(-100, 6)                       // a put at $70: −$1,000 and +$900
+    expect(day({ strategyType: 'short_put', netEntry: -300 }, { side: 'sell', contractType: 'put', strike: 70 }, bought('Long', 70))).toBeCloseTo(100, 6)   // sold to another, who used it
+    expect(day({ status: 'expired' }, { strike: 65 })).toBe(0)                                                                                    // ran out worth nothing
+    expect(day({ netExit: 1200, pnlDollar: 900 }, {})).toBe(0)                                                                                    // sold: see above
   })
   it('was opened on its day; of one only seen in the broker’s list nobody knows since when it was held', () => {
     expect(opened({ entryEstimated: false })).toEqual(['2026-12-28', '2026-12-28'])

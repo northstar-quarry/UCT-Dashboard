@@ -281,6 +281,9 @@ describe('the chart alone', () => {
     const { unmount: second } = chart({ positions: [] })
     expect(screen.getByText('Today’s line is drawn from shares, and you hold none.')).toBeInTheDocument()
     second()
+    const { unmount: third } = chart({ positions: [{ ...held[0], source: 'manual' }] })
+    expect(screen.getByText('Today’s line is drawn from the shares your broker sent, and there are none.')).toBeInTheDocument()
+    third()
     const retry = vi.fn()
     mockToday = { series: null, loading: false, failedSymbols: ['NVDA', 'PLTR'], retry }
     chart({ positions: held })
@@ -292,7 +295,7 @@ describe('the chart alone', () => {
 
 // ── The line of the day ends and starts at the figures above it ──────────────
 describe('the line of the day', () => {
-  afterEach(() => { vi.useRealTimers(); mockToday = { series: null, loading: false, failedSymbols: [] } })
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); mockToday = { series: null, loading: false, failedSymbols: [] } })
   const bar = (iso, value) => ({ t: Date.parse(iso) / 1000, value })
   // Friday: 10 shares from 95 to 102 at the close, and to 120 in the evening
   const SHARES = [{ ...bar('2026-12-18T14:29:59Z', 950), baseline: true }, bar('2026-12-18T14:30:00Z', 1000), bar('2026-12-18T20:55:00Z', 1020), bar('2026-12-18T23:00:00Z', 1200)]
@@ -301,6 +304,8 @@ describe('the line of the day', () => {
   const hero = (props) => <BrokerAccountHero full account={brokerAccount} aggregates={aggregates} positions={[AAPL]} prices={{ AAPL: { price: 102, prev_close: 95 } }} {...props} />
   const live = (today, optionsToday = 0) => ({ liveSummary: { netLiq: 14632.18, today, todayPct: today / 14632, optionsToday } })
   const now = (iso) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso)) }
+  /** Somebody looks at the page until then: it is drawn anew every minute. */
+  const stay = (rerender, until, props) => { for (let t = Date.now() + 60_000; t <= Date.parse(until); t += 60_000) { vi.setSystemTime(t); rerender(hero(props)) } }
   /** What stands above the chart with the pointer at `share` of its width. */
   const under = (container, share) => {
     const curve = container.querySelector('svg[viewBox="0 0 100 100"]').parentElement
@@ -337,41 +342,55 @@ describe('the line of the day', () => {
   })
   it('left open it goes on: every five minutes what the day had made by then, and now at its end', () => {
     now('2026-12-18T18:00:30Z')
-    mockToday = { series: SHARES.slice(0, 2), loading: false, failedSymbols: [] }
+    mockToday = { series: SHARES.slice(0, 2), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
     const { container, rerender } = render(hero(live(50)))
-    for (const [iso, today] of [['2026-12-18T18:04:00Z', 55], ['2026-12-18T18:06:00Z', 60], ['2026-12-18T18:11:00Z', 20]]) { vi.setSystemTime(new Date(iso)); rerender(hero(live(today))) }
-    expect(along(container, 4)).toEqual(['+$55.00 9:30 AM', '+$55.00 1:00 PM', '+$60.00 1:05 PM', '+$20.00 1:11 PM'])
+    stay(rerender, '2026-12-18T18:04:30Z', live(55)); stay(rerender, '2026-12-18T18:09:30Z', live(60)); stay(rerender, '2026-12-18T18:11:30Z', live(20))
+    expect(along(container, 4)).toEqual(['+$50.00 9:30 AM', '+$55.00 1:00 PM', '+$60.00 1:05 PM', '+$20.00 1:11 PM'])
   })
-  it('left open over the close it stays what it was: the day’s whole gain does not move to the minute the page was opened', () => {
-    now('2026-12-18T14:31:00Z')
-    mockToday = { series: SHARES.slice(0, 2), loading: false, failedSymbols: [] }
-    const { container, rerender } = render(hero(live(52)))
-    vi.setSystemTime(new Date('2026-12-18T20:59:00Z')); rerender(hero(live(70)))
-    vi.setSystemTime(new Date('2026-12-18T21:06:00Z'))
-    rerender(hero({ ...live(90), prices: { AAPL: { price: 104, ext_price: 104, ext_session: 'post_market', day_close: 102, prev_close: 95 } } }))
+  it('left open over the close it stays what it was, and the evening goes on behind it', () => {
+    now('2026-12-18T20:51:00Z')
+    mockToday = { series: [...SHARES.slice(0, 2), bar('2026-12-18T20:50:00Z', 1008)], readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const { container, rerender } = render(hero(live(58)))
+    stay(rerender, '2026-12-18T20:54:00Z', live(60)); stay(rerender, '2026-12-18T21:05:00Z', live(70))
+    stay(rerender, '2026-12-18T21:06:00Z', { ...live(90), prices: { AAPL: { price: 104, ext_price: 104, ext_session: 'post_market', day_close: 102, prev_close: 95 } } })
     expect(container.querySelector('header')).toHaveTextContent(/\+\$70\.00.*\+\$20\.00/)
-    expect(along(container, 3)).toEqual(['+$52.00 9:30 AM', '+$70.00 3:55 PM', '+$90.00 4:06 PM'])
+    expect(along(container, 5)).toEqual(['+$50.00 9:30 AM', '+$60.00 3:50 PM', '+$70.00 3:55 PM', '+$70.00 4:00 PM', '+$90.00 4:06 PM'])
   })
   it('an option sold draws no step: what was noted until then was of another book', () => {
     now('2026-12-18T18:00:30Z')
-    mockToday = { series: SHARES.slice(0, 2), loading: false, failedSymbols: [] }
+    mockToday = { series: SHARES.slice(0, 2), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
     const { container, rerender } = render(hero({ ...live(350, 300), options: [CALL] }))
-    vi.setSystemTime(new Date('2026-12-18T18:06:00Z')); rerender(hero({ ...live(360, 300), options: [CALL] }))
-    expect(along(container, 3)).toEqual(['+$350.00 9:30 AM', '+$350.00 1:00 PM', '+$360.00 1:06 PM'])
+    stay(rerender, '2026-12-18T18:04:30Z', { ...live(350, 300), options: [CALL] }); stay(rerender, '2026-12-18T18:06:30Z', { ...live(360, 300), options: [CALL] })
+    // $300 since 9:30, evenly until 1:04 PM, when it was noted last
+    expect(along(container, 3)).toEqual(['+$57.01 9:30 AM', '+$350.00 1:00 PM', '+$360.00 1:06 PM'])
     rerender(hero({ ...live(60), options: [] }))
-    expect(along(container, 2)).toEqual(['+$60.00 9:30 AM', '+$60.00 1:06 PM'])
+    expect(along(container, 2)).toEqual(['+$50.00 9:30 AM', '+$60.00 1:06 PM'])
   })
-  it('before the first price nothing is noted: "Today" is $0.00 then, and the line is not', () => {
-    now('2026-12-18T18:04:58Z')
-    mockToday = { series: SHARES.slice(0, 2), loading: false, failedSymbols: [] }
-    const { container, rerender } = render(hero({ ...live(0), prices: {} }))
-    vi.setSystemTime(new Date('2026-12-18T18:05:02Z')); rerender(hero(live(55)))
-    expect(along(container, 2)).toEqual(['+$55.00 9:30 AM', '+$55.00 1:05 PM'])
+  it('what an option made that was bought today begins with its fill', () => {
+    now('2026-12-18T18:00:30Z')
+    mockToday = { series: SHARES.slice(0, 2), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const summary = live(350, 300).liveSummary
+    const { container } = render(hero({ liveSummary: { ...summary, optionsFrom: Date.parse('2026-12-18T17:00:00Z') / 1000 }, options: [CALL] }))
+    expect(along(container, 2)).toEqual(['+$50.00 9:30 AM', '+$350.00 1:00 PM'])
+  })
+  it.each([
+    ['before the first price', { prices: {} }, false],
+    ['while nobody knows the close before', { prices: { AAPL: { price: 102 } } }, false],
+    ['in the background, where only the stream speaks', {}, true],
+  ])('%s nothing is noted: "Today" is not whole then, and the line is', (_, props, hidden) => {
+    now('2026-12-18T18:00:30Z')
+    const away = vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden)
+    mockToday = { series: SHARES.slice(0, 2), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const { container, rerender } = render(hero({ ...live(0), ...props }))
+    stay(rerender, '2026-12-18T18:04:30Z', { ...live(0), ...props })
+    away.mockReturnValue(false)
+    stay(rerender, '2026-12-18T18:06:30Z', live(55))
+    expect(along(container, 2)).toEqual(['+$50.00 9:30 AM', '+$55.00 1:06 PM'])
   })
   it('it is made of what the broker sent, as its value is, and not of what was typed in beside it', () => {
     now('2026-12-18T18:00:30Z')
     render(hero({ ...live(50), positions: [AAPL, { ...AAPL, symbol: 'TTT', source: 'manual' }], options: [CALL, { ...CALL, id: 'o2', source: 'moved' }] }))
-    expect(mockAsked).toMatchObject({ positions: [AAPL], options: [CALL], enabled: true })
+    expect(mockAsked).toMatchObject({ account: 'a1', positions: [AAPL], options: [CALL], enabled: true })
   })
 })
 

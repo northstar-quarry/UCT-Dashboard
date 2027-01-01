@@ -576,13 +576,14 @@ const finishVintage = (v, brokerSessions) => {
  * @param {string} [todayIso]  the session the prices show, 'YYYY-MM-DD' (hooks/useShownSession.js): a position opened in it is measured from its fill
  * @param {Record<string,{currentValue?:number, prevCloseValue?:number}>} [optionMarks]
  * @param {boolean} [preferBroker]  value equities at the broker's own marks
- * @returns {{netLiq: number|null, marketValue: number, today: number, todayPct: number|null, optionsToday: number}}  `optionsToday`: the
- *   options' part of `today`
+ * @returns {{netLiq: number|null, marketValue: number, today: number, todayPct: number|null, optionsToday: number, optionsFrom: number}}
+ *   `optionsToday`: the options' part of `today`. `optionsFrom`: when all of them were bought in this session, the first one's fill in epoch
+ *   seconds (only its day known: that day's beginning), else 0; without options Infinity
  */
 export const brokerLiveSummary = (account, positions, optionStrategies, prices, todayIso, optionMarks, preferBroker = false) => {
   let marketValue = 0
   let today = 0
-  let optionsToday = 0
+  let optionsToday = 0, optionsFrom = Infinity
   // WHICH MOMENT each part came from — reported, never enforced. Mixing is
   // often correct; being unable to SEE the mix is what cost us this month.
   const vintage = { basis: null, session: null, conflicts: [],
@@ -655,6 +656,7 @@ export const brokerLiveSummary = (account, positions, optionStrategies, prices, 
       )
       const base = opened && Number.isFinite(s?.netEntry) ? s.netEntry : live.prevCloseValue
       optionsToday += liveCur - base
+      optionsFrom = Math.min(optionsFrom, (opened && Date.parse(s.entryDate) / 1000) || 0)
     }
     // Without a live mark, options contribute 0 to Today (sync mark only).
   }
@@ -664,7 +666,7 @@ export const brokerLiveSummary = (account, positions, optionStrategies, prices, 
   const prevCloseEquity = netLiq != null ? netLiq - today : null
   const todayPct =
     prevCloseEquity != null && prevCloseEquity !== 0 ? today / prevCloseEquity : null
-  return { netLiq, marketValue, today, todayPct, optionsToday,
+  return { netLiq, marketValue, today, todayPct, optionsToday, optionsFrom,
            vintage: finishVintage(vintage, brokerSessions) }
 }
 

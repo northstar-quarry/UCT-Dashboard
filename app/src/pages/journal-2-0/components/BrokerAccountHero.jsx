@@ -14,12 +14,12 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
-import { money, moneySigned, percent, effectiveBrokerCash } from '../../../lib/journal-2-0'
+import { money, moneySigned, percent, effectiveBrokerCash, todayReferenceFor } from '../../../lib/journal-2-0'
 import useJ2BrokerPerformance from '../hooks/useJ2BrokerPerformance'
 import useIntradayEquityCurve from '../hooks/useIntradayEquityCurve'
 import useAnimatedNumber from '../../../hooks/useAnimatedNumber'
 import useShownSession from '../../../hooks/useShownSession'
-import { closeTime, sessionAt } from '../../../lib/marketClock/sessionCalendar'
+import { closeTime, isHalfDay, sessionAt } from '../../../lib/marketClock/sessionCalendar'
 import { serverNow } from '../../../lib/serverClock'
 import Waiting from '../board/Waiting'
 import PrivacyToggle from '../../../components/a11y/PrivacyToggle'
@@ -96,8 +96,8 @@ export default function BrokerAccountHero({
   )
   // The line is made of what the value and "Today" are made of: what the broker sent, not what was typed in beside it.
   const shares = sentByBroker(positions), contracts = sentByBroker(options)
-  const { series: intradaySeries, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
-    positions: shares, options: contracts, prices, enabled: isIntraday && isBroker,
+  const { series: intradaySeries, readAt = null, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
+    account: account?.id ?? null, positions: shares, options: contracts, prices, enabled: isIntraday && isBroker,
   })
 
   const isLoading = isIntraday ? intraLoading : perfLoading
@@ -115,21 +115,25 @@ export default function BrokerAccountHero({
   const made = headline ? liveSummary?.today ?? null : null                            // of the value above, which may not have the whole evening yet
   const clock = Math.floor(serverNow() / 60_000) * 60            // the minute, in epoch seconds
   const trading = sessionAt(clock * 1000) !== 'closed'
-  const ofOptions = liveSummary?.optionsToday ?? 0
-  const priced = shares.some((p) => prices?.[p.symbol])          // before the first price "Today" is $0.00, and that is no note of the day
+  const ofOptions = liveSummary?.optionsToday ?? 0, firstFill = liveSummary?.optionsFrom ?? 0
+  // Without a price and the close before it "Today" is $0.00, and that is no note of the day. In the background only the stream speaks, which
+  // does not say that close.
+  const known = !document.hidden && shares.some((p) => Number.isFinite(prices?.[p.symbol]?.price) && Number.isFinite(todayReferenceFor(p, prices[p.symbol], todayIso)))
   const [notes] = useState(dayNotes)
   const notedOf = `${account?.id}|${todayIso}|${bookOf(shares, contracts)}`
   useEffect(() => {
-    if (isIntraday && trading && made != null && priced) notes.put(notedOf, clock, made, ofOptions)
-  }, [notes, isIntraday, trading, made, priced, ofOptions, notedOf, clock])
+    if (isIntraday && trading && made != null && known) notes.put(notedOf, clock, { made, options: ofOptions, readAt })
+  }, [notes, isIntraday, trading, made, known, ofOptions, readAt, notedOf, clock])
   const series = useMemo(() => {
     if (!isIntraday) return data?.equitySeries || []
-    const close = closeTime(todayIso)
+    const close = (closeTime(todayIso)?.getTime() ?? Infinity) / 1000
+    const open = close - (isHalfDay(todayIso) ? 3.5 : 6.5) * 3600
     return lineOfTheDay(intradaySeries, {
-      value: headTarget, made, options: ofOptions, atClose, close: close ? close.getTime() / 1000 : Infinity, now: trading ? clock : null,
-      seen: notes.seen(notedOf),
+      value: headTarget, made, options: ofOptions, atClose, close, now: trading ? clock : null, readAt, seen: notes.seen(notedOf), begun: notes.begun(notedOf, readAt),
+      // before 9:30 an option's price can still be yesterday's move, and nobody can say since when
+      optionsFrom: clock < open ? -Infinity : Math.max(open, firstFill),
     })
-  }, [isIntraday, data, intradaySeries, headTarget, made, ofOptions, atClose, todayIso, trading, clock, notes, notedOf])
+  }, [isIntraday, data, intradaySeries, readAt, headTarget, made, ofOptions, firstFill, atClose, todayIso, trading, clock, notes, notedOf])
 
   const model = useMemo(() => {
     if (series.length < 2) return null
@@ -261,7 +265,7 @@ export default function BrokerAccountHero({
         // ⛔ A price that could not be read is said: drawn without it, the curve of today would be made up.
         isIntraday && failedSymbols.length > 0 ? <LoadFailed compact what={`today's prices of ${named(failedSymbols)}`} error onRetry={retryToday} />
           : !isIntraday && perfError ? <LoadFailed compact what="your account value in this period" error={perfError} onRetry={refreshPerf} />
-            : <p className={styles.none}>{isIntraday ? noLineToday(shares) : 'No account values in this period yet.'}</p>
+            : <p className={styles.none}>{isIntraday ? noLineToday(shares, positions) : 'No account values in this period yet.'}</p>
       )}
       {!model && isLoading && <div className={styles.toCome}><Waiting kind="chart" /></div>}
 
@@ -320,10 +324,11 @@ export default function BrokerAccountHero({
   )
 }
 
-/** Why there is no curve of today. */
-function noLineToday(positions) {
-  const shares = positions.some((p) => p && !p.isOption && Number.isFinite(p.shares))
-  return shares ? 'Today’s line starts when the market opens.' : 'Today’s line is drawn from shares, and you hold none.'
+/** Why there is no curve of today. `sent`: the positions the broker sent; `held`: with those typed in beside them. */
+function noLineToday(sent, held) {
+  const any = (list) => list.some((p) => p && !p.isOption && Number.isFinite(p.shares))
+  if (any(sent)) return 'Today’s line starts when the market opens.'
+  return any(held) ? 'Today’s line is drawn from the shares your broker sent, and there are none.' : 'Today’s line is drawn from shares, and you hold none.'
 }
 
 function Metric({ label, value, tone, money: isMoney = false }) {

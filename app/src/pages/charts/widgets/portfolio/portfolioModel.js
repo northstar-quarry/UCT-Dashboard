@@ -90,13 +90,14 @@ export function optionRow(s, { marks, today }) {
 }
 
 /** A finished trade, of shares or options, as one line. `day`: the calendar cell it stands in. `coinDay`, only of a coin: the day it was sold
- *  on in London, where its day turns at midnight; of a date typed in without a time, that date. */
+ *  on in London, where its day turns at midnight; of a date typed in without a time, that date. `leg`, only of an option exercised or
+ *  assigned: its contract. */
 export function doneTrade(t, kind = 'share') {
   if (kind === 'option') {
     const f = strategyFace(t)
     const day = tradeDay(t.closedAt)
     const pnl = fin(t.pnlDollar) ? t.pnlDollar : null
-    return { id: `o${t.id}`, kind, accountId: t.accountId, sym: t.underlying, name: f.symbol, dir: f.long ? 1 : -1, qty: f.contracts, en: f.entryPrice, ex: f.exitPrice, opened: openedOn(t), closed: day, day: day && weekdayOf(day), pnl, pct: pnl != null && t.netEntry ? pnl / Math.abs(t.netEntry) * 100 : null }
+    return { id: `o${t.id}`, kind, accountId: t.accountId, sym: t.underlying, name: f.symbol, dir: f.long ? 1 : -1, qty: f.contracts, en: f.entryPrice, ex: f.exitPrice, opened: openedOn(t), closed: day, day: day && weekdayOf(day), leg: t.status !== 'expired' && t.netExit === 0 && t.legs?.length === 1 ? t.legs[0] : null, pnl, pct: pnl != null && t.netEntry ? pnl / Math.abs(t.netEntry) * 100 : null }
   }
   const closed = tradeDay(t.exitDate), coin = isPairShaped(t.symbol)
   return { id: t.id, kind, accountId: t.accountId, sym: t.symbol, name: t.symbol, dir: t.side === 'Short' ? -1 : 1, qty: t.shares, en: t.entryPrice, ex: t.exitPrice, entry: t.entryDate, opened: tradeDay(t.entryDate), closed, day: closed && weekdayOf(closed), coinDay: coin && closed ? t.exitDate.slice(0, 10) : null, pnl: netOf(t), pct: t.entryPrice ? (t.side === 'Short' ? -1 : 1) * (t.exitPrice - t.entryPrice) / t.entryPrice * 100 : null }
@@ -113,8 +114,15 @@ export function closedTodayMove(t, prices, today, linked = false) {
   const inOneDay = t.coinDay ? t.opened >= t.closed || openedTodayFill({ entryDate: t.entry }, t.coinDay, true) : openedTodayFill({ entryDate: t.entry }, today)
   if (inOneDay) return t.pnl
   // ⛔ (2027-01-01) What an option made on the days before is in those days already, and nobody knows its close before once it is sold: a
-  // linked account said +$5,000 "today" for a call that had made $100 that day. The rest comes with the broker's value at the next session.
-  if (t.kind === 'option') return linked && !(t.opened >= today) ? 0 : t.pnl
+  // linked account said +$5,000 "today" for a call that had made $100 that day. Held for one night only, all it made counts: nobody can tell
+  // the two days apart, and $0.00 is farther off. The rest comes with the broker's value at the next session.
+  if (t.kind === 'option' && (!linked || t.opened >= sessionOf(addDays(today, -1)))) return t.pnl
+  if (t.kind === 'option') {
+    // Exercised or assigned it ends at 0, and its shares come or go at the strike: their own line has that. At the close before it was worth
+    // how far the stock stood beyond the strike.
+    const was = t.leg && knownCloseBefore(prices?.[t.sym], today)
+    return was > 0 ? -t.dir * t.qty * 100 * Math.max(0, t.leg.contractType === 'call' ? was - t.leg.strike : t.leg.strike - was) : 0
+  }
   // ⛔ (2027-01-01) Where nobody knows the close before, nothing, as for shares still held. With the trade's whole result here, BRK-B held
   // since January and sold on a Friday said +$450 "today" all weekend.
   const from = knownCloseBefore(prices?.[t.sym], today)

@@ -29,6 +29,7 @@ it('draws the day from every holding, and asks for nothing until it is wanted', 
   expect(reads()).toEqual(['AAA', 'BBB'])
   expect(result.current.failedSymbols).toEqual([])
   expect(result.current.series.at(-1)).toMatchObject({ value: 15 * 103 })
+  expect(Math.abs(result.current.readAt - Date.parse('2026-12-28T17:00:00Z') / 1000)).toBeLessThan(60)
 })
 
 it('a new price of a stock reads nothing again', async () => {
@@ -109,8 +110,30 @@ it('a fill that becomes known, or an option sold, and the day is read once more:
   const filled = { ...start, positions: [{ ...POSITIONS[0], entryPrice: 101, entryDate: '2026-12-28' }, POSITIONS[1]] }
   rerender(filled)
   await waitFor(() => expect(reads()).toHaveLength(4))
+  vi.setSystemTime(new Date('2026-12-28T17:06:00Z'))
   rerender({ ...filled, options: [] })
   await waitFor(() => expect(reads()).toHaveLength(6))
+})
+
+it('options that only arrive after the shares read nothing a second time', async () => {
+  const { rerender } = renderHook((p) => useIntradayEquityCurve({ positions: POSITIONS, prices: PRICES, enabled: true, ...p }), { initialProps: { options: [] } })
+  await waitFor(() => expect(reads()).toHaveLength(2))
+  vi.setSystemTime(new Date('2026-12-28T17:02:00Z'))
+  rerender({ options: [{ id: 'o1', netEntry: 600 }] })
+  await act(async () => {})
+  expect(reads()).toHaveLength(2)
+})
+
+it.each([['other shares', [{ symbol: 'AAA', shares: 2 }], 2 * 103], ['the same shares', POSITIONS, 15 * 103]])('another account with %s never wears the line of the one before it', async (_, positions, value) => {
+  const { result, rerender } = renderHook((p) => useIntradayEquityCurve({ prices: PRICES, enabled: true, ...p }), { initialProps: { account: 'a', positions: POSITIONS } })
+  await waitFor(() => expect(result.current.series?.at(-1).value).toBe(15 * 103))
+  const waiting = []
+  globalThis.fetch.mockImplementation(() => new Promise((ok) => { waiting.push(() => ok({ ok: true, json: async () => ({ bars: BARS }) })) }))
+  rerender({ account: 'b', positions })
+  expect(result.current).toMatchObject({ series: null, readAt: null, loading: true })
+  await act(async () => { waiting.forEach((arrive) => arrive()) })
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.series.at(-1).value).toBe(value)
 })
 
 it('from an account whose bars are on their way to one without shares: nothing is waited for', () => {
