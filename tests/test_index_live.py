@@ -632,6 +632,20 @@ def test_L9_the_first_candles_of_a_day_that_end_where_they_began(v, monkeypatch)
     assert all(said)
 
 
+def test_L9_a_feed_a_candle_late_is_found_where_candles_end_near_where_they_began(v, monkeypatch):
+    """Up ten points and back within each five minutes, and three points up or down from one to the next: a candle's range is ten times its
+    move, and only the move tells a feed five minutes old."""
+    def path(sym, t):
+        return round(BASE[sym] + 3 * (t // 300 % 2) + 10 * math.sin(math.pi * (t % 300) / 300), 2)
+
+    index_live._proven.clear()
+    monkeypatch.setitem(globals(), "price", path)
+    candle.cache_clear()
+    said = prove(v, "^GSPC", at(WED, "09:30"), at(WED, "11:00"), lambda sym, t: path(sym, t - 300))
+    candle.cache_clear()
+    assert not any(said)
+
+
 def test_L9_a_market_that_stands_still_and_too_little_to_judge(v, monkeypatch):
     index_live._proven.clear()
     monkeypatch.setitem(globals(), "price", lambda sym, t: BASE[sym])
@@ -957,9 +971,10 @@ def test_L14_the_days_last_candle_is_yahoos_alone_once_it_is_final(v, rising):
 
 
 def test_L14_prices_with_a_gap_do_not_close_yahoos_candle(v, rising, monkeypatch):
-    """The candle of 10:20. Yahoo is asked 50 seconds after its end, later than usual, and has it up to 10:24:44. Our prices stopped at 10:22."""
+    """The candle of 10:20. Yahoo is asked 50 seconds after its end, is later than usual and has it up to 10:24:44. Our prices stopped at
+    10:24:20: they belong to its last part, and do not reach its end."""
     monkeypatch.setitem(LATE, "^GSPC", 66)
-    feed(v, "^GSPC", at(WED, "09:31"), at(WED, "10:22"))
+    feed(v, "^GSPC", at(WED, "09:31"), at(WED, "10:24", 20))
     v.now = at(WED, "10:25", 50)
     index_bars._refresh("SPX", "5")
     last = index_bars.fetch_index_bars("SPX", "5", 5000)["bars"][-1]
@@ -967,12 +982,13 @@ def test_L14_prices_with_a_gap_do_not_close_yahoos_candle(v, rising, monkeypatch
 
 
 def test_L14_the_last_hour_of_the_day_ends_at_the_bell(v, rising):
-    """It has 30 minutes. Our prices stopped at 15:55, Yahoo was read last at 15:57 and answers nothing now: after the bell its candle waits, as
-    with the switch off, and is not shown as if it were still running."""
-    feed(v, "^GSPC", at(WED, "15:00"), at(WED, "15:55"))
+    """It has 30 minutes. Yahoo was read last at 15:57 and answers nothing now, our prices stopped at 15:58:30: after the bell its candle waits,
+    as with the switch off, and is not shown as if it were still running."""
+    feed(v, "^GSPC", at(WED, "15:00"), at(WED, "15:56", 50))
     v.now = at(WED, "15:57")
     index_bars._refresh("SPX", "60")
     assert ask(v, "SPX", "60")["bars"][-1]["t"] == at(WED, "15:30"), "NON-VACUITY"
+    feed(v, "^GSPC", at(WED, "15:56", 50), at(WED, "15:58", 30))
     v.now, v.silent = at(WED, "16:03"), True
     assert ask(v, "SPX", "60")["bars"][-1]["t"] == at(WED, "14:30")
 

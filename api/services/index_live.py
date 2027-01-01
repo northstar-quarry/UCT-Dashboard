@@ -12,8 +12,8 @@ WHAT
   * A price is kept as part of its MINUTE, by FMP'S OWN TIME of it. The last `KEEP_MINUTES` are in one small file beside the index
     store (`_path`), where the other processes of the server read them and where they outlive a restart.
   * `fold` lays them on a chart's candles:
-      - a candle Yahoo has finished is Yahoo's, untouched: every one but its newest, and that one too once Yahoo was asked late
-        enough after its end (`LATE_S`);
+      - a candle Yahoo has finished is Yahoo's, untouched: every one but its newest, and the day's last one too once Yahoo was asked
+        late enough after the bell (`LATE_S`);
       - Yahoo's newest may lack its last seconds or minutes: the live prices widen its high and low and close it. Its close is theirs
         only while Yahoo's is the older one (`BEHIND_S`). A gap between Yahoo's part and theirs costs the running candle a wick at the
         most; one that is over must be whole without a gap, or no candle stands behind it: a piece never stands as a finished one;
