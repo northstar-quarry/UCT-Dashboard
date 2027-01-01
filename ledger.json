@@ -51072,6 +51072,63 @@
     "COST",
     "PFE"
    ]
+  },
+  {
+   "id": "cloud/53097782822-1/LIVE-m1-click-m1",
+   "at": "2027-01-01T06:10:28+00:00",
+   "source": "cloud",
+   "tickers": [
+    "AMZN",
+    "HOOD",
+    "PLTR",
+    "COST",
+    "CRM",
+    "NVDA",
+    "NFLX",
+    "AMD",
+    "QQQ",
+    "MSFT",
+    "MRVL",
+    "IWM",
+    "AAPL",
+    "TSLA",
+    "META",
+    "GOOGL",
+    "SPY",
+    "AVGO",
+    "COIN",
+    "ORCL",
+    "UBER",
+    "JPM",
+    "LLY",
+    "PFE"
+   ],
+   "reused": [
+    "AMZN",
+    "HOOD",
+    "PLTR",
+    "COST",
+    "CRM",
+    "NVDA",
+    "NFLX",
+    "AMD",
+    "QQQ",
+    "MSFT",
+    "MRVL",
+    "IWM",
+    "AAPL",
+    "TSLA",
+    "META",
+    "GOOGL",
+    "SPY",
+    "AVGO",
+    "COIN",
+    "ORCL",
+    "UBER",
+    "JPM",
+    "LLY",
+    "PFE"
+   ]
   }
  ]
 }
