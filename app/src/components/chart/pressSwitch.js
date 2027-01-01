@@ -38,6 +38,8 @@
 //     A 5m to 1h copy whose first regular-session bar is the one the device's pack names, of a symbol listed that day, paints
 //     at once however few rows it holds, also when its rows are the server's (data/barStore/persist heldFromListing).
 //     ⭐ ON FOR EVERYONE since 2026-12-30, under the server's kill, as the early fit.
+//   ...AND ONE THAT BEGINS ON THE LISTING DAY, THE LAKE HOLDING NOTHING OLDER   localStorage 'uct.press.listingDay' ('0' off)
+//     (2027-01-01) Named by the pack or not (the same function). ⭐ ON FOR EVERYONE, under the server's kill; no build value.
 //   AN INDEX'S COPY IS JUDGED BY WHEN THE SERVER READ IT   localStorage 'uct.press.indexClock'   build VITE_PRESS_INDEX_CLOCK
 //     Its day counts as final 45 minutes after the close, a stock's 5, and is asked for twice more that evening (data/barStore/indexFeed.js `daySettleMs`,
 //     `dayAgainMs`). In the session its answer from before the open is asked again first (`dayOpensMs`), and later one more than five minutes old (`dayGoodMs`;
@@ -278,6 +280,19 @@ export function pressWholeNameOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressWholeNameForTests(v) { _wholeName = v === null || v === undefined ? null : !!v }
+
+export const PRESS_LISTING_DAY_KEY = 'uct.press.listingDay'
+
+let _listingDay = null
+/** The same of a copy that begins on the listing day, by the daily series and the lake's index (persist.heldFromListing)? On unless the
+ *  browser turned it off; never under the server's kill. */
+export function pressListingDayOn() {
+  if (chartSpeedKilled()) return false
+  if (_listingDay === null) { try { _listingDay = globalThis.localStorage?.getItem(PRESS_LISTING_DAY_KEY) !== '0' } catch { _listingDay = true } }
+  return _listingDay
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressListingDayForTests(v) { _listingDay = v ?? null }
 
 export const PRESS_INDEX_CLOCK_KEY = 'uct.press.indexClock'
 

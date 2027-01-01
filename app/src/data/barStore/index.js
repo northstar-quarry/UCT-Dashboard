@@ -110,6 +110,7 @@ export function createBarStore(o = {}) {
     // device's be read beside it)
     shown: (key) => (active.get(key)?.shown ?? 0) > 0,
     answerPending: (key) => (network.inflight?.(key) ?? 0) > 0,
+    lakeFrom: (key) => history?.lakeFrom?.(key) ?? null,   // (persist heldFromListing)
     ...(o.device !== undefined ? { device: o.device } : {}) })
   const live = o.liveFeed ?? createLiveFeed({
     // (`lost`: the connection was lost, not rebuilt for a press: it asks at its own moment, network RECONNECT_SPREAD_MS)

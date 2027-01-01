@@ -1870,8 +1870,16 @@ export function createPrefetch(o = {}) {
     // ticker that painted late was such a series (4 to 225 rows at 5m), each waiting 100-700 ms on the network.
     // (the 1h regular-session key too: desktop run 2026-12-07, thin typed tickers the pack names whole waited at 1h)
     // (2026-12-30) ...and any other copy, the server's answer first of all, that reaches back to the symbol's listing (persist.heldFromListing)
-    if (n > 0 && n < upTo) { try { if (S().persist?.deviceRthWhole?.(key) === true || S().persist?.heldFromListing?.(key) === true) return upTo } catch { /* the count stands */ } }
+    if (n > 0 && n < upTo) { try { if (S().persist?.deviceRthWhole?.(key) === true || S().persist?.heldFromListing?.(key)) return upTo } catch { /* the count stands */ } }
     return n
+  }
+  /** (diagnostics, the switch record's `hold`) Is the listing day, with the lake's word (persist.heldFromListing 'day'), ALL that lets a copy of
+   *  fewer than `need` rows through? Read by no decision. */
+  function byListingDay(sym, tf, { showExtended, viewWindow = null, need = COVER_ROWS } = {}) {
+    const key = keyFor(sym, tf, { showExtended, window: viewWindow })
+    const s = key ? S().peek(key) : null
+    return !!s && _rthView(parseKey(key), extOf(showExtended)) && rthRowCount(s.bars, s.developing, need) < need && !_wholeSeries(key)
+      && S().persist?.deviceRthWhole?.(key) !== true && S().persist?.heldFromListing?.(key) === 'day'
   }
   /**
    * ⭐ (2026-12-09) SYNCHRONOUS: DOES THE VIEW DRAW NOTHING OF WHAT IS HELD for (sym, tf)? True when the key holds rows and
@@ -5160,7 +5168,7 @@ export function createPrefetch(o = {}) {
     liveCandle,
     prefetchGridWarm, warmMemFromIDB, prewarmVisibleList, prefetchListDeep, prefetchReplayTimeframes, prefetchViewWindow,
     prefetchBarOnIntent, warmTypedSymbol, warmTypedCandidates, prepareTypedDaily, typedBeside, switchedTo, rowsNear, createNeighborHold, abortUrgentFamily, edgeWarmList,
-    releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed, vouchedBy,
+    releaseRefusedCopy, tailAhead, liveAhead, keepTails, tailWarmed, vouchedBy, byListingDay,
     settledRows, askDays,
     /** @internal */ _stats: () => ({ asked: asked.size, preparing: preparing.size, urgent: urgentCtl.size }),
   }
@@ -5248,6 +5256,7 @@ export function keepTails(sym, tfs, opts = {}) { return _f().keepTails(sym, tfs,
 /** (2026-12-14) a tail asked ahead proved the copy current in this bucket (createPrefetch `tailWarmed`): the press paints it */
 export function tailWarmed(sym, tf, opts = {}) { return _f().tailWarmed(sym, tf, opts) }
 export function vouchedBy(sym, tf, opts = {}) { return _f().vouchedBy(sym, tf, opts) }
+export function byListingDay(sym, tf, opts = {}) { return _f().byListingDay(sym, tf, opts) }
 export function deviceHold(sym, tf, opts = {}) { return _f().deviceHold(sym, tf, opts) }
 export function extCopyIn(sym, tf) { return _f().extCopyIn(sym, tf) }
 export function liveCandle(sym, tf, opts = {}) { return _f().liveCandle(sym, tf, opts) }
