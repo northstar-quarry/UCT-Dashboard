@@ -147,10 +147,11 @@ let _watchdogTimer = null
 // GET every EDGE_REFRESH_MS re-mints it. Re-exported here: the keeper owns the number.
 export { EDGE_REFRESH_MS } from './edgeEntitlement'
 
+function _tell(sub, data) { try { sub.onBar?.(data) } catch { /* never break on a bad listener */ } }
 function _dispatchBar(key, data) {
   const price = _priceIn(key, data)
   for (const sub of _subscribers.values()) {
-    if (sub.key === key && sub.onBar) { try { sub.onBar(data) } catch { /* never break on a bad listener */ } }
+    if (sub.key === key && sub.onBar) _tell(sub, data)
     else if (price && sub.sym === price.sym && sub.key !== key && !_keyState.get(sub.key)?.everDelivered) _tellPrice(sub, price)
   }
 }
@@ -353,19 +354,28 @@ function _notifyAllStatus() {
  *   early — (with soon) the chart a member is about to open, its name still being typed or its row under the pointer: asked at
  *     once on a connection of its own, and the page's other pairs stay as they are. The unsubscribe's `opened()` says the
  *     chart is open: from there it is subscribed like any other. Unsubscribed before that, its connection just closes.
+ *   keeps — (2027-01-01) what this reader is told is kept for a later look (the bar store): when it leaves while a candle waits for the
+ *     pair's gap it is told that one too. Not for a reader that draws: by then its chart may show another ticker.
  *   onPrice({ t, c }, at) — (2026-12-30) this reader wants the ticker's price: the newest one known, now, and until its own pair has
  *     sent a running candle each one another pair of the ticker brings (`_priceIn`). `t`: its minute, `at`: when it came, both ms.
  * @returns {(() => void) & {opened: () => void}} unsubscribe
  */
-export function subscribe(sym, tf, { onBar, onPrice, onReconnect, onStatus, session, ahead = false, soon = false, early = false, renew = null } = {}) {
+export function subscribe(sym, tf, { onBar, onPrice, onReconnect, onStatus, session, ahead = false, soon = false, early = false, renew = null, keeps = false } = {}) {
   const id = _nextId++
   const sub = { sym: String(sym).toUpperCase(), tf: String(tf), key: _pairKey(sym, tf, session), ahead: ahead === true, soon: soon === true,
-    early: early === true && soon === true && ahead !== true, renew, onBar, onPrice, onReconnect, onStatus }
+    early: early === true && soon === true && ahead !== true, renew, keeps: keeps === true, onBar, onPrice, onReconnect, onStatus }
   _subscribers.set(id, sub)
   if (onPrice && !_killed() && _prices.has(sub.sym)) _tellPrice(sub, _prices.get(sub.sym))
   if (!sub.early) _scheduleRebuild()
   if (sub.soon && !sub.ahead) _askSoon(sub.key, false, sub.early)
   const off = () => {
+    // ⛔ (2027-01-01) THE STORE TAKES ALONG WHAT WAITS FOR THE PAIR'S GAP (`keeps`): at the gap's end it would not be there to get it, and it
+    // kept the candle before it (the mouse passed QQQ's row, its next candle came within the gap; the click 3.8 s later showed the older one).
+    // Whoever still reads the pair (on a 1m chart the header's price) keeps the page's pace: for them it goes on waiting.
+    if (sub.keeps && _subscribers.has(id) && _pendingBar.has(sub.key)) {
+      sub.keeps = false              // (once, also when it leaves again while it is being told)
+      _tell(sub, _pendingBar.get(sub.key))
+    }
     const there = _subscribers.delete(id)
     const last = there && !_held().has(sub.key)
     // Prune per-key liveness when the LAST subscriber for a key leaves, so a later
