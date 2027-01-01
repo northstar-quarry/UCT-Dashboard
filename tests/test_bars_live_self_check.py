@@ -88,6 +88,7 @@ def _undo_log(sym):
 
 def test_C1_the_fault_of_december_31_is_mended_after_the_candle(w, monkeypatch, caplog):
     monkeypatch.setattr(bls, "_boundary_over", lambda r: True)    # the rule before the cure: a running candle is taken over
+    monkeypatch.setattr(bls, "READ_AGAIN_S", 0.0)                 # (and no minute is asked for again, which would mend it too)
     _an_hour_of_feed(w)
     _the_old_tier_takes_the_new_feed(w)
     w.restart()
@@ -242,7 +243,7 @@ def test_C8_a_minute_that_comes_while_it_is_written_is_in_it(w, monkeypatch):
 def test_C8_a_new_socket_meanwhile(w, monkeypatch, when):
     _the_whole_candle(w)
     _make_poor("AAA")
-    real_f, real_w = w.fetch, bls._write_rows
+    real_f, real_w, written = w.fetch, bls._write_rows, []
 
     def _f(sym, mult, frm, to):
         if when == "while the vendor answers":
@@ -252,6 +253,7 @@ def test_C8_a_new_socket_meanwhile(w, monkeypatch, when):
     def _w(tf, rows, refused_out=None):
         n = real_w(tf, rows, refused_out)
         bls._covered5.clear()
+        written.append(tf)
         return n
     monkeypatch.setattr(bls, "_fetch", _f)
     monkeypatch.setattr(bls, "_write_rows", _w)
@@ -259,6 +261,7 @@ def test_C8_a_new_socket_meanwhile(w, monkeypatch, when):
     early = when == "while the vendor answers"
     assert (out["healed"], out["left"], out["failed"]) == ((0, 1, 0) if early else (1, 0, 0))
     assert _stored("AAA") == (POOR if early else _whole(w, "AAA"))
+    assert written == ([] if early else ["5"]), "and not once more without the stream's minutes"
 
 
 def test_C9_a_ticker_covered_late_is_looked_at_with_the_next_candle(w):

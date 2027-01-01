@@ -21,7 +21,10 @@ Two feeds keep it current:
       stream's own minutes (which win), and rebuilt again on every push;
     - everything before the boundary: the provider. A ticker covered in the previous
       epoch refetches only from the bucket where that epoch's feed stopped (a few
-      buckets, one small call); a ticker never covered fetches BACKFILL_DAYS.
+      buckets, one small call); a ticker never covered fetches BACKFILL_DAYS. A candle the
+      provider may not have whole yet is made of its minutes (the stream's win), never taken
+      from that answer, and the last minute before the socket is asked for once more when the
+      provider did not have it yet (`_read_again`).
   A new epoch therefore costs a ticker one or two small provider calls, not a
   14-day refetch after a five-minute wait. Tickers members are asking for are
   repaired first.
@@ -59,7 +62,8 @@ asked for it and this tier REPAIRED it for the current epoch:
     minutes over it (the stream wins), then marks it covered. A minute that lands
     between that overlay and the coverage flip is rewritten (`_m1_ver`, as `_b0_ver`);
   - a new epoch uncovers every ticker (the socket may have missed minutes), notes
-    where each one stopped and re-queues it, so its repair is one small refetch;
+    where each one stopped and re-queues it, so its repair is one small refetch (the ring
+    keeps what the old socket sent: each is a whole minute);
   - a push WITHOUT `m1` (the forwarder is not carrying minutes) uncovers everything.
 Repairs run on their own worker threads (`BARS_LIVE_1M_WORKERS`), never on a request
 or event-loop thread; only member (interactive) reads queue one.
@@ -105,6 +109,7 @@ _lock = threading.Lock()
 _state = {
     "epoch_ms": None,             # when the web pod's current socket connected
     "first_full_bucket_ms": None,  # stream owns buckets starting at/after this
+    "began_at": None,             # when this process was sent the first push of this epoch (unix s, `_last_before`)
     "last_push_mono": None,
     "watermark_ms": None,         # newest minute the stream has delivered
     "watermark_epoch": None,      # the epoch `watermark_ms` was pushed in (it only grows within one)
@@ -800,6 +805,7 @@ def _ingest_once(payload: dict, epoch, ffb, seq: int, rows: list) -> dict:
                     _state["resyncs_requested"] += 1
                     return {"accepted": 0, "resync": True, "epoch_ms": _state["epoch_ms"]}
                 _begin_epoch_locked(epoch, ffb)
+            _state["began_at"] = _now_wall()
         _state["last_push_mono"] = _now_mono()
         # (the 5m watermark, the PROOF, is set after this push's rows are written: below)
         w_epoch = _state["epoch_ms"]
@@ -1119,16 +1125,19 @@ def _adopt_restored_locked(r: dict) -> None:
     _state["watermark_ms"] = r["watermark_ms"]
     _state["watermark_epoch"] = r["epoch_ms"]   # (the restored proof belongs to this epoch: later pushes only grow it)
     for sym in r["covered"]:
-        _covered5.add(sym)
-        _gap_from.pop(sym, None)
+        if sym not in _gap_from:                # (else: covered, but for a minute it still waited for: repaired from there)
+            _covered5.add(sym)
     # 1m likewise: every acknowledged push's minutes were committed before its ack.
     if enabled1():
         for sym in r.get("covered1") or ():
-            _covered1.add(sym)
-            _gap1_from.pop(sym, None)
-    _ckpt["adopted"] = len(r["covered"])
+            if sym not in _gap1_from:
+                _covered1.add(sym)
+            elif sym not in _queued1:
+                _queued1.add(sym)
+                _recover1.append(sym)
+    _ckpt["adopted"] = len(_covered5)
     _log.info("[bars-live] same socket as before the restart: %d tickers covered again "
-              "from the checkpoint", len(r["covered"]))
+              "from the checkpoint", len(_covered5))
     _backfill_wakeup.set()
 
 
@@ -1171,11 +1180,22 @@ _CKPT_DDL = ("CREATE TABLE IF NOT EXISTS live_cov_ckpt("
              "id INTEGER PRIMARY KEY CHECK (id = 1), saved_at REAL NOT NULL, body TEXT NOT NULL)")
 
 
+def _with_noted_locked(gap_from: dict, covered: set) -> dict:
+    """The gaps to save: a ticker with a minute still to be asked for again (`_again_at`) has one from that minute's candle
+    on, also when it is covered, so a process that takes over now repairs it from there. (One that is neither covered nor has
+    a gap is repaired in full.)"""
+    out = dict(gap_from)
+    for sym, m in _again_at:
+        if sym in covered or sym in gap_from:
+            out[sym] = min(out.get(sym, m), m // BUCKET_S * BUCKET_S)
+    return out
+
+
 def _checkpoint_body_locked() -> Optional[dict]:
     if _state["epoch_ms"] is None:
         return None
     gaps: dict[str, list[str]] = {}
-    for sym, g in _gap_from.items():
+    for sym, g in _with_noted_locked(_gap_from, _covered5).items():
         gaps.setdefault(str(g), []).append(sym)
     body = {"v": 1, "epoch_ms": _state["epoch_ms"],
             "first_full_bucket_ms": _state["first_full_bucket_ms"],
@@ -1185,7 +1205,7 @@ def _checkpoint_body_locked() -> Optional[dict]:
     if enabled1():
         # Additive fields, same `v`: a body without them (older, or 1m off) still loads.
         gaps1: dict[str, list[str]] = {}
-        for sym, g in _gap1_from.items():
+        for sym, g in _with_noted_locked(_gap1_from, _covered1).items():
             gaps1.setdefault(str(g), []).append(sym)
         body.update({"covered1": sorted(_covered1), "gaps1": gaps1,
                      "complete1": sorted(_history1_complete), "wm1": _s1["m1_watermark_ms"]})
@@ -1410,13 +1430,18 @@ def _begin_epoch_locked(epoch: int, ffb: Optional[int]) -> None:
     _b0_stream.clear()
     _b0_provider.clear()
     _b0_ver.clear()
+    # ⭐ (2027-01-01) THE MINUTES THE OLD SOCKET SENT STAY (`_recent1`): each is a whole minute, whatever came after it. They
+    # were dropped here, and the vendor's answer that took their place may not have the newest one yet (`READ_AGAIN_S`):
+    # the boundary bucket lacked a minute this process had been sent.
+    b0 = (ffb or 0) // 1000 - BUCKET_S
+    for m in range(b0, b0 + BUCKET_S, MINUTE_S):
+        for sym, row in (_recent1.get(m) or {}).items():
+            _b0_stream.setdefault(sym, {})[m] = row
     _urgent.clear()
     _urgent_set.clear()
     # 1m: the new socket may have missed minutes, so nothing stays covered; each ticker
     # covered so far is re-queued for a small repair from where its feed stopped.
     _uncover1_locked()
-    _recent1.clear()
-    _recent1_meta.update(n=0, newest=None)
     _m1_ver.clear()
     _retry1_after.clear()
     _backfill_wakeup.set()
@@ -1667,25 +1692,26 @@ def self_check_mode() -> str:
     return v if v in ("0", "1") else "dry"
 
 
-def _minutes_of(ts: int, only=None) -> dict:
-    """{sym: {minute_s: (o, h, l, c, v)}}: what the stream sent of the candle at `ts`, for covered tickers (of `only`)."""
+def _minutes_of(ts: int, only=None, covered: bool = True) -> dict:
+    """{sym: {minute_s: (o, h, l, c, v)}}: what the stream sent of the candle at `ts`, for covered tickers (of `only`);
+    `covered` False: whether their repair is done or not."""
     with _lock:                                     # (held for the copies alone: a minute is ~10k tickers)
         slots = [(m, dict(s_) if only is None else {k: s_[k] for k in only if k in s_})
                  for m in range(ts, ts + BUCKET_S, MINUTE_S) for s_ in (_recent1.get(m) or {},)]
     out: dict = {}
     for m, slot in slots:
         for sym, row in slot.items():
-            if sym in _covered5:
+            if sym in _covered5 or not covered:
                 out.setdefault(sym, {})[m] = row
     return out
 
 
-def _poorer(r, ts: int, mins: dict) -> str:
+def _poorer(r, ts: int, mins: dict, exact: bool = False) -> str:
     """What the stored candle `r` (ts, o, h, l, c, v) at `ts` lacks of these minutes of it: some of "ohlcv", "-" where there
     is no candle, "" for nothing. None of its minutes is higher than its high or lower than its low, and they do not add up
     to more than its volume (the settle's tolerance); its FIRST minute opens where it opens and its LAST one closes where it
     closes, which is asked only of the minutes that are the first and the last: of a thin name, or with a gap in the
-    stream, the last one known is not where it ends."""
+    stream, the last one known is not where it ends. `exact` True: no tolerance."""
     from api.services.bars_fetch import same_price
     if r is None or None in r[1:5]:
         return "-"
@@ -1695,7 +1721,7 @@ def _poorer(r, ts: int, mins: dict) -> str:
         ("h", h > r[2] and not same_price(h, r[2])),
         ("l", l < r[3] and not same_price(l, r[3])),
         ("c", ts + BUCKET_S - MINUTE_S in mins and not same_price(c, r[4])),
-        ("v", v - int(r[5] or 0) > max(SETTLE_VOL_REL * v, SETTLE_VOL_ABS))) if lacks)
+        ("v", v - int(r[5] or 0) > (0 if exact else max(SETTLE_VOL_REL * v, SETTLE_VOL_ABS)))) if lacks)
 
 
 def _poorer_at(ts: int, only=None) -> tuple[int, dict]:
@@ -1713,30 +1739,49 @@ def _poorer_at(ts: int, only=None) -> tuple[int, dict]:
     return len(syms), {s_: lacks for s_, lacks in found if lacks}
 
 
-def _heal5(sym: str, ts: int, write: bool = True) -> str:
+def _own_minutes(sym: str) -> dict:
+    """{candle_s: {minute_s: (o, h, l, c, v)}}: the minutes of `sym` the stream sent, as far back as the ring goes."""
+    with _lock:
+        rows = _recent_rows1_locked(sym)
+    out: dict = {}
+    for _sym, m, *row in rows:
+        out.setdefault(m // BUCKET_S * BUCKET_S, {})[m] = tuple(row)
+    return out
+
+
+def _heal5(sym: str, ts: int, write: bool = True, repair: bool = False, got: Optional[dict] = None) -> str:
     """`sym`'s candle at `ts` put together again as a boundary candle is (`b0_row`): from its minutes, the vendor's and, in
     their place, the stream's own. "healed"; or "left", where the stored candle stands: the vendor's minutes give that very
     one (the stream sent a price the vendor has taken back since), or the new one would lack something the stored one has
-    (the vendor does not answer with all its minutes yet; the next look finds it again). `write` False: judge only."""
+    (the vendor does not answer with all its minutes yet; the next look finds it again). `write` False: judge only.
+    `repair` True: a part of the ticker's own repair (`_backfill_one`, `_read_again_one`), so it may not be covered yet, and
+    the undo log is left alone, as by everything a repair writes (a full log must not keep a ticker from being covered). Then
+    the stored candle stands where it has all the minutes known, exactly: of a minute that closes where the one before it did,
+    the volume alone shows. `got`: the vendor's minutes of it, where the caller has them."""
     from api.services import reseal_backfill as rb
-    got = {int(m["t"]): (float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]), int(m["v"] or 0))
-           for m in _fetch(sym, 1, ts * 1000, (ts + BUCKET_S) * 1000 - 1) if ts <= int(m["t"]) < ts + BUCKET_S}
+    if got is None:
+        got = {int(m["t"]): (float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]), int(m["v"] or 0))
+               for m in _fetch(sym, 1, ts * 1000, (ts + BUCKET_S) * 1000 - 1) if ts <= int(m["t"]) < ts + BUCKET_S}
     stored = _stored_rows(sym, "5", ts, ts + BUCKET_S)
-    old, own, written = stored.get(ts), _minutes_of(ts, (sym,)).get(sym), None
-    if not own:
+    old, own, written = stored.get(ts), _minutes_of(ts, (sym,), not repair).get(sym) or {}, None
+    if not own and not (repair and got):
         return "left"                               # a new socket meanwhile: its own repair has this ticker
     if old is not None and None not in old[1:5]:
-        if own.keys() <= got.keys() and not _material(dict(zip("ohlcv", _of_minutes(got))), old):
-            return "left"
+        vendors = own.keys() <= got.keys()          # (it has every minute the stream sent: its version of them counts)
+        if repair:
+            stands = not _poorer(old, ts, got if vendors else {**got, **own}, exact=True)
+        else:
+            stands = vendors and not _material(dict(zip("ohlcv", _of_minutes(got))), old)
         # (the stored candle as one early minute of the new one: its high, low and volume count, not where it closes)
-        if _poorer((ts, *_of_minutes({**got, **own})), ts + MINUTE_S, {ts: old[1:]}):
+        if stands or _poorer((ts, *_of_minutes({**got, **own})), ts + MINUTE_S, {ts: old[1:]}):
             return "left"
     if write:
-        rb._log_changes(sym, "5", stored, [ts], "self-check")
-        while own and own != written:               # (a minute that came while this wrote: its push may have written first)
+        if not repair:
+            rb._log_changes(sym, "5", stored, [ts], "self-check")
+        while written is None or own and own != written:    # (a minute that came while this wrote: its push may have written first)
             if not _write_rows("5", [(sym, ts) + _of_minutes({**got, **own})]):
                 return "failed"                     # the store refuses it: an impossible candle
-            own, written = _minutes_of(ts, (sym,)).get(sym), own
+            own, written = _minutes_of(ts, (sym,), not repair).get(sym) or {}, own
         if _derived_stale_for(sym, ts):
             _rederive_rewritten(sym, ts)
     return "healed"
@@ -1800,6 +1845,168 @@ def _self_check_loop() -> None:
             self_check_step()
         except Exception as e:  # noqa: BLE001 - the next candle is looked at whatever happened to this one
             _log.warning("[bars-live] self-check failed: %s", e)
+
+
+# ── READ AGAIN: the minute that ended while no socket was there ─────────────────────────────────────────────
+#: ⭐ (2027-01-01) A repair asks the vendor from the first seconds of a new socket (or of this process) on. The last minute
+#: that ended before is one this process was never sent, and the vendor's REST has a minute 2 to 5 s after its end as a
+#: rule, 7 to 42 s at the open: its answer may lack it, which looks like a minute without a trade. The candle then lacked it
+#: until the night's settle, first of all for the tickers repaired first, which are the ones looked at (760 made-up hours
+#: with restarts, lost sockets and slow answers: 1,621 such candles). So a repair whose answer lacks that minute notes it, and
+#: it is asked for once more this long after its end, when the vendor's answer is final (`bar_contract.SEAL_LAG_S`). 0 = never
+READ_AGAIN_S = float(os.environ.get("BARS_LIVE_READ_AGAIN_S", "45"))
+#: 45 s are 3 more than the longest lag that was measured. How far the vendor really is, is known too (`_published`: SPY, QQQ
+#: or IWM): a minute it has not published for the market is noted whenever it was asked for, the one before the last as well,
+#: and asked for once it has; looked at every 10 s, and never longer than this after the minute's end
+READ_AGAIN_LATEST_S = 300
+READ_AGAIN_NOT_YET_S = 10.0
+#: a socket is sent the minutes that end this long after it came up (it subscribes first)
+SUBSCRIBE_S = 3
+READ_AGAIN_RETRY_S = 30.0
+#: most of them had no trade in it (at the open: of up to 4,000), so they are asked for a few at a time, and for this long a
+#: turn: the repair loop has its own failures to take up again every minute, also while the vendor is slow
+READ_AGAIN_WORKERS = 4
+READ_AGAIN_MAX_S = 45.0
+#: (sym, minute_s) -> when it is asked for again (unix s), in the order of the repairs: the members' own list first
+_again_at: dict = {}
+_again = {"noted": 0, "read": 0, "found": 0, "failed": 0}
+
+
+def _last_before() -> int:
+    """The last minute that ended before this process was sent any of this epoch: a new socket is sent the ones that end
+    after it has subscribed, a new process the ones after its first push."""
+    since = max(float(_state["began_at"] or 0), (_state["epoch_ms"] or 0) / 1000.0 + SUBSCRIBE_S)
+    return int(since) // MINUTE_S * MINUTE_S - MINUTE_S
+
+
+def _published() -> Optional[float]:
+    """The end of the newest minute the vendor has published for the market; None: not known."""
+    from api.services import bars_fetch
+    try:
+        return bars_fetch.market_published_through(_now_wall())
+    except Exception:  # noqa: BLE001 - not known: the time alone decides
+        return None
+
+
+def _unread(asked_at: float) -> list[int]:
+    """The minutes this process was not sent (`_last_before`) that an answer asked for at `asked_at` may lack, the newest
+    first: that last one until READ_AGAIN_S after its end, and every one the vendor has not published yet. To be taken
+    BEFORE the vendor is asked."""
+    from api.services.bars_fetch import newest_closed_bucket
+    last = _last_before()
+    if READ_AGAIN_S <= 0 or not enabled1() or newest_closed_bucket("1", "eth", last + MINUTE_S) not in (None, last):
+        return []                                   # (the last: no minute of a session, but a night, a weekend, a holiday)
+    through = _published()
+    return [m for m in range(last, last - READ_AGAIN_LATEST_S, -MINUTE_S)
+            if asked_at < m + MINUTE_S + READ_AGAIN_S or through is not None and through < m + MINUTE_S]
+
+
+def _note_unread(sym: str, m: int) -> None:
+    """A repair's answer lacks the minute `m` (`_unread`): it is asked for once more, unless the stream has sent it."""
+    if not _in_eth(m):
+        return
+    with _lock:
+        if sym not in (_recent1.get(m) or ()) and (sym, m) not in _again_at:
+            _again_at[(sym, m)] = m + MINUTE_S + READ_AGAIN_S
+            _again["noted"] += 1
+
+
+def _read_again_one(sym: str, m: int) -> bool:
+    """One noted minute, asked for again. True: it held trades, and the ticker's 5m candle and its 1m have it now."""
+    got = [b for b in _fetch(sym, 1, m * 1000, (m + MINUTE_S) * 1000 - 1) if int(b["t"]) == m]
+    if not got:
+        return False                                # no trade in it
+    b, ts = got[0], m // BUCKET_S * BUCKET_S
+    with _lock:
+        if sym in (_recent1.get(m) or ()):
+            return False                            # the stream has sent it meanwhile: its push wrote it
+        row = (float(b["o"]), float(b["h"]), float(b["l"]), float(b["c"]), int(b["v"] or 0))
+        _remember1_locked(sym, m, row)
+        _m1_ver[sym] = _m1_ver.get(sym, 0) + 1      # (a 1m repair that is running writes it: `_repair1_inner`'s `stale`)
+        epoch, in1 = _state["epoch_ms"], sym in _covered1
+        at_b0 = ts == (_state["first_full_bucket_ms"] or 0) // 1000 - BUCKET_S
+        if at_b0:
+            _b0_stream.setdefault(sym, {})[m] = row
+            _b0_ver[sym] = _b0_ver.get(sym, 0) + 1
+        to_come = at_b0 and sym not in _b0_provider     # a newer socket's repair, which writes this candle with it
+    if at_b0 and not to_come:
+        _write_b0([sym], epoch)
+        if _derived_stale_for(sym, ts):
+            _rederive_rewritten(sym, ts)
+    elif not at_b0:
+        _heal5(sym, ts, repair=True)
+    if in1:
+        _rewrite1(sym, epoch)
+    return True
+
+
+def _wait_for_the_vendor(now: float) -> None:
+    """Noted minutes whose time has come and that the vendor has not published yet wait a little more (READ_AGAIN_LATEST_S)."""
+    with _lock:
+        due = [k for k, at in _again_at.items() if at <= now]
+    through = _published() if due else None
+    with _lock:
+        for k in due:
+            if through is not None and through < k[1] + MINUTE_S and now < k[1] + MINUTE_S + READ_AGAIN_LATEST_S:
+                _again_at[k] = now + READ_AGAIN_NOT_YET_S
+
+
+def _read_again() -> dict:
+    """Every noted minute whose time has come, but for those the stream has sent since. One that failed is asked for again
+    READ_AGAIN_RETRY_S later, as long as the ring goes back (RECENT1_S); after that it is the night's settle's. A repair
+    somebody waits for (`_backfill_wakeup`: a new socket, a chart opened) goes first: what is left waits for the next turn."""
+    now, n, until = _now_wall(), {"read": 0, "found": 0, "failed": 0}, _now_mono() + READ_AGAIN_MAX_S
+    _wait_for_the_vendor(now)
+
+    def _next():
+        with _lock:
+            while not _backfill_wakeup.is_set() and _now_mono() < until:
+                k = next((k for k, at in _again_at.items() if at <= now), None)
+                if k is None:
+                    return None
+                del _again_at[k]
+                if k[0] not in (_recent1.get(k[1]) or ()):
+                    n["read"] += 1
+                    return k
+        return None
+
+    def _worker() -> None:
+        while (k := _next()) is not None:
+            what = None
+            try:
+                what = "found" if _read_again_one(*k) else None
+            except Exception as e:  # noqa: BLE001 - one ticker's failure never stops the others
+                what = "failed"
+                from api.services.log_redaction import redact
+                _log.debug("[bars-live] read again %s %s failed: %s", k[0], k[1], redact(str(e)))
+            with _lock:
+                if what:
+                    n[what] += 1
+                if what == "failed" and now + READ_AGAIN_RETRY_S < k[1] + RECENT1_S:
+                    _again_at[k] = now + READ_AGAIN_RETRY_S
+
+    with _lock:
+        due = sum(at <= now for at in _again_at.values())
+    workers = [threading.Thread(target=_cpu_pin.bg(_worker), daemon=True, name=f"bars-live-again-{i}")
+               for i in range(min(READ_AGAIN_WORKERS, due))]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    if n["read"]:
+        with _lock:
+            for k, x in n.items():
+                _again[k] += x
+        _log.info("[bars-live] read again: %d minutes that a repair had asked for too early, %d of them held trades, %d "
+                  "failed", n["read"], n["found"], n["failed"])
+    return n
+
+
+def _again_in() -> float:
+    """Seconds until the next noted minute is asked for; the repair loop's own turn (60) where that is sooner."""
+    with _lock:
+        first = min(_again_at.values(), default=None)
+    return 60.0 if first is None else min(60.0, max(1.0, first - _now_wall()))
 
 
 # ── backfill (fills the reconnect gap and any missing history) ────────────────
@@ -1867,6 +2074,7 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     from api.services import bars_sqlite
     b0 = ffb_s - BUCKET_S
     _t0 = time.time()                     # this backfill's provider check instant
+    unread = _unread(_t0)                 # (the minutes this process was not sent: in the answer already?)
     gap = _gap_from.get(sym)
     if gap is None:
         now = datetime.now(_ET)
@@ -1878,13 +2086,27 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
         full = False
     else:
         bars, full = [], False
-    mins = _fetch(sym, 1, b0 * 1000, (b0 + BUCKET_S) * 1000 - 1)
-    closed = [b for b in bars if int(b["t"]) < b0]
+    mins = _fetch(sym, 1, min([b0, *unread]) // BUCKET_S * BUCKET_S * 1000, (b0 + BUCKET_S) * 1000 - 1)
+    got = {int(m["t"]): (float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]), int(m["v"] or 0)) for m in mins}
+    provider = {t: r for t, r in got.items() if b0 <= t < b0 + BUCKET_S}
+    theirs = {int(b["t"]): b for b in bars if int(b["t"]) < b0}
+    # ⛔ A REPAIR NEVER MAKES A CANDLE POORER (2027-01-01). A candle the vendor may not have whole yet (`unread`) is put
+    # together from its minutes, the vendor's and the stream's, and written only where that adds something to the stored one
+    # (`_heal5`); so is one whose answer lacks something of the minutes the stream sent of it. Neither is taken from the answer.
+    since, late = 0 if full else gap, {m // BUCKET_S * BUCKET_S for m in unread if m < b0}
+
+    def _lacks(t: int, own: dict) -> str:
+        b = theirs.get(t)
+        return _poorer(b and (t, b["o"], b["h"], b["l"], b["c"], b["v"]), t, own)
+    short = {t for t, own in _own_minutes(sym).items() if since <= t < b0 and _lacks(t, own)}
+    closed = [b for t, b in theirs.items() if t not in late | short]
     if closed:
         _put_budgeted(bars_sqlite, sym, "5", closed, _t0)
-    provider = {int(m["t"]): (float(m["o"]), float(m["h"]), float(m["l"]), float(m["c"]),
-                              int(m["v"] or 0))
-                for m in mins if b0 <= int(m["t"]) < b0 + BUCKET_S}
+    for t in sorted(late | short):
+        _heal5(sym, t, repair=True, got={m: r for m, r in got.items() if t <= m < t + BUCKET_S} if t in late else None)
+    for m in unread:                      # (one before `since` the old socket was there for; of a candle after the boundary
+        if since <= m < ffb_s and m not in got:                         # one the stream has every minute)
+            _note_unread(sym, m)
     with _b0_write_lock:
         with _lock:
             if _state["epoch_ms"] != epoch:
@@ -1991,11 +2213,12 @@ def _backfill_pass() -> None:
 def _backfill_loop() -> None:
     while True:
         # A pass that left failures is retried after a minute; a new epoch starts at once.
-        _backfill_wakeup.wait(timeout=60)
+        _backfill_wakeup.wait(timeout=_again_in())
         _backfill_wakeup.clear()
         try:
             if enabled():
                 _backfill_pass()
+                _read_again()
         except Exception as e:  # noqa: BLE001
             _log.warning("[bars-live] backfill loop error: %s", e)
 
@@ -2018,6 +2241,7 @@ def _repair1_inner(sym: str, epoch) -> bool:
     from api.services import bars_sqlite
     t0 = time.time()                       # this repair's provider check instant
     now_min = int(t0) // MINUTE_S * MINUTE_S  # the forming minute: the stream's, never fetched
+    unread = _unread(t0)
     floor = int(t0) - DEPTH1_DAYS * 86400
     gap = _gap1_from.get(sym)
     frm, full, kind = None, False, "repairs_full"
@@ -2041,6 +2265,8 @@ def _repair1_inner(sym: str, epoch) -> bool:
     else:
         bars = _fetch(sym, 1, min(frm, now_min - MINUTE_S) * 1000, end_ms)
     closed = [b for b in bars if int(b["t"]) < now_min]
+    for m in set(unread) - {int(b["t"]) for b in closed}:
+        _note_unread(sym, m)
     if closed:
         _put_budgeted(bars_sqlite, sym, "1", closed, t0)
     # The stream's minutes over the provider's: the stream wins for the same minute.
@@ -4654,6 +4880,7 @@ def status() -> dict:
         s["late_rows"] = _late["rows"]
         s["late_minute_fix"] = dict(_late_fix, pending=len(_late_q))
         s["self_check"] = dict(_self_chk, mode=self_check_mode())
+        s["read_again"] = dict(_again, pending=len(_again_at))
         s["late_rows_past_s"] = {tf: dict(h) for tf, h in _late_past.items()}
         s["proof_refused_tickers"] = _late["refused_tickers"]
         s["proof_unnamed_batches"] = _late["unnamed_batches"]
@@ -4761,6 +4988,8 @@ def _reset_for_tests() -> None:
         for _k in _late_fix:
             _late_fix[_k] = 0
         _self_chk.update(looks=0, candles=0, poorer=0, healed=0, left=0, failed=0, last=None)
+        _again_at.clear()
+        _again.update(noted=0, read=0, found=0, failed=0)
         for _h in _late_past.values():
             for _k in _h:
                 _h[_k] = 0
