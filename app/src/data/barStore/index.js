@@ -115,7 +115,7 @@ export function createBarStore(o = {}) {
   const live = o.liveFeed ?? createLiveFeed({
     // (`lost`: the connection was lost, not rebuilt for a press: it asks at its own moment, network RECONNECT_SPREAD_MS)
     // a final's `since` (reducer applyPush REPLAY_LAG_SEC) is a stamp: the raw estimate, never the hold (review of #4834)
-    registry, now, stampNow: stamp, onReconnect: (key, _lastBarT, lost) => network.kick(key, { again: true, spread: lost === true }), onReanchor: (key) => network.kick(key),
+    registry, now, stampNow: stamp, onReconnect: (key, _lastBarT, lost) => network.kick(key, { again: true, spread: lost === true }), onReanchor: (key) => network.kick(key), onScreen: (key) => network.onScreen?.(key) !== false,
     ...(o.stream ? { stream: o.stream } : {}), ...(o.candle !== undefined ? { candle: o.candle } : {}),
     ...(o.prices !== undefined ? { prices: o.prices } : {}),
     ...(o.pushEnabled ? { pushEnabled: o.pushEnabled } : {}),
