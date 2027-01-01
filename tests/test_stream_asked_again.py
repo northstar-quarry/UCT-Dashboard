@@ -136,9 +136,10 @@ def test_what_arrives_just_after_the_asking_is_the_old_ones_too():
     asyncio.run(go())
 
 
+@pytest.mark.parametrize("in_a_run", [False, True])
 @pytest.mark.parametrize("again,stamped,counts", [(False, -2_001, False), (False, -2_000, True), (False, -10, True), (False, 60, True),
                                                   (True, -10, False), (True, 149, False), (True, 150, True)])
-def test_which_trade_is_the_first_of_the_new_flow(again, stamped, counts):
+def test_which_trade_is_the_first_of_the_new_flow(again, stamped, counts, in_a_run):
     """Asked for again: none stamped before the vendor can have heard of it. Else, and after the vendor's reconnect: the first one,
     be it a late report (_STRAGGLER_MS), as before: nothing of an old subscription waits for it."""
     d = Day()
@@ -146,8 +147,25 @@ def test_which_trade_is_the_first_of_the_new_flow(again, stamped, counts):
     bc.add_interest(["ZZA"])
     d.clock(t)
     bc.trades_started("ZZA", again=again)
-    bc.push_aggregate("ZZA", {"t": t + stamped, "p": 10.0, "s": 5, "c": []}, "T")
+    if in_a_run:
+        bc.push_trades("ZZA", [(t + stamped, 10.0, 5, None)])
+    else:
+        bc.push_aggregate("ZZA", {"t": t + stamped, "p": 10.0, "s": 5, "c": []}, "T")
     assert bc.gap_window("ZZA") == ((T0, t + stamped) if counts else None)
+
+
+def test_old_ones_and_new_ones_in_one_run():
+    """The first new one ends what the tape is asked for; a late report after it is on the tape as well."""
+    d = Day()
+    bc, t = d.rig.rt.bc, T0 + 40_000
+    bc.add_interest(["ZZA"])
+    d.clock(t)
+    bc.trades_started("ZZA", again=True)
+    bc.push_trades("ZZA", [(t - 500, 9.0, 1, None), (t + 20, 9.5, 2, None), (t + 400, 10.0, 4, None), (t + 100, 30.0, 8, None),
+                           (t + 500, 11.0, 16, None)])
+    assert bc.gap_window("ZZA") == (T0, t + 400)
+    st = bc._minutes["ZZA"][T0]
+    assert (st.o, st.h, st.l, st.c, st.v) == (11.0, 11.0, 11.0, 11.0, 16), "the feed's part: what is stamped after that one"
 
 
 @pytest.mark.parametrize("case,again", [("never had", False), ("left a second ago", True), ("left 59 s ago", True), ("left 61 s ago", False),

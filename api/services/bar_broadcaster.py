@@ -724,10 +724,10 @@ class BarBroadcaster:
         self._last_tick_wall_ms[sym] = int(_time.monotonic() * 1000)
         with self._lock:
             if self._cover_from.get(sym) == _COVER_PENDING:
-                since = self._t_requested.get(sym, 0) - _STRAGGLER_MS
+                since = self._flow_from.get(sym, 0)
                 first = next((i for i, tr in enumerate(trades) if tr[0] >= since), None)
                 if first is None:
-                    return                   # stamped well before T was asked for: stragglers, not the flow
+                    return                   # stragglers, or the old subscription's: not the flow
                 self._first_trade(sym, trades[first][0])
                 if first:
                     trades = trades[first:]
