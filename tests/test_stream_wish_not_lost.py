@@ -28,6 +28,7 @@ import pytest
 pytest.importorskip("websockets.asyncio.server")
 
 from api import stream_ingest_main as main
+from api.services import bar_broadcaster as bbm
 from api.services import bar_stream as bs
 from api.services import feed_client as fc
 from api.services import feed_protocol as fp
@@ -50,6 +51,7 @@ def _pace(monkeypatch):
     monkeypatch.setattr(fc, "RECONNECT_MIN_S", 0.3)
     monkeypatch.setattr(ifs, "STATUS_INTERVAL_S", 0.02)
     monkeypatch.setattr(ifs, "EXPIRE_INTERVAL_S", 0.05)
+    monkeypatch.setattr(bbm, "_session_minute_ok", lambda sym, m: True)   # a chart's wish is looked at here, not the hours: green on a closed day too
 
 
 async def _until(cond, timeout=8.0):
