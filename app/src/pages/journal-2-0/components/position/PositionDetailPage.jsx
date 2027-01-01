@@ -78,21 +78,22 @@ const TF_CODES = ['5', '30', '60', 'D', 'W']
 /**
  * Combine multiple open J2 rows on the same symbol+side into one RH-style
  * position (total shares, weighted avg cost). Mixed long/short books render
- * one block per side. Earliest entryDate wins so the today-reference rule
- * stays conservative (prev close) unless every row opened today.
+ * one block per side. `lots`: the rows themselves, for what the day made: each
+ * counts from its own start (the fill of one bought today, the close before else).
  */
 export function combinePositions(rows) {
   const bySide = new Map()
   for (const p of rows || []) {
     const cur = bySide.get(p.side)
     if (!cur) {
-      bySide.set(p.side, { ...p })
+      bySide.set(p.side, { ...p, lots: [p] })
       continue
     }
     const shares = (cur.shares || 0) + (p.shares || 0)
     const cost = (cur.entryPrice || 0) * (cur.shares || 0) + (p.entryPrice || 0) * (p.shares || 0)
     bySide.set(p.side, {
       ...cur,
+      lots: [...cur.lots, p],
       shares,
       entryPrice: shares ? cost / shares : cur.entryPrice,
       entryDate: p.entryDate < cur.entryDate ? p.entryDate : cur.entryDate,

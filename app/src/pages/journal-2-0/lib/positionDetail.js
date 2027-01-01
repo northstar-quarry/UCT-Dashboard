@@ -29,6 +29,9 @@ export function fmtVolume(v) {
  * The six RH "Your position" figures for an open J2 equity position.
  * Today's return uses the Phase-2 reference rule: fill price for same-day
  * entries, else prev close (derived from change_pct when the feed lacks it).
+ * Of a position bought in several goes (`lots`) each lot by itself: with the
+ * earliest date for all, ten shares bought today counted from yesterday's
+ * close, and this page said +$140 where the list said +$70 and +$20.
  */
 export function yourPositionModel(position, snap, netLiq, todayIso, preferBroker = false) {
   if (!position) return null
@@ -38,11 +41,13 @@ export function yourPositionModel(position, snap, netLiq, todayIso, preferBroker
   // ONE grammar with brokerLiveSummary + buildEquityRows. Note this now uses
   // openedTodayFill, so a broker import's PLACEHOLDER entry date no longer
   // reads as a same-day fill here (it never should have).
-  const ref = fin(todayReferenceFor(position, snap, todayIso, preferBroker))
+  const lots = (position.lots || [position]).map((lot) => ({ shares: lot.shares || 0, ref: fin(todayReferenceFor(lot, snap, todayIso, preferBroker)) }))
   const livePrice = fin(snap?.price)
   // Today rides the SAME price the row was valued at (see brokerLiveSummary).
   const priced = livePrice != null || preferBroker
-  const todayDollar = priced && price != null && ref != null ? signed * (price - ref) : null
+  const known = priced && price != null && lots.every((lot) => lot.ref != null)
+  const todayDollar = known ? lots.reduce((sum, lot) => sum + Math.sign(signed) * lot.shares * (price - lot.ref), 0) : null
+  const before = known ? lots.reduce((sum, lot) => sum + lot.shares * lot.ref, 0) : null      // what they were worth when their day began
   const marketValue = price == null ? null : Math.abs(position.shares || 0) * price
   const totalReturnDollar = price == null ? null : positionPnlDollar(position, price)
   const basis = (position.entryPrice || 0) * (position.shares || 0)
@@ -55,7 +60,7 @@ export function yourPositionModel(position, snap, netLiq, todayIso, preferBroker
       ? marketValue / netLiq
       : null,
     todayDollar,
-    todayPct: todayDollar != null && ref ? todayDollar / (Math.abs(signed) * ref) : null,
+    todayPct: before ? todayDollar / before : null,
     totalReturnDollar,
     totalReturnPct: totalReturnDollar != null && basis ? totalReturnDollar / basis : null,
   }

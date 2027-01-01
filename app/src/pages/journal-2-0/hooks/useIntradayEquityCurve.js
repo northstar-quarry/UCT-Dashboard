@@ -1,9 +1,10 @@
 /**
- * Reconstructs a Robinhood-style 1D intraday portfolio-value curve for a broker
+ * Reconstructs the course of a Robinhood-style 1D portfolio curve for a broker
  * account. Fetches each equity holding's 5-minute bars for the session shown (in
- * parallel), then sums cash + Σ(close × signedShares) + option market value at
- * each timestamp via the pure buildIntradayEquitySeries. Options are flat (no
- * intraday quote). Only runs when `enabled` (i.e. the 1D range is selected).
+ * parallel), then sums Σ(close × signedShares) at each timestamp via the pure
+ * buildIntradayEquitySeries. Only runs when `enabled` (i.e. the 1D range is selected).
+ * Where the line starts and ends is not decided here: lineOfTheDay holds it to the figures above it. So the cash and the
+ * options are not asked for (2027-01-01: with them here, every new price of an option read the bars of all holdings again).
  *
  * TERM-033: a holding whose bars could not be READ is not a holding that did not
  * move. The builder forward-fills a symbol with no bars at its previous close, so a
@@ -13,7 +14,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useShownSession from '../../../hooks/useShownSession'
-import { closeBeforeFor } from '../../../lib/journal-2-0'
+import { countsFromFill, todayReferenceFor } from '../../../lib/journal-2-0'
+import { serverNow } from '../../../lib/serverClock'
 import { buildIntradayEquitySeries } from '../lib/intradayEquity'
 
 // TERM-033: the marker a FAILED bars read resolves to (never an empty session).
@@ -22,11 +24,18 @@ const BARS_FAILED = Symbol('bars read failed')
 const etDateOf = (epochSeconds) =>
   new Date(epochSeconds * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 
+/** The bars since a position was bought in this session: from the bar of its fill, or, when only the day is known, from the first one that
+ *  traded at its price. What the stock did before that was not the member's. */
+function sinceFill(bars, p) {
+  const at = Date.parse(p.entryDate) / 1000
+  if (at % 86400) return bars.filter((b) => b.t + 300 > at)
+  const first = bars.findIndex((b) => b.l <= p.entryPrice && p.entryPrice <= b.h)
+  return bars.slice(Math.max(0, first))
+}
+
 export default function useIntradayEquityCurve({
   positions = [],
   prices = {},
-  optionMarketValue = 0,
-  cash = 0,
   enabled = false,
 }) {
   const [series, setSeries] = useState(null)
@@ -34,11 +43,9 @@ export default function useIntradayEquityCurve({
   const [failedSymbols, setFailedSymbols] = useState([])
   const [asked, setAsked] = useState(0)                 // Try again reads the bars once more
 
-  const symbols = useMemo(
-    () => positions.filter((p) => p && !p.isOption && Number.isFinite(p.shares)).map((p) => p.symbol),
-    [positions],
-  )
-  const symKey = symbols.join(',')
+  const held = useMemo(() => positions.filter((p) => p && !p.isOption && Number.isFinite(p.shares)), [positions])
+  const symbols = useMemo(() => [...new Set(held.map((p) => p.symbol))], [held])
+  const heldKey = held.map((p) => `${p.symbol} ${p.side} ${p.shares}`).join(',')
   // Key ONLY on prev_close (stable all day) — keying on price/change_pct made
   // the effect re-run on EVERY live tick, re-firing the whole per-position
   // /api/bars fan-out every ~2s (the 524-class fetch storm). The price-derived
@@ -50,6 +57,17 @@ export default function useIntradayEquityCurve({
   pricesRef.current = prices
   // The same day as the "Today" above the line. With the calendar day there was no line from midnight on and all weekend.
   const session = useShownSession()
+  const drawn = useRef(null)                            // what the line on the screen was read for
+
+  // A page that slept (the computer, or a tab the browser froze) has missed bars: read them once more. And five minutes later again, when
+  // that failed or the session had no bar yet: a page opened before the market begins the line by itself.
+  const slot = Math.floor(serverNow() / 300_000)
+  const lastSlot = useRef(slot)
+  const again = useRef(false)
+  useEffect(() => {
+    if (enabled && (slot - lastSlot.current > 2 || (again.current && slot !== lastSlot.current))) setAsked((n) => n + 1)
+    lastSlot.current = slot
+  }, [enabled, slot])
 
   useEffect(() => {
     if (!enabled || !symbols.length) {
@@ -58,11 +76,12 @@ export default function useIntradayEquityCurve({
       return undefined
     }
     let cancelled = false
-    setLoading(true)
+    setLoading(!again.current)                          // asked by itself: nothing on the page moves
 
     Promise.all(
       symbols.map((sym) =>
-        fetch(`/api/bars/${encodeURIComponent(sym)}?tf=5&bars=160`, { credentials: 'include' })
+        // a whole day from 4:00 to 20:00 has 192: with 160 the line of an evening began at 6:40
+        fetch(`/api/bars/${encodeURIComponent(sym)}?tf=5&bars=200`, { credentials: 'include' })
           .then((r) => {
             if (!r.ok) throw new Error(`Request failed (${r.status})`)
             return r.json()
@@ -81,21 +100,26 @@ export default function useIntradayEquityCurve({
       if (cancelled) return
       const failed = pairs.filter(([, bars]) => bars === BARS_FAILED).map(([sym]) => sym)
       setFailedSymbols(failed)
+      const of = `${heldKey}|${session}`
       if (failed.length) {
-        setSeries(null)
+        again.current = drawn.current === of
+        if (!again.current) setSeries(null)             // a line already drawn from the same holdings' bars of this session stays
         setLoading(false)
         return
       }
-      const barsBySymbol = Object.fromEntries(pairs)
-      const prevCloseBySymbol = {}
+      const barsOf = Object.fromEntries(pairs)
       const latestPrices = pricesRef.current
-      for (const sym of symbols) {
-        // Until its first bar a holding stands where its "Today" starts. A rule of its own here put a stock without a trade yet at
-        // the close of two days ago, and one whose close is missing (the feed says 0) at nothing.
-        const start = closeBeforeFor(null, latestPrices?.[sym], session)
-        if (Number.isFinite(start)) prevCloseBySymbol[sym] = start
-      }
-      setSeries(buildIntradayEquitySeries(barsBySymbol, positions, prevCloseBySymbol, optionMarketValue, cash))
+      // Each POSITION stands where its own "Today" starts: one bought in this session at its fill, not at the close before. A rule of its
+      // own here put a stock without a trade yet at the close of two days ago, and one whose close is missing (the feed says 0) at nothing.
+      const holdings = held.map((p) => ({
+        shares: p.side === 'Short' ? -p.shares : p.shares,
+        start: todayReferenceFor(p, latestPrices?.[p.symbol], session),
+        bars: countsFromFill(p, latestPrices?.[p.symbol], session) ? sinceFill(barsOf[p.symbol], p) : barsOf[p.symbol],
+      }))
+      const line = buildIntradayEquitySeries(holdings)
+      drawn.current = line && of
+      again.current = !line
+      setSeries(line)
       setLoading(false)
     })
 
@@ -103,7 +127,7 @@ export default function useIntradayEquityCurve({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, symKey, prevKey, cash, optionMarketValue, asked, session])
+  }, [enabled, heldKey, prevKey, asked, session])
 
   return { series, loading, failedSymbols, retry: () => setAsked((n) => n + 1) }
 }

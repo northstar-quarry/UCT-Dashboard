@@ -74,7 +74,18 @@ describe('an account typed in', () => {
     expect(b.today).toBe(20)                      // 10 × (60 − 58)
     expect(b.closedToday).toHaveLength(1)
     expect(b.value).toBe(10098)
-    expect(closedTodayMove({ kind: 'share', pnl: 98, opened: today, sym: 'BBB' }, prices, today)).toBe(98)
+    expect(closedTodayMove({ kind: 'share', pnl: 98, entry: today, sym: 'BBB' }, prices, today)).toBe(98)
+  })
+  it('sold before its first trade of the day it counts from the last close, not from the one before', () => {
+    const row = { price: 61, day_close: 61, prev_close: 58, change_pct: 5.17, market_closed: true, session_close_at: Date.UTC(2026, 11, 29, 21) / 1000 }
+    const sold = (exitPrice, day = today) => book({ trades: [trade({ exitDate: day, exitPrice })], prices: { BBB: row }, today: day }).today
+    expect([sold(61), sold(61.5)]).toEqual([0, 5])
+    expect(sold(61, '2026-12-29')).toBe(30)        // on the day before it was that day's move
+  })
+  it('where nobody knows the close before it counts nothing, never all the trade ever made', () => {
+    const unknown = { price: 61, day_close: 61, prev_close: 0, change_pct: 0, market_closed: true, session_close_at: null }
+    for (const prices of [{ BBB: unknown }, {}]) expect(book({ trades: [trade({ exitDate: today })], prices }).today).toBe(0)
+    expect(book({ trades: [trade({ exitDate: today })], prices: { BBB: { price: 61, prev_close: 0, change_pct: 22 } } }).today).toBeCloseTo(10 * (60 - 50), 6)
   })
 })
 
@@ -125,6 +136,7 @@ describe('a holiday, and a weekend', () => {
 
 describe('a coin that was sold', () => {
   afterEach(() => { vi.useRealTimers() })
+  const only = (b) => [...b.days].filter(([, v]) => v)
   const coin = (o) => trade({ symbol: 'BTCUSD', shares: 1, entryPrice: 900, exitPrice: 1000, entryDate: '2026-12-10', exitDate: '2026-12-18', pnlDollar: 100, pnlDollarNet: 100, ...o })
   /** [today, the cell of that Friday, how many were closed], with the coin's row as it is at that moment. */
   const at = (utc, prev_close, o) => {
@@ -133,11 +145,28 @@ describe('a coin that was sold', () => {
     const b = book({ trades: [coin(o)], prices: { BTCUSD: { price: 1100, prev_close, asset_class: 'crypto' } }, today: '2026-12-18' })
     return [b.today, b.days.get('2026-12-18'), b.closedToday.length]
   }
-  it('on its own day it counts from the close before, and later as what it made: never from a close after the sale', () => {
+  it('on its own day it counts from the close before; when the coin’s next day has begun it is no part of today, and its day has what it made', () => {
     expect(at('2026-12-18T20:00:00Z', 950)).toEqual([50, 50, 1])
-    expect(at('2026-12-19T01:00:00Z', 1010)).toEqual([100, 100, 1])     // Friday, 20:00 in New York: the coin's next day has begun
-    expect(at('2026-12-19T17:00:00Z', 1010)).toEqual([100, 100, 1])
-    expect(at('2026-12-20T17:00:00Z', 1200)).toEqual([100, 100, 1])
+    expect(at('2026-12-19T01:00:00Z', 1010)).toEqual([0, 100, 1])       // Friday, 20:00 in New York, and midnight past in London
+    expect(at('2026-12-19T17:00:00Z', 1010)).toEqual([0, 100, 1])
+    expect(at('2026-12-20T17:00:00Z', 1200)).toEqual([0, 100, 1])
+  })
+  it('sold in the evening after that midnight it counts from it, whether the moment is known or only the day', () => {
+    expect(at('2026-12-19T02:00:00Z', 1010, { exitDate: '2026-12-19T01:00:00+00:00' })).toEqual([-10, -10, 1])
+    expect(at('2026-12-19T02:00:00Z', 1010, { createdAt: '2026-12-19T01:00:00+00:00' })).toEqual([-10, -10, 1])
+    expect(at('2026-12-19T17:00:00Z', 1010, { exitDate: '2026-12-18', createdAt: '2026-12-19T15:00:00+00:00' })).toEqual([0, 100, 1])   // typed in a day later
+  })
+  it('bought and sold within one of its days it counts whole', () => {
+    expect(at('2026-12-19T17:00:00Z', 960, { entryDate: '2026-12-19T01:30:00+00:00', exitDate: '2026-12-19T16:00:00+00:00' })).toEqual([100, 100, 1])
+  })
+  it('sold on January 2 it belongs to the new year, and on a Monday holiday to that week', () => {
+    const later = (exitDate, day) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(`${day}T17:00:00Z`)); return book({ trades: [coin({ exitDate })], today: day }) }
+    const january = later('2027-01-02', '2027-01-15')
+    expect(only(january)).toEqual([['2027-01-01', 100]])
+    expect(['year', 'month'].map((k) => periodOf(january, k, '2027-01-15').v)).toEqual([100, 100])
+    expect(monthWeeks(january.days, '2027-01', '2027-01-15')[0].v).toBe(100)
+    expect(periodOf(later('2027-01-18', '2027-01-19'), 'week', '2027-01-19').v).toBe(100)
+    expect(only(later('2027-01-10', '2027-01-15'))).toEqual([['2027-01-08', 100]])       // a Sunday: Friday's cell
   })
   it('bought on Friday and sold on Saturday, Saturday has only its own part', () => {
     expect(at('2026-12-19T17:00:00Z', 960, { entryDate: '2026-12-18', exitDate: '2026-12-19' })).toEqual([40, 40, 1])

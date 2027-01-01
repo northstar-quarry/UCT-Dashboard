@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import CompanyLogo from '../../../../components/CompanyLogo'
 import UIcon from '../../../../components/ui/UIcon'
 import { ASC, ariaSortFor, DESC, nextSort, sortCaretFor } from '../../../../lib/presentation/dataGrid'
-import { COLUMNS, GROUPS, shownCols, flagsOf, groupRows, monthWeeks, onPlaceholder, periodOf, sessionOf, sortRows, totalOf } from './portfolioModel'
+import { COLUMNS, GROUPS, shownCols, flagsOf, groupRows, monthWeeks, onPlaceholder, periodOf, sortRows, totalOf } from './portfolioModel'
 import { MONTHS, NO, monthName, n } from './portfolioText'
 import s from './PortfolioWidget.module.css'
 
@@ -220,7 +220,7 @@ export function Calendar({ book, view, set, f, today, session, open, month: at, 
   const first = [...book.days.keys()].sort()[0]?.slice(0, 7) || month
   const go = (by) => { setMonth(shiftMonth(month, by)); setDay(null) }
   // The session shown holds all that was closed since it began: between midnight and 4:00 also what is dated the new day.
-  const trades = !day ? [] : day === session ? book.closedToday : book.done.filter((t) => t.closed < session && sessionOf(t.closed) === day)
+  const trades = !day ? [] : day === session ? book.closedToday : book.done.filter((t) => t.closed < session && t.day === day)
   const dayV = day ? book.days.get(day) || 0 : 0
   const fromTrades = trades.reduce((a, t) => a + (t.pnl || 0), 0)
   return (

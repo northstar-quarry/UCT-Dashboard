@@ -1,7 +1,7 @@
 // Where "Today" starts: a stock that has not traded yet, and a broker's prior mark that is not the one of the session before.
 import { describe, expect, it } from 'vitest'
 import { mergeLiveQuote } from '../liveQuoteMerge.js'
-import { brokerLiveSummary, closeBeforeFor, dayPctFor, extendedSessionSplit, sessionOf, todayReferenceFor, vintageLabel } from './calculations.js'
+import { brokerLiveSummary, closeBeforeFor, dayPctFor, extendedSessionSplit, knownCloseBefore, openedTodayFill, sessionOf, todayReferenceFor, vintageLabel } from './calculations.js'
 
 const CLOSED_FRIDAY = Date.UTC(2026, 11, 18, 21) / 1000          // Friday 2026-12-18, 16:00 New York
 const FRIDAY = '2026-12-18', MONDAY = '2026-12-21'
@@ -39,6 +39,56 @@ describe('a stock without a trade yet', () => {
     const prices = { AAA: quiet(), BBB: { price: 104, prev_close: 102, day_close: 104, ext_session: 'post_market', ext_price: 105 } }
     expect(brokerLiveSummary(account, book, [], prices, MONDAY).today).toBe(20)
     expect(extendedSessionSplit(book, prices, { todayIso: MONDAY })).toMatchObject({ regularDollar: 20, extDollar: 10 })
+  })
+})
+
+describe('bought in the evening, or at night', () => {
+  const at = (entryDate) => today(held({ entryDate, entryPrice: 100 }), { price: 102, prev_close: 95 }, FRIDAY)
+  it('on Thursday after hours: Friday counts from Thursday’s close, also after 19:00, when London is a day ahead', () => {
+    expect(at('2026-12-17T23:30:00+00:00')).toBe(70)                // Thursday 18:30 in New York
+    expect(at('2026-12-18T00:30:00+00:00')).toBe(70)                // Thursday 19:30
+  })
+  it('from 20:00 on a stock trades for the next day; and a day without a time is that day', () => {
+    expect(['2026-12-18T01:30:00+00:00', '2026-12-18T15:00:00+00:00', '2026-12-18T00:00:00+00:00', '2026-12-18'].map(at)).toEqual([20, 20, 20, 20])
+  })
+  it('a coin’s day is London’s', () => {
+    expect(openedTodayFill({ entryDate: '2026-12-18T00:30:00+00:00' }, FRIDAY, true)).toBe(true)
+    expect(openedTodayFill({ entryDate: '2026-12-17T23:30:00+00:00' }, FRIDAY, true)).toBe(false)
+  })
+})
+
+describe('the close before, for what was sold', () => {
+  it('is null where nobody knows it: the feed then says 0 and no move', () => {
+    const unknown = quiet({ prev_close: 0, change_pct: 0 })
+    expect([unknown, {}, undefined].map((row) => knownCloseBefore(row, FRIDAY))).toEqual([null, null, null])
+    expect(knownCloseBefore(unknown, MONDAY)).toBe(102)              // before its first trade on Monday: Friday's close
+    expect(knownCloseBefore(quiet(), FRIDAY)).toBe(95)
+    expect(knownCloseBefore({ price: 61, prev_close: 0, change_pct: 22 }, FRIDAY)).toBeCloseTo(50, 10)
+  })
+})
+
+describe('before the open, and after the close', () => {
+  // a page left open overnight: without a trade yet the stock still carries last evening's price (hooks/livePriceStore.js)
+  const left = quiet({ ext_session: 'post_market', ext_price: 103.5, market_session: 'pre_market' })
+  it('in the morning what has traded says which session it is', () => {
+    const traded = { price: 104, prev_close: 102, ext_price: 104, ext_session: 'pre_market', market_session: 'pre_market' }
+    const book = [held(), held({ symbol: 'BBB' })]
+    expect(extendedSessionSplit(book, { AAA: left, BBB: traded }, { todayIso: MONDAY })).toEqual({ session: 'pre_market' })
+    expect(extendedSessionSplit([held()], { AAA: left }, { todayIso: MONDAY })).toBeNull()          // nothing has traded yet
+    expect(extendedSessionSplit(book, { AAA: left, BBB: { ...traded, ext_session: null, market_session: 'regular' } }, { todayIso: MONDAY })).toBeNull()
+  })
+  it('the same row in its own evening and night is that evening', () => {
+    expect(extendedSessionSplit([held()], { AAA: left }, { todayIso: FRIDAY })).toMatchObject({ session: 'post_market', regularDollar: 70, extDollar: 15 })
+  })
+  it('in the evening a stock without a trade since the morning before adds nothing', () => {
+    const evening = { price: 105, prev_close: 102, day_close: 104, ext_price: 105, ext_session: 'post_market', market_session: 'post_market' }
+    expect(extendedSessionSplit([held(), held({ symbol: 'BBB' })], { AAA: left, BBB: evening }, { todayIso: MONDAY })).toMatchObject({ regularDollar: 20, extDollar: 10 })
+  })
+  it('what the options made stays in the day when they stop trading', () => {
+    const row = { price: 103, prev_close: 95, day_close: 102, ext_price: 103, ext_session: 'post_market' }
+    const got = extendedSessionSplit([held()], { AAA: row }, { cash: 1000, optionMarketValue: 500, optionsToday: 300, todayIso: FRIDAY })
+    expect(got).toMatchObject({ regularDollar: 370, extDollar: 10 })
+    expect(got.regularPct).toBeCloseTo(370 / (1000 + 1020 + 500 - 370), 10)
   })
 })
 

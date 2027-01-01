@@ -55,6 +55,16 @@ describe('the account\'s value', () => {
     expect(headline({ prices, held: [...held, ...moved], heldOptions, optionMarks }).headline).toEqual(alone)
     expect([alone.today, alone.after.dollar]).toEqual([10, 20])
   })
+  it('after the close what the options made stays in the day', () => {
+    h.account = h.accounts[0]
+    const book = {
+      heldOptions: [{ id: 'o1', source: 'broker', netEntry: 600, brokerCurrentValue: null, entryDate: '2026-12-01' }],
+      optionMarks: { o1: { currentValue: 900, prevCloseValue: 600 } },
+    }
+    const noon = headline({ ...book, prices: { NVDA: { price: 101, prev_close: 100 } } }).headline
+    const evening = headline({ ...book, prices: { NVDA: { price: 103, prev_close: 100, day_close: 101, ext_price: 103, ext_session: 'post_market' } } }).headline
+    expect([noon.today, evening.today, evening.after.dollar]).toEqual([310, 310, 20])
+  })
   it('an account kept by hand, and all accounts together, have none, and ask for nothing', () => {
     for (const account of [{ id: 'm', name: 'By hand', balanceSource: 'manual' }, null]) {
       h.account = account
