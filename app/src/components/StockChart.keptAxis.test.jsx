@@ -231,6 +231,7 @@ describe('the column while somebody looks', () => {
     expect(widths(), 'the one that leaves set the column').toEqual([120, 120, 120])
     S.told.forEach((t) => { t.length = 0 })
     const stop = watchWidths()
+    await wait(100)   // (seen at rest before the press)
     act(() => { S.share.drop(left) })
     await wait(1200)
     const seen = stop()
