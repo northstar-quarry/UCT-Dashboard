@@ -110,3 +110,30 @@ def test_the_made_bars_hold_what_programs_wait_for():
     days = probe.columns([probe.EARNINGS], len(rows))[probe.EARNINGS]
     on = [j for j, d in enumerate(days) if d == 0]
     assert len(on) >= 5 and max(gaps[j - 1] for j in on) > 0.05 and min(gaps[j - 1] for j in on) < -0.05
+
+
+NOT_READY = "I couldn't test this one on your chart's bars, because the data it reads was not ready for the test, so check that it draws."
+
+
+@pytest.mark.parametrize("line, why", [
+    (NOT_READY, "the data it reads was not ready for the test"),
+    ("I couldn't test this one on your chart's bars, because UCT had no NYSE new highs data in hand for the test.",
+     "UCT had no NYSE new highs data in hand for the test"),
+    (dsv.SELF_CHECK_UNFINISHED_LINE, "that check did not finish in time")])
+def test_THE_LINE_a_build_that_ran_here_is_said_to_run_never_handed_to_the_member_to_check(monkeypatch, line, why):
+    from api.services import door_reply_lines, reply_claims
+    good = ON_A_REPORT.replace("{ value: true, color: '#ef5350' }", "true")
+    monkeypatch.setattr(dsv, "_bounded", lambda *_a: dsv.Verdict(skipped="supply-missing"))
+    v = dsv.verify_js(good, "mark each earnings gap", {"sym": "AAPL", "tf": "D"})
+    assert not v.ran and v.facts[probe.SAMPLED] is True
+    got = probe.said(line, v)
+    assert got.startswith("UCT's check ran this on sample bars without an error") and got.endswith(f": {why}.")
+    assert reply_claims.DOOR_LINE.match(got) and door_reply_lines.kind_of(got) == (door_reply_lines.KNOW, "untested")
+    assert probe.said(line, dsv.Verdict(skipped="supply-missing")) == line          # it did not run here: as it was
+
+
+def test_a_line_about_what_the_symbol_has_none_of_stands():
+    v = dsv.Verdict(skipped="supply-missing", facts={probe.SAMPLED: True})
+    none = ("I couldn't test this one on your chart's bars. SPY has no earnings, so what this builds from them stays empty on this "
+            "chart; try it on a company.")
+    assert probe.said(none, v) == none and probe.said(None, v) is None

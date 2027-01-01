@@ -21,7 +21,7 @@ import math
 import os
 import re
 import zlib
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 ENV = "DOOR_PROGRAM_PROBE"
@@ -123,15 +123,20 @@ def turned(inputs: Any) -> Dict[str, Any]:
 
 def stop(source: Any) -> Optional[str]:
     """Why this program stops, in the sandbox's words, or None: it runs, or it cannot be told here."""
+    return tried(source)[1]
+
+
+def tried(source: Any) -> Tuple[bool, Optional[str]]:
+    """``(it ran to the end here as written and with its choices turned, why it stopped)``."""
     try:
         from api.services import door_saved_uses
         from api.services import door_self_verify as dsv
         from api.services import script_js_conversation as sjs
         from api.services import script_server_lane as ssl
         if not enabled() or not isinstance(source, str) or "indicator(" not in source or not ssl.available():
-            return None
+            return False, None
         if dsv.BUILT_READ_LIST.search(source):         # a list of reads built in code: nothing here knows what to supply
-            return None
+            return False, None
         chart = bars()
         placed = door_saved_uses.placed(source, chart[-1]["c"])
         given: Dict[str, Any] = {"ticker": sjs.PROBE_TICKER}
@@ -150,13 +155,13 @@ def stop(source: Any) -> Optional[str]:
                 meta = ssl.run(placed, chart, **({"inputs": inputs} if inputs else {}), **given).get("meta")
             except ssl.ScriptRefused as refused:
                 if refused.guard not in KINDS:
-                    return None                        # a limit or a rule of its own: said by its own door
+                    return False, None                 # a limit or a rule of its own: said by its own door
                 said = str(refused.sentence)[:200]
-                return f"{said} (with these settings changed: {', '.join(sorted(inputs))[:120]})" if again else said
-        return None
+                return False, f"{said} (with these settings changed: {', '.join(sorted(inputs))[:120]})" if again else said
+        return True, None
     except Exception as exc:                           # noqa: BLE001 -- the probe never blocks a turn
         logger.info("[program-probe] not run: %s", type(exc).__name__)
-        return None
+        return False, None
 
 
 def with_stop(v: Any, source: Any) -> Any:
@@ -164,8 +169,10 @@ def with_stop(v: Any, source: Any) -> Any:
     try:
         if any(f.code in ("runtime-error", "work-grows") for f in v.findings):
             return v
-        why = stop(source)
+        ran, why = tried(source)
         if not why:
+            if ran and not v.ran:
+                v.facts = {**(v.facts or {}), SAMPLED: True}       # said by `said`
             return v
         from api.services import door_self_verify as dsv
         said = dsv.whole_sentences(re.sub(r"\n\s+at\s[\s\S]*?(?= \(with these settings|$)", "", why), 260)
@@ -178,3 +185,22 @@ def with_stop(v: Any, source: Any) -> Any:
     except Exception as exc:                           # noqa: BLE001 -- the verdict stands
         logger.info("[program-probe] no finding: %s", type(exc).__name__)
         return v
+
+
+#: what a verdict that could not run on the chart's bars keeps when the program ran to its end here
+SAMPLED = "ran_on_sample_bars"
+_NOT_TESTED = re.compile(r"^I couldn't test this one on your chart's bars(?:, because (?P<why>.+?)(?:, so check that it draws)?|, so check that it looks right)\.$")
+
+
+def said(checked: Any, verdict: Any) -> Any:
+    """⭐⭐ (2027-01-01) "I couldn't test this one, so check that it draws" closed one reply in sixteen, over builds that draw: a member
+    was handed the check UCT can make. Where the program ran to its end here, the line says that, and what is still unchecked (its
+    values on the member's own bars) with the same reason. Every other line, and a program that did not run here: as it was."""
+    try:
+        m = _NOT_TESTED.match(checked) if isinstance(checked, str) and (getattr(verdict, "facts", None) or {}).get(SAMPLED) else None
+        if m is None:
+            return checked
+        return ("UCT's check ran this on sample bars without an error, and its values on your chart are not checked yet: "
+                f"{m.group('why') or 'that check did not finish in time'}.")
+    except Exception:                                  # noqa: BLE001 -- the line stands
+        return checked
