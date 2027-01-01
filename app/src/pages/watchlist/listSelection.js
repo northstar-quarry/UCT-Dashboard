@@ -59,6 +59,10 @@ export function createListSelection(hub) {
     /** (S2) After the commit of a render that looked at the hub: the rows whose committed answer is no longer the
      *  selection render again (a row lit by a pick the render did not see; `useRowSelected`). Usually none. */
     settle() { tellRows() },
+    /** After the picture of a pick made in a transition (Watchlists `onRowSelect`): who still waits for that transition renders now, the
+     *  rows AND the children that follow the selection (their effects name the next rows to the charts). Where the transition came first
+     *  nobody waits, and nothing renders. */
+    catchUp() { for (const f of [...subs]) f(); tellRows() },
     /** The hub changed outside any render: counted, and the listeners told. */
     hub(h) { const was = get(); observeHub(seen, h); if (get() !== was) notify() },
     /** The member's pick, stamped with the hub changes seen so far (the old `setSelectedSym`: a stable function). */
