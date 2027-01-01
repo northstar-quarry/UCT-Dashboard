@@ -234,9 +234,9 @@ def test_THE_CASE_a_read_declared_and_never_read_is_not_spoken_of(monkeypatch):
 def test_CONTROL_a_read_the_program_reads_keeps_its_sentence():
     said = _noted(READS_BOTH)
     assert said == "Built. " + _note("EV-FRD-D0", plain=True) + " " + _note("EV-FLS-D0", plain=True)
-    assert _note("EV-FRD-D0", plain=True).startswith("Calendar days since the report for the latest earnings report exists")
+    assert _note("EV-FRD-D0", plain=True).startswith("Calendar days since the report for the latest earnings report is a once-a-day")
     # an id read through a name cannot be told off the text: every declared read keeps its sentence
-    assert _noted(READS_BY_NAME).count(" exists only as a daily value") == 2
+    assert _noted(READS_BY_NAME).count(" is a once-a-day figure") == 2
     assert _noted(READS_ONE, DAILY) == "Built."                                            # a daily chart: no note at all
 
 

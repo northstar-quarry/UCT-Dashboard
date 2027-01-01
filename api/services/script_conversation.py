@@ -778,7 +778,18 @@ def recent_turns_text(turns: Any) -> str:
     if not rows:
         return ""
     return ("\n\n<recent_turns>" + dc.escape_json([{"role": t["role"], "text": t["text"]} for t in rows])
-            + "</recent_turns> The conversation so far, oldest first: read the request in its light.")
+            + "</recent_turns> The conversation so far, oldest first: read the request in its light."
+            + (ANSWER_RULE if rows[-1]["role"] == "assistant" and "?" in rows[-1]["text"] else ""))
+
+
+#: ⭐⭐ (2026-12-31, ambiguous_clarify-003) asked for one kind of event, the member answered UCT's question with two conditions,
+#: and the build drew those two alone: the event they had asked for was nowhere in it
+ANSWER_RULE = (" The last assistant turn asked something, so this request may be its answer. An answer ADDS to what the member "
+               "first asked for and replaces none of it: build the thing first asked for, with the answer as its details (asked "
+               "for an EVENT, then told two conditions, it is that event on bars where both hold; when the answer does not "
+               "define the event itself, use its usual definition and say so). A few words that pick ONE reading of an unclear "
+               "ask (\"the ... one\") choose between readings of the SAME thing: when the build is already that reading, keep it "
+               "and say so, never add a second study beside it.")
 
 
 def edit_text(prior: Optional[Mapping[str, Any]], lane: str, version: str = "5") -> str:

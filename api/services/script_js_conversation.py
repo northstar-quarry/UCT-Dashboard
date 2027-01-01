@@ -2559,6 +2559,12 @@ def fit_choice(text: str, limit: "int | None" = None) -> str:
     text = " ".join(text.split())
     if len(text) <= limit:
         return text
+    cut = _fit_choice(text, limit)
+    # (2026-12-31) "Close above the high of a tight base (at least 5 weeks": a cut inside brackets ends before them
+    return cut[:cut.rfind("(")].rstrip(_CUT_EDGE) or cut if cut.count("(") > cut.count(")") else cut
+
+
+def _fit_choice(text: str, limit: int) -> str:
     head = text[:limit + 1]
     floor = limit // 2
     clause = max(head.rfind(mark) for mark in (", ", "; ", ": ", " (", " - ", ". "))
