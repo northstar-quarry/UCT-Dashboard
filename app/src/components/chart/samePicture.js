@@ -132,6 +132,7 @@ function _walk(now, drawn, tf, max, from, every, forming, soft) {
   let at = -1, atWas = -1   // ...and its row, the earliest of equals
   let prev = Infinity
   let live = null   // the forming bar, when the two sides differ in it: the larger of its two volumes
+  let met = false   // a bar whose volume alone differs was met: only then do `soft` and `from` decide anything
   const dated = DATE_TFS.has(tf)
   const is = dated ? 'string' : 'number'
   const end = (why) => {
@@ -139,7 +140,7 @@ function _walk(now, drawn, tf, max, from, every, forming, soft) {
     // equal rows on one side and be older than them on the other?
     const older = n > 0 && _loudBefore(now, i, top, every)
     const gold = n > 0 && (older !== _loudBefore(drawn, j, was, every) || (!older && at !== atWas) || (live !== null && !(live < top)))
-    return { n, end: why, gold, since: prev }
+    return { met, w: { n, end: why, gold, since: prev } }
   }
   for (;;) {
     if (n >= max && (prev <= from || n >= DRAWING_ROWS)) return end('enough')
@@ -152,7 +153,10 @@ function _walk(now, drawn, tf, max, from, every, forming, soft) {
       if (x.t !== y.t) return end(!dated && (offGrid(x.t, tf) || offGrid(y.t, tf)) ? 'offgrid' : 'missing')
       const no = x.c !== y.c || x.h !== y.h || x.l !== y.l || x.o !== y.o ? 'price' : x.v !== y.v ? 'volume' : null
       if (no && forming && n === 0) live = Math.max(x.v, y.v)
-      else if (no && !(no === 'volume' && n >= soft && x.t < from && Math.min(x.v, y.v) > 0 && Math.abs(x.v - y.v) <= SOFT_SHARES)) return end(no)
+      else if (no) {
+        if (no === 'volume') met = true
+        if (!(no === 'volume' && n >= soft && x.t < from && Math.min(x.v, y.v) > 0 && Math.abs(x.v - y.v) <= SOFT_SHARES)) return end(no)
+      }
     }
     if (!dated && offGrid(x.t, tf)) return end('offgrid')
     if (n > 0 && !(x.t < prev)) return end('order')
@@ -170,14 +174,14 @@ function _walk(now, drawn, tf, max, from, every, forming, soft) {
  *  above. Remembered per pair. */
 export function samePictureWalk(now, drawn, tf, max = Infinity, from = Infinity, { every = false, forming = false, soft = Infinity } = {}) {
   let m = _memo.get(now)
-  const mode = `${every}|${forming}|${soft}|${soft < Infinity ? from : ''}`
+  const mode = (every ? 1 : 0) + (forming ? 2 : 0)
   const held = m ? m.get(drawn) : undefined
-  const known = held && held.mode === mode ? held.w : undefined
+  const known = held && held.mode === mode && (!held.met || (held.soft === soft && held.from === from)) ? held.w : undefined
   if (known !== undefined && (known.end !== 'enough' || (known.n >= max && (known.since <= from || known.n >= DRAWING_ROWS)))) { _stats.memo += 1; return known }
   _stats.walks += 1
-  const w = _walk(now, drawn, String(tf), max, from, every, forming, soft)
+  const { met, w } = _walk(now, drawn, String(tf), max, from, every, forming, soft)
   if (!m) { m = new WeakMap(); _memo.set(now, m) }
-  m.set(drawn, { mode, w })
+  m.set(drawn, { mode, met, soft, from, w })
   return w
 }
 
