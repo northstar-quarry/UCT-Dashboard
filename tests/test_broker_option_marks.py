@@ -120,6 +120,24 @@ def test_no_trade_today_reports_zero_day_move_not_a_fabrication(env, monkeypatch
     assert marks[sid]["currentValue"] == marks[sid]["prevCloseValue"] == 2310.00
 
 
+@pytest.mark.parametrize("utc, bars, prev", [
+    ("2026-12-18T22:00", ("2026-12-17", "2026-12-18"), 300.0),    # Friday evening
+    ("2026-12-19T17:00", ("2026-12-17", "2026-12-18"), 300.0),    # Saturday
+    ("2026-12-21T08:59", ("2026-12-17", "2026-12-18"), 300.0),    # Monday, 3:59 in New York
+    ("2026-12-21T09:00", ("2026-12-17", "2026-12-18"), 400.0),    # 4:00: Monday's day, no trade in it yet
+    ("2027-01-01T17:00", ("2026-12-30", "2026-12-31"), 300.0),    # New Year's Day
+    ("2026-12-19T17:00", ("2026-12-16", "2026-12-17"), 400.0),    # Saturday, and no trade on Friday
+])
+def test_while_the_market_is_shut_an_option_keeps_the_move_of_the_last_session(env, monkeypatch, utc, bars, prev):
+    sid = _insert_strategy(env, ext="bkopt:ba3", qty=1, entry_price=2.0, entry_date="2026-12-01T19:01:49Z")
+    monkeypatch.setattr(om.massive, "get_daily_agg", lambda *a, **k: [_bar(bars[0], 3.0), _bar(bars[1], 4.0)])
+    monkeypatch.setattr(om, "_now_et", lambda: datetime.fromisoformat(utc).replace(tzinfo=timezone.utc).astimezone(om._ET))
+
+    marks = om.get_option_marks("u1")
+
+    assert (marks[sid]["currentValue"], marks[sid]["prevCloseValue"]) == (400.0, prev)
+
+
 def test_short_strategy_values_are_negative(env, monkeypatch):
     sid = _insert_strategy(env, ext="bkopt:short", qty=1, entry_price=5.0,
                            side="sell", entry_date="2026-08-17T19:01:49Z")

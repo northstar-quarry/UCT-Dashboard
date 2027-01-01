@@ -505,7 +505,7 @@ def _calendar_session(now=None) -> str | None:
     The clock above (`_session`) knows weekdays and 09:30-16:00; the CALENDAR also knows
     13:00 early closes and holidays. It is consulted to answer "is the exchange open",
     which the clock gets wrong on a half day (it says regular until 16:00 while every
-    print after 13:00 is after hours) and on a holiday (it says regular all day)."""
+    print after 13:00 is after hours). (On a holiday it said regular all day until 2027-01-01.)"""
     try:
         from api.services import session_calendar
         return session_calendar.session_at(now or _now_et())
@@ -1070,8 +1070,9 @@ def _blank_receipt(**over) -> dict:
 def _abort_reason(matched: int, traded: int) -> str | None:
     """⛔ THE HOLIDAY ABORT, and it is not optional.
 
-    ``massive._detect_session()`` is a CLOCK, not a calendar — on a market
-    holiday it says ``"regular"`` while the feed returns ``day`` empty for
+    ``massive._detect_session()`` knows the holidays of the calendar (since
+    2027-01-01), and no closure decided later (a day of mourning): then it says
+    ``"regular"`` while the feed returns ``day`` empty for
     everybody and ``last_price`` falls through to ``prevDay.c``. Without this,
     the sweep would publish ``chg_pct_1d = 0.00`` FOR THE ENTIRE UNIVERSE and
     every "up 3% today" screen would return nothing, confidently. Leaving the
@@ -1116,7 +1117,7 @@ def run_sweep() -> dict:
     if closing:
         receipt["pass"] = "closing"
     elif not _in_session(now):
-        # (the clock, and the two things it does not know: a 13:00 close and a holiday)
+        # (the clock, and what it does not know: a 13:00 close)
         receipt["skipped_reason"] = "not_regular_session"
         return _finish(receipt, t0)
 

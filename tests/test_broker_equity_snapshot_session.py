@@ -37,6 +37,7 @@ from api.services.journal_two.broker import balances
 
 # 2026-08-27 is a Thursday; 08-28 Friday; 08-29 Saturday; 08-31 Monday.
 # August is EDT (UTC-4). January is EST (UTC-5).
+# 2027-01-01 is a Friday, and the exchange is shut. 2026-11-27 is a Friday that closed at 13:00.
 class TestSessionDayEt:
     @pytest.mark.parametrize("utc_iso,expected,why", [
         ("2026-08-28T03:04:27+00:00", "2026-08-27", "Thu 23:04 ET, post-close → Thursday"),
@@ -48,6 +49,13 @@ class TestSessionDayEt:
         ("2026-08-31T13:29:00+00:00", "2026-08-28", "Mon 09:29 ET, one minute early → Friday"),
         ("2026-08-31T13:30:00+00:00", "2026-08-31", "Mon 09:30 ET, the open → Monday"),
         ("2026-08-31T17:00:00+00:00", "2026-08-31", "Mon 13:00 ET, mid-session → Monday"),
+        ("2027-01-01T07:30:00+00:00", "2026-12-31", "New Year's Day 02:30 ET → Thursday"),
+        ("2027-01-01T16:00:00+00:00", "2026-12-31", "New Year's Day 11:00 ET, no session → Thursday"),
+        ("2027-01-02T16:00:00+00:00", "2026-12-31", "the Saturday after it → Thursday"),
+        ("2027-01-04T12:00:00+00:00", "2026-12-31", "Mon 07:00 ET, pre-open → Thursday"),
+        ("2027-01-04T14:30:00+00:00", "2027-01-04", "Mon 09:30 ET, the open → Monday"),
+        ("2027-01-18T16:00:00+00:00", "2027-01-15", "a holiday on a Monday → Friday"),
+        ("2026-11-27T19:30:00+00:00", "2026-11-27", "Fri 14:30 ET after an early close: it had a session → Friday"),
     ])
     def test_maps_a_reading_to_the_session_it_belongs_to(self, utc_iso, expected, why):
         assert timeutil.session_day_et(utc_iso) == expected, why
