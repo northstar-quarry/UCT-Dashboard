@@ -290,8 +290,10 @@ def _stays(on, tmp_path, daily, kept, left, named, splits=lambda: {}):
 
 def _lifted(tmp_path):
     """Looked at by hand: this job's own list lifts the doubt, for the search and for the write; the nightly job's does not."""
-    (tmp_path / "wm_from_daily_proven.txt").write_text("AAA\n")
+    nightly = tmp_path / "wm_from_daily_proven.txt"
+    nightly.write_text("AAA\n")
     assert _find()["rows"]["M"] == 0
+    nightly.unlink()
     (tmp_path / wfd.CUT_PROVEN).write_text("AAA\n")
     assert _find()["rows"]["M"] == 1 and _write()["rows"]["M"] == 1
 
@@ -314,10 +316,10 @@ def test_C4_CONTROL_days_as_far_apart_as_a_month_may_be(on, times):
     assert _find()["rows"]["M"] == 1
 
 
-@pytest.mark.parametrize("night, times", [(0.02, 2.0), (0.02, 1.5), (0.02, 1.16), (0.02, 0.86), (0.02, 0.5), (0.05, 1.16), (0.003, 1.04), (0.003, 0.96)])
+@pytest.mark.parametrize("night, times", [(0.02, 2.0), (0.02, 1.5), (0.02, 1.16), (0.02, 0.86), (0.02, 0.5), (0.02, 1.08), (0.02, 0.92), (0.05, 1.16), (0.003, 1.04), (0.003, 0.96)])
 def test_C4_all_missing_days_on_another_scale(on, tmp_path, night, times):
-    """The seam, where the days of the second source are joined to the vendor's: a 2-for-1, a 3-for-2, four stock dividends of 4 % (CX), one of
-    them. That it is cut is as true as ever, but its other days are not on its scale."""
+    """The seam, where the days of the second source are joined to the vendor's: a 2-for-1, a 3-for-2, four stock dividends of 4 % (CX), two or one
+    of them. That it is cut is as true as ever, but its other days are not on its scale."""
     daily = _walk(night=night)
     k, days = _august(daily)
     _times(days[:-7], times)
