@@ -27,6 +27,7 @@ from api.middleware.auth_middleware import get_current_user
 from api.services.cache import TTLCache
 from api.services.crypto_rows import pair_rows as _pair_rows
 from api.services.massive import _get_client, _detect_session, _ext_price_for, to_polygon_symbol
+from api.services.session_calendar import is_trading_day
 
 router = APIRouter()
 
@@ -43,7 +44,7 @@ _CACHE_TTL = 15     # seconds — applies to both the whole-set and per-ticker c
 #
 # So the per-ticker half of the working set is bounded by the tradable universe
 # — 2 keys per symbol, because during extended hours (which `_detect_session()`
-# reports 04:00–20:00 ET on weekdays and all weekend) every active ticker also
+# reports 04:00–20:00 ET on weekdays and all day on a closed one) every active ticker also
 # writes an `live_exvol_` key into this same instance.
 #
 # ⚠️ WHY THIS EXISTS. The bound used to come from `cache._MAX_SIZE = 1000`, a
@@ -292,8 +293,10 @@ _EXT_LAST_FRESH: dict[str, bool] = {}
 
 def _ext_session_start(session: str, now=None) -> float | None:
     """Epoch seconds the CURRENT extended session began: pre-market today 04:00 ET;
-    after-hours the last weekday's 16:00 ET (today after the bell; the previous weekday
-    overnight; Friday over a weekend). None in the regular session."""
+    after-hours 16:00 ET of the last day that traded (today after the bell; the previous
+    session overnight; Friday over a weekend; the day before a holiday). None in the regular
+    session. (lib/extSession.js, its twin in the page, knows no holidays: it is only asked about a
+    trade that has just come in, which is later than either answer.)"""
     if session not in ("pre_market", "post_market"):
         return None
     tz = ZoneInfo("America/New_York")
@@ -301,9 +304,9 @@ def _ext_session_start(session: str, now=None) -> float | None:
     if session == "pre_market":
         return now.replace(hour=4, minute=0, second=0, microsecond=0).timestamp()
     day = now
-    if not (now.weekday() < 5 and now.hour >= 16):
+    if not (is_trading_day(now.date()) and now.hour >= 16):
         day = now - timedelta(days=1)
-        while day.weekday() >= 5:
+        while not is_trading_day(day.date()):
             day -= timedelta(days=1)
     return day.replace(hour=16, minute=0, second=0, microsecond=0).timestamp()
 
@@ -784,9 +787,9 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
         }
 
     # Serve last-session values for the held-back tickers when the market isn't
-    # open. `not out` covers the cases _detect_session() can't know about — market
-    # holidays and early closes, where the clock says "regular" but the feed is
-    # uniformly empty. A mid-session one-off degraded ticker still gets held back.
+    # open. `not out` covers the cases _detect_session() can't know about — early
+    # closes, and a closure no calendar has yet (a day of mourning) — where the
+    # clock says "regular" but the feed is uniformly empty. A mid-session one-off degraded ticker still gets held back.
     if degraded and (session != "regular" or not out):
         last_map, prior_map = _session_closes()
         for ticker, t in degraded.items():

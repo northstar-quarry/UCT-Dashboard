@@ -1167,13 +1167,20 @@ def _btc_strip_snapshot(yahoo_ticker: str = "BTC-USD") -> tuple[dict, Optional[s
 def _detect_session() -> str:
     """Detect current market session based on ET time.
 
-    Returns 'pre_market', 'post_market', or 'regular'.
+    Returns 'pre_market', 'post_market', or 'regular'. A day the exchange is shut is the session that ran
+    last, all day: 'post_market'.
+
+    ⚰️ 2027-01-01. Until then this knew weekends and no holidays. On New Year's Day it said pre-market, then
+    regular: every price row gave Wednesday's close as the last session's, with a change of 0.00%
+    (tests/test_market_holiday_session.py asks each reader of this on that day).
+    ⚠️ The 13:00 close of a half day is not known here: until 16:00 it reads 'regular'
+    (`session_calendar.session_at` knows it).
     """
     from datetime import datetime
     from zoneinfo import ZoneInfo
     now = datetime.now(ZoneInfo("America/New_York"))
-    # Weekends → post_market (last session that ran)
-    if now.weekday() >= 5:
+    # Weekends and holidays → post_market (last session that ran)
+    if now.weekday() >= 5 or not _today_et_is_a_trading_day():
         return "post_market"
     hour_min = now.hour * 100 + now.minute
     # The overnight window (midnight–4:00am) is still the JUST-CLOSED post-market,
@@ -1200,16 +1207,17 @@ def _today_et_is_a_trading_day() -> bool:
 
     Extracted as its own seam (rather than inlined) so a test can force the
     weekend/holiday branch without depending on which real day it happens to
-    run on. Deferred import: `bars_fetch` imports FROM this module at module
-    level, so importing it back at module level here would be circular.
+    run on. The holidays come from `nyse_calendar`, where `bars_fetch` has them from too (the same
+    object): `_detect_session` asks this for every snapshot, and a service that never loads `bars_fetch`
+    must not load it for that.
     """
     from datetime import datetime
     from zoneinfo import ZoneInfo
-    from api.services.bars_fetch import _is_nyse_holiday
+    from api.services.nyse_calendar import NYSE_HOLIDAYS_YYYYMMDD
     now_et = datetime.now(ZoneInfo("America/New_York"))
     if now_et.weekday() >= 5:
         return False
-    return not _is_nyse_holiday(int(now_et.strftime("%Y%m%d")))
+    return int(now_et.strftime("%Y%m%d")) not in NYSE_HOLIDAYS_YYYYMMDD
 
 
 def _regular_session_has_opened_today() -> bool:

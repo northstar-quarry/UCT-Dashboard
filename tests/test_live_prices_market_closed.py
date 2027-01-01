@@ -158,8 +158,8 @@ def test_price_and_volume_survive_when_no_settled_data(session_closes):
 
 
 def test_holiday_falls_back_even_though_clock_says_regular(session_closes):
-    """_detect_session() has no holiday calendar, so a weekday holiday reads as
-    'regular' while the feed is uniformly empty. A market-wide degraded read is
+    """A closure no calendar has yet (a day of mourning) reads as 'regular' in _detect_session()
+    while the feed is uniformly empty. A market-wide degraded read is
     itself the signal that the market is shut."""
     out = lp._fetch_snapshots(
         _ClosedClient(_closed_ticker("AAPL", _AAPL_FRIDAY)), ["AAPL"], "regular"
