@@ -355,7 +355,7 @@ export function subscribe(sym, tf, { onBar, onPrice, onReconnect, onStatus, sess
   const off = () => {
     // ⛔ (2027-01-01) THE LAST READER TAKES ALONG WHAT WAITS FOR THE PAIR'S GAP: at the gap's end nobody would be there to get it, and the
     // store kept the candle before it (the mouse passed QQQ's row, its next candle came within the gap; the click 3.8 s later showed the older one)
-    if (_pendingBar.has(sub.key) && _subscribers.has(id) && ![..._subscribers.values()].some(s => s !== sub && s.key === sub.key)) _handOn(sub.key)
+    if (_pendingBar.has(sub.key) && ![..._subscribers.values()].some(s => s !== sub && s.key === sub.key)) _handOn(sub.key)
     const there = _subscribers.delete(id)
     const last = there && !_held().has(sub.key)
     // Prune per-key liveness when the LAST subscriber for a key leaves, so a later
