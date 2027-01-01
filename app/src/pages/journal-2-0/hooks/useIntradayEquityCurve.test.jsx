@@ -31,6 +31,34 @@ it('draws the day from every holding, and asks for nothing until it is wanted', 
   expect(result.current.series.at(-1)).toMatchObject({ value: 1000 + 15 * 103 })
 })
 
+it.each([
+  ['after midnight', '2026-12-29T06:00:00Z'], ['in the evening', '2026-12-29T00:30:00Z'],
+])('the line stays the session’s %s', async (_, now) => {
+  vi.setSystemTime(new Date(now))
+  const { result } = curve()
+  await waitFor(() => expect(result.current.series).not.toBeNull())
+  expect(result.current.series.at(-1).value).toBe(1000 + 15 * 103)
+})
+
+it.each([['on Christmas Day', '2026-12-25T17:00:00Z'], ['on Sunday', '2026-12-27T17:00:00Z'], ['on Monday at 3:59', '2026-12-28T08:59:00Z']])('%s it is the line of December 24', async (_, now) => {
+  vi.setSystemTime(new Date(now))
+  const { result } = curve()
+  await waitFor(() => expect(result.current.series).not.toBeNull())
+  expect(result.current.series.at(-1).value).toBe(1000 + 15 * 90)
+})
+
+it('a stock without a trade yet stands at its last close, and one without a known close is not drawn at nothing', async () => {
+  const quiet = { price: 98, day_close: 98, prev_close: 80, change_pct: 22.5, market_closed: true, session_close_at: Date.parse('2026-12-24T18:00:00Z') / 1000 }
+  globalThis.fetch.mockImplementation(async (url) => ({ ok: true, json: async () => ({ bars: url.includes('AAA') ? BARS : [] }) }))
+  const line = async (row) => {
+    const { result } = renderHook(() => useIntradayEquityCurve({ positions: POSITIONS, prices: { AAA: { prev_close: 100 }, BBB: row }, cash: 1000, enabled: true }))
+    await waitFor(() => expect(result.current.series).not.toBeNull())
+    return result.current.series.at(-1).value
+  }
+  expect(await line(quiet)).toBe(1000 + 10 * 103 + 5 * 98)
+  expect(await line({ price: 110, prev_close: 0, change_pct: 10 })).toBeCloseTo(1000 + 10 * 103 + 5 * 100, 6)
+})
+
 it('a holding that could not be read: no curve, its name, and Try again reads the bars once more', async () => {
   broken.add('BBB')
   const { result } = curve()

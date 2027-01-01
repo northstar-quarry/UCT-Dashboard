@@ -37,7 +37,7 @@ import { optionToRow } from '../../lib/openBook'
 import { optionClosedToRow } from '../../lib/optionCalcs'
 import { positionChoices } from '../../lib/positionChoices'
 import { yourPositionModel, statsModel, analystModel } from '../../lib/positionDetail'
-import { money, moneySigned, percent } from '../../../../lib/journal-2-0'
+import { dayPctFor, money, moneySigned, percent } from '../../../../lib/journal-2-0'
 import { symbolKey } from '../../../../lib/journal-2-0/scope'
 import BackLink from '../BackLink'
 import HoldingsList from '../HoldingsList'
@@ -223,7 +223,7 @@ export default function PositionDetailPage() {
   const analyst = useMemo(() => analystModel(grades), [grades])
 
   const price = useAnimatedNumber(live?.price)   // slides on ticks, snaps on load
-  const changePct = live?.change_pct
+  const changePct = dayPctFor(live, todayIso)
   // Until the company is known its feed answers with the symbol itself, which the page already says.
   const company = snapshot?.name && snapshot.name.toUpperCase() !== sym ? snapshot.name : null
   const back = <div className={p.top}><BackLink fallback={TRADES} /></div>

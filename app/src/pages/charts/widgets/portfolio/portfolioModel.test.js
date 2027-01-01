@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addedTo, addPatch, shownCols, brokerDays, buildBook, closedTodayMove, DEFAULT_COLUMNS, flagsOf, groupRows, monthWeeks, periodOf, pickedAccounts, realAccounts, sessionOf, shareRow, sortRows, totalOf, viewOf } from './portfolioModel'
 import { combined, positionColumns } from './positionColumns'
 import { writer } from './portfolioText'
@@ -121,6 +121,33 @@ describe('a holiday, and a weekend', () => {
     expect(b.closedToday.map((t) => t.sym)).toEqual(['BBB'])
     expect([b.today, periodOf(b, 'day', '2026-12-18').v, periodOf(b, 'week', '2026-12-18').v]).toEqual([20, 20, 20])
   })
+})
+
+describe('a coin that was sold', () => {
+  afterEach(() => { vi.useRealTimers() })
+  const coin = (o) => trade({ symbol: 'BTCUSD', shares: 1, entryPrice: 900, exitPrice: 1000, entryDate: '2026-12-10', exitDate: '2026-12-18', pnlDollar: 100, pnlDollarNet: 100, ...o })
+  /** [today, the cell of that Friday, how many were closed], with the coin's row as it is at that moment. */
+  const at = (utc, prev_close, o) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(utc))
+    const b = book({ trades: [coin(o)], prices: { BTCUSD: { price: 1100, prev_close, asset_class: 'crypto' } }, today: '2026-12-18' })
+    return [b.today, b.days.get('2026-12-18'), b.closedToday.length]
+  }
+  it('on its own day it counts from the close before, and later as what it made: never from a close after the sale', () => {
+    expect(at('2026-12-18T20:00:00Z', 950)).toEqual([50, 50, 1])
+    expect(at('2026-12-19T01:00:00Z', 1010)).toEqual([100, 100, 1])     // Friday, 20:00 in New York: the coin's next day has begun
+    expect(at('2026-12-19T17:00:00Z', 1010)).toEqual([100, 100, 1])
+    expect(at('2026-12-20T17:00:00Z', 1200)).toEqual([100, 100, 1])
+  })
+  it('bought on Friday and sold on Saturday, Saturday has only its own part', () => {
+    expect(at('2026-12-19T17:00:00Z', 960, { entryDate: '2026-12-18', exitDate: '2026-12-19' })).toEqual([40, 40, 1])
+  })
+})
+
+it('a stock without a trade yet: nothing today, in dollars and in percent', () => {
+  const row = { price: 102, day_close: 102, prev_close: 95, change_pct: 7.37, market_closed: true, session_close_at: Date.UTC(2026, 11, 18, 21) / 1000 }
+  expect(shareRow(pos(), { prices: { AAA: row }, today: '2026-12-21' })).toMatchObject({ day: 0, chg: 0 })
+  expect(shareRow(pos(), { prices: { AAA: row }, today: '2026-12-18' })).toMatchObject({ day: 70, chg: 7.37 })
 })
 
 describe('an option', () => {

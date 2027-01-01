@@ -1,6 +1,7 @@
 // Every "Today" in money is the session the prices show, never the calendar day (useShownSession.js).
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import process from 'node:process'
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import useShownSession from './useShownSession'
@@ -25,20 +26,25 @@ describe('useShownSession', () => {
 
 describe('who measures a day in money', () => {
   const SRC = join(process.cwd(), 'src')
-  const CALL = /(?<!function )\b(?:brokerLiveSummary|buildEquityRows|yourPositionModel|positionToday|buildBook)\(/
-  const callers = readdirSync(SRC, { recursive: true }).map((f) => String(f).replaceAll('\\', '/'))
+  const CALL = /(?<!function )\b(?:brokerLiveSummary|extendedSessionSplit|accountHeadline|buildEquityRows|yourPositionModel|positionToday|buildBook)\(/
+  const files = readdirSync(SRC, { recursive: true }).map((f) => String(f).replaceAll('\\', '/'))
     .filter((f) => /\.jsx?$/.test(f) && !/\.test\.jsx?$|\/zz_/.test(f))
     .map((f) => [f, readFileSync(join(SRC, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')])
-    .filter(([, text]) => CALL.test(text))
+  const callers = files.filter(([, text]) => CALL.test(text))
   // A module without hooks is handed the day by the one that calls it.
-  const PURE = ['pages/charts/widgets/portfolio/portfolioModel.js']
+  const PURE = ['pages/charts/widgets/portfolio/portfolioModel.js', 'pages/journal-2-0/lib/accountHeadline.js']
 
   it('asks useShownSession for the day', () => {
     const names = callers.map(([f]) => f)
     expect(names).toEqual(expect.arrayContaining([
       ...PURE, 'components/tiles/JournalSnapshotTile.jsx', 'pages/charts/widgets/portfolio/usePortfolio.js',
       'pages/journal-2-0/components/HoldingsList.jsx', 'pages/journal-2-0/hooks/useAccountHeadline.js',
+      'pages/journal-2-0/components/BrokerAccountHero.jsx',
     ]))
     expect(callers.filter(([f, text]) => !PURE.includes(f) && !/\buseShownSession\(\)/.test(text)).map(([f]) => f)).toEqual([])
+  })
+  it('takes a stock’s own percent from dayPctFor: before its first trade a row still says the day before’s', () => {
+    const own = files.filter(([f, text]) => /^pages\/(journal-2-0|charts\/widgets\/portfolio)\//.test(f) && /\.change_pct\b/.test(text)).map(([f]) => f)
+    expect(own).toEqual([])
   })
 })

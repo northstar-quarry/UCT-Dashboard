@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 
 // Select a daily (non-1D) range so the mocked broker-performance equitySeries
@@ -291,6 +291,7 @@ describe('the chart alone', () => {
 
 // ── RH extended-hours split (After-Hours / Overnight) ───────────────────────
 describe('extended-hours hero rows', () => {
+  afterEach(() => { vi.useRealTimers() })
   const positions = [
     { symbol: 'AAPL', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-06-01', source: 'broker' },
   ]
@@ -317,6 +318,18 @@ describe('extended-hours hero rows', () => {
     expect(screen.getAllByText(/\+\$20\.00/)).toHaveLength(2)
     expect(screen.getByText('Today', { selector: 'span span' })).toBeInTheDocument()
     expect(screen.getByText('After hours')).toBeInTheDocument()
+  })
+
+  it('at the weekend what was bought on Friday counts from its fill', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-19T17:00:00Z'))
+    const prices = { AAPL: { price: 102, ext_price: 102, ext_session: 'post_market', day_close: 102, prev_close: 95 } }
+    render(
+      <BrokerAccountHero full account={brokerAccount} aggregates={aggregates} liveSummary={{ netLiq: 14632, today: 20, todayPct: 0.001 }}
+        positions={[{ ...positions[0], entryDate: '2026-12-18' }]} prices={prices} />,
+    )
+    expect(screen.getByText(/\+\$20\.00/)).toBeInTheDocument()      // with the calendar day: +$70.00, from Thursday's close
+    expect(screen.queryByText(/\$70\.00/)).toBeNull()
   })
 
   it('REFUSES the split when the hero is composed from the brokers own marks', () => {

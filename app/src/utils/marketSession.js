@@ -122,7 +122,8 @@ export function expectedLatestDailySessionET(nowMs = serverNow()) {
 
 /**
  * The session the price rows are about ('YYYY-MM-DD'): today from 4:00 New York on a trading day, otherwise the last one
- * before it (after midnight, at a weekend, on a holiday). The server's rows turn at the same minute (massive._detect_session).
+ * before it (after midnight, at a weekend, on a holiday). The server's rows turn at the same minute (massive._detect_session), except
+ * that of a stock without a trade yet: it stays the session before's, and says so (calculations.js `notTradedYet`).
  */
 export function shownSessionET(nowMs = serverNow()) {
   const d = new Date(etWallDate(nowMs))

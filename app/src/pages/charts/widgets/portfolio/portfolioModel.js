@@ -6,10 +6,9 @@
 // deposits and withdrawals taken out. An account typed in by hand has no daily value: it is the balance it started with, what closed
 // since and what is open now, and a closed trade counts on the day it closed.
 import { sortRows as sortGrid } from '../../../../lib/presentation/dataGrid/gridSort'
-import { activeStop, stopInProfit, brokerLiveSummary, currentPriceFor, openedTodayFill, preferBrokerMarks, realStop, todayReferenceFor } from '../../../../lib/journal-2-0'
+import { activeStop, stopInProfit, brokerLiveSummary, currentPriceFor, dayPctFor, openedTodayFill, preferBrokerMarks, realStop, sessionOf, todayReferenceFor } from '../../../../lib/journal-2-0'
 import { isBrokerAccount, resolveHeadlineEquity } from '../../../journal-2-0/lib/accountHeadline'
 import { optionToRow } from '../../../journal-2-0/lib/openBook'
-import { isTradingDay } from '../../../../lib/marketClock/sessionCalendar'
 import { strategyFace } from '../../../journal-2-0/lib/optionCalcs'
 import { tradeDay } from '../../../journal-2-0/lib/tradingDay'
 import { netOf } from '../../../journal-2-0/lib/tradeLog'
@@ -22,8 +21,8 @@ const sum = (list, f) => list.reduce((s, x) => add(s, f(x)), 0)
 const at = (day) => new Date(`${day}T12:00:00Z`)
 const iso = (d) => d.toISOString().slice(0, 10)
 export const addDays = (day, n) => { const d = at(day); d.setUTCDate(d.getUTCDate() + n); return iso(d) }
-/** A day without trading counts as the last one before it: Saturday and Sunday (the calendar has five columns), and a holiday. */
-export const sessionOf = (day) => { while (!isTradingDay(day)) day = addDays(day, -1); return day }
+// A day without trading counts as the last one before it: Saturday and Sunday (the calendar has five columns), and a holiday.
+export { sessionOf }
 export const mondayOf = (day) => addDays(day, -((at(day).getUTCDay() + 6) % 7))
 export const daysBetween = (a, b) => Math.max(0, Math.round((at(b) - at(a)) / 864e5))
 
@@ -43,7 +42,7 @@ export function shareRow(p, { prices, today, prefer = false }) {
   const stop = realStop(p)
   const first = realStop({ ...p, raiseToBreakeven: false })
   const each = first == null ? null : Math.abs(p.entryPrice - first)      // R stays on the stop it was opened with
-  const has = fin(px)
+  const has = fin(px), chg = dayPctFor(snap, today)
   return {
     id: p.id, kind: 'share', raw: p, accountId: p.accountId, broker: p.source === 'broker', sym: p.symbol, name: p.symbol, dir,
     side: dir > 0 ? 'Long' : 'Short', qty: p.shares, avg: p.entryPrice, px, stop,
@@ -53,7 +52,7 @@ export function shareRow(p, { prices, today, prefer = false }) {
     cost: Math.abs(p.entryPrice * p.shares),
     pct: has && p.entryPrice ? (dir * (px - p.entryPrice)) / p.entryPrice * 100 : null,
     day: has && fin(ref) ? dir * p.shares * (px - ref) : null,
-    chg: fin(snap?.change_pct) ? snap.change_pct : null,
+    chg: fin(chg) ? chg : null,
     sdist: has && stop != null && px ? (dir * (px - stop)) / px * 100 : null,
     r: has && each ? (dir * (px - p.entryPrice)) / each : null,
     // given back from here if the stop hits. Past the stop there is no such figure: it did not get the member out.
@@ -99,7 +98,11 @@ export function doneTrade(t, kind = 'share') {
 /** What a trade closed today did to the day: from yesterday's close, or from the entry when it was opened today too. */
 export function closedTodayMove(t, prices, today) {
   if (t.pnl == null) return 0
-  if (t.kind === 'option' || t.opened >= today) return t.pnl
+  const coin = prices?.[t.sym]?.asset_class === 'crypto'
+  // ⛔ (2027-01-01) A coin's row begins a new day at 0:00 UTC, at weekends too. From then on its `prev_close` is a close from after
+  // the sale: a coin sold on Friday with a gain was a loss "today" on Sunday. Then the trade's own result stands.
+  if (coin && t.closed < new Date().toISOString().slice(0, 10)) return t.pnl
+  if (t.kind === 'option' || t.opened >= (coin ? t.closed : today)) return t.pnl
   const prev = prices?.[t.sym]?.prev_close
   return prev > 0 && fin(t.ex) && fin(t.qty) ? t.dir * t.qty * (t.ex - prev) : t.pnl
 }

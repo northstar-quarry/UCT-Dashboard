@@ -1,6 +1,6 @@
 /**
  * Reconstructs a Robinhood-style 1D intraday portfolio-value curve for a broker
- * account. Fetches each equity holding's 5-minute bars for today's session (in
+ * account. Fetches each equity holding's 5-minute bars for the session shown (in
  * parallel), then sums cash + Σ(close × signedShares) + option market value at
  * each timestamp via the pure buildIntradayEquitySeries. Options are flat (no
  * intraday quote). Only runs when `enabled` (i.e. the 1D range is selected).
@@ -12,6 +12,8 @@
  * names them) rather than draw a curve that is partly invented.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import useShownSession from '../../../hooks/useShownSession'
+import { closeBeforeFor } from '../../../lib/journal-2-0'
 import { buildIntradayEquitySeries } from '../lib/intradayEquity'
 
 // TERM-033: the marker a FAILED bars read resolves to (never an empty session).
@@ -46,6 +48,8 @@ export default function useIntradayEquityCurve({
     .join('|')
   const pricesRef = useRef(prices)
   pricesRef.current = prices
+  // The same day as the "Today" above the line. With the calendar day there was no line from midnight on and all weekend.
+  const session = useShownSession()
 
   useEffect(() => {
     if (!enabled || !symbols.length) {
@@ -55,7 +59,6 @@ export default function useIntradayEquityCurve({
     }
     let cancelled = false
     setLoading(true)
-    const todayET = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 
     Promise.all(
       symbols.map((sym) =>
@@ -67,7 +70,7 @@ export default function useIntradayEquityCurve({
           .then(
             (d) => {
               const bars = (d?.bars || []).filter(
-                (b) => typeof b?.t === 'number' && etDateOf(b.t) === todayET,
+                (b) => typeof b?.t === 'number' && etDateOf(b.t) === session,
               )
               return [sym, bars]
             },
@@ -87,13 +90,10 @@ export default function useIntradayEquityCurve({
       const prevCloseBySymbol = {}
       const latestPrices = pricesRef.current
       for (const sym of symbols) {
-        const snap = latestPrices?.[sym]
-        let pc
-        if (Number.isFinite(snap?.prev_close)) pc = snap.prev_close
-        else if (Number.isFinite(snap?.price) && Number.isFinite(snap?.change_pct)) {
-          pc = snap.price / (1 + snap.change_pct / 100)
-        }
-        if (Number.isFinite(pc)) prevCloseBySymbol[sym] = pc
+        // Until its first bar a holding stands where its "Today" starts. A rule of its own here put a stock without a trade yet at
+        // the close of two days ago, and one whose close is missing (the feed says 0) at nothing.
+        const start = closeBeforeFor(null, latestPrices?.[sym], session)
+        if (Number.isFinite(start)) prevCloseBySymbol[sym] = start
       }
       setSeries(buildIntradayEquitySeries(barsBySymbol, positions, prevCloseBySymbol, optionMarketValue, cash))
       setLoading(false)
@@ -103,7 +103,7 @@ export default function useIntradayEquityCurve({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, symKey, prevKey, cash, optionMarketValue, asked])
+  }, [enabled, symKey, prevKey, cash, optionMarketValue, asked, session])
 
   return { series, loading, failedSymbols, retry: () => setAsked((n) => n + 1) }
 }

@@ -40,10 +40,11 @@ function TradeLine({ t, f, view, open }) {
 
 // ── Overview ────────────────────────────────────────────────────────────────────────────────────────────────────
 const RANGE_DAYS = { '1W': 7, '1M': 31, '3M': 92 }
-function Growth({ curve, view, set, f, today }) {
+function Growth({ curve, view, set, f, today, session }) {
   const [hover, setHover] = useState(null)
   const box = useRef(null)
-  const from = view.range === 'YTD' ? `${today.slice(0, 4)}-01-01` : view.range === 'ALL' ? '' : new Date(Date.parse(today) - RANGE_DAYS[view.range] * 864e5).toISOString().slice(0, 10)
+  // Counted back from the session shown, as the tiles are. From New Year's Day to the first session "YTD" had no point, and drew everything.
+  const from = view.range === 'YTD' ? `${session.slice(0, 4)}-01-01` : view.range === 'ALL' ? '' : new Date(Date.parse(session) - RANGE_DAYS[view.range] * 864e5).toISOString().slice(0, 10)
   const first = curve.findIndex((p) => p.date >= from)
   const pts = curve.slice(Math.max(0, first - 1))
   const lo = Math.min(...pts.map((p) => p.value)), hi = Math.max(...pts.map((p) => p.value))
@@ -96,7 +97,7 @@ export function Overview({ book, view, set, f, today, session, edit, setBalance 
           )
         })}
       </div>
-      <Growth curve={book.curve} view={view} set={set} f={f} today={today} />
+      <Growth curve={book.curve} view={view} set={set} f={f} today={today} session={session} />
       <div className={s.kv}>
         <Tile label="Open P&L" color={tone(book.open)}>{f.usd(book.open, true)}</Tile>
         <Tile label={closedWords(session, today)} color={tone(closed)}>{f.usd(closed, true)}</Tile>
@@ -218,7 +219,8 @@ export function Calendar({ book, view, set, f, today, session, open, month: at, 
   const show = (v, d) => (view.unit === 'usd' ? f.usd(v, true, 0) : f.pct(pctOf(v, d)))
   const first = [...book.days.keys()].sort()[0]?.slice(0, 7) || month
   const go = (by) => { setMonth(shiftMonth(month, by)); setDay(null) }
-  const trades = day ? book.done.filter((t) => sessionOf(t.closed) === day) : []
+  // The session shown holds all that was closed since it began: between midnight and 4:00 also what is dated the new day.
+  const trades = !day ? [] : day === session ? book.closedToday : book.done.filter((t) => t.closed < session && sessionOf(t.closed) === day)
   const dayV = day ? book.days.get(day) || 0 : 0
   const fromTrades = trades.reduce((a, t) => a + (t.pnl || 0), 0)
   return (

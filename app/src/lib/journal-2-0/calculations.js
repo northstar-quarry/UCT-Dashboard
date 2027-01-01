@@ -10,6 +10,7 @@
  * for short (stop > entry); mixing them up is a common footgun.
  */
 
+import { isTradingDay } from '../marketClock/sessionCalendar.js'
 import { activeStop, hasNoRealStop, isStop } from './stops.js'
 
 /**
@@ -412,19 +413,54 @@ export const effectiveBrokerCash = (account) => {
   return Number.isFinite(live) ? live : account?.brokerCash
 }
 
+const NEW_YORK = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' })
+/** The calendar day in New York of a moment, 'YYYY-MM-DD'. */
+const nyDay = (ms = Date.now()) => NEW_YORK.format(ms)
+const dayBefore = (day) => new Date(Date.parse(`${day}T12:00:00Z`) - 864e5).toISOString().slice(0, 10)
+
+/** A day without trading counts as the last one before it: Saturday and Sunday as Friday, New Year's Day as December 31. */
+export const sessionOf = (day) => {
+  while (/^\d{4}-\d{2}-\d{2}$/.test(day) && !isTradingDay(day)) day = dayBefore(day)
+  return day
+}
+
 /** The day a row's move is about. A coin trades at weekends too: its day is the calendar day, not the last session. */
-const rowDay = (snap, sessionIso) => (sessionIso && snap?.asset_class === 'crypto'
-  ? new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-  : sessionIso)
+const rowDay = (snap, sessionIso) => (sessionIso && snap?.asset_class === 'crypto' ? nyDay() : sessionIso)
+
+/**
+ * Has this stock not traded yet in the session shown? From 4:00 New York until its first trade the server still sends the row of
+ * the session before, marked `market_closed` and with the moment of that close. (At a weekend that session IS the one shown.)
+ */
+const notTradedYet = (snap, sessionIso) => Boolean(
+  sessionIso && snap?.market_closed === true && snap.session_close_at > 0 && nyDay(snap.session_close_at * 1000) < sessionIso,
+)
+
+/**
+ * A stock's own change of the day in percent. Nothing until its first trade: the row's figure is then the day before's. The first
+ * trade comes over the stream, seconds before the row says so, and counts from the last close at once, as the dollars do.
+ */
+export const dayPctFor = (snap, sessionIso) => (notTradedYet(snap, sessionIso) && snap.day_close > 0
+  ? ((snap.price - snap.day_close) / snap.day_close) * 100
+  : snap?.change_pct)
+
+/**
+ * Is the broker's prior mark the one of the session right before the session shown?
+ * ⛔ (2027-01-01) Not always. A broker read on a holiday was filed under the holiday, and the last session itself became the prior
+ * one: "Today" said $0.00 all weekend. After a night without a reading it is a session older, and its move is two days'.
+ * Without a session on it, it is taken as before.
+ */
+const isPriorMark = (position, sessionIso) => !sessionIso || !position?.brokerPrevSession
+  || sessionOf(position.brokerPrevSession) === sessionOf(dayBefore(sessionIso))
 
 /**
  * The reference price "Today" is measured FROM, for one equity row.
  *
  * Precedence: the fill price when the position genuinely opened today
- * (Robinhood measures a same-day entry from your fill, starting ~$0), else the
- * BROKER's prior-session mark when we are valuing at broker marks, else the
- * feed's previous close (`prev_close` when > 0 — the feed emits 0.0 for
- * "missing"), else derived from `change_pct`.
+ * (Robinhood measures a same-day entry from your fill, starting ~$0), else
+ * where the stock's own day starts (`closeBeforeFor`): its last close while it
+ * has not traded yet, else the BROKER's prior-session mark when we are valuing
+ * at broker marks, else the feed's previous close (`prev_close` when > 0 — the
+ * feed emits 0.0 for "missing"), else derived from `change_pct`.
  *
  * The broker rung is why this exists. On a closed session the row is valued at
  * the broker's mark; pairing that with our vendor's prev_close measures the
@@ -441,7 +477,15 @@ export const todayReferenceFor = (position, snap, todayIso, preferBroker = false
   if (openedTodayFill(position, rowDay(snap, todayIso))) {
     return Number.isFinite(position?.entryPrice) ? position.entryPrice : undefined
   }
-  if (preferBroker && Number.isFinite(position?.brokerPricePrev)) {
+  return closeBeforeFor(position, snap, todayIso, preferBroker)
+}
+
+/** The price the stock's own day starts at, whoever holds it and since when. */
+export const closeBeforeFor = (position, snap, todayIso, preferBroker = false) => {
+  // ⛔ (2027-01-01) The row of a stock without a trade yet is the session before, its `prev_close` the one before that. Every
+  // morning from 4:00 to the first trade "Today" said yesterday's whole move once more, and called it "overnight".
+  if (notTradedYet(snap, todayIso) && snap.day_close > 0) return snap.day_close
+  if (preferBroker && Number.isFinite(position?.brokerPricePrev) && isPriorMark(position, todayIso)) {
     return position.brokerPricePrev
   }
   if (Number.isFinite(snap?.prev_close) && snap.prev_close > 0) return snap.prev_close
@@ -830,12 +874,12 @@ export const vintageLabel = (vintage) => {
   if (basis === 'live') return null
   if (basis === 'cost') return 'At cost — no marks yet'
   if (basis === 'broker') {
-    return session ? `As of ${sessionLabel(session)} close` : "At your broker's last marks"
+    return session ? `As of ${sessionLabel(sessionOf(session))} close` : "At your broker's last marks"
   }
   const bits = []
   if (components.broker) {
     bits.push(`${components.broker} of ${total} at your broker's ${
-      session ? `${sessionLabel(session)} close` : 'last marks'}`)
+      session ? `${sessionLabel(sessionOf(session))} close` : 'last marks'}`)
   }
   if (components.cost) bits.push(`${components.cost} at cost`)
   return bits.length ? bits.join(' · ') : null

@@ -13,12 +13,12 @@ const trades = [{ id: 't1', accountId: 'm', symbol: 'BBB', side: 'Long', shares:
 const prices = { AAA: { price: 102, prev_close: 95, change_pct: 7.37 }, BBB: { price: 61, prev_close: 58 } }
 const nothing = () => {}
 
-function at(View, today, more) {
-  const book = buildBook({ accounts: [account], positions, trades, options: [], prices, marks: null, perf: {}, today: FRIDAY, sessionClosed: true, lastClosedSessionET: FRIDAY })
-  const view = viewOf({})
+function at(View, today, { session = FRIDAY, sold = trades, range, ...more } = {}) {
+  const book = buildBook({ accounts: [account], positions, trades: sold, options: [], prices, marks: null, perf: {}, today: session, sessionClosed: true, lastClosedSessionET: session })
+  const view = viewOf({ range })
   return render(
     <MemoryRouter>
-      <View {...{ book, view, today, session: FRIDAY, f: writer(), set: nothing, open: nothing, menu: nothing, add: nothing, edit: nothing, setBalance: nothing, setMonth: nothing, setDay: nothing, month: null, day: null, linked: null, ...more }} />
+      <View {...{ book, view, today, session, f: writer(), set: nothing, open: nothing, menu: nothing, add: nothing, edit: nothing, setBalance: nothing, setMonth: nothing, setDay: nothing, month: null, day: null, linked: null, ...more }} />
     </MemoryRouter>,
   ).container
 }
@@ -43,4 +43,19 @@ describe('on Saturday', () => {
     at(Overview, FRIDAY)
     expect(screen.getByText('Closed today')).toBeTruthy()
   })
+})
+
+const points = (el) => el.querySelector('path[fill="none"]').getAttribute('d').split('L').length
+it('over New Year "YTD" draws the year the tile beside it counts, not the whole history', () => {
+  const sold = ['2025-06-10', '2025-11-12', '2026-03-10', '2026-08-20'].map((exitDate, i) => ({ ...trades[0], id: `t${i}`, entryDate: '2025-05-01', exitDate }))
+  for (const day of ['2026-12-31', '2027-01-01', '2027-01-02']) {
+    const drawn = (range) => points(at(Overview, day, { session: '2026-12-31', sold, range }))
+    expect([day, drawn('YTD'), drawn('ALL')]).toEqual([day, 4, 5])      // from the last day of 2025 that is known
+  }
+})
+
+it('after midnight a day’s list has the trades its sum has, also one dated the new day', () => {
+  const el = at(Calendar, FRIDAY, { session: '2026-12-17', day: '2026-12-17' })
+  expect(el.textContent).toContain('Sold 10 at 60.00')
+  expect(el.textContent).not.toContain('No trades closed that day')
 })
