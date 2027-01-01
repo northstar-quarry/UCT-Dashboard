@@ -2584,6 +2584,8 @@ var __draw = {
       size: __osize(o.size, who + "'s size"), tooltip: o.tooltip === undefined ? undefined : __otext(o.tooltip, who + "'s tooltip"),
       text_formatting: __oformat(o, who), textalign: __oone(o.align, ["left", "center", "right"], who + "'s align"),
       offset_x: __onudge(o.offsetX, who + "'s offsetX"), offset_y: __onudge(o.offsetY, who + "'s offsetY"),
+      // (2027-01-01, style_heavy-012: a pill-shaped label came out square) the body's ends are half circles
+      pill: o.pill === true ? true : undefined,
       force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane) }), who);
   },
   box: function (id, x1, y1, x2, y2, opts) {

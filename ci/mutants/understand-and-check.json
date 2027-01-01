@@ -280,6 +280,15 @@
    "to": "(the|those|that|all|both)\\b\")",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_rule_gate.py",
    "expectRed": "test_a_named_rule_is_handed_over_uncached[lose"
+  },
+  {
+   "id": "UC-33",
+   "mutant": "a pill label loses its shape on the way to the chart",
+   "file": "app/src/components/chart/engine/objectRenderState.js",
+   "from": "(p.pill === true ? { pill: true } : {})",
+   "to": "({})",
+   "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneLabelNudge.test.js",
+   "expectRed": "its corners half its height"
   }
  ]
 }

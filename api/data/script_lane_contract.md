@@ -142,10 +142,11 @@ back). It may also be AHEAD, up to {{MAX_FUTURE_BARS}} bars after the bar being 
 included: `bar.index + 10` is ten bars to the right (a projected line, a target, a volume profile drawn on the right of the
 chart, a box over the next session). Only the drawing is placed there; no bar is ever read ahead. `y` is a price.
 
-- `bar.label(id, x, y, text, { color, textColor, style: 'down'|'up'|'left'|'right'|'none', size, tooltip, bold, italic, align })`: a callout
+- `bar.label(id, x, y, text, { color, textColor, style: 'down'|'up'|'left'|'right'|'none', size, tooltip, bold, italic, align, pill })`: a callout
   (`'down'`, the default, sits above the point and points down to it; `'center'` is a body centred on the point, and
   `'upper_left'`, `'upper_right'`, `'lower_left'`, `'lower_right'` put that corner of the body on it; `'none'` is bare text just ABOVE the point, so a dot ON a point is
   its own label, `'•'` with `style: 'center', color: '#00000000'`, and its name a second one, `style: 'left'`). Leave `textColor` out on a filled label: it is then written in white or dark, whichever reads. `size` is `'tiny'` to `'huge'` or points (6 to 40);
+  `pill: true` rounds the body's ends (a pill or rounded label; with `style: 'center'` it has no pointer);
   `bold` / `italic` are true or false; `align` is `'left'`, `'center'` or `'right'` (the text's lines); `offsetX` /
   `offsetY` nudge it that many screen pixels from its point (right and down are positive, -200 to 200).
 - `bar.box(id, x1, y1, x2, y2, { border, bg, width, style: 'solid'|'dashed'|'dotted', extend: 'none'|'right'|'left'|'both', text, textColor, textSize })`.
