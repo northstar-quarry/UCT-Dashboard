@@ -64,7 +64,7 @@ const own = Object.fromEntries(Object.keys(box).map(k => [k, Object.getOwnProper
 beforeEach(() => {
   expect(M.__barStore, 'the charts read the bar store').toBe(true)
   localStorage.clear(); sessionStorage.clear(); lib.charts.length = 0
-  M.sw.__setListPressForTests('journal', null)
+  localStorage.setItem('uct.listPress.journal', '1'); M.sw.__setListPressForTests('journal', null)
   M.prefs.__resetRevisionStateForTests()
   M.nf.__resetScanForTests(); M.nf.__setNeighborFramesForTests(true); M.dbm.__setDoubleBufferForTests(true); M.dbm.__resetDoubleBufferStatsForTests(); M.pb.__resetPressBoardForTests(); M.bv.__resetPressRenderForTests(); M.pc.__resetPressClockForTests()
   for (const [k, value] of Object.entries(box)) Object.defineProperty(at(k), k, { configurable: true, get: () => value })
@@ -161,7 +161,7 @@ describe("a Journal board's trades with their real chart", () => {
   }, 90000)
 
   test('CONTROL with its switch off the same click draws the chart it lands on', async () => {
-    localStorage.setItem('uct.listPress.journal', '0'); M.sw.__setListPressForTests('journal', null)
+    localStorage.clear(); M.sw.__setListPressForTests('journal', null)
     await open()
     rest('t1')
     await wait(2000)
