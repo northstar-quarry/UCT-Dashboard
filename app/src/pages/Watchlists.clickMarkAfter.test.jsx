@@ -10,6 +10,9 @@
  *   CM5 a name from outside (a chart's search) right after the click: the mark goes to that name
  *   CM6 a host without a store draws the mark in the click's own task, as before
  *   CM7 a busy page, where the transition does not get to its end: the mark is drawn right after the first frame all the same
+ *   CM8 a busy page, where the transition is under way with other work (React lets no plain update of a timer in between): the mark, and the
+ *       next rows named to the charts, do not wait for that work
+ *   CM9 an arrow left the clicked row before it was drawn; chosen again from outside, the list still goes to that row
  */
 import React, { useSyncExternalStore } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -17,25 +20,38 @@ import { render, waitFor, act } from '@testing-library/react'
 import { ChartsSymContext } from './charts/ChartsSymContext'
 import { createSymStore } from './charts/symStore'
 import { PRESS_ROW_AFTER_KEY, __setPressRowAfterForTests } from '../components/chart/pressSwitch'
+import { scanNeighborsFor, __resetScanForTests } from '../components/chart/neighborFrames'
 import { CHART_SPEED_COOKIE, __resetChartSpeedForTests } from '../lib/chartSpeed'
 
 const mkItems = (n) => Array.from({ length: n }, (_, i) => ({ id: `S${i}`, sym: `S${i}`, notes: '' }))
-const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), busy: null, unfinished: 0 }))
+const hoisted = vi.hoisted(() => ({ prebuilt: [], renders: new Map(), busy: null, work: 0, unfinished: 0, pieces: 0 }))
 
-// A row's sparkline: it counts the row's renders. On the row named `busy` it also renders with every pick, in the pick's own lane, and that
-// render never finishes (it suspends): a transition that does not get to its end, as on a page busy with everything else.
+// A row's sparkline: it counts the row's renders. On the row named `busy` it also renders with every pick, in the pick's own lane: `work`
+// pieces of 5 ms each, the page's other work of that pick, or (0) a render that never finishes (it suspends).
 vi.mock('../components/mobile/RowSpark', async () => {
-  const { useContext, useEffect, useState } = await import('react')
+  const { memo, useContext, useEffect, useState } = await import('react')
   const { ListSelectionContext } = await import('./watchlist/listSelection')
   const never = new Promise(() => {})
+  const Piece = memo(function Piece() {
+    hoisted.pieces += 1
+    for (const end = performance.now() + 5; performance.now() < end;) { /* busy */ }
+    return null
+  })
   return {
     default: function RowSpark({ sym }) {
       const list = useContext(ListSelectionContext)
       const [picks, setPicks] = useState(0)
-      useEffect(() => list?.subscribe(() => { if (hoisted.busy === sym) setPicks((n) => n + 1) }), [list, sym])
-      if (picks) { hoisted.unfinished += 1; throw never }
+      useEffect(() => {
+        let seen = list?.version()
+        return list?.subscribe(() => {
+          if (list.version() === seen) return   // (told again of the same pick: the catch-up after the picture)
+          seen = list.version()
+          if (hoisted.busy === sym) setPicks((n) => n + 1)
+        })
+      }, [list, sym])
+      if (picks && !hoisted.work) { hoisted.unfinished += 1; throw never }
       hoisted.renders.set(sym, (hoisted.renders.get(sym) || 0) + 1)
-      return null
+      return picks ? Array.from({ length: hoisted.work }, (_, i) => <Piece key={`${picks} ${i}`} />) : null
     },
   }
 })
@@ -82,7 +98,8 @@ const page = (stored) => {
 const wasAct = globalThis.IS_REACT_ACT_ENVIRONMENT
 beforeEach(() => {
   localStorage.clear()
-  Object.assign(hoisted, { renders: new Map(), busy: null, unfinished: 0 })
+  __resetScanForTests()
+  Object.assign(hoisted, { renders: new Map(), busy: null, work: 0, unfinished: 0, pieces: 0 })
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) })))
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, value: 30 })
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, value: 400 })
@@ -198,6 +215,42 @@ describe.each([['a virtualized list', 400], ['a list rendered outright', 12]])('
     expect(hoisted.unfinished, 'NON-VACUITY: the transition was rendered and did not finish').toBeGreaterThan(0)
     expect(marked(box), 'the mark waits for the transition').toBe('S4')
   })
+
+  it('CM8 a busy page, the transition under way with other work: the mark and the next rows do not wait for it', async () => {
+    const { box } = await onFirstRow(rows)
+    const WORK = 200   // (a second of it)
+    Object.assign(hoisted, { busy: 'S1', work: WORK })
+    click(box, 'S4')
+    await microtasks()
+    expect(marked(box), 'drawn in the click\'s own task').toBe('S0')
+    expect(scanNeighborsFor('S4'), 'NON-VACUITY: the next rows are not named yet').toEqual([])
+    for (let i = 0; i < 600 && marked(box) !== 'S4'; i++) await task()
+    expect(marked(box)).toBe('S4')
+    expect(hoisted.pieces, 'NON-VACUITY: the transition was under way').toBeGreaterThan(0)
+    expect(hoisted.pieces, 'the mark waited for the page\'s other work').toBeLessThan(WORK)
+    expect(scanNeighborsFor('S4').length, 'the next rows wait for the page\'s other work').toBeGreaterThan(0)
+  })
+})
+
+it('CM9 left by an arrow before it was drawn, chosen again from outside: the list still goes to the clicked row', async () => {
+  const scrolls = []
+  HTMLElement.prototype.scrollTo = function (o) { scrolls.push(o?.top ?? 0); this.scrollTop = o?.top ?? 0; this.dispatchEvent(new Event('scroll')) }
+  try {
+    const { box, store } = await onFirstRow(400)
+    click(box, 'S4')
+    arrowDown()
+    await until(() => marked(box) === 'S5')
+    expect(marked(box), 'the arrow stepped from the clicked row').toBe('S5')
+    scrolls.length = 0
+    store.set('S300')
+    await until(() => scrolls.length > 0)
+    expect(scrolls.length, 'NON-VACUITY: the list goes to a far row').toBeGreaterThan(0)
+    await until(() => marked(box) === 'S300')
+    scrolls.length = 0
+    store.set('S4')
+    await until(() => scrolls.length > 0)
+    expect(scrolls.length, 'the list stayed away from it').toBeGreaterThan(0)
+  } finally { delete HTMLElement.prototype.scrollTo }
 })
 
 it('CM6 a host without a store: the mark in the click\'s own task, as before', async () => {

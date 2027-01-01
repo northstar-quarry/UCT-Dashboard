@@ -1165,6 +1165,7 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
   const followSelection = (scrollToSym) => {
     if (!scrollToSym) { scrolledForRef.current = null; return }
     if (scrolledForRef.current === scrollToSym) return   // already snapped to it — allow free scroll
+    if (noScrollRef?.current && noScrollRef.current !== scrollToSym) noScrollRef.current = null   // (a click the selection has left again before this ran)
     // ⚡ (2026-12-03, the owner's board: an S&P 500 list beside the Sunday Scans list he walks, 85-92% of arrows <= 40 ms
     // without it against 22-30% with it) A LIST THAT IS NOT THE ACTIVE ONE (`follow` false) MARKS THE SELECTION AND DOES
     // NOT SCROLL TO IT: each arrow in the other list re-centred this one on a far row, drew a new window of rows and
@@ -2585,6 +2586,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const pageRef = useRef(null)
   const scrollSelectedIntoView = (selectedSym) => {
     if (!selectedSym || !pageRef.current) return
+    if (clickNudgeRef.current !== selectedSym) clickNudgeRef.current = null   // (as above)
     // Only the active widget scrolls — otherwise all 4 watchlists force a synchronous
     // reflow on every selection change (the big cost when scanning up / wrapping).
     if (!isActiveWidget()) return
@@ -3825,8 +3827,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // at once (`selection.get()`, what the next key steps from); only the drawing of it waits. Only beside the /charts board (a store host): a
     // host that renders this list for the symbol draws both in one pass, as before. Switch: pressSwitch.js pressRowAfterOn.
     // ⛔ A transition waits behind everything else a busy page does (measured: the mark 294 and 1,748 ms after the charts while other programs
-    // had the PC), so past the picture's own frame the rows still waiting are drawn outright (`settle`; usually there are none).
-    if (hubStore && pressRowAfterOn()) { startTransition(() => { setSelectedSym(sym) }); afterPaint(() => selection.settle()) }
+    // had the PC), so past the picture's own frame who still waits for it renders outright (`catchUp`; usually nobody does). In `flushSync`:
+    // React never lets a plain update of a timer interrupt a transition that is under way (react-dom getNextLanes).
+    if (hubStore && pressRowAfterOn()) { startTransition(() => { setSelectedSym(sym) }); afterPaint(() => flushSync(() => selection.catchUp())) }
     else setSelectedSym(sym)
     rowStateRef.current.setHubSym(sym)
     try {
