@@ -2192,9 +2192,10 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     provider = {t: r for t, r in got.items() if b0 <= t < b0 + BUCKET_S}
     theirs = {int(b["t"]): b for b in bars if int(b["t"]) < b0}
     since = 0 if full else gap
-    unread = [m for m in unread if since <= m < ffb_s]      # (one before that the old socket was there for; of a candle after
-    with _lock:                                             # the boundary one the stream has every minute)
+    with _lock:
         _vendors_word_locked(sym, got, unread)
+        unread = [m for m in unread if since <= m < ffb_s]  # (one before that the old socket was there for; of a candle after
+                                                            # the boundary one the stream has every minute)
         got.update({m: row for m in unread if (row := (_recent1.get(m) or {}).get(sym)) is not None})
     # ⛔ A REPAIR'S EARLY ANSWER NEVER TAKES ANYTHING FROM A FINISHED CANDLE (2027-01-01). One the vendor may not have whole yet
     # (`unread`) is put together from its minutes, the vendor's and the stream's, and written only where it lacks nothing the

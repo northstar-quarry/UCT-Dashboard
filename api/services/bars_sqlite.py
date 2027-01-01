@@ -5112,7 +5112,8 @@ class provider_check:
         self.checked_at, self.read, self.through = float(checked_at), bool(read), through
 
     def __enter__(self):
-        self._prev = tuple(getattr(_check_ctx, k, None) for k in ("at", "read", "through"))
+        c = _check_ctx
+        self._prev = getattr(c, "at", None), getattr(c, "read", None), getattr(c, "through", None)
         _check_ctx.at, _check_ctx.read, _check_ctx.through = self.checked_at, self.read, self.through
         return self
 

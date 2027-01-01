@@ -78,6 +78,7 @@ def w(tmp_path, monkeypatch):
     monkeypatch.setattr(bls, "_universe", lambda: sorted(world.bars))
     # (the end of the newest minute this vendor has published)
     monkeypatch.setattr(bf, "market_published_through", lambda now: (now - half.LAG_S) // 60 * 60)
+    monkeypatch.setitem(bf._market_pub, "through", None)          # (another test's)
     ing._reset_for_tests()
     bls._reset_for_tests()
     yield world
@@ -1012,6 +1013,23 @@ def test_R15_nor_that_of_one_the_old_socket_sent(w, monkeypatch):
     _repair_all(w)
     assert own == answered == [] and bls._again_at == {} and bls._recent1[B0 - 60]["AAA"] == MINUTES[-1]
     assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0)) and _stored("AAA", B0 - 60, "1") == MINUTES[-1]
+
+
+def test_R15_nor_that_of_one_from_before_the_gap(w, monkeypatch):
+    """The old socket was there for 12:19 and for 12:20: neither is asked for again. A vendor a minute and a half late has 12:19 in
+    part at that moment, and for the market not yet: no last word on it, so the minute the old socket sent keeps its place."""
+    w.bars["AAA"][B0 - 60] = (100.0, 104.0, 97.0, 101.0, 50)
+    _feed_until(w, 0)
+    _only_a_part_of_it(w, monkeypatch, final_s=100)
+    monkeypatch.setattr(bf, "market_published_through", lambda now: B0 - 60)
+    w.connect(B0 + 63, new_process=False)
+    w.pushes()
+    w.now = B0 + 66
+    assert bls._unread(w.now) == [B0, B0 - 60] and {r["t"]: r["v"] for r in bls._fetch("AAA", 1, (B0 - 60) * 1000, B0 * 1000 - 1)} == {
+        B0 - 60: 25}, "NON-VACUITY"
+    _repair_all(w)
+    assert bls._recent1[B0 - 60]["AAA"] == _stored("AAA", B0 - 60, "1") == (100.0, 104.0, 97.0, 101.0, 50)
+    assert _stored("AAA", B0 - 300) == _whole(w, "AAA", range(-5, 0)) and bls._again_at == {}
 
 
 @pytest.mark.parametrize("locked", ["5", "1"])

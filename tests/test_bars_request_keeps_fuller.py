@@ -39,7 +39,8 @@ def _bars(rows):
 
 
 def _answer(rows, asked, tf="5", through=None):
-    with bf._provider_write(asked, through):
+    bf._market_pub["through"] = through                     # (`_nothing_known_of_the_vendor` puts it back)
+    with bf._provider_write(asked):
         return sq.put_bars("ZZZ", tf, _bars(rows))
 
 
@@ -117,15 +118,15 @@ def test_F2_the_other_candles_of_the_same_answer_are_written(w):  # noqa: F811
     assert [_stored("ZZZ", t) for t in (T - 900, T, T + 300)] == [LESS, HELD, more]
 
 
-def test_F2_how_far_the_vendor_is_when_nobody_says(w, monkeypatch):  # noqa: F811
-    """The other places that ask the vendor give no value of their own: what the server knows by now counts."""
-    for through, stored in ((T + 240, HELD), (T + 300, LESS)):
+def test_F2_how_far_the_vendor_was_when_it_was_asked(w):  # noqa: F811
+    """What the server learns of it while the answer is on its way does not count."""
+    for before, stored in ((T + 240, HELD), (T + 300, LESS)):
         sq.put_bars("ZZZ", "5", _bars([(T, HELD)]))
-        monkeypatch.setitem(bf._market_pub, "through", through)
-        _answer([(T, LESS)], T + 345)
+        bf._market_pub["through"] = before
+        with bf._provider_write(T + 345):
+            bf._market_pub["through"] = T + 300
+            sq.put_bars("ZZZ", "5", _bars([(T, LESS)]))
         assert _stored("ZZZ", T) == stored
-        _answer([(T, LESS)], T + 345, through=T + 240)
-        assert _stored("ZZZ", T) == stored, "a request's own value, where it has one"
 
 
 def test_F2_a_candle_the_answer_does_not_have_stays(w):  # noqa: F811
@@ -160,10 +161,10 @@ def test_F3_only_a_requests_answer(w):  # noqa: F811
         assert _put(sq.provider_check(asked)) == LESS, "a repair's inside a request"
         assert _put(nullcontext()) == HELD, "and then the request's own again"
     assert _put(nullcontext()) == LESS, "the mark went with the request"
-    with bf._provider_write(asked, asked - 400), bf._provider_write(asked + 40, asked):
+    with sq.provider_check(asked, True, asked - 400), sq.provider_check(asked + 40, True, asked):
         pass
-    with bf._provider_write(asked + 40, asked - 65):
-        with bf._provider_write(asked + 40, asked):
+    with sq.provider_check(asked + 40, True, asked - 65):
+        with sq.provider_check(asked + 40, True, asked):
             assert _put(nullcontext()) == LESS, "the inner request's own word"
         assert _put(nullcontext()) == HELD, "and the outer one's after it"
 
@@ -207,7 +208,7 @@ def test_F5_never_a_day(w):  # noqa: F811
 def test_F6_a_correction_to_less_the_whole_way(w, monkeypatch, published):  # noqa: F811
     """A chart is opened 45 s after the candle's end, before its ticker's repair, and the vendor has taken shares out of 12:21: the
     answer is its last word if it has published that far. If not, the candle stays as it was sent."""
-    monkeypatch.setattr(bf, "market_published_through", lambda *_a: published)
+    monkeypatch.setattr(bf, "market_published_through", lambda *_a: bf._market_pub.update(through=published) or published)
     _an_hour_of_feed(w)
     for k in range(2, 5):
         w.minute(k)
