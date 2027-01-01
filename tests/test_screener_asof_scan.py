@@ -295,6 +295,123 @@ def test_a12_the_receipt_says_when_the_data_was_public_and_when_it_entered(monke
         assert word in asof_scan.OPTIONS_NOTE, col
 
 
+@pytest.fixture
+def former(monkeypatch):
+    """Sets which tickers companies had before (`asof_traded.former`) for one test."""
+    from api.services.screener import asof_traded
+
+    def put(tickers):
+        monkeypatch.setattr(asof_traded, "former", lambda: tickers)
+        asof_scan._renamed.cache_clear()
+    yield put
+    asof_scan._renamed.cache_clear()
+
+
+def _a_day(rows, source="backfill", day=20241127):
+    from api.services.screener import asof_archive as h
+    return h.Session(h.encode_session(day, rows, source, 4))
+
+
+_ROW = {"price": 10.0, "chg_pct_1d": 1.0, "dollar_vol_1d": 1_000_000.0, "rs_rank": 80.0, "adr_pct": 5.0}
+
+
+def test_a13_a_company_that_changed_its_ticker_is_listed_once(monkeypatch, former):
+    """BN and BAM, TT and IR: 19 companies a day stood in a past day's list twice, under today's ticker and under the old one."""
+    from api.services.screener import asof_archive as h
+    _fake_run(monkeypatch)
+    former({"BN": [["BAM", 20060103, 20241209]]})
+    day = _a_day({"BN": _ROW, "BAM": {**_ROW, "price": 10.04}, "ZZZ": _ROW})
+    monkeypatch.setattr(h, "load", lambda d: day)
+    monkeypatch.setattr(asof_scan, "_closes", lambda tickers, sessions: {(t, d): 10.0 for t in tickers for d in sessions if t != "BAM"})
+    spec = {"filters": [{"key": "adr_pct", "op": "gte", "min": 4}]}
+    got = asof_scan.run(spec, "2024-11-28")
+    assert [r["ticker"] for r in got["rows"]] == ["BN", "ZZZ"] and got["total"] == 2 and got["universe"] == 2
+    assert asof_scan.passing_on(spec, 20241127, {}, [20241127]) == ["BN", "ZZZ"]
+    assert any("listed once, normally under its current one" in n for n in got["notes"])
+    # where only the old ticker has that day on its chart its row says what came next: the scan and its count go by that
+    monkeypatch.setattr(asof_scan, "_closes", lambda tickers, sessions: {(t, d): 10.0 for t in tickers for d in sessions if t != "BN"})
+    day.stocks = None
+    got = asof_scan.run(spec, "2024-11-28")
+    assert [r["ticker"] for r in got["rows"]] == ["BAM", "ZZZ"] and got["universe"] == 2
+    # the old ticker alone: nothing else shows the company that day, so it stays
+    monkeypatch.setattr(h, "load", lambda d: _a_day({"BAM": _ROW, "ZZZ": _ROW}))
+    assert asof_scan.run(spec, "2024-11-28")["universe"] == 2
+
+
+def test_a13b_two_share_classes_and_two_companies_both_stay(former):
+    """GOOGL was GOOG until 2014-04-02, and GOOG is the other share class since: both stood at one price on 3,978 days. RRX was RBC
+    until 2021 when today's RBC was ROLL."""
+    former({"GOOGL": [["GOOG", 20060103, 20140402]], "RRX": [["RBC", 20060103, 20210930]], "RBC": [["ROLL", 20060103, 20220930]]})
+    other = {**_ROW, "dollar_vol_1d": 650_000.0}
+    rows = {"GOOG": other, "GOOGL": _ROW, "RBC": other, "RRX": _ROW}
+    assert asof_scan.stocks(_a_day(rows, day=20140402)) == ["GOOGL", "RBC", "RRX"]
+    assert asof_scan.stocks(_a_day(rows, day=20140403)) == ["GOOG", "GOOGL", "RBC", "RRX"]
+    # the row under the old ticker shows something else that day: whatever it is, it is not hidden
+    for price in (10.2, None):
+        assert asof_scan.stocks(_a_day({"GOOGL": _ROW, "GOOG": {**_ROW, "price": price}}, day=20140402)) == ["GOOG", "GOOGL"]
+
+
+@pytest.mark.parametrize("apart", [{}, {"price": 10.01}, {"chg_pct_1d": 1.04}, {"dollar_vol_1d": 940_000.0}, {"dollar_vol_1d": None}, {"chg_pct_1d": None}])
+def test_a13f_the_same_trades_under_both_tickers_are_one_stock(former, apart):
+    """After the change the old ticker goes on with the new one's trades for some weeks (VBNK and VRSA, November to December 2026), and
+    before it both may hold the whole history (PSKY and SKYD back to 2006, when the company was CBS)."""
+    former({"SKYD": [["CBS", 20060103, 20191204], ["PSKY", 20250807, 20261005]]})
+    for day in (20120615, 20261012):
+        both = _a_day({"PSKY": {**_ROW, "price": 10.001, "chg_pct_1d": 1.01, "dollar_vol_1d": 1_030_000.0, **apart}, "SKYD": _ROW}, day=day)
+        assert asof_scan.stocks(both) == (["PSKY", "SKYD"] if apart else ["SKYD"]), day
+
+
+def test_a13c_of_two_tickers_that_name_each_other_the_one_used_last_stays(former):
+    """BBBY became NXH in August 2026 and kept getting NXH's prices until December: each has the other among its former tickers.
+    Before both there was OSTK."""
+    former({"BBBY": [["OSTK", 20060103, 20231103], ["NXH", 20260817, 20261230]],
+            "NXH": [["OSTK", 20060103, 20231103], ["BBBY", 20250829, 20260814]]})
+    assert asof_scan._renamed() == (("BBBY", "OSTK"), ("NXH", "BBBY"), ("NXH", "OSTK"))
+    for day in (20120615, 20260105, 20261116):
+        assert asof_scan.stocks(_a_day({"BBBY": _ROW, "NXH": _ROW}, day=day)) == ["NXH"], day
+    assert asof_scan.stocks(_a_day({"BBBY": _ROW, "NXH": _ROW, "OSTK": _ROW}, day=20120615)) == ["NXH"]
+
+
+def test_a13d_the_row_that_knows_more_stays(former):
+    """A ticker in its first weeks: OMSW had no rank on 2026-12-31, OMH beside it had 12. And where the new ticker's chart
+    begins at the change (AMBX, 2026-12-29), only the old one's row can be opened on a chart and followed to the days after."""
+    former({"OMSW": [["OMH", 20230420, 20261230]]})
+    fresh = {k: v for k, v in _ROW.items() if k != "rs_rank"}
+    assert asof_scan.stocks(_a_day({"OMSW": fresh, "OMH": _ROW}, "nightly")) == ["OMH"]
+    assert asof_scan.stocks(_a_day({"OMSW": fresh, "OMH": fresh}, "nightly")) == ["OMSW"]
+    asked = []
+
+    def closes(*on):
+        return lambda tickers, sessions: asked.append((tickers, sessions)) or {(t, sessions[0]): 10.0 for t in on}
+    day = {"OMSW": _ROW, "OMH": _ROW, "ZZZ": _ROW}
+    assert asof_scan.stocks(_a_day(day), closes("OMH")) == ["OMH", "ZZZ"]
+    assert asof_scan.stocks(_a_day(day), closes("OMH", "OMSW")) == ["OMSW", "ZZZ"]
+    assert asof_scan.stocks(_a_day(day), closes()) == ["OMSW", "ZZZ"]
+    assert asked == [(["OMH", "OMSW"], [20241127])] * 3
+    # one copy of a day answers many scans, with and without a bars store
+    one = _a_day(day)
+    assert asof_scan.stocks(one) == ["OMSW", "ZZZ"] and asof_scan.stocks(one, closes("OMH")) == ["OMH", "ZZZ"]
+    asked.clear()
+    assert asof_scan.stocks(one, closes("OMH")) == ["OMH", "ZZZ"] and asof_scan.stocks(one) == ["OMSW", "ZZZ"] and not asked
+
+
+def test_a13e_the_list_of_former_tickers_never_hides_a_company_altogether():
+    """Followed from any ticker to the one that stays, the pairs end: with a ring of them every row of a company would go."""
+    asof_scan._renamed.cache_clear()
+    pairs = asof_scan._renamed()
+    assert {("BNY", "BK"), ("NXH", "BBBY"), ("TT", "IR"), ("WM", "WMI")} <= set(pairs) and ("BBBY", "NXH") not in pairs
+    left = set(pairs)
+    while left:
+        stay = {t for t, _ in left} - {old for _, old in left}
+        assert stay, sorted(left)[:6]                                   # a ring: each of these is another one's old ticker
+        left = {(t, old) for t, old in left if t not in stay}
+    other = {**_ROW, "dollar_vol_1d": 650_000.0}                        # as the list has them: 2012 and 2026
+    rows = {"GOOGL": _ROW, "GOOG": other, "MSML": _ROW, "ISCB": other, "AIVI": _ROW, "DOO": other, "SKYD": _ROW, "PSKY": _ROW, "MTCH": _ROW, "PPLI": _ROW}
+    assert asof_scan.stocks(_a_day(rows, day=20120615)) == ["AIVI", "GOOGL", "ISCB", "MSML", "MTCH", "PPLI", "SKYD"]
+    assert asof_scan.stocks(_a_day(rows, day=20220614)) == ["AIVI", "DOO", "GOOG", "GOOGL", "MSML", "MTCH", "PPLI", "SKYD"]
+    asof_scan._renamed.cache_clear()
+
+
 def test_a12b_a_rebuilt_day_says_which_stocks_it_holds(monkeypatch):
     """3,600 of today's 10,900: "27 of 3,576 stocks matched" was all a member read, and SpaceX was on no day before December.
     From version 4 of the rebuild on (12-29) a day holds every name, and says nothing."""

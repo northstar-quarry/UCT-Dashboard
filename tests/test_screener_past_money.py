@@ -1679,5 +1679,5 @@ def test_m8_the_scan_and_the_count_go_by_the_right_size(past, monkeypatch):
     assert got["DHR"]["market_cap"] == pytest.approx(241.3 * 0.727 * B) and got["DHR"]["ps"] == pytest.approx(241.3 * 0.727 / 30)
     found, _, _ = match_days._found(match_days.asked(big), DAY, [DAY])
     assert sorted(found) == sorted(got) and "FIVE" not in got
-    assert match_days.VERSION == 6                                                          # days counted before go by the old sizes
+    assert match_days.VERSION == 7                                                          # days counted before go by the old sizes
 
