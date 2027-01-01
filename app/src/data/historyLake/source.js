@@ -183,12 +183,14 @@ export function createHistorySource(o = {}) {
       indexes.set(symbol, p)
       // bounded (review of #1880: list warms load indexes too); a forgotten index is only read again
       if (indexes.size > INDEX_CACHE_MAX) indexes.delete(indexes.keys().next().value)
-      p.catch(() => { if (indexes.get(symbol) === p) indexes.delete(symbol) })   // an error is not kept
+      p.then((index) => { p.held = { index, at: Date.now() } }, () => { if (indexes.get(symbol) === p) indexes.delete(symbol) })   // (`heldIndex`); an error is not kept
     }
     return p
   }
 
   function refreshIndex(sym) { indexes.delete(lakeSymbol(sym)) }
+  /** The symbol's index as this page has already read it, `{ index, at }` (`at`: when, ms), or null. Asks nothing. */
+  function heldIndex(sym) { const h = indexes.get(lakeSymbol(sym))?.held; return h?.index ? h : null }
 
   // ⭐ ONE REQUEST PER PIECE IN FLIGHT (2026-11-26, the typed ticker). The typed warm primes the lake (`warmPieces`) and
   // seeds it (`loadBars`) off the same index answer, so both asked every piece at the same instant: two requests per
@@ -376,7 +378,7 @@ export function createHistorySource(o = {}) {
     return list.length
   }
 
-  return { loadIndex, refreshIndex, loadBars, warmPieces, warmEdge, raise: () => lane.raise() }
+  return { loadIndex, refreshIndex, heldIndex, loadBars, warmPieces, warmEdge, raise: () => lane.raise() }
 }
 
 /** The 15m entries a split-adjusted read of `series` needs for its volume (adjust.js rolledVolumes): those under the

@@ -111,7 +111,7 @@ function Trades({ trades }) {
         <tbody>
           {trades.slice(0, SHOWN).map((t, i) => (
             <tr key={i}>
-              <td><strong>{t.symbol}</strong><span className={s.under}>{t.side}, <span data-private>{t.shares}</span> shares</span></td>
+              <td><strong>{t.symbol}</strong><span className={s.under}>{t.side}, <span data-private="short">{t.shares}</span> shares</span></td>
               <td data-spare="">{t.side}</td>
               <td data-spare="" data-number=""><span data-private>{t.shares}</span></td>
               <td data-spare="">{dateWord(t.entryDate)}</td>

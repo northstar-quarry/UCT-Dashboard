@@ -15,8 +15,10 @@ and corrections heal (Phase 5) build on this.
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
 import sqlite3
+import threading
 import uuid
 from datetime import datetime, timezone, date, timedelta
 from typing import Any
@@ -29,9 +31,11 @@ from api.services.journal_two.broker import (
     notifications,
 )
 
-# Per-account async locks (process-local). Prevents on-open + scheduled +
-# webhook syncs from double-processing the same account concurrently.
-_locks: dict[str, asyncio.Lock] = {}
+# One sync of an account at a time (process-local): the page, the webhooks and the scheduler's jobs all start them, each on an event loop of its
+# own. So a THREADING lock, tried without waiting for it (sync_account). It was an asyncio.Lock until 2026-12-30: whoever has it on one loop does
+# not wake who waits on another. The scheduler's job slept for ever, and no sync ran for any member until the site started again.
+_locks: dict[str, threading.Lock] = {}
+_ASKS_AGAIN_S = 0.2  # how often a sync that waits looks whether it is its turn
 
 # How far before the cursor to re-pull on an incremental sync, to catch
 # late-posted same-day activities. Dedup makes the overlap harmless.
@@ -57,10 +61,10 @@ class BrokerAccountNotFound(Exception):
     pass
 
 
-def _lock_for(broker_account_id: str) -> asyncio.Lock:
-    # setdefault is atomic (no await in between) → no lazy-create TOCTOU race
-    # that could hand two coroutines distinct locks for the same account.
-    return _locks.setdefault(broker_account_id, asyncio.Lock())
+def _lock_for(broker_account_id: str) -> threading.Lock:
+    # setdefault is atomic, across threads too → no lazy-create TOCTOU race
+    # that could hand two syncs distinct locks for the same account.
+    return _locks.setdefault(broker_account_id, threading.Lock())
 
 
 def release_lock(broker_account_id: str) -> None:
@@ -161,7 +165,8 @@ def _do_sync_in_own_loop(user_id: str, broker_account_id: str, full: bool) -> di
 async def sync_account(user_id: str, broker_account_id: str, *,
                        full: bool = False, cooldown_seconds: float = 0.0,
                        off_loop: bool = False) -> dict[str, Any]:
-    """Sync one account. Serialized per account via an asyncio lock. When
+    """Sync one account. Serialized per account, whichever event loop it is
+    started from (`_locks`). When
     `cooldown_seconds` is set and the account synced that recently, skip the
     live pull and return the cached state (debounces on-open/repeated /sync).
 
@@ -176,25 +181,36 @@ async def sync_account(user_id: str, broker_account_id: str, *,
     measured 2026-10-12 on production, a journal open's background sync of a
     1,829-activity account held the loop 10.2 s (boot-probe loop-lag=10243ms)
     and stalled 31 unrelated requests (401s, /api/auth/me, chart reads) to
-    ~12 s; the 19:00Z one stalled 24 requests to 22-30 s. The per-account lock
-    stays on the CALLER's loop either way."""
+    ~12 s; the 19:00Z one stalled 24 requests to 22-30 s. The wait for another
+    sync of the account stays on the CALLER's loop either way: it holds up
+    neither the loop nor a thread."""
     if cooldown_seconds and not full:
         ba = connections.get_broker_account(user_id, broker_account_id)
         if ba and _within_cooldown(ba, cooldown_seconds):
             return {"skipped": "cooldown", "lastSyncAt": ba.get("lastSyncAt")}
-    async with _lock_for(broker_account_id):
+    lock = _lock_for(broker_account_id)
+    while not lock.acquire(blocking=False):
+        await asyncio.sleep(_ASKS_AGAIN_S)
+    in_thread: asyncio.Future | None = None
+    try:
         attempts = 1 + len(_LOCKED_RETRY_DELAYS)
         for attempt in range(attempts):
             try:
                 if off_loop:
-                    return await asyncio.to_thread(
-                        _do_sync_in_own_loop, user_id, broker_account_id, full)
+                    in_thread = asyncio.ensure_future(asyncio.to_thread(
+                        _do_sync_in_own_loop, user_id, broker_account_id, full))
+                    return await asyncio.shield(in_thread)
                 return await _do_sync(user_id, broker_account_id, full=full)
             except sqlite3.OperationalError as e:
                 if "locked" not in str(e).lower() or attempt == attempts - 1:
                     raise
                 await asyncio.sleep(_LOCKED_RETRY_DELAYS[attempt] * random.uniform(0.5, 1.5))
         raise RuntimeError("unreachable")  # loop always returns or raises
+    finally:
+        if in_thread is None or in_thread.done():
+            lock.release()
+        else:  # the caller was called off, its thread cannot be: it goes on writing, and the next sync waits for its end
+            in_thread.add_done_callback(lambda _ended: lock.release())
 
 
 async def sync_all_for_user(user_id: str, *, full: bool = False,
@@ -479,6 +495,51 @@ def run_warming_sync_blocking() -> None:
         logging.getLogger("broker_sync").warning("warming sync failed: %s", e)
 
 
+def _list_made(account: dict | None) -> str | None:
+    """When the broker made the list of holdings that it gives now, if it says so."""
+    when = (((account or {}).get("sync_status") or {}).get("holdings") or {}).get("last_successful_sync")
+    return str(when) if when else None
+
+
+async def _as_the_broker_has_it(user_id: str, ba: dict, bu: dict) -> dict | None:
+    """The account as the broker describes it, None when it does not. Freshness bookkeeping on the way: the broker-reported holdings snapshot
+    time ("positions as of"), the authorization id (needed to request a manual refresh), and the transactions sync-status trio (deterministic
+    backfill completeness). Best-effort, except for a busy database: then sync_account does it all again, or the holdings of now are held
+    against the date of the list before."""
+    try:
+        accts = await snap.list_accounts(bu["snaptradeUserId"], bu["userSecret"])
+        match = next((a for a in (accts or []) if a.get("id") == ba["snaptradeAccountId"]), None)
+    except Exception:
+        return None
+    if not match:
+        return None
+    try:
+        tx = (match.get("sync_status") or {}).get("transactions") or {}
+        auth_id = match.get("brokerage_authorization")
+        tx_done = tx.get("initial_sync_completed")
+        paper = match.get("is_paper")
+        if paper is None:
+            paper = (match.get("meta") or {}).get("is_paper") \
+                if isinstance(match.get("meta"), dict) else None
+        connections.record_holdings_meta(
+            user_id, ba["id"],
+            holdings_synced_at=_list_made(match),
+            authorization_id=str(auth_id) if auth_id else None,
+            tx_initial_sync_completed=(bool(tx_done)
+                                       if tx_done is not None else None),
+            tx_last_successful_sync=(str(tx["last_successful_sync"])
+                                     if tx.get("last_successful_sync") else None),
+            first_transaction_date=(str(tx["first_transaction_date"])
+                                    if tx.get("first_transaction_date") else None),
+            is_paper=(bool(paper) if paper is not None else None),
+        )
+    except sqlite3.OperationalError:
+        raise
+    except Exception:
+        pass
+    return match
+
+
 async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[str, Any]:
     ba = connections.get_broker_account(user_id, broker_account_id)
     if ba is None:
@@ -531,33 +592,52 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
             connections.record_sync_result(user_id, broker_account_id, ok=False, error=str(e))
             raise
 
-        stored = activities_store.store_activities(user_id, broker_account_id, raw)
-
-        # Corrections heal (ledger side): drop any ledger rows the broker no
-        # longer returns within the re-fetched window (voided/amended). Bounded
-        # to the window via `since` so we never delete un-refetched history.
-        present_ids = {str(a["id"]) for a in raw if isinstance(a, dict) and a.get("id")}
-        since = start_date.isoformat() if start_date is not None else None
-        healed = activities_store.heal_window(
-            user_id, broker_account_id, present_ids, since=since
-        )
-
-        # Provisional intraday fills (Recent Orders poll) whose real
-        # transaction just landed — or that aged out — are replaced here so
-        # the FIFO never double-counts a fill. Best-effort.
+        # What is held, asked before the trades are built: it shows the shares no record tells of (untold.py). When the broker does not say,
+        # they are built all the same, and that it failed counts further down, where the open positions are brought up to date.
+        raw_positions = listed = holdings_failed = None
+        match = await _as_the_broker_has_it(user_id, ba, bu)
+        made = _list_made(match)      # when it does not say now, not the date we know: that is of the list before, and what was bought since counts twice
         try:
-            activities_store.prune_provisional(user_id, broker_account_id, raw)
-        except Exception:
-            pass
+            raw_positions = await snap.get_positions(
+                bu["snaptradeUserId"], bu["userSecret"], ba["snaptradeAccountId"]
+            )
+            listed = balances.held_by_symbol(raw_positions), made
+        except Exception as e:
+            holdings_failed = e
 
-        # Reconstruct over the FULL (now-healed) ledger (FIFO needs complete
-        # history). reconstruct_account also prunes broker trades/strategies
-        # whose source activity is gone — the trade-side of the heal.
-        all_acts = activities_store.get_activities(user_id, broker_account_id)
-        settings = accounts_service.get_account_settings(user_id, ba["j2AccountId"])
-        recon = reconstruct.reconstruct_account(
-            user_id, broker_account_id, ba["j2AccountId"], all_acts, settings
-        )
+        with activities_store.while_linked(user_id, broker_account_id) as linked:      # the look for new fills rebuilds the same trades
+            if not linked:
+                raise BrokerAccountNotFound(broker_account_id)
+            # Corrections heal (ledger side): drop any ledger rows the broker no
+            # longer returns within the re-fetched window (voided/amended). Bounded
+            # to the window via `since` so we never delete un-refetched history.
+            # Before the answer is stored: it is held against what was here (2026-12-30).
+            present_ids = {str(a["id"]) for a in raw if isinstance(a, dict) and a.get("id")}
+            since = start_date.isoformat() if start_date is not None else None
+            again = activities_store.come_again(user_id, broker_account_id, raw, since=since)
+            activities_store.heal_window(user_id, broker_account_id, present_ids, since=since, again=again)
+            stored = activities_store.store_activities(user_id, broker_account_id, raw, again=again)
+
+            # Provisional intraday fills (Recent Orders poll) whose real
+            # transaction just landed — or that aged out — are replaced here so
+            # the FIFO never double-counts a fill. Best-effort, except for a busy
+            # database: then sync_account does it all again. (Passed over until
+            # 2026-12-30: every trade of that day counted twice to the next night.)
+            try:
+                activities_store.prune_provisional(user_id, broker_account_id, raw)
+            except sqlite3.OperationalError:
+                raise
+            except Exception:
+                pass
+
+            # Reconstruct over the FULL (now-healed) ledger (FIFO needs complete
+            # history). reconstruct_account also prunes broker trades/strategies
+            # whose source activity is gone — the trade-side of the heal.
+            all_acts = activities_store.get_activities(user_id, broker_account_id)
+            settings = accounts_service.get_account_settings(user_id, ba["j2AccountId"])
+            recon = reconstruct.reconstruct_account(
+                user_id, broker_account_id, ba["j2AccountId"], all_acts, settings, listed=listed
+            )
 
         # Cash-flow ledger: deposits/withdrawals/dividends/interest/fees from the
         # same (ledger-healed) activity history. Powers deposit-adjusted
@@ -588,9 +668,8 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
         balances_error: str | None = None
         mirror_result: dict[str, Any] | None = None
         try:
-            raw_positions = await snap.get_positions(
-                bu["snaptradeUserId"], bu["userSecret"], ba["snaptradeAccountId"]
-            )
+            if holdings_failed is not None:
+                raise holdings_failed
             raw_balances = await snap.get_balances(
                 bu["snaptradeUserId"], bu["userSecret"], ba["snaptradeAccountId"]
             )
@@ -607,62 +686,33 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
                 # from "broker truly holds no options" — reconcile must never
                 # delete open strategies on missing data.
                 raw_option_holdings = None
-            pos_res = balances.reconcile_positions(
-                user_id, ba, raw_positions, recon["openPositions"]
-            )
-            # Prefer the broker's OWN reported account total (mirrors the user's
-            # app exactly) over our derived cash+MV. Best-effort: one extra
-            # accounts call; fall back to derived if absent.
-            broker_total = None
-            try:
-                accts = await snap.list_accounts(bu["snaptradeUserId"], bu["userSecret"])
-                match = next((a for a in (accts or [])
-                              if a.get("id") == ba["snaptradeAccountId"]), None)
-                if match:
-                    broker_total = balances._account_total_usd(match)
-                    # Freshness bookkeeping: the broker-reported holdings
-                    # snapshot time ("positions as of"), the authorization id
-                    # (needed to request a manual refresh), and the
-                    # transactions sync-status trio (deterministic backfill
-                    # completeness). Best-effort.
-                    try:
-                        ss = match.get("sync_status") or {}
-                        hs = (ss.get("holdings") or {}).get("last_successful_sync")
-                        tx = ss.get("transactions") or {}
-                        auth_id = match.get("brokerage_authorization")
-                        tx_done = tx.get("initial_sync_completed")
-                        paper = match.get("is_paper")
-                        if paper is None:
-                            paper = (match.get("meta") or {}).get("is_paper") \
-                                if isinstance(match.get("meta"), dict) else None
-                        connections.record_holdings_meta(
-                            user_id, broker_account_id,
-                            holdings_synced_at=str(hs) if hs else None,
-                            authorization_id=str(auth_id) if auth_id else None,
-                            tx_initial_sync_completed=(bool(tx_done)
-                                                       if tx_done is not None else None),
-                            tx_last_successful_sync=(str(tx["last_successful_sync"])
-                                                     if tx.get("last_successful_sync") else None),
-                            first_transaction_date=(str(tx["first_transaction_date"])
-                                                    if tx.get("first_transaction_date") else None),
-                            is_paper=(bool(paper) if paper is not None else None),
-                        )
-                    except Exception:
-                        pass
-            except Exception:
-                broker_total = None
-            bal_res = balances.write_balances(
-                user_id, ba, raw_balances, raw_positions,
-                raw_option_holdings=raw_option_holdings, broker_total=broker_total,
-            )
-            # Holdings-as-truth for OPEN options: guarantee held contracts show
-            # (even without backfilled activity) + refresh each open strategy's
-            # current mark so the UI can show Current + P&L like equities.
-            try:
-                from api.services.journal_two.broker import option_reconstruct as _optr
-                _optr.reconcile_option_holdings(user_id, ba, raw_option_holdings)
-            except Exception:
-                pass  # best-effort; never break the core sync
+            with activities_store.while_linked(user_id, broker_account_id) as linked:      # the broker was asked twice since
+                if not linked:
+                    raise BrokerAccountNotFound(broker_account_id)
+                pos_res = balances.reconcile_positions(
+                    user_id, ba, raw_positions, recon["openPositions"],
+                    held_now=recon["heldNow"], movements=recon["movements"], made=made,
+                )
+                # Prefer the broker's OWN reported account total (mirrors the user's
+                # app exactly) over our derived cash+MV; fall back to derived if absent.
+                try:
+                    broker_total = balances._account_total_usd(match) if match else None
+                except Exception:
+                    broker_total = None
+                bal_res = balances.write_balances(
+                    user_id, ba, raw_balances, raw_positions,
+                    raw_option_holdings=raw_option_holdings, broker_total=broker_total,
+                )
+                # Holdings-as-truth for OPEN options: guarantee held contracts show
+                # (even without backfilled activity) + refresh each open strategy's
+                # current mark so the UI can show Current + P&L like equities.
+                try:
+                    from api.services.journal_two.broker import option_reconstruct as _optr
+                    _optr.reconcile_option_holdings(user_id, ba, raw_option_holdings, dated=made is not None)
+                except sqlite3.OperationalError:      # busy: once more (sync_account), or an option sold by now stands open to the next night
+                    raise
+                except Exception:  # best-effort; never break the core sync. Said, because the account's open options stand still until it is cured
+                    logging.getLogger("broker_sync").exception("the open options of %s were not brought up to date", broker_account_id)
             # Mirror-drift sentinel: prove the journal now equals the broker
             # payload THIS sync used (position/option/equity parity). The
             # verdict persists for the Sync Trust panel and pages the owner on
@@ -676,7 +726,7 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
             try:
                 from api.services.journal_two.broker import mirror_check as _mirror
                 mirror_result = _mirror.run_mirror_check(
-                    user_id, ba, raw_positions, raw_option_holdings, broker_total,
+                    user_id, ba, raw_positions, raw_option_holdings, broker_total, behind=pos_res["behind"],
                 )
             except Exception:
                 pass
@@ -750,6 +800,6 @@ async def _do_sync(user_id: str, broker_account_id: str, *, full: bool) -> dict[
         # Owner-only repeated-failure ping for NON-auth failures (auth paths
         # above already fired connection_broken; member is never emailed for
         # transient failures). Reads the log row just written above.
-        if not isinstance(e, (snap.SnapAuthError, crypto_box.CryptoBoxError)):
+        if not isinstance(e, (snap.SnapAuthError, crypto_box.CryptoBoxError, BrokerAccountNotFound)):
             notifications.sync_failed(user_id, ba, str(e))
         raise

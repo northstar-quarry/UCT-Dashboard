@@ -17,7 +17,15 @@
 // again when its chart takes it over (liveFeed attach). ON by default; per browser: localStorage 'uct.shortProof' = '0'. Both ride
 // on the first: with that one off, or killed by the server, they are off.
 //
-// ⭐ (2026-12-31) AND A FOURTH: a live connection is replaced before the servers' host ends it at 15 minutes, and one lost all the same
+// ⭐ (2027-01-01) AND A FOURTH: a daily, weekly or monthly chart that hears its ticker trade on a day it has no candle of asks for it
+// soon, not at its next five-minute turn (liveFeed `_oweDay`). ON by default; per browser: localStorage 'uct.dayOpens' = '0', from the next
+// page load. It rides on the first too.
+//
+// ⭐ (2027-01-01) AND A FIFTH, OFF BY DEFAULT: the running candle of a daily, weekly or monthly chart goes on from what the page holds, and
+// takes what a later answer knows more of (liveFeed header, "THE RUNNING DAY KEEPS UP"). Per browser: localStorage 'uct.dayLive' = '1', from the
+// next page load. It rides on the first too.
+//
+// ⭐ (2026-12-31) AND A SIXTH: a live connection is replaced before the servers' host ends it at 15 minutes, and one lost all the same
 // is asked for again within a second (lib/barsStreamManager `_renew`, LOST_*). ON by default; per browser: localStorage
 // 'uct.liveRenew' = '0' goes back to the host's cut and the five seconds after it, from the next page load. It rides on the first too,
 // and the pool ASKS it each time (a chart's subscription carries the question): a page left alone for hours hears the server's kill.
@@ -26,6 +34,8 @@ import { chartSpeedKilled, cookieKillsChartSpeed } from '../../lib/chartSpeed'
 export const LIVE_SOON_KEY = 'uct.liveSoon'
 export const WHOLE_FIRST_KEY = 'uct.wholeFirst'
 export const SHORT_PROOF_KEY = 'uct.shortProof'
+export const DAY_OPENS_KEY = 'uct.dayOpens'
+export const DAY_LIVE_KEY = 'uct.dayLive'
 export const RENEW_KEY = 'uct.liveRenew'
 export const KILL_REREAD_MS = 60_000
 
@@ -60,7 +70,21 @@ export function shortProofOn() {
   return _short && liveSoonOn()
 }
 
-let _renew = null    // and for the fourth
+let _day = null      // and for the fourth
+/** Does a D / W / M chart ask soon for the candle of a day that trades already? Never throws. */
+export function dayOpensOn() {
+  if (_day === null) { try { _day = globalThis.localStorage?.getItem(DAY_OPENS_KEY) !== '0' } catch { _day = true } }
+  return _day && liveSoonOn()
+}
+
+let _dayLive = null  // and for the fifth
+/** Does the running candle of a D / W / M chart keep up with its day? Never throws. */
+export function dayLiveOn() {
+  if (_dayLive === null) { try { _dayLive = globalThis.localStorage?.getItem(DAY_LIVE_KEY) === '1' } catch { _dayLive = false } }
+  return _dayLive && liveSoonOn()
+}
+
+let _renew = null    // and for the sixth
 /** Is a live connection replaced before the host ends it? Never throws. */
 export function renewOn() {
   if (_renew === null) { try { _renew = globalThis.localStorage?.getItem(RENEW_KEY) !== '0' } catch { _renew = true } }
@@ -68,4 +92,4 @@ export function renewOn() {
 }
 
 /** Tests: a new page load. */
-export function __resetLiveSoonForTests() { _on = null; _readAt = 0; _whole = null; _short = null; _renew = null }
+export function __resetLiveSoonForTests() { _on = null; _readAt = 0; _whole = null; _short = null; _day = null; _dayLive = null; _renew = null }

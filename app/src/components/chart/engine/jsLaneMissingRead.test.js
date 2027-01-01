@@ -9,6 +9,7 @@ import { computeFor, columnErrors, externalReadNotices } from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane, missingReadSentence } from './scriptColumns'
 import { storeTickerOf } from './otherSymbols'
 import { SOURCE_STATUS } from './secondaryBars.js'
+import { FINANCIAL_KEY } from './pineFinancial.js'
 import './jsLane/install.js'
 
 const YIELD = 'ECON:UST10Y'
@@ -26,6 +27,14 @@ const symbolScript = { id: 'u_jsmiss2', name: 'Ratio', version: 1,
     source: `indicator({ symbols: ['XLB'], outputs: { a: {}, r: {} },
       compute(bar) { const x = bar.symbol('XLB'); return { a: bar.close, r: x === null ? null : bar.close / x } } })` },
   outputs: [{ key: 'a', type: 'line' }, { key: 'r', type: 'line' }] }
+
+const countdown = { id: 'u_jsmiss3', name: 'Days to', version: 1,
+  compute: { kind: 'script', fn: 'script:u_jsmiss3', rev: 1, data: ['EV-FNE-D0'],
+    source: `indicator({ data: ['EV-FNE-D0'], outputs: { f: {}, e: {} },
+      compute(bar) { return { f: bar.close * 2, e: bar.data('EV-FNE-D0') } } })` },
+  outputs: [{ key: 'f', type: 'line' }, { key: 'e', type: 'line' }] }
+const filed = (financial) => ({ ...ctx('XLB', SOURCE_STATUS.NO_DATA), symbol: { ticker: 'SPY', exchange: 'NYSEARCA' },
+  secondary: new Map([[FINANCIAL_KEY, financial]]) })
 
 const ctx = (ticker, status) => ({ tf: 'D', symbol: { ticker: 'AAPL', exchange: 'NASDAQ' }, newestBarIsForming: false,
   exchangeOf: () => 'NYSEARCA', secondary: new Map([[storeTickerOf(ticker), { status, bars: [] }]]) })
@@ -50,6 +59,25 @@ describe('a declared read with no data: blank, named, and the rest still draws',
     expect(vals(cols.a)).toEqual(CHART.map((b) => b.c))
     expect(vals(cols.r).every((v) => v === null)).toBe(true)
     expect(externalReadNotices(symbolScript, cols).map((n) => n.reason).join(' ')).toMatch(/`XLB` has no data here/)
+  })
+
+  it('⭐⭐ (2026-12-31) a fund files no company figures: that one is blank and named, the rest draws', () => {
+    for (const financial of [{ symbol: 'SPY', familyState: 'none', fields: {} },
+      { symbol: 'SPY', familyState: 'ok', fields: { 'UCT_NEXT_EARNINGS_DAYS:D': { state: 'missing' } } }]) {
+      resetScriptColumns()
+      const cols = computeFor(countdown, CHART, {}, filed({ status: 'available', symbol: 'SPY', rev: '1', financial }))
+      expect(columnErrors(cols)).toEqual({})
+      expect(vals(cols.f)).toEqual(CHART.map((b) => b.c * 2))
+      expect(vals(cols.e).every((v) => v === null)).toBe(true)
+      expect(externalReadNotices(countdown, cols).map((n) => n.reason)).toEqual([missingReadSentence('EV-FNE-D0')])
+    }
+  })
+
+  it('⛔ a company figure still on its way waits, and one that could not be read is still refused', () => {
+    expect(vals(computeFor(countdown, CHART, {}, filed({ status: 'loading', symbol: 'SPY' })).f)).toEqual([])
+    resetScriptColumns()
+    const cols = computeFor(countdown, CHART, {}, filed({ status: 'error', symbol: 'SPY' }))
+    expect(Object.keys(columnErrors(cols)).sort()).toEqual(['e', 'f'])
   })
 
   it('⛔ a read still loading waits: never run on a blank it may yet fill', () => {

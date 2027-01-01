@@ -47,6 +47,7 @@
 //    verbs were the same control on this tab, which is why turning an indicator
 //    off used to make its settings vanish.
 import { shownPlotLabel } from './engine/labelText'
+import { nameAtSettings } from './engine/numberSettings.js'
 import { setInstanceNumbers } from './engine/instanceControls'
 import { withoutGuardIds } from './engine/ast/guardIdText'
 import { orderCategories } from './technicalCategories'
@@ -3472,7 +3473,8 @@ export default function ChartSettingsIndicators({
     // so RS Rating's untitled MA plots read "out2 style". Two plots sharing a name are told apart by
     // their position in the accessible name only, where a screen reader needs it.
     const titles = plotTitlesOf(def, drawnNameOfPlot)
-    const nameOf = (plot) => titles.get(plot.key) || shownPlotLabel(def, plot) || 'Plot'
+    // (2026-12-30) ...at the settings this copy is on, as its legend names it (`nameAtSettings`)
+    const nameOf = (plot) => nameAtSettings(titles.get(plot.key) || shownPlotLabel(def, plot) || 'Plot', def, inst && inst.inputs)
     const seenName = new Map()
     const spoken = new Map(restyleable.map((plot) => {
       const n = nameOf(plot)
@@ -3713,7 +3715,7 @@ export default function ChartSettingsIndicators({
     const markTitles = plotTitlesOf(def, drawnNameOfPlot)
     for (const plot of dots.filter((p) => plotMarkerEditable(def, p))) {
       const entry = (inst.presentation && inst.presentation.plots && inst.presentation.plots[plot.key]) || {}
-      const nm = markTitles.get(plot.key) || plot.label || 'Marker'
+      const nm = nameAtSettings(markTitles.get(plot.key) || plot.label || 'Marker', def, inst.inputs)
       for (const [field, word, choices, words, declaredWord] of [
         ['markerShape', 'shape', MARKER_SHAPE_CHOICES, SHAPE_WORDS, declaredShapeWord(plot)],
         ['markerPosition', 'location', MARKER_POSITION_CHOICES, POSITION_WORDS, declaredPositionWord(plot)],
@@ -4076,7 +4078,7 @@ export default function ChartSettingsIndicators({
     const titles = plotTitlesOf(def, drawnNameOfPlot)
     const mayHide = inst && row.engineOwned ? plots.filter((p) => availableStyles(p, {}).length > 0) : []
     const guideSets = plots.filter((p) => p.style === 'hlines').length
-    const baseOf = (p) => (p.style === 'hlines' ? guideName(p) : titles.get(p.key) || p.label || 'Plot')
+    const baseOf = (p) => nameAtSettings(p.style === 'hlines' ? guideName(p) : titles.get(p.key) || p.label || 'Plot', def, inst && inst.inputs)
     // ⭐ (2026-12-25, member census: "Overbought 2") A LEVEL KEEPS ITS WRITTEN NAME. Two levels at one setting (one in each
     // of two panes), or a level beside a line of the same name, showed a number their author never wrote. Theirs is only
     // spoken (`said`), counted after the lines of that name, where a screen reader has nothing else to tell them apart.
@@ -4764,6 +4766,8 @@ export default function ChartSettingsIndicators({
   const templatesOn = indicatorTemplatesEnabled()
   const maLabelsOn = !!(settings && settings.showMaLabels)
   const setMaLabels = (v) => onChange?.({ ...settings, showMaLabels: v, preset: 'custom' })
+  const straightOn = settings?.straightAverages === true
+  const setStraight = (v) => onChange?.({ ...settings, straightAverages: v, preset: 'custom' })
 
   // ⭐ THE ONE PRIMARY BUTTON SITS IN THE WINDOW'S OWN HEADER ROW, beside the "Indicators" title
   // (the lab). Hosts without that header (tests, a bare mount) get it in a row of its own.
@@ -4818,6 +4822,17 @@ export default function ChartSettingsIndicators({
                 <span className={styles.optText}>
                   <span>Labels on the price scale</span>
                   <span className={styles.hint}>each moving average’s current value on the right axis</span>
+                </span>
+              </div>
+              <div className={styles.optRow} onClick={(e) => { if (!e.target.closest('button')) setStraight(!straightOn) }}>
+                <Switch
+                  checked={straightOn} aria-label="Straight average lines"
+                  className={styles.soft} checkedClassName={styles.softOn} knobClassName={styles.softKnob}
+                  onClick={() => setStraight(!straightOn)}
+                />
+                <span className={styles.optText}>
+                  <span>Straight average lines</span>
+                  <span className={styles.hint}>drawn point to point, not as a smooth curve</span>
                 </span>
               </div>
             </div>

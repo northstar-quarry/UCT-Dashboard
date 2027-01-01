@@ -11,12 +11,15 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'react'
-import { Link, useNavigate, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useLocation, useOutletContext, useParams, useSearchParams } from 'react-router-dom'
 import useSWR, { useSWRConfig } from 'swr'
 import useTradeInk from '../../lib/useTradeInk'
+import { optionHref } from '../../lib/tradeLinks'
 import { closedLast, tradeInScope } from '../../lib/tradeLog'
 import { noteOnItsWay, saveTrade, saveTradeNote, tradeUrl, typedOn, unsentNote, withOpenChanges } from '../../lib/tradeSaves'
+import { useWayBack } from '../../lib/wayBack'
 import { SkeletonLine } from '../../../../components/Skeleton'
+import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
 import useJ2Trades from '../../hooks/useJ2Trades'
 import lazyChunk from '../../lib/lazyChunk'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
@@ -109,18 +112,27 @@ function ReplayButton({ trade }) {
   )
 }
 
+/** "opt:<id>" is an option trade, as a row of closed trades names it beside its `strategyId`: it opens in its window. */
 export default function TradeDetailPage() {
+  const { id } = useParams()
+  return id?.startsWith('opt:') ? <Navigate to={optionHref(id.slice(4))} replace /> : <ShareTrade />
+}
+
+function ShareTrade() {
   const ink = useTradeInk()   // its marks on the chart
   const onPhone = useIsPhone()
   const { id } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams] = useSearchParams()
-  const { openSettings } = useOutletContext() || {}
+  const frame = useOutletContext()
+  const { openSettings } = frame || {}
+  const framed = frame ? '' : undefined       // inside the Journal's own frame, which has a margin already (pageParts.module.css)
+  const isPrivate = usePrivacyOn()
 
   const [tf, setTf] = useState('D')
   const [note, setNote] = useState({ of: null, from: '', text: '' })      // whose note it is, what the box held last, what it says now
-  const [stopForm, setStopForm] = useState(null)      // { of, text, wrong }: the form that adds a stop, on the trade it was opened on
+  const [stopForm, setStopForm] = useState(null)      // { of, text, wrong, saving }: the form for a stop, on the trade it was opened on
   const [notSaved, setNotSaved] = useState(null)      // { id, field } of the last change that did not save
   const failed = notSaved?.id === id ? notSaved.field : null
   // The Customize editor (P4a). What the page has to say is shown HERE, on the page, because the sheet that raises
@@ -179,7 +191,7 @@ export default function TradeDetailPage() {
   if (trade && (note.of !== trade.id || note.from !== held)) {
     setNote({ of: trade.id, from: held, text: note.of !== trade.id ? held : typedOn(held, note.from, note.text) })
   }
-  const addingStop = !!trade && stopForm?.of === trade.id
+  const stopOpen = !!trade && stopForm?.of === trade.id
 
   // The trade before and the one after: as the list it was opened from stood (TradesTable.jsx hands it over), else those the filter in the
   // address names, in the log's own order.
@@ -258,12 +270,16 @@ export default function TradeDetailPage() {
     if (words != null) sendNote(shown, words, symbol)
   }, [shown, symbol, sendNote])
 
-  // Opened from a link, it goes back to the trade log with the filters the address carries.
-  const back = <BackLink fallback={{ to: `/journal?j2tab=journal${location.search ? `&${location.search.slice(1)}` : ''}`, label: 'Trades' }} />
+  // Opened from a link, it goes back to the trade log with the filters the address carries. A deleted trade's page is left the same way.
+  // Only the filter of the Trades page goes back, whose address names its part (`seg`). A board's own is there for the trades before and after,
+  // in days that end today: handed back tomorrow, "90 days" would be two fixed dates on every board, and no new trade would count any more.
+  const log = { to: `/journal?j2tab=journal${searchParams.has('seg') ? `&${location.search.slice(1)}` : ''}`, label: 'Trades' }
+  const { to: wayBack } = useWayBack(log)
+  const back = <BackLink fallback={log} />
 
   if (isLoading && !data) {
     return (
-      <div className={p.page}>
+      <div className={p.page} data-framed={framed}>
         <div className={p.top}>{back}</div>
         <header className={p.head}><SkeletonLine width="110px" height={24} /></header>
         <SkeletonLine width="100%" height={78} />
@@ -275,7 +291,7 @@ export default function TradeDetailPage() {
   if (!trade) {
     const unread = !!id && loadError && loadError.status !== 404
     return (
-      <div className={p.page}>
+      <div className={p.page} data-framed={framed}>
         <div className={p.top}>{back}</div>
         {unread ? <LoadFailed what="this trade" error={loadError} onRetry={() => mutate()} /> : (
           <p className={p.text}>
@@ -291,7 +307,7 @@ export default function TradeDetailPage() {
   // null when the nightly job hasn't computed it yet.
   const excursion = data?.excursion || null
   const out = outcomeModel(trade, excursion)
-  const chart = buildTradeMarkers(trade, tf, excursion, ink)
+  const chart = buildTradeMarkers(trade, tf, excursion, ink, isPrivate)
   // The markers' own reading of "a date and no time" (tradePageModel): such a fill has no bar on an intraday chart, so
   // its arrow is not drawn there, and the page says why. On a daily chart nothing is missing.
   const arrowsHeldBack = INTRADAY.has(tf) && hasDateOnlyFill(trade)
@@ -307,10 +323,15 @@ export default function TradeDetailPage() {
   const setups = settings?.setups || []
   const setupChoices = [{ value: '', label: 'No setup' }, ...(trade.setup && !setups.includes(trade.setup) ? [trade.setup] : []).concat(setups).map((v) => ({ value: v, label: v }))]
 
-  const closeStop = () => setStopForm(null)
-  const submitStop = (e) => {
+  // One form for a stop that is missing and for one that is not right. ⛔ It stays open, with what was typed, until the answer is in: it used
+  // to close at once, and a save that failed said "Nothing is lost" over an empty field.
+  const hasStop = isStop(Number(trade.originalStop), Number(trade.entryPrice))
+  const openStop = () => setStopForm({ of: trade.id, text: hasStop ? String(trade.originalStop) : '' })
+  const closeStop = () => { setStopForm(null); if (failed === 'originalStop') setNotSaved(null) }
+  const submitStop = async (e) => {
     e.preventDefault()
-    const wrong = (words) => setStopForm((was) => ({ ...was, wrong: words }))
+    const now = (change) => setStopForm((was) => (was?.of === trade.id ? change(was) : was))      // another trade may be open by the time it is answered
+    const wrong = (words) => now((was) => ({ ...was, wrong: words }))
     const v = Number(stopForm.text)
     if (!Number.isFinite(v) || v <= 0) { wrong('Enter a stop price above 0.'); return }
     // One at the entry price is stored for "no stop", so saving it would leave the same dash; one on the wrong side the server
@@ -318,8 +339,9 @@ export default function TradeDetailPage() {
     const entry = Number(trade.entryPrice)
     if (!isStop(v, entry)) { wrong('The stop has to differ from the entry price.'); return }
     if (trade.side === 'Long' ? v > entry : v < entry) { wrong(trade.side === 'Long' ? 'On a long trade the stop goes below the entry.' : 'On a short trade the stop goes above the entry.'); return }
-    patchTrade({ originalStop: v })
-    closeStop()
+    now((was) => ({ ...was, wrong: null, saving: true }))
+    const saved = await patchTrade({ originalStop: v })
+    now((was) => (saved ? null : { ...was, saving: false }))
   }
 
   // The sections after the head, from the page layout (P4a). With the layouts switch off the list
@@ -336,12 +358,10 @@ export default function TradeDetailPage() {
             <Signed n={out.pnlPct}>{percent(out.pnlPct, { dp: 2, signed: true })}</Signed>
           </Figure>
           <Figure name="R-multiple">
-            {!out.noStop ? <Signed n={out.r}>{out.rLabel.replace(/^R: /, '')}</Signed> : (
-              <>
-                <NoFigure why="No stop was logged, so there is no risk to measure by." />
-                {!addingStop && <button type="button" className={`${p.btn} ${styles.addStop}`} onClick={() => setStopForm({ of: trade.id, text: '', wrong: null })}>+ Add stop</button>}
-              </>
-            )}
+            {out.noStop ? <NoFigure why="No stop was logged, so there is no risk to measure by." /> : <Signed n={out.r}>{out.rLabel.replace(/^R: /, '')}</Signed>}{' '}
+            {!stopOpen && (out.noStop
+              ? <button type="button" className={`${p.btn} ${styles.addStop}`} onClick={openStop}>+ Add stop</button>
+              : <button type="button" className={`${p.link} ${styles.changeStop}`} onClick={openStop}>Change stop</button>)}
           </Figure>
           <Figure name="Held">{out.holdLabel}</Figure>
           <Figure name="Exit efficiency" title={out.exitEfficiency != null ? EFFICIENCY_IS : undefined}>
@@ -353,17 +373,17 @@ export default function TradeDetailPage() {
               : <NoFigure why={!excursion ? WHY.later : noBars ? WHY.noBars : WHY.neverDown} />}
           </Figure>
         </div>
-        {addingStop && (
+        {stopOpen && (
           <form className={styles.stopForm} noValidate onSubmit={submitStop}>
             <label htmlFor="trade-stop">Your stop when you entered</label>
             <input id="trade-stop" type="number" step="0.01" min="0" inputMode="decimal" className={styles.stopInput} value={stopForm.text}
-              onChange={(e) => { const text = e.target.value; setStopForm((was) => ({ ...was, text })) }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); closeStop() } }} autoFocus />
-            <button type="submit" className={p.btn}>Save</button>
-            <button type="button" className={p.btn} onClick={closeStop}>Cancel</button>
+              onChange={(e) => { const text = e.target.value; setStopForm((was) => ({ ...was, text })) }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); if (!stopForm.saving) closeStop() } }} autoFocus />
+            <button type="submit" className={p.btn} disabled={stopForm.saving}>{stopForm.saving ? 'Saving…' : 'Save'}</button>
+            <button type="button" className={p.btn} onClick={closeStop} disabled={stopForm.saving}>Cancel</button>
             {stopForm.wrong && <span className={p.wrong} role="alert">{stopForm.wrong}</span>}
           </form>
         )}
-        {failed === 'originalStop' && <NotSaved />}
+        {failed === 'originalStop' && !stopForm?.wrong && <NotSaved />}
       </section>
     ),
 
@@ -448,9 +468,9 @@ export default function TradeDetailPage() {
 
           {noTags ? (
             <Field label="Tags">
-              <p className={`${p.quiet} ${styles.noTags}`}>You have no mistake or emotion tags yet. {addSome}</p>
+              <p className={`${p.quiet} ${styles.noTags}`}>You have no mistake or feeling tags yet. {addSome}</p>
             </Field>
-          ) : [['Mistakes', 'mistakeTags', mistakes], ['Emotions', 'emotionTags', emotions]].map(([label, field, available]) => (
+          ) : [['Mistakes', 'mistakeTags', mistakes], ['Feelings', 'emotionTags', emotions]].map(([label, field, available]) => (
             <Field key={field} label={label}>
               <TagChipPicker label={label} available={available} selected={trade[field] || []} onChange={(next) => patchTrade({ [field]: next })} placeholder={addSome && <>No tags yet. {addSome}</>} />
               {failed === field && <NotSaved />}
@@ -482,7 +502,7 @@ export default function TradeDetailPage() {
 
     executions: () => (
       <Fold title="Executions" testId="trade-executions">
-        {trade.source === 'broker' && brokerActivities.length > 0 ? (
+        {brokerActivities.length > 0 ? (
           <>
             <table className={p.table}>
               <thead>
@@ -492,7 +512,7 @@ export default function TradeDetailPage() {
                 {brokerActivities.map((a) => (
                   <tr key={a.id}>
                     <td>{a.activityType || '—'}</td>
-                    <td>{a.units != null ? a.units : '—'}</td>
+                    <td>{a.units != null ? <span data-private>{a.units}</span> : '—'}</td>
                     <td>{a.price != null ? /* privacy: price */ money(a.price) : '—'}</td>
                     <td>{dateWord(a.occurredAt)}</td>
                   </tr>
@@ -509,13 +529,13 @@ export default function TradeDetailPage() {
             <tbody>
               <tr>
                 <td>Entry</td>
-                <td>{trade.shares != null ? trade.shares : '—'}</td>
+                <td>{trade.shares != null ? <span data-private>{trade.shares}</span> : '—'}</td>
                 <td>{/* privacy: price */ money(trade.entryPrice)}</td>
                 <td>{dateWord(trade.entryDate)}</td>
               </tr>
               <tr>
                 <td>Exit</td>
-                <td>{trade.shares != null ? trade.shares : '—'}</td>
+                <td>{trade.shares != null ? <span data-private>{trade.shares}</span> : '—'}</td>
                 <td>{/* privacy: price */ money(trade.exitPrice)}</td>
                 <td>{dateWord(trade.exitDate)}</td>
               </tr>
@@ -540,7 +560,7 @@ export default function TradeDetailPage() {
   }
 
   return (
-    <div className={p.page}>
+    <div className={p.page} data-framed={framed}>
       <div className={p.top}>
         {back}
         <div className={p.acts}>
@@ -565,7 +585,7 @@ export default function TradeDetailPage() {
         <div className={p.acts}>
           <ReplayButton trade={trade} />
           <ResearchMenu symbol={trade.symbol} from="trade" fromId={trade.id} className={p.act}><span className={p.actWord}>Research</span></ResearchMenu>
-          <TradeMoreMenu trade={trade} tf={tf} onSaid={setSaid} buttonRef={moreRef} className={p.act}
+          <TradeMoreMenu trade={trade} tf={tf} onSaid={setSaid} onDeleted={() => navigate(wayBack, { replace: true })} buttonRef={moreRef} className={p.act}
             onCustomize={pageLayoutsEnabled() ? () => setCustomizing(true) : null} />
         </div>
       </header>

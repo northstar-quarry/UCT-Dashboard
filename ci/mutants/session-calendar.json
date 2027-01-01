@@ -1,0 +1,87 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) bar.session's halfDay, beforeHoliday and afterHoliday are the exchange's calendar.",
+  "mutants": [
+    {
+      "id": "CAL-1",
+      "mutant": "Good Friday is a day out",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "- 2 * DAY;\n  }\n  function holiday",
+      "to": "- 3 * DAY;\n  }\n  function holiday",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneSessionCalendar.test.js",
+      "expectRed": "SC1"
+    },
+    {
+      "id": "CAL-2",
+      "mutant": "Juneteenth was always a holiday",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "return y >= 2022 && kept(19);",
+      "to": "return kept(19);",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneSessionCalendar.test.js",
+      "expectRed": "SC1"
+    },
+    {
+      "id": "CAL-3",
+      "mutant": "a sudden closure is never seen after it",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "holiday(prev) || ONCE.indexOf(new Date(prev).toISOString().slice(0, 10)) >= 0",
+      "to": "holiday(prev)",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneSessionCalendar.test.js",
+      "expectRed": "SC1"
+    },
+    {
+      "id": "CAL-4",
+      "mutant": "a sudden closure is known the day before",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "beforeHoliday: holiday(next),",
+      "to": "beforeHoliday: holiday(next) || ONCE.indexOf(new Date(next).toISOString().slice(0, 10)) >= 0,",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneSessionCalendar.test.js",
+      "expectRed": "SC1"
+    },
+    {
+      "id": "CAL-5",
+      "mutant": "only the first bar of the day knows its calendar",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "s0.isNew ? __parts.dayKind(s0.day) : prev;",
+      "to": "s0.isNew ? __parts.dayKind(s0.day) : null;",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneSessionCalendar.test.js",
+      "expectRed": "SC2"
+    },
+    {
+      "id": "CAL-6",
+      "mutant": "a week is given its last day's calendar",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "__gap > 345600000 ? null : ",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneSessionCalendar.test.js",
+      "expectRed": "SC3"
+    },
+    {
+      "id": "CAL-7",
+      "mutant": "a calendar is claimed before the one held starts",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (day < \"2000-01-03\")",
+      "to": "if (day < \"1900-01-03\")",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/jsLaneSessionCalendar.test.js",
+      "expectRed": "SC3"
+    },
+    {
+      "id": "CAL-8",
+      "mutant": "the writer is not told",
+      "file": "api/data/script_lane_contract.md",
+      "from": "`halfDay` (it closes at 13:00), ",
+      "to": "",
+      "rail": "python -m pytest tests/test_js_session_calendar.py -q -p no:cacheprovider",
+      "expectRed": "test_the_writer_is_told"
+    },
+    {
+      "id": "CAL-9",
+      "mutant": "a dropdown is Pine's alone again",
+      "file": "api/data/capabilities.json",
+      "from": "\"detail\": \"a `choice` input\"",
+      "to": "\"detail\": \"a `choice` input\", \"status\": \"no\"",
+      "rail": "python -m pytest tests/test_door_capable_lane.py -q -p no:cacheprovider -k \"no_need_is_pines_alone\"",
+      "expectRed": "no_need_is_pines_alone"
+    }
+  ]
+}

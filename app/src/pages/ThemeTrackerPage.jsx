@@ -8,6 +8,8 @@ import { createPortal } from 'react-dom'
 import { useUctHeaderSlotAlways, useUctControlsSlot, useUctHeaderScale, headerScaleFor } from './charts/uctHeaderSlot'
 import useMobileSWR from '../hooks/useMobileSWR'
 import { SkeletonTileContent } from '../components/Skeleton'
+import { FooterShotButton } from './charts/share/WidgetShotButton'
+import { useWidgetShotSource } from './charts/share/widgetShotContext'
 import styles from './ThemeTrackerPage.module.css'
 import StockChart from '../components/StockChart'
 import useOwnChartLook from '../components/chart/pane/useOwnChartLook'
@@ -991,6 +993,24 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
   }, [editing, themeOrder, data, allIndex, symIndex, removedMap, addedMap, customThemes, activeKey])
   editDisplayRef.current = editDisplayThemes   // keep the optimistic-Done source current
 
+  // ── The ranking's share picture (owner 2026-12-30, charts/share): every theme shown, at a comfortable width; an opened
+  // theme keeps its stocks right under it. ──
+  const tableBodyRef = useRef(null)
+  useWidgetShotSource(() => {
+    const host = tableBodyRef.current
+    const groups = []
+    for (const el of host?.children || []) {
+      if (el.matches('[data-guide="themes.group"]')) groups.push([el])
+      else if (groups.length) groups[groups.length - 1].push(el)
+    }
+    if (!groups.length) return null
+    const period = activeTab === 'Today' ? (todayBasis === 'open' ? 'Today, from the open' : 'Today') : PERIOD_LABELS[activeKey]
+    return {
+      kind: 'blocks', host, groups, title: activeSet?.name || 'Themes',
+      note: `${period} · ${sortDir === 'desc' ? 'strongest first' : 'weakest first'}`,
+    }
+  }, embedded && !editing)
+
   // ── Footer (embedded widget): "N stocks · Updated H:MM ET · ⟳" ──
   // Count = unique stocks tracked across every theme. Refresh re-pulls live-overlaid numbers
   // (server busts its 10s live cache via ?refresh=1) so the leaderboard re-ranks on demand.
@@ -1126,7 +1146,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
   // `rowPress`: the board's (widgets/ThemesWidget.jsx); null where there is none, and then nothing listens. Heard once, on the
   // table: a row's own pointer handlers are its press-and-hold. It asks for a row's bars too, once the mouse has stayed on it
   // (`hoverHeard`: the row itself then asks for none, where it asked for every row crossed).
-  const rowPointer = useListPointer(rowPress, el => el.closest?.('[data-theme-sym]')?.dataset.themeSym || null)
+  const rowPointer = useListPointer(rowPress, el => el.closest?.('[data-theme-sym]')?.dataset.themeSym || null, '[data-theme-sym]')
 
   function handleSelect(sym, name, themeTicker) {
     rowPress?.clickCame()   // (first: a press's drawing that has not started is dropped, the click is the switch)
@@ -1758,7 +1778,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
         </div>
         )}
 
-        <div className={styles.tableBody} {...rowPointer}>
+        <div ref={tableBodyRef} className={styles.tableBody} {...rowPointer}>
           {/* Skeleton ONLY when there's genuinely nothing to show yet. With cached/fallback data
               present the list renders instantly — never a skeleton stacked on top of real rows. */}
           {!editing && (isLoading || isComputing) && filteredThemes.length === 0 && (
@@ -1795,6 +1815,7 @@ export default function ThemeTrackerPage({ embedded = false, activeRef = null, w
           {(data?.live_as_of || data?.generated_at) && (
             <span className={styles.ttFooterUpdated}>· Updated {fmtEtTime(data.live_as_of || data.generated_at)} ET</span>
           )}
+          <FooterShotButton />
           <button
             type="button"
             className={styles.ttFooterRefresh}

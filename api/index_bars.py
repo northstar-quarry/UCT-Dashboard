@@ -175,8 +175,9 @@ def _fetch_yf(yahoo_sym: str, interval: str, period: str,
     stores the whole series and the serve fn slices."""
     try:
         # ⛔ `yf_util.download`, never `yf.download`: two of those at once mix their answers (`yf_util._own_download`).
-        df = yf_util.download(yahoo_sym, period=period, interval=interval,
-                              auto_adjust=False, prepost=False, progress=False, threads=False)
+        span = {"start": _weeks_start(period)} if interval == "1wk" else {"period": period}
+        df = yf_util.download(yahoo_sym, interval=interval, auto_adjust=False, prepost=False, progress=False,
+                              threads=False, **span)
     except Exception as e:
         logger.error(f"[index_bars] yfinance.download failed {yahoo_sym} {interval} {period}: {e}")
         return []
@@ -204,6 +205,11 @@ def _fetch_yf(yahoo_sym: str, interval: str, period: str,
         if any(x != x for x in (o, h, l, c)):
             continue
         out.append({"t": t, "o": o, "h": h, "l": l, "c": c, "v": v})
+    if interval == "1wk":
+        weeks = _monday_weeks(out)
+        if out and not weeks:
+            logger.warning(f"[index_bars] {yahoo_sym}: Yahoo cut its weeks on another day than Monday; not taken")
+        return weeks
     return out
 
 
@@ -363,6 +369,81 @@ def _weekday_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [b for b in rows if (int(b["t"]) // 86400 + 3) % 7 < 5]
 
 
+# ── ⭐ A WEEK CARRIES ITS MONDAY (2026-12-31) ───────────────────────────────────────────────
+# Asked for "10y", Yahoo cut the weeks from the first day of that range on when it was a January 1. Ten years back from the last
+# session of 2026 begin on Sunday 2017-01-01: from 21:30 UTC of that evening every week of every index but VIX (an exchange in Chicago)
+# carried its Sunday. A page that held the Mondays drew each week twice, and `with_this_period`, which finds a week by its Monday, took
+# the close no longer from the day and would have added no week of January 4.
+#   - The weeks are asked for from a start date on, a Monday: Yahoo labels each with its Monday then, at the same prices.
+#   - A week that carries the Saturday or Sunday before it holds the same sessions: it gets its Monday, in an answer and in every copy
+#     held from before, on disk (`_load_disk`) and in memory (`_in_memory`): right from the first request on.
+#   - Weeks cut on another day hold parts of two: no new series. The stored copy stays and says so (`refresh_state`).
+#   - A last row alone on another day is the running quote, which Yahoo gives apart under its own day: left out, the day makes that week.
+def _weeks_start(period: str) -> str:
+    """The Monday on or before the day `period` ("10y") begins today, as an ISO date."""
+    import datetime as _dt
+    first = _dt.datetime.fromtimestamp(time.time(), _dt.timezone.utc).date() - _dt.timedelta(days=int(period[:-1]) * 1461 // 4)
+    return (first - _dt.timedelta(days=first.weekday())).isoformat()
+
+
+def _monday_weeks(weeks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """`weeks` (keyed by UTC midnights), each under its Monday; [] when one before the last is cut on another day than Saturday, Sunday or Monday."""
+    ahead = [-(int(b["t"]) // 86400 + 3) % 7 for b in weeks]      # days from its key to the next Monday, 0 on one
+    if not any(ahead):
+        return weeks
+    if ahead[-1] > 2:
+        weeks, ahead = weeks[:-1], ahead[:-1]
+    if any(n > 2 for n in ahead):
+        return []
+    return [dict(b, t=b["t"] + n * 86400) if n else b for b, n in zip(weeks, ahead)]
+
+
+def _in_memory(sym: str, tf: str) -> Optional[dict]:
+    """This process's memory copy of (sym, tf). Its weeks may be from the code before this process: web brings its memory over a
+    restart (`cache_snapshot`), where Sundays would go out under the new `cache_key` and a page would draw both."""
+    from api.services.cache import cache
+    entry = cache.get(f"idxbars_{sym}_{tf}")
+    return dict(entry, series=_monday_weeks(entry.get("series") or [])) if entry and tf in ("W", "w") else entry
+
+
+# ── ⭐ VIX'S HOUR IS MADE FROM ITS HALF HOURS (2026-12-30) ──────────────────────────────────
+# Yahoo's 60m bars of every index start at 09:30, except ^VIX's: those are the clock's hours (its day starts at 03:15). A
+# regular-hours chart leaves out the 09:00 bar, which starts before the open, so VIX's 1h chart lacked the first half hour
+# of every day, and its 2h / 3h / 4h charts, made from the 1h bars, took each hour into the wrong candle. So the hour is made
+# from Yahoo's 30m bars, on the one 60-minute grid (`bars_fetch._session_resample_hourly`): 09:30, 10:30 ... 15:30. The bars
+# before the open and from the close (the 16:00 to 16:15 trades) are in the answer too, as in the 30m one, and drawn by
+# neither chart in regular hours.
+#   - Yahoo has 60 days of 30m bars and 730 of 60m. A day older than the half hours keeps the clock's hours it always had, and
+#     a day once made from half hours is kept from the stored copy. One kind a day, never both.
+#   - No half hours answered: no new series. The stored copy stays and says so (`refresh_state`).
+def _vix_hours(sym: str, tf: str, yahoo_sym: str, divisor: float) -> List[Dict[str, Any]]:
+    """^VIX's 60m series, its hours from the open (see above)."""
+    from api.services.bars_fetch import _session_resample_hourly
+
+    def by_day(rows) -> Dict[Any, list]:
+        days: Dict[Any, list] = {}
+        for b in rows or ():
+            days.setdefault(_et_date(b["t"]), []).append(b)
+        return days
+
+    def first(d, rows) -> Optional[int]:    # seconds from 09:30 to the day's first bar since then (None: it has none yet)
+        nine_thirty = _et_midnight(d) + 34200
+        return min((b["t"] - nine_thirty for b in rows if b["t"] >= nine_thirty), default=None)
+
+    held = by_day((_load_disk(sym, tf) or {}).get("series"))
+    # (a member's request waits for one read, not two: the stored copy has the older days)
+    clock = ({} if held and not _vendor_repair_allowed()
+             else by_day(_fetch_yf(yahoo_sym, "60m", PERIOD_MAP["60m"], divisor)))
+    half = by_day(_fetch_yf(yahoo_sym, "30m", PERIOD_MAP["30m"], divisor))
+    if not half and held:
+        return []
+    kept = {d: rows for d, rows in held.items() if first(d, rows) == 0}
+    # (not of a day the edge of Yahoo's 60 days cuts; of one before its open: the same hours as the clock's)
+    made = {d: _session_resample_hourly(rows) for d, rows in half.items() if first(d, rows) in (0, None)}
+    days = {**held, **clock, **kept, **made}
+    return [b for d in sorted(days) for b in days[d]]
+
+
 def _fetch_full_series(sym: str, tf: str, info: Optional[dict] = None) -> List[Dict[str, Any]]:
     """Fetch the full available index series for (sym, tf): daily from FMP first
     (owner ruling 2026-11-14), everything else and every FMP miss from yfinance, with
@@ -377,6 +458,8 @@ def _fetch_full_series(sym: str, tf: str, info: Optional[dict] = None) -> List[D
         return []
     if interval == "1d":
         return _weekday_rows(_fetch_fmp_daily(yahoo_sym, divisor) or _fetch_yf_daily(yahoo_sym, divisor))
+    if yahoo_sym == "^VIX" and interval == "60m":
+        return _vix_hours(sym, tf, yahoo_sym, divisor)
     period = PERIOD_MAP.get(interval, "60d")
     out = _fetch_yf(yahoo_sym, interval, period, divisor)
     is_proxy = False
@@ -1544,7 +1627,14 @@ def _disk_path(sym: str, tf: str) -> str:
 def _load_disk(sym: str, tf: str) -> Optional[dict]:
     try:
         with open(_disk_path(sym, tf), "r", encoding="utf-8") as fh:
-            return json.load(fh)   # {saved_at, series}
+            entry = json.load(fh)   # {saved_at, series}
+        # A VIX hour copy on the clock's hours (no bar at half past), from before `_vix_hours`: older than any, so the first
+        # request reads again instead of answering it.
+        if sym == "VIX" and tf in ("60", "1h") and not any(b["t"] % 3600 for b in (entry.get("series") or [])[-40:]):
+            entry["saved_at"] = 0
+        if tf in ("W", "w"):
+            entry["series"] = _monday_weeks(entry.get("series") or [])
+        return entry
     except FileNotFoundError:
         return None
     except Exception as e:
@@ -1944,7 +2034,7 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         info["saved_at"] = entry.get("saved_at")
         info["repair"] = entry.get("repair")
 
-    mem = _follower_fresh_or_none(cache.get(mkey), tf, ttl, now)
+    mem = _follower_fresh_or_none(_in_memory(sym, tf), tf, ttl, now)
     if mem and mem.get("series"):
         info["saved_at"] = mem.get("saved_at")
         info["repair"] = mem.get("repair")
@@ -2015,11 +2105,10 @@ def _freshness(sym: str, tf: str, tier: str, saved_at) -> dict:
 def held_index_bars(ticker: str, tf: str = "D", bars: int = 600) -> Optional[list]:
     """(2026-12-12) The index bars this server already holds (memory, then disk), as `fetch_index_bars` serves them (its
     unfinished newest bar withheld the same way), and NEVER a vendor call or a refresh. None when none are held."""
-    from api.services.cache import cache
     sym = (ticker or "").upper().strip()
     if sym not in INDEX_MAP or not TF_MAP.get(tf):
         return None
-    entry = cache.get(f"idxbars_{sym}_{tf}") or _load_disk(sym, tf) or {}
+    entry = _in_memory(sym, tf) or _load_disk(sym, tf) or {}
     if not entry.get("series"):
         return None
     out = _settled_partial_withheld(entry["series"], tf, entry.get("saved_at"), _now())

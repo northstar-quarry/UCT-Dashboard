@@ -33,9 +33,11 @@ export function paintNetBar(bar, prevClose, prevBar, readNC) {
   // passthrough (below) which otherwise skips all per-bar painting. The
   // fill still follows close-vs-open (TC2000): an inside day that closed
   // above its open is a HOLLOW black outline, below = filled black.
-  if (NC.insideBlack && isInsideBar(bar, prevBar)) {
+  // (2026-12-30) A member's own inside-day color (Chart Settings → Price style → Inside day) paints the same way.
+  const inside = NC.insideColor || (NC.insideBlack ? '#000000' : null)
+  if (inside && isInsideBar(bar, prevBar)) {
     const openUpIn = bar.open != null ? bar.close >= bar.open : true
-    return { ...bar, color: (NC.noBody || (NC.hollow && openUpIn)) ? 'rgba(0,0,0,0)' : '#000000', borderColor: '#000000', wickColor: '#000000' }
+    return { ...bar, color: (NC.noBody || (NC.hollow && openUpIn)) ? 'rgba(0,0,0,0)' : inside, borderColor: inside, wickColor: inside }
   }
   if (NC.mode === 'openclose') return bar   // native close-vs-open coloring (Body off rides the series colours)
   // One color: every bar the same body/border/wick (shape still hollow on up).

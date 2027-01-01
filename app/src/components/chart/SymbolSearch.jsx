@@ -9,6 +9,7 @@ import { menusOfPage } from './menusOf'
 import { POPULAR_RESULTS, CHIPS, INDICES_PRESET, TYPE_LABEL, matchQ, rowIdentity, shownTicker, isBreadthRow, breadthChipRows, canonicalTicker, coinRows } from './symbolSearchModel'
 import useMarketIndicators from '../../hooks/marketIndicatorRegistry'
 import { ensureTickerUniverse, ensureCommonShares, ensureEtfs, isKnownTicker, hasLongerCompletion, noteTickerUniverseVersion } from '../../lib/tickerUniverse'
+import { searchListsAhead, searchListsNow } from '../../lib/searchListsAhead'
 import { pairNamed, typedCompletion, typedCompletions } from './typedCompletion'
 import { historyScore } from '../../lib/typedHistory'
 import { localSuggestionRows, hasLocalRows, mergeServerRows, typedFirst } from './localSuggestions'
@@ -344,7 +345,7 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
     // (localSuggestions.js): the list is right at the keystroke; the answer below only enriches it, never re-orders
     // what is under the cursor.
     // (this browser's copy is adopted synchronously here: the open's own effect below runs after this one)
-    if (warmsTyped) { ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() }
+    if (warmsTyped) { searchListsNow(); ensureTickerUniverse(); ensureCommonShares(); ensureEtfs() }
     const local = localSuggestionRows(q, { typeParam, score: historyScore })
     setResults(local || (chip === 'crypto' ? coinRows(null, q) : [{ ticker: q.toUpperCase(), name: null, _typed: true }]))
     setActiveIdx(0)
@@ -586,9 +587,10 @@ const SymbolSearch = forwardRef(function SymbolSearch({ sym, onSymbolChange, hid
   }, [])
   // A new search session may warm the same text again.
   useEffect(() => { if (!open) { lastIntentRef.current = null; knownRef.current = new Set(); lastCandidatesRef.current = '' } }, [open])
-  // the universe the keystroke reads (lib/tickerUniverse): fetched the first time a search that warms opens, never before
+  // the universe the keystroke reads (lib/tickerUniverse): fetched the first time a search that warms opens, or ahead of it in a calm moment
   // (2026-11-28) and the common shares beyond the cap universe (a small cap is known at its last key too)
-  useEffect(() => { if (open && onTypedIntent) { ensureTickerUniverse(); ensureCommonShares() } }, [open, onTypedIntent])
+  useEffect(() => { if (open && onTypedIntent) { searchListsNow(); ensureTickerUniverse(); ensureCommonShares() } }, [open, onTypedIntent])
+  useEffect(() => (warmsTyped ? searchListsAhead() : undefined), [warmsTyped])
 
   // (2026-12-02, zero-network item 1) ...and, with no pause, the completions the host reads from the DEVICE store alone
   // (no network: the pause and the cap of two above are budgets for fetches). All of it lives in ./typedLocal.

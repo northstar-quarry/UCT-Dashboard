@@ -36,16 +36,16 @@ describe('a public track record', () => {
   it('names the trader, says what the figures stand on, and claims for a broker only what a broker reported', async () => {
     open()
     expect(await screen.findByRole('heading', { level: 1, name: 'Sam Rivera' })).toBeInTheDocument()
-    expect(screen.getByText('Track record. 236 closed trades on 198 days. 180 of them came from a connected broker.')).toBeInTheDocument()
+    expect(screen.getByText('Track record. 236 closed share trades on 198 days. 180 of them came from a connected broker.')).toBeInTheDocument()
     expect(screen.getByTestId('track-record').textContent).not.toMatch(/verified/i)
     expect(document.title).toMatch(/^Sam Rivera, track record/)
   })
 
   it.each([
-    [{ brokerTradeCount: 236 }, 'Track record. 236 closed trades on 198 days. All of them came from a connected broker.'],
-    [{ brokerTradeCount: 0 }, 'Track record. 236 closed trades on 198 days.'],
-    [{ brokerTradeCount: undefined }, 'Track record. 236 closed trades on 198 days.'],
-    [{ tradeCount: 0, brokerTradeCount: 0, tradingDays: null }, 'Track record. 0 closed trades.'],
+    [{ brokerTradeCount: 236 }, 'Track record. 236 closed share trades on 198 days. All of them came from a connected broker.'],
+    [{ brokerTradeCount: 0 }, 'Track record. 236 closed share trades on 198 days.'],
+    [{ brokerTradeCount: undefined }, 'Track record. 236 closed share trades on 198 days.'],
+    [{ tradeCount: 0, brokerTradeCount: 0, tradingDays: null }, 'Track record. 0 closed share trades.'],
   ])('%o: %s', async (stats, words) => {
     answer = { ok: true, status: 200, json: async () => ({ ...RECORD, stats: { ...RECORD.stats, ...stats } }) }
     open()
@@ -62,6 +62,8 @@ describe('a public track record', () => {
     expect(figure('Return in a year')).toHaveTextContent('+117.8%')
     expect(figure('Max drawdown')).toHaveTextContent('-6.0%')
     expect(figure('Sharpe')).toHaveTextContent('—')
+    expect(figure('Payoff ratio')).toHaveTextContent('2.06')
+    expect(figure('Profitable days')).toHaveTextContent('57')
   })
 
   it('the last trades with their day in words; an R that is not there is a dash', async () => {

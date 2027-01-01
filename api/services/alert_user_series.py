@@ -58,7 +58,7 @@ import threading
 import time
 from typing import Any, Callable, Mapping, Optional, Sequence
 
-from api.services import listing_history
+from api.services import chart_pictures, listing_history
 from api.services.bars_window import HISTORY_WINDOW_BARS
 from api.services.plot_label_text import is_internal_column, shown_indicator_name, shown_plot_label
 
@@ -2034,12 +2034,29 @@ def _script_read_fns(def_id: str, definition: Mapping[str, Any]) -> dict:
     none."""
     from api.services import script_server_lane as ssl
     from api.services import ast_interpret as _lane
+    _refuse_minutes_inside(def_id, definition)
     symbols, timeframes = ssl.script_reads(definition)
     out: dict = {}
     for key, sym, tf, field in ssl.read_plan(symbols, timeframes):
         _refuse_intraday_read(def_id, sym, tf, field)
         out[key] = _script_read_fn(def_id, key, sym, tf, field)
     return out
+
+
+def _refuse_minutes_inside(def_id: str, definition: Mapping[str, Any]) -> None:
+    """⭐⭐ (2026-12-31) A PROGRAM THAT READS THE MINUTES INSIDE EACH BAR (`bar.intrabars('5', ...)`) IS A CHART'S: this lane holds
+    the alert's own bars and no smaller ones. Asked first, so the member reads the call they wrote and not `bar.tf`; and it
+    knows the 1-minute code, which no higher-timeframe read may name, so the check below let it through."""
+    from api.services import script_js_conversation as sjs
+    from api.services import script_server_lane as ssl
+    source = str((definition.get("compute") or {}).get("source") or "")
+    inside = [t for t in ssl.script_reads(definition)[1] if sjs._read_inside(source, str(t))]
+    if inside:
+        raise AdmissionRefused(
+            "withheld",
+            f"{def_id!r} reads the {inside[0]}-minute bars inside each bar (`bar.intrabars('{inside[0]}', ...)`), and an alert "
+            "holds only the bars it watches: the chart draws that read, alerts and scans do not. An alert on it would arm and "
+            "never fire. It still draws on a chart that can supply it.")
 
 
 def _refuse_intraday_read(def_id: str, sym: str, tf: str, field: str) -> None:
@@ -2084,6 +2101,7 @@ def _gate_script_reads(definition: Mapping[str, Any], def_id: str) -> None:
     from api.services import script_server_lane as ssl
     if not _sd.is_script(definition) or ssl.read_refusal(definition) is not None:
         return
+    _refuse_minutes_inside(def_id, definition)
     symbols, timeframes = ssl.script_reads(definition)
     for _key, sym, tf, field in ssl.read_plan(symbols, timeframes):
         _refuse_intraday_read(def_id, sym, tf, field)
@@ -2168,14 +2186,66 @@ def _used_only(data_fns: Mapping[str, Any]) -> dict:
     return {k: f for k, f in data_fns.items() if str(k).startswith(definition_uses.USE_DATA_PREFIX)}
 
 
+_OPTIONS_READ = "EV-FOS-D0"                     # ``script_server_lane.OPTIONS_READ``
+_PICTURE_READS = frozenset(chart_pictures.READS)
+
+
+def _options_supply(bars: list, sym: Optional[str]) -> dict:
+    """⭐⭐ (2026-12-30) What ``bar.options()`` reads on the newest of these bars, as the chart hands it. Refused by name while
+    the reading is on its way; blank, the run still made, where UCT has none (the chart's own answer)."""
+    from api.services import ast_data_supply, level_asks
+    from api.services import script_server_lane as ssl
+    n, now, busiest = len(bars), None, None
+    if sym:
+        doc = None if level_asks.ask(sym, ("gex",)) else ast_data_supply.financial_document(sym)
+        if doc is None or doc.get("state") != "ready":
+            raise ssl.ScriptRefused(ast_data_supply.UNAVAILABLE, f"{ast_data_supply.GATHERING} {sym}'s options by strike; until they "
+                                                                 "land this answers nothing")
+        field = (doc.get("fields") or {}).get("UCT_OPTIONS_NOW:D") or {}
+        if field.get("state") == "ok":
+            now = field.get("now")
+            busiest = ((field.get("points") or [{}])[0] or {}).get("v") if now else None
+    return {ssl.OPTIONS_READ: [None] * (n - 1) + [busiest] if n else [], ssl.OPTIONS_NOW_KEY: ssl.options_now_column(now, n)}
+
+
+def _picture_supply(did: str, bars: list, sym: Optional[str]) -> dict:
+    """⭐⭐ (2026-12-31) What ``bar.congress()`` / ``bar.segments()`` / ``bar.calls()`` reads on the newest of these bars, as the
+    chart hands it. Refused by name while it is being read; blank, the run still made, where UCT has none."""
+    from api.services import ast_data_supply, chart_pictures, level_asks, pine_financial
+    from api.services import script_server_lane as ssl
+    group, field_id = chart_pictures.READS[did]
+    n, now, value = len(bars), None, None
+    if sym:
+        doc = None
+        if pine_financial.stage() != "off" and not level_asks.ask(sym, (group,)):
+            doc = pine_financial.read(str(sym).strip().upper(), asked=(group,))
+        if doc is None or doc.get("state") != "ready":
+            raise ssl.ScriptRefused(ast_data_supply.UNAVAILABLE, f"{ast_data_supply.GATHERING} what this indicator reads of {sym}; "
+                                                                 "until it lands this answers nothing")
+        field = (doc.get("fields") or {}).get(f"{field_id}:D") or {}
+        if field.get("state") == "ok" and field.get("now"):
+            now, value = field["now"], ((field.get("points") or [{}])[0] or {}).get("v")
+    return {did: [None] * (n - 1) + [value] if n else [], ssl.now_key(did): now}
+
+
 def _script_data_supply(data_fns: Mapping[str, Any], bars: list, tf: Optional[str], sym: Optional[str]) -> dict:
     """``{id: [value|None per bar]}``: each declared data read computed on THESE bars, at the alert's timeframe and on
     its symbol (``call_series``, as a formula plot reading data is called)."""
+    from api.services import ast_data_supply, door_chart_reads
     out: dict = {}
     for did, f in data_fns.items():
+        if did == _OPTIONS_READ:
+            out.update(_options_supply(bars, sym))
+            continue
+        if did in _PICTURE_READS:
+            out.update(_picture_supply(did, bars, sym))
+            continue
         col = list(call_series(f.column, bars, {}, tf=tf, sym=sym) or [])
         col = ([None] * (len(bars) - len(col)) + col)[-len(bars):] if bars else []
         out[did] = [v if isinstance(v, (int, float)) and math.isfinite(v) else None for v in col]
+        if did == door_chart_reads.EVERY_REPORT_READ and sym and str(tf or "").upper() not in ("", "D", "W", "M"):
+            # (2026-12-31) the sessions the reports became known in, as the chart hands them below a day
+            out[door_chart_reads.REPORTS_KEY] = door_chart_reads.report_sessions(ast_data_supply.financial_document(sym))
     return out
 
 

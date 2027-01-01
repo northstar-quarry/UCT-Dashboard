@@ -90,6 +90,7 @@ def unchecked_line(verdict: Any, source: Any) -> Optional[str]:
         if held:
             return None
         from api.services import door_breadth_reads   # (2026-12-23) market breadth not in hand: named, in plain words
-        return door_breadth_reads.unchecked_said(verdict, source) or UNCHECKED_LINE
+        from api.services import door_selfcheck_samples   # (2026-12-31) a list as it stands now: run on made entries
+        return door_selfcheck_samples.said(verdict) or door_breadth_reads.unchecked_said(verdict, source) or UNCHECKED_LINE
     except Exception:                                  # noqa: BLE001 -- a note is never a failure
         return None

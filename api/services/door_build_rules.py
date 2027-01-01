@@ -588,7 +588,10 @@ STAGE_COUNTER_RULE = (
 ANCHOR_LATEST_RULE = (
     "AN ANCHORED LINE FROM THE LATEST (most recent, last) EVENT IS ONE LINE from that one anchor: the bars before it hold "
     "no value, and it never restarts at older events (re-anchoring at every event is a different indicator, built only "
-    "when the member asks for each event). A FALLBACK ANCHOR is single and fixed (the one largest-volume bar of the last "
+    "when the member asks for each event). THE LATEST EVENT THAT MEETS A CONDITION (the last earnings that gapped UP, the "
+    "last beat) is the newest one that meets it: test every event and move the anchor only on one that does, never the "
+    "newest event alone (nothing would be drawn when it fails the test). In a program an earnings gap is "
+    "bar.earnings().gap, never the bar's own open against the bar before (a week's gap on a weekly chart). A FALLBACK ANCHOR is single and fixed (the one largest-volume bar of the last "
     "63, chosen once, never moving to each new high or tie) and the reply says when it is used. For a read that knows only "
     "the LATEST event (UCT_LATEST_EARNINGS_DAYS_SINCE, EV-FRL-D0: empty until the latest report), the fallback fires only "
     "when the symbol has NO report at all, decided on the LAST bar (the read is still empty there), never by a bar "

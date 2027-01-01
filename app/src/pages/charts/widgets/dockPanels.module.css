@@ -618,7 +618,8 @@
 }
 .finSegBtn:hover { color: var(--text, #d8d2c2); }
 .finSegOn { color: var(--text-bright, #eee7d4); }
-.finSegOn::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -5px; height: 2px; background: var(--accent, #c9a84c); border-radius: 2px; }
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+.finSegOn { font-weight: 700; }
 /* period selector — tiny secondary toggles */
 .finPeriodBtn {
   appearance: none; border: 0; background: transparent;

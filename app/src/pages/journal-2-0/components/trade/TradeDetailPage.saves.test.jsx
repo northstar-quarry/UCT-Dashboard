@@ -49,6 +49,7 @@ beforeEach(() => {
       if (held) await held.until
       if (refuse) return answer({}, false)
       server[id] = { ...server[id], ...change }
+      if (change.originalStop) { const t = server[id]; t.rMultiple = (t.exitPrice - t.entryPrice) / (t.entryPrice - t.originalStop) }      // as trades.py works it out
       return answer({ ...server[id] })
     }
     if (id) return answer({ trade: { ...server[id] }, brokerActivities: [] })
@@ -279,6 +280,62 @@ describe('moving on while something is still being saved', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review this trade' }))
     expect(await screen.findByText('Good exit.')).toBeInTheDocument()
     expect(sent).toEqual([['review', '/api/j2/accounts/a7/coach/trade-reviews/generate', 't1']])
+  })
+})
+
+// Until 2026-12-31 a stop could be added once and never put right: a wrong one kept a wrong R for good. And the form closed as soon as Save was
+// pressed: one that could not be saved was gone, under "Nothing is lost".
+describe('the stop', () => {
+  const field = () => screen.getByLabelText('Your stop when you entered')
+  const press = (name) => fireEvent.click(screen.getByRole('button', { name }))
+  const r = () => screen.getByText('R-multiple').nextElementSibling.textContent
+  const change = (value) => { press('Change stop'); fireEvent.change(field(), { target: { value } }); press('Save') }
+
+  it('that is wrong can be changed: the form starts from it, stays with what was typed until it is saved, and R follows', async () => {
+    const release = hold()
+    open(); await heading('NVDA')
+    expect(r()).toBe('+0.5R Change stop')
+    press('Change stop')
+    expect(field()).toHaveValue(48)
+    expect(screen.queryByRole('button', { name: 'Change stop' })).toBeNull()      // its form is open
+    fireEvent.change(field(), { target: { value: '49' } }); press('Save')
+    expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
+    expect(field()).toHaveValue(49)
+    fireEvent.keyDown(field(), { key: 'Escape' })
+    expect(field()).toHaveValue(49)                                              // on its way: nothing to call off
+    await release()
+    await waitFor(() => expect(screen.queryByLabelText('Your stop when you entered')).toBeNull())
+    expect(sent).toEqual([['t1', { originalStop: 49 }]])
+    expect(r()).toBe('+1.0R Change stop')
+  })
+  it('that could not be saved is still in its field, and goes the next time', async () => {
+    refuse = true
+    open(); await heading('NVDA')
+    change('49')
+    expect(await screen.findByText('That was not saved. Nothing is lost: try again.')).toBeVisible()
+    expect(field()).toHaveValue(49)
+    refuse = false
+    press('Save')
+    await waitFor(() => expect(r()).toBe('+1.0R Change stop'))
+    expect(screen.queryByText(/That was not saved/)).toBeNull()
+  })
+  it('that could not be saved and is given up: Cancel takes the words away too, and the old one stands', async () => {
+    refuse = true
+    open(); await heading('NVDA')
+    change('49')
+    await screen.findByText(/That was not saved/)
+    press('Cancel')
+    expect(screen.queryByText(/That was not saved/)).toBeNull()
+    expect(r()).toBe('+0.5R Change stop')
+  })
+  it('saved after the member has moved on: the form of the next trade is left alone', async () => {
+    const release = hold()
+    open(); await heading('NVDA')
+    change('49'); next(); await heading('AMD')
+    press('Change stop')
+    await release()
+    await waitFor(() => expect(server.t1.originalStop).toBe(49))
+    expect(field()).toHaveValue(48)
   })
 })
 

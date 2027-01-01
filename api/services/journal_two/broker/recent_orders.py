@@ -27,7 +27,7 @@ import asyncio
 import hashlib
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -192,7 +192,7 @@ def _reference_mark(underlying, strike, expiration, contract_type) -> float | No
 
 def _option_contract_of(order: dict) -> dict | None:
     """underlying/strike/expiration/type/mini from an order's option_symbol,
-    defensively (mirrors snaptrade_adapter._extract_option_contract)."""
+    defensively (mirrors snaptrade_adapter.option_contract)."""
     osym = order.get("option_symbol")
     if not isinstance(osym, dict):
         return None
@@ -298,9 +298,21 @@ async def _fetch_orders(user_id: str, ba: dict) -> list[dict] | None:
 _BACKLOG_RETRY_SECONDS = 900.0
 _backlog_last_attempt: dict[str, float] = {}
 
+# Fills are in the ledger, and the trades have not been built from it: the database was busy just then, say. How often in a row that has been
+# tried, and when last, per account, until it has gone through. The next look makes up for it although it finds nothing new, and after a second
+# failure one look in _BACKLOG_RETRY_SECONDS does. (Until 2026-12-30 none did: the trade was missing until the night's sync.)
+_rebuild_owed: dict[str, tuple[int, float]] = {}
+
 
 def _reset_backlog_throttle_for_tests() -> None:
     _backlog_last_attempt.clear()
+    _rebuild_owed.clear()
+
+
+def _owed_rebuild_due(account_id: str) -> bool:
+    import time as _time
+    tried, last = _rebuild_owed[account_id]
+    return tried < 2 or _time.monotonic() - last >= _BACKLOG_RETRY_SECONDS
 
 
 def _growth_backlog_due(user_id: str, ba: dict) -> bool:
@@ -338,7 +350,7 @@ def _growth_backlog_due(user_id: str, ba: dict) -> bool:
 
 
 def _apply_orders(user_id: str, ba: dict, orders: list[dict]) -> dict[str, Any]:
-    """DB phase — serialized by the caller (auth.db single-writer)."""
+    """DB phase — serialized by the caller (auth.db single-writer), and with the sync of the same account."""
     provisional = []
     for o in orders or []:
         if not isinstance(o, dict):
@@ -348,11 +360,22 @@ def _apply_orders(user_id: str, ba: dict, orders: list[dict]) -> dict[str, Any]:
             act = order_to_provisional_option_activity(o)
         if act is not None:
             provisional.append(act)
+    with activities_store.while_linked(user_id, ba["id"]) as linked:      # after the loop: an option's price is checked against the market's
+        return _apply_fills(user_id, ba, orders, provisional) if linked else {"orders": len(orders or []), "new": 0}
+
+
+def _apply_fills(user_id: str, ba: dict, orders: list[dict], provisional: list[dict]) -> dict[str, Any]:
+    import time as _time
     stored = {"new": 0}
     if provisional:
         stored = activities_store.store_activities(user_id, ba["id"], provisional)
-    if stored["new"] == 0 and not _growth_backlog_due(user_id, ba):
+    owed = stored["new"] > 0 or ba["id"] in _rebuild_owed
+    if stored["new"] == 0 and not (_owed_rebuild_due(ba["id"]) if owed else _growth_backlog_due(user_id, ba)):
         return {"orders": len(orders or []), "new": 0}
+    if owed:
+        _rebuild_owed[ba["id"]] = (_rebuild_owed.get(ba["id"], (0, 0.0))[0] + 1, _time.monotonic())
+        # A fill made outside the hours in which we look comes the next morning, after the broker's own record of it.
+        activities_store.prune_provisional(user_id, ba["id"], activities_store.recent_records(user_id, ba["id"]))
 
     # Local-only rebuild: ledger → FIFO trades/positions. No SnapTrade
     # holdings/activities calls (polling-cap compliance); balances/marks
@@ -373,7 +396,7 @@ def _apply_orders(user_id: str, ba: dict, orders: list[dict]) -> dict[str, Any]:
         # until the next full sync.
         balances.apply_intraday_fifo_to_open_positions(
             user_id, ba, recon.get("openPositions") or [],
-            fifo_errors=recon.get("fifoErrors") or [])
+            fifo_errors=recon.get("fifoErrors") or [], held_now=recon.get("heldNow"), movements=recon.get("movements") or [])
         # Growth counterpart: post-balance-sync equity fills materialize as
         # served (provisional) rows in minutes — the 2026-08-26 gap where
         # the ledger + cash knew about a $10,990 fill all day while the
@@ -401,10 +424,11 @@ def _apply_orders(user_id: str, ba: dict, orders: list[dict]) -> dict[str, Any]:
         if traded:
             balances.apply_intraday_growth(
                 user_id, ba, recon.get("openPositions") or [],
-                traded_symbols=traded,
+                traded_symbols=traded, held_now=recon.get("heldNow"), movements=recon.get("movements") or [],
                 fifo_errors=recon.get("fifoErrors") or [])
         historical_equity.invalidate_cache(user_id)
-    except Exception:  # noqa: BLE001 — provisional rows are already stored;
+        _rebuild_owed.pop(ba["id"], None)
+    except Exception:  # noqa: BLE001 — provisional rows are already stored; the next look builds from them (_rebuild_owed)
         logger.exception("local reconstruction after intraday fill failed")
     logger.info("intraday fills: %s new for account %s", stored["new"], ba["id"])
     return {"orders": len(orders), "new": stored["new"]}
@@ -416,7 +440,17 @@ async def poll_account(user_id: str, ba: dict) -> dict[str, Any]:
     orders = await _fetch_orders(user_id, ba)
     if orders is None:
         return {"skipped": "no identity"}
-    return _apply_orders(user_id, ba, orders)
+    # off the caller's loop: the rebuild reads the whole ledger, and it may wait for a sync of the same account
+    return await asyncio.to_thread(_apply_orders, user_id, ba, orders)
+
+
+def _note_looks(looked: list[str], asked_at: str) -> None:
+    """When these accounts were last asked for new trades, for the broker line. Only a look that worked is in `looked`: the broker answered,
+    and no rebuild is owed (a trade the member cannot see yet). Never raises: a time that cannot be written now is the next look's."""
+    try:
+        connections.record_fills_checked(looked, asked_at)
+    except Exception:  # noqa: BLE001
+        logger.info("the time of a look for new trades was left out", exc_info=True)
 
 
 _FETCH_CONCURRENCY = 8
@@ -432,6 +466,7 @@ async def poll_all_accounts() -> dict[str, Any]:
     from api.services.journal_two.broker.sync import _user_is_paid
     polled = new_total = errors = 0
     paid_cache: dict[str, bool] = {}
+    looked: list[str] = []
     try:
         due = []
         for ba in connections.list_all_sync_enabled_accounts():
@@ -445,6 +480,7 @@ async def poll_all_accounts() -> dict[str, Any]:
             due.append(ba)
 
         sem = asyncio.Semaphore(_FETCH_CONCURRENCY)
+        asked_at = datetime.now(timezone.utc).isoformat()
 
         async def _fetch_one(acct: dict):
             async with sem:
@@ -468,10 +504,13 @@ async def poll_all_accounts() -> dict[str, Any]:
                 out = _apply_orders(ba["userId"], ba, orders)
                 polled += 1
                 new_total += int(out.get("new") or 0)
+                if ba["id"] not in _rebuild_owed:
+                    looked.append(ba["id"])
             except Exception:  # noqa: BLE001 — one account never blocks the rest
                 errors += 1
                 logger.warning("recent-orders apply failed for %s", ba["id"],
                                exc_info=True)
+        _note_looks(looked, asked_at)      # one write for all of them
     except Exception:  # noqa: BLE001
         logger.exception("recent-orders sweep failed")
     return {"polled": polled, "newFills": new_total, "errors": errors}
@@ -486,6 +525,8 @@ async def check_user_now(user_id: str) -> dict[str, Any]:
     if not (_enabled() and snap.is_configured() and _in_market_window()):
         return {"checked": 0, "newFills": 0, "skipped": True}
     checked = new_total = 0
+    looked: list[str] = []
+    asked_at = datetime.now(timezone.utc).isoformat()
     try:
         for ba in connections.list_broker_accounts(user_id):
             if not ba.get("syncEnabled") or ba.get("status") != "active":
@@ -497,11 +538,15 @@ async def check_user_now(user_id: str) -> dict[str, Any]:
                 out = await poll_account(user_id, ba)
                 checked += 1
                 new_total += int(out.get("new") or 0)
+                if not out.get("skipped") and ba["id"] not in _rebuild_owed:
+                    looked.append(ba["id"])
             except Exception:  # noqa: BLE001
                 logger.warning("on-open fills check failed for %s", ba["id"],
                                exc_info=True)
     except Exception:  # noqa: BLE001
         logger.exception("on-open fills check failed")
+    if looked:
+        await asyncio.to_thread(_note_looks, looked, asked_at)      # this runs on the site's own loop, and a write may wait
     return {"checked": checked, "newFills": new_total}
 
 

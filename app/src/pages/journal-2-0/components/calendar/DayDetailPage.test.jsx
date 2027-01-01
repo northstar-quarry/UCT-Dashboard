@@ -62,6 +62,9 @@ function renderAt(date) {
   )
 }
 
+/** What it says, with every space an ordinary one: the day in an option's name does not break (`dayInOnePiece`). */
+const words = (el) => el.textContent.replaceAll('\u00a0', ' ')
+
 describe('the space beside the page', () => {
   const at = (frame) => render(
     <MemoryRouter initialEntries={['/journal-2-0/calendar/2026-06-02']}>
@@ -103,6 +106,15 @@ describe('DayDetailPage account-mode breakdown', () => {
     renderAt('2026-06-02')
     expect(screen.getByTestId('day-result').textContent).toBe('No trades on this day.')
     expect(screen.queryByRole('button', { name: 'Options for this day' })).toBeNull()       // no picture of nothing
+  })
+
+  it('a day whose trades had no R has a dash there, not 0', () => {
+    mockDayDetail = {
+      metrics: { basis: 'closed', netPnlDollar: 60, pnlPercent: 0.001, rSum: null, tradeCount: 1, winners: 1, losers: 0, winRate: 1 },
+      trades: [], strategies: { closed: [], expiring: [] }, notes: null, isLoading: false, error: null, refresh: () => {},
+    }
+    renderAt('2026-06-02')
+    expect(screen.getByText('R').parentElement.textContent).toBe('R—')
   })
 
   it('only a day to come is offered as one to plan', () => {
@@ -202,7 +214,7 @@ describe('DayDetailPage closed-trade click-through (Journal / Trade Lifecycle Co
     }
     const { container } = renderAt('2026-06-02')
     expect(container.querySelectorAll('table')).toHaveLength(1)
-    const cells = [...container.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.firstElementChild?.textContent ?? td.textContent))
+    const cells = [...container.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => words(td.firstElementChild ?? td)))
     expect(cells).toEqual([
       ['NVDA', 'Long', '—', '10', '$100.00', '$110.00', '+$100.00', '+10.00%', '+1.0R'],
       ['SPY Jun 20 $500C', 'Long call', '—', '1', '$2.00', '$3.00', '+$100.00', '+50.0%', '+1.2R'],
@@ -221,7 +233,7 @@ describe('DayDetailPage closed-trade click-through (Journal / Trade Lifecycle Co
     mockMarks = { x2: { currentValue: 400 } }
     renderAt('2999-06-20')
     const card = screen.getByRole('region', { name: 'Expiring on this day' })
-    expect(within(card).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+    expect(within(card).getAllByRole('listitem').map(words)).toEqual([
       'SPY Jun 20 $500C Long call · Breakdown+$90.00', 'AMD Jun 20 $500C Long call-$20.00', 'MU Jun 20 $500C Long call',
     ])
     expect(within(card).getByRole('link', { name: 'Open book' })).toHaveAttribute('href', '/journal/trades?seg=open')

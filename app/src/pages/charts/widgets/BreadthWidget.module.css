@@ -422,16 +422,8 @@
 :global(.uct-frame) .tabBar .pill:hover { background: none; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); }
 :global(.uct-frame) .tabBar .pillOn,
 :global(.uct-frame) .tabBar .pillOn:hover { color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); font-weight: 700; background: none; }
-:global(.uct-frame) .tabBar .pillOn::after {
-  content: '';
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--widget-accent, var(--accent, #dcbb5e));
-}
+/* owner 2026-12-30: no gold underline inside a widget. The chosen one is bright and bold, the others are dimmed. */
+:global(.uct-frame) .tabBar .pill:not(.pillOn):not(:hover) { opacity: 0.62; }
 :global(.uct-frame) .gearBtn { min-height: 0; width: 24px; height: 22px; padding: 0; border-radius: 6px; opacity: 0.85; color: var(--widget-text, var(--bw-text-dim, #cfcac0)); }
 :global(.uct-frame) .gearBtn:hover,
 :global(.uct-frame) .gearBtnActive { opacity: 1; color: var(--widget-text-strong, var(--text-bright, #f8f7f3)); background: var(--widget-row-hover, rgba(255, 255, 255, 0.07)); }

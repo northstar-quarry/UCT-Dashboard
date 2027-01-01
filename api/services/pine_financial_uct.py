@@ -72,6 +72,14 @@ NEWS_SOURCE_CLASSES = ("primary", "wire", "journalism", "social")
 SENTIMENT_WEIGHT = {"bullish": 1, "bearish": -1}
 
 
+def news_providers_served() -> List[str]:
+    """The news providers whose licence row lets a member's chart show their items: the one place that is decided, for the counts
+    here and for the headlines a program reads (`chart_lists`)."""
+    from api.services import pine_data_catalog as cat
+    from api.services.provider_licensing_class import licensing_class_for
+    return [p for p, pair in NEWS_PROVIDERS.items() if licensing_class_for(*pair) in cat.servable_classes()]
+
+
 # ── shared placement helpers (pine_financial's own calendar) ─────────────────────────────────────────────────────
 def _pf():
     from api.services import pine_financial
@@ -285,9 +293,14 @@ def insider_points(doc: Optional[dict]) -> list[dict]:
     filing days that session is the first one after, 0 when nothing was filed. A filing with no reported price makes
     its session a gap (the dollars are not known)."""
     pf = _pf()
-    if not isinstance(doc, dict) or doc.get("state") != "ok":
+    if not isinstance(doc, dict):
         return []
-    since = _day(doc.get("since"))
+    if doc.get("state") == "ok":
+        since = _day(doc.get("since"))
+    elif doc.get("state") == "partial" and doc.get("complete_from"):
+        since = _day(doc.get("complete_from"))       # more filings than one read takes: whole from this day on
+    else:
+        return []
     fetched = _num(doc.get("fetched_at"))
     if since is None or fetched is None:
         return []
@@ -427,14 +440,12 @@ def _instant(iso: str) -> Optional[float]:
 def read_news(sym: str, now: Optional[float] = None) -> Optional[dict]:
     """``{published: [instants], storeDays: {ISO}}`` from the company news store, read-only; None without a store."""
     import time as _time
-    from api.services import pine_data_catalog as cat
     from api.services.news import store
-    from api.services.provider_licensing_class import licensing_class_for
     now = _time.time() if now is None else now
     path = store.db_path()
     if not os.path.exists(path):
         return None
-    ok = [p for p, pair in NEWS_PROVIDERS.items() if licensing_class_for(*pair) in cat.servable_classes()]
+    ok = news_providers_served()
     if not ok:
         return None
     floor = datetime.fromtimestamp(now - NEWS_MAX_DAYS * 86400, tz=timezone.utc).isoformat()
@@ -551,8 +562,10 @@ def _levels():
 
 def read_all(sym: str) -> dict:
     """Every Unit 5-6 store for ``sym``, each read on its own: one that fails is None (its fields say so by name) and
-    never takes another down."""
+    never takes another down. ⭐ (2026-12-31) ``late``: the ones that could not answer YET (a read that failed, or insider
+    filings still being fetched), which the copy asks for again soon (`pine_financial.LATE_RETRY_S`)."""
     out: dict = {}
+    late: list = []
     for key, fn in (("rs_rating", lambda: read_rs_rating(sym)), ("uct20", read_uct20), ("exposure", read_exposure),
                     ("estimates", lambda: read_estimates(sym)), ("insider", lambda: read_insider(sym)),
                     ("news", lambda: read_news(sym)),
@@ -568,6 +581,7 @@ def read_all(sym: str) -> dict:
         except Exception:  # noqa: BLE001 -- the field says so by name
             log.exception("pine_financial %s read failed for %s", key, sym)
             out[key] = None
+            late.append(key)
     # (2026-12-11) each reported quarter the calendar gives no session for takes its earnings 8-K's (the calendar
     # answers only about its last month): the session read and the anchor reads cover the reports, not a month
     more = out.get("more")
@@ -576,7 +590,18 @@ def read_all(sym: str) -> dict:
             more["timing"] = _more().with_filed_sessions(more.get("timing"), more.get("filed"), out.get("earnings"))
         except Exception:  # noqa: BLE001 -- the calendar's own read stands
             log.exception("pine_financial filed sessions merge failed for %s", sym)
+    if insider_late(out.get("insider")):
+        late.append("insider")
+    late += [f"more:{k}" for k in ((more or {}).get("late") or [])] if isinstance(more, dict) else []
+    if late:
+        out["late"] = late
     return out
+
+
+def insider_late(doc: Optional[dict]) -> bool:
+    """Are the filings still on their way: queued, a fetch that failed, or one that left filings unread?"""
+    return isinstance(doc, dict) and (doc.get("state") in ("pending", "unavailable")
+                                      or (doc.get("state") == "partial" and bool(doc.get("filings_unread"))))
 
 
 # ── E107: earnings as events ────────────────────────────────────────────────────────────────────────────────────
@@ -771,6 +796,8 @@ def held_levels(sym: str) -> dict:
         out["hours"] = _more().held_hours(s)               # the calendar's session per report date (E108's read)
     except Exception:  # noqa: BLE001 -- the field says so by name
         out["hours"] = None
+    from api.services import chart_pictures
+    out.update(chart_pictures.held_all(s))                 # (2026-12-31) congress trades, revenue by segment, calls
     return out
 
 
@@ -788,6 +815,8 @@ def current_value(series: str, held: dict) -> tuple[Optional[float], Optional[fl
         kind = {"call_wall": "callWall", "put_wall": "putWall", "zero_gamma": "zeroGamma"}[series]
         hit = next((l for l in g.get("levels") or [] if l.get("kind") == kind), None)
         return (hit.get("price"), g.get("asOf")) if hit else (None, None)
+    if series == "busiest_strike" and isinstance(g, dict) and not g.get("error") and g.get("strikes"):
+        return max(g["strikes"], key=lambda r: r[1] + r[2])[0], g.get("asOf")
     if series in ("dark_pool_level", "dark_pool_zone_low", "dark_pool_zone_high") and isinstance(d, dict) \
             and isinstance(d.get("levels"), list) and d["levels"]:
         top = next((l for l in d["levels"] if l.get("rank") == 1), None)
@@ -800,27 +829,41 @@ def current_value(series: str, held: dict) -> tuple[Optional[float], Optional[fl
 
 
 CURRENT_WHY = {
-    "call_wall": "UCT holds no current GEX reading for this symbol (one is computed while its GEX Walls overlay is open)",
-    "put_wall": "UCT holds no current GEX reading for this symbol (one is computed while its GEX Walls overlay is open)",
-    "zero_gamma": "UCT holds no current GEX reading for this symbol (one is computed while its GEX Walls overlay is open)",
-    "dark_pool_level": "UCT holds no current dark-pool zone for this symbol (one is computed while its Dark Pool Levels "
-                       "overlay is open)",
-    "dark_pool_zone_low": "UCT holds no current dark-pool zone for this symbol (one is computed while its Dark Pool "
-                          "Levels overlay is open)",
-    "dark_pool_zone_high": "UCT holds no current dark-pool zone for this symbol (one is computed while its Dark Pool "
-                           "Levels overlay is open)",
-    "max_pain": "UCT holds no current positioning read for this symbol (one is computed while its positioning levels "
-                "panel is open)",
+    **{k: "UCT has no GEX reading for this symbol just now (its options may be too thin, or the chain could not be read)"
+       for k in ("call_wall", "put_wall", "zero_gamma", "busiest_strike")},
+    **{k: "UCT has no current dark-pool zone for this symbol"
+       for k in ("dark_pool_level", "dark_pool_zone_low", "dark_pool_zone_high")},
+    "max_pain": "UCT has no current positioning read for this symbol",
 }
 
 
 #: The stores laid over at request time, never stored with the figures (`pine_financial.build_fields` skips them).
-CURRENT_STORES = ("current_levels", "earnings_schedule")
+CURRENT_STORES = ("current_levels", "earnings_schedule", "asked_pictures")
+
+
+def _asked_field(block: dict, spec: dict, held: dict, asked) -> dict:
+    """(2026-12-31) One field of `chart_pictures`: a dated count's points, or the one number and the list a program reads. The
+    list of a group served only where it is asked for by name goes to no other reader of the symbol's figures."""
+    from api.services import chart_pictures as cp
+    series = spec["series"]
+    group = cp.SERIES[series]
+    doc = held.get(group)
+    if series in cp.DATED:
+        return finish({k: v for k, v in block.items() if k != "current"}, cp.points(series, doc), cp.why(group, doc))
+    v = cp.value(series, doc)
+    pts = current_point(v, cp.as_of(group, doc)) if v is not None else []
+    if not pts:
+        return {**block, "state": "none", "points": [], "knownFrom": None, "why": cp.why(group, doc)}
+    out = {**block, "state": "ok", "points": pts, "knownFrom": pts[0]["knownFrom"]}
+    if group in asked or group not in cp.ASKED_ONLY:
+        out["now"] = cp.now(group, doc)
+    return out
 
 
 def current_fields(sym: str, catalog: Optional[dict] = None, held: Optional[dict] = None,
-                   now: Optional[float] = None) -> dict:
-    """Every ``current`` field's block for ``sym`` as it stands now (`pine_financial.read`, never stored)."""
+                   now: Optional[float] = None, asked=()) -> dict:
+    """Every ``current`` field's block for ``sym`` as it stands now (`pine_financial.read`, never stored). ``asked``: the groups
+    the request named (`level_asks.groups_said`)."""
     import time as _time
     pf = _pf()
     held = held_levels(sym) if held is None else held
@@ -834,6 +877,9 @@ def current_fields(sym: str, catalog: Optional[dict] = None, held: Optional[dict
         refused = field_licence_refusal(spec)
         if refused:
             out[key] = {**block, "state": "refused", "points": [], "knownFrom": None, "why": refused}
+            continue
+        if spec.get("store") == "asked_pictures":
+            out[key] = _asked_field(block, spec, held, asked)
             continue
         if spec.get("store") == "earnings_schedule":
             # ⭐⭐ E107 -- the next scheduled report, as scheduled now (``schedule_point``)
@@ -852,4 +898,17 @@ def current_fields(sym: str, catalog: Optional[dict] = None, held: Optional[dict
                         "why": CURRENT_WHY.get(spec["series"], "UCT holds no current level")}
             continue
         out[key] = {**block, "state": "ok", "points": pts, "knownFrom": pts[0]["knownFrom"]}
+        if spec["series"] == "busiest_strike":
+            out[key]["now"] = options_now(held)
     return out
+
+
+def options_now(held: dict) -> Optional[dict]:
+    """⭐⭐ (2026-12-30) What a program's ``bar.options()`` reads: the walls and every strike of the one reading held, as it
+    stands now. None where UCT holds none."""
+    g = held.get("gxw")
+    if not isinstance(g, dict) or g.get("error") or not g.get("strikes"):
+        return None
+    at = {lv.get("kind"): lv.get("price") for lv in g.get("levels") or []}
+    return {"asOf": g.get("asOf"), "spot": g.get("spot"), "callWall": at.get("callWall"), "putWall": at.get("putWall"),
+            "zeroGamma": at.get("zeroGamma"), "strikes": g["strikes"]}

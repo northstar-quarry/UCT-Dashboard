@@ -215,7 +215,16 @@ def _validate_create_payload(payload: dict[str, Any]) -> dict[str, Any]:
                 "stopPrice must be above entryPrice for a Short position"
             )
 
+    # A stop already moved to breakeven or into profit when the position is logged: where it is NOW,
+    # kept apart from the one the trade was opened with (which R is measured from).
+    raised = payload.get("raiseToBreakeven") is True
+    moved_stop = payload.get("breakevenStop") if raised else None
+    if raised and (isinstance(moved_stop, bool) or not isinstance(moved_stop, (int, float)) or moved_stop <= 0):
+        raise PositionValidationError("breakevenStop must be > 0")
+
     return {
+        "raiseToBreakeven": raised,
+        "breakevenStop": float(moved_stop) if raised else None,
         "symbol": normalize_symbol(symbol),
         "side": side,
         "entryDate": entry_dt.astimezone(timezone.utc).isoformat(),
@@ -265,8 +274,8 @@ def create_position(
                 validated["shares"],  # originalShares = shares at creation
                 validated["entryPrice"],
                 validated["stopPrice"],
-                None,  # breakevenStop
-                0,     # raiseToBreakeven
+                validated["breakevenStop"],
+                int(validated["raiseToBreakeven"]),
                 validated["setup"],
                 validated["notes"],
                 json.dumps(context_at_entry),
@@ -311,24 +320,29 @@ def update_position(
 ) -> dict[str, Any] | None:
     """Partial update. Only fields in _UPDATABLE_FIELDS are accepted; others
     are silently ignored. Returns the updated position, or None if not found.
+    One that is closed counts as not found: it stands on no page any more, and
+    what was written on it went to its trades when it was closed.
 
     Invariant (spec §9 / §18): when `raiseToBreakeven` or `breakevenStop`
     appear in the patch without `stopPrice`, the caller gets the
     intuitive behavior — original stop is preserved. This function does
     NOT force-preserve stopPrice when the client explicitly sends it;
     users can intentionally edit their original stop if they want to.
+
+    Which stock a broker's position is, long or short, is not changed here: the
+    broker says so (broker/open_positions.put_right). The rest is saved.
     """
     owned_conn = conn is None
     conn = conn or get_connection()
     try:
         existing = get_position(user_id, position_id, conn=conn)
-        if existing is None:
+        if existing is None or existing["closedAt"] is not None:
             return None
 
         # Normalize + validate the patch subset.
         updates: dict[str, Any] = {}
         for key, value in patch.items():
-            if key not in _UPDATABLE_FIELDS:
+            if key not in _UPDATABLE_FIELDS or (key in ("symbol", "side") and existing["source"] == "broker"):
                 continue
             expected = _UPDATABLE_FIELDS[key]
             if not isinstance(value, expected):

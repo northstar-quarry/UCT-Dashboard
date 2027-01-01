@@ -7,6 +7,11 @@
  *   A3 its switch off, a metered line, a touch screen: one chart, nothing read ahead
  *   A4 the indicator list a member opened in full ("+N more") on one ticker is open on the next and on the one after. (Chart keys do nothing in a dialog,
  *      utils/modalOpen.js, and this chart has no toolbar, so hiding every indicator cannot be asked of it.)
+ *   A5 (2026-12-31, SCREENS1231: drawn ahead once, and never again) a list behind the overlay has named the rows around the same ticker: the next chart is
+ *      there before its key all the same, on every step
+ *   A6 the key and the "Next chart" button as the browser sends them, outside `act`: the picture and its name are in the press's own frame
+ *   A7 CONTROL its switch off (uct.solo.ownFrame): a task later
+ * Mutation proof: `|| built` out of useSoloLayers.jsx `settled` -> A5 red; useOwnFrame out of ReviewChart.jsx -> A6 red; its switch ignored -> A7 red.
  * Mutation proof: useNameNextRows out of it -> A1 red; `on: layers.settled` -> `on: true` -> A2 red; the switch, the line, the device not asked -> A3 red; the
  * layers without the widget's choices (chart/useSoloLayers.jsx) -> A4 red.
  */
@@ -17,6 +22,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { pinWallClock } from '../../../testing/pinnedWallClock'
 import { pricesIn } from '../../../testing/chartLibrary'
 import { loadWithBarStore } from '../../../testing/barStoreModes'
+import { frameOf } from '../../../testing/ownTask'
 
 const lib = vi.hoisted(() => ({ charts: [] }))
 vi.mock('lightweight-charts', async orig => (await import('../../../testing/chartLibrary')).chartLibrary(await orig(), lib))
@@ -44,10 +50,10 @@ const days = (price, out = []) => {
 let M, asked, holdBars
 beforeAll(async () => {
   M = await loadWithBarStore(true, async () => {
-    const [overlay, auth, nf, dbm, pb, bv, sw] = await Promise.all([import('./ScreenerReviewOverlay'), import('../../../context/AuthContext'),
+    const [overlay, auth, nf, dbm, pb, bv, sw, of] = await Promise.all([import('./ScreenerReviewOverlay'), import('../../../context/AuthContext'),
       import('../../../components/chart/neighborFrames'), import('../../../components/chart/doubleBuffer'), import('../../../components/chart/pressBoard'),
-      import('../../../components/chart/boardVisibility'), import('../../../components/chart/listPressSwitch')])
-    return { Overlay: overlay.default, AuthContext: auth.AuthContext, nf, dbm, pb, bv, sw }
+      import('../../../components/chart/boardVisibility'), import('../../../components/chart/listPressSwitch'), import('../../../components/chart/useOwnFrame')])
+    return { Overlay: overlay.default, AuthContext: auth.AuthContext, nf, dbm, pb, bv, sw, of }
   })
 }, 300_000)
 const box = { clientWidth: 1200, clientHeight: 800, offsetWidth: 600, offsetHeight: 400 }
@@ -66,7 +72,7 @@ beforeEach(() => {
   })
 })
 afterEach(async () => {
-  await wait(600); cleanup(); M.sw.__setListPressForTests('review', null); delete navigator.connection
+  await wait(600); cleanup(); M.sw.__setListPressForTests('review', null); M.of.__setSoloOwnFrameForTests(null); delete navigator.connection
   for (const [k, d] of Object.entries(own)) if (d) Object.defineProperty(at(k), k, d); else delete at(k)[k]
 })
 
@@ -123,6 +129,41 @@ describe('Review charts', () => {
     expect(opened(), 'closed again').toBe('false')
     expect(await step('ArrowDown', 'AVGO'), why()).toEqual(FLIP('AVGO'))
     expect(opened(), 'AVGO').toBe('false')
+  }, 300_000)
+
+  test('A5 with a list behind it that named the same rows, every step is there before its key', async () => {
+    M.nf.publishScanNeighbors('NVDA', ['AMD'])
+    open()
+    await waitFor(() => expect(pricesOf(layer('front'))).toEqual([PRICE.NVDA]), { timeout: 20000 })
+    for (const t of ['AMD', 'ARM', 'AVGO']) expect(await step('ArrowDown', t), `${t}: ${why()}`).toEqual(FLIP(t))
+  }, 300_000)
+
+  /** The chart ahead of the press is up; the press alone; then what its candles did in the next second. */
+  const press = async (t, fire) => {
+    await waitFor(() => expect(pricesOf(layer('shadow')), `the chart ahead, ${why()}`).toEqual([PRICE[t]]), { timeout: 15000 })
+    await wait(500)
+    const prepared = layer('shadow'), was = stats().flips
+    const frame = await frameOf(fire, () => ({ front: layer('front') === prepared, prices: pricesOf(layer('front')), flips: stats().flips - was, name: screen.queryByText(/^\d \/ 4$/)?.textContent }))
+    const shown = lib.charts.filter(c => layer('front').contains(c.box)).at(-1), drew = shown.drawn.length
+    await wait(1000)
+    return { ...frame, after: pricesOf(layer('front')), again: new Set(shown.drawn.slice(drew - 1)).size, inAll: stats().flips - was }
+  }
+  const down = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+  const next = () => screen.getByLabelText('Next chart').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+  test('A6 (red first) the picture is in the press\'s own frame, and nothing moves after', async () => {
+    open()
+    await waitFor(() => expect(pricesOf(layer('front'))).toEqual([PRICE.NVDA]), { timeout: 20000 })
+    for (const [t, fire, name] of [['AMD', down, '2 / 4'], ['ARM', next, '3 / 4'], ['AVGO', down, '4 / 4']]) {
+      expect(await press(t, fire), `${t}: ${why()}`).toEqual({ ...FLIP(t), name, inAll: 1 })
+    }
+  }, 300_000)
+
+  test('A7 CONTROL its switch off: the same press shows it a task later', async () => {
+    M.of.__setSoloOwnFrameForTests(false)
+    open()
+    await waitFor(() => expect(pricesOf(layer('front'))).toEqual([PRICE.NVDA]), { timeout: 20000 })
+    expect(await press('AMD', down), why()).toMatchObject({ front: false, prices: [PRICE.NVDA], flips: 0, after: [PRICE.AMD], inAll: 1 })
   }, 300_000)
 
   test('A2 nothing before this chart is up, then the next one alone', async () => {

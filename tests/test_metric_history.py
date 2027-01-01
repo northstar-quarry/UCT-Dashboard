@@ -317,11 +317,13 @@ def test_a_split_no_filing_had_counted(sizes):
     got = [v / 100e6 for v in _drawn("market_cap", "SNDK")]
     assert got[:13] == [1150] * 13 and got[13:] == pytest.approx([1138, 1136, 1138], rel=0.011)      # what the dataset gave stands
     assert _drawn("pe_ttm", "SNDK") == pytest.approx([3.0 * n * 8 / 1138 for n in FILES["SNDK"][:-1]] + [3.0], rel=1e-4)
-    assert _drawn("dividend_yield", "SNDK") == pytest.approx([2.0 * 1138 / n / 8 for n in FILES["SNDK"][:-1]] + [2.0], rel=1e-4)
+    assert _drawn("dividend_yield", "SNDK") == pytest.approx([2.0 * 1138 / n for n in FILES["SNDK"]], rel=1e-4)     # what was paid for a share: as it was
 
 
 def test_a_receipt_is_put_right_day_by_day(store, monkeypatch):
-    """NatWest's was held at half its receipts on some days; on a day at three quarters that may be all there were."""
+    """NatWest's was held at half its receipts on some days; on a day at three quarters that may be all there were. (By this rule
+    alone: its counts of 2021 to 2026 are on record by now.)"""
+    monkeypatch.setattr(asof_money, "covers", dict)
     held = {20240628: 0.5, 20240930: 0.75, 20241231: 0.5, 20261204: 1.0}
     rows = {s: {"NWG": {"price": 15.0, "market_cap": 60e9 * n, "shares_outstanding": 4e9 * n}} for s, n in held.items()}
     monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {"NWG": {asof_money.SHARES: 4e9, asof_money.RECEIPT: 1}})
@@ -367,6 +369,26 @@ def test_a_size_on_record_is_drawn_by_the_day(store, monkeypatch):
     said = lambda t: asof_money.COUNT_NOTE in mh.history("market_cap", [t], "HISTORY", today=NOW)["notes"]
     assert said("MERGED") and said("FEWER") and not said("NEAR")
     assert size("ABROAD") == [60] * 7 + [45, 45] and _drawn("ps", "ABROAD") == [None] * 7 + [4.0] * 2
+
+
+def test_a_size_on_record_before_the_chart_begins(store, monkeypatch):
+    """The ticker was another company's then: at the price of the day's own row, on the shares of that day."""
+    days = [20240328, 20240628, 20240930, 20241231, 20261204]
+    rows = {s: {t: {"price": 12.0, "market_cap": size, "shares_outstanding": size / 12.0} for t, size in (("LATER", 3e8), ("APART", 3e8))} for s in days}
+    rows[20240628]["LATER"] = {"price": 11.0}
+    monkeypatch.setattr(asof_money, "REPORTED", {})
+    monkeypatch.setattr(asof_money, "mergers", dict)
+    monkeypatch.setattr(asof_money, "held", dict)
+    monkeypatch.setattr(asof_money, "covers", lambda: {"LATER": [[[20240328, 90e6], [20241231, 90e6]]]})
+    monkeypatch.setattr(asof_scan, "_today_statics", lambda tickers=None: {t: {asof_money.SHARES: 25e6} for t in ("LATER", "APART")})
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: {20261204})
+    monkeypatch.setattr(asof_scan, "_closes", lambda ts, ds: {(t, d): 24.0 for t in ts for d in ds if d >= 20241231})
+    monkeypatch.setattr(asof_money, "_declared", lambda ts: {t: [(20230103, 3.0), (20250701, 0.5)] for t in ts})
+    monkeypatch.setattr(ss, "_load_once", lambda s: asof_archive.Session(asof_archive.encode_session(s, rows[s], "backfill")))
+    monkeypatch.setattr(mh, "_weekly", lambda ds: list(range(len(ds))))
+    _update(days, rows, columns=("market_cap", "price"))
+    assert [v and round(v / 1e8, 2) for v in _drawn("market_cap", "LATER")] == [10.8, 9.9, 10.8, 10.8, 3.0]
+    assert [v and round(v / 1e8, 2) for v in _drawn("market_cap", "APART")] == [3.0] * 5
 
 
 def test_a_receipt_is_set_against_the_price_that_was_paid(store, monkeypatch):

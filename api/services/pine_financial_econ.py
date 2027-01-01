@@ -61,6 +61,14 @@ ECON = {
     "initial_claims": ("USICSA", "release-weekly", "initial jobless claims"),
 }
 
+#: ⭐⭐ (2026-12-31) THE RELEASES FROM BEFORE UCT CAPTURED ITS OWN: series -> the FRED id of the SAME figure, whose record of each
+#: release as first published (ALFRED vintages, class ``V``; `fred_series.read_doc`) UCT already holds from 2006. The jobless rate
+#: began on 2026-10-02 with three months in it, so a Sahm rule (15 months) had a year to wait while the figures were here.
+#: The same record stands in for a release UCT did not capture, or captured late (the Labor Department's page stopped answering
+#: UCT's server in December, and claims stood still for three weeks). ⛔ Never over a release UCT held by then, and never the
+#: latest-revised backfill.
+FRED_BEFORE = {"unemployment_rate": "UNRATE", "initial_claims": "ICSA", "fed_funds": "DFF"}
+
 #: The vintages a formula may read: captured as published, or an unrevised agency history (`econ.model.PIT_SAFE`).
 PIT_SAFE = ("V", "U")
 
@@ -180,11 +188,55 @@ def read_release(symbol: str) -> Optional[list]:
     return serving.vintage_rows(symbol)
 
 
+def with_earlier_releases(own: Optional[list], earlier: Optional[list]) -> Optional[list]:
+    """UCT's own vintages with the releases FRED's record holds that UCT had not captured by then: the ones from before its
+    first, and any it missed. The newest period of each instant (one instant can carry a whole history), on weekdays (FRED
+    repeats a daily rate over the weekend)."""
+    u = _uct()
+    read = [r for r in own or [] if isinstance(r, (list, tuple)) and len(r) >= 6 and r[4] in PIT_SAFE and r[3] is not None]
+    held: dict = {}                                  # period -> when UCT first held it
+    for r in read:
+        if u._num(r[2]) is not None:
+            held[str(r[0])[:10]] = min(u._num(r[2]), held.get(str(r[0])[:10], float("inf")))
+    newest: dict = {}
+    for r in earlier or []:
+        if not isinstance(r, (list, tuple)) or len(r) < 6 or r[4] not in PIT_SAFE:
+            continue
+        t, ps = u._num(r[2]), str(r[0])[:10]
+        if t is None or (r[0] == r[1] and u._day(r[0]).weekday() > 4):
+            continue
+        if t not in newest or (ps, u._num(r[5]) or 0.0) > (str(newest[t][0])[:10], u._num(newest[t][5]) or 0.0):
+            newest[t] = r
+    missed = [r for t, r in newest.items() if t < held.get(str(r[0])[:10], float("inf"))]
+    return [*missed, *(own or [])] or own
+
+
+def read_series(series: str, symbol: str) -> Optional[list]:
+    """`read_release`, with the releases UCT did not capture (`FRED_BEFORE`). A record UCT does not hold is asked for and costs
+    nothing now."""
+    own = read_release(symbol)
+    fred = FRED_BEFORE.get(series)
+    if not fred:
+        return own
+    try:
+        from api.services import fred_series
+        if fred_series.licence_refusal(fred) is not None:
+            return own
+        doc = fred_series.read_doc(fred)
+        if doc is None:
+            fred_series.ask(fred)
+            return own
+        return with_earlier_releases(own, doc.get("rows"))
+    except Exception:  # noqa: BLE001 -- UCT's own releases stand
+        log.exception("pine_financial econ earlier %s read failed", fred)
+        return own
+
+
 def read_all() -> dict:
     """``{"treasury": rows, <series>: vintages, ...}``, each read on its own: one that fails is None (its fields say so
     by name) and never takes another down."""
     out: dict = {}
-    jobs = [("treasury", read_treasury)] + [(s, (lambda sym=sym: read_release(sym))) for s, (sym, _r, _w) in ECON.items()]
+    jobs = [("treasury", read_treasury)] + [(s, (lambda s=s, sym=sym: read_series(s, sym))) for s, (sym, _r, _w) in ECON.items()]
     for key, fn in jobs:
         try:
             out[key] = fn()

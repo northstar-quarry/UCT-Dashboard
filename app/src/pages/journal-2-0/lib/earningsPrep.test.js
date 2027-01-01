@@ -167,6 +167,10 @@ describe('the prep note body', () => {
     const text = flat(d)
     expect(text).toContain('Long 5 shares, at $50.00')
     expect(text).not.toContain('stop $50.00')
+    // One the member raised to breakeven is one, and "none" is said by the server.
+    const withStop = (more) => flat(buildPrepDoc({ ...FULL, myPosition: { ...FULL.myPosition, value: [{ ...pos, shares: 5, entryPrice: 50, ...more }] } }))
+    expect(withStop({ stopPrice: 50, stopMoved: true })).toContain('at $50.00, stop $50.00')
+    expect(withStop({ stopPrice: null, stopMoved: false })).not.toContain('stop $')
   })
 
   it('titles the note with the symbol and the report day', () => {

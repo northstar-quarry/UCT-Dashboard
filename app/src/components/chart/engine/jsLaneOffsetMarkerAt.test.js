@@ -135,7 +135,7 @@ describe('2. a marker at a value, with a size', () => {
     expect(plot('d').marker.at).toBe(undefined)
     expect(plot('d').marker.size).toBe(1.5)
     expect(plot('s').marker.size).not.toBe(1.5)                                 // a size the script names is drawn as named
-    expect(plot('t').marker.size).toBe(undefined)                               // a marker with text keeps the chart's own
+    expect(plot('t').marker.size).toBe(0.5)                                     // (2026-12-31) a character alone: 16 px
   })
 
   it('a numeric size is the chart\'s multiplier', () => {

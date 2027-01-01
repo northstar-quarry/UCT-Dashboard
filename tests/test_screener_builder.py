@@ -616,22 +616,26 @@ def test_the_market_cap_price_is_the_row_s_own_price(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("why, expected", [
     ("an earlier night had it", 80.0 * B_), ("the source has it", 3.0 * B_), ("a fund", None), ("no night had it", None),
-    ("that night has no close here", None), ("the row is stale", None), ("the nights cannot be read", None)])
+    ("that night has no close here", None), ("the row is stale", None), ("the nights cannot be read", None),
+    ("a new ticker with a printed count", 42.43e6 * 100.0), ("a printed count of nothing", None), ("a note with its company's count", None),
+    ("a printed count and an earlier night", 80.0 * B_), ("a fund with a printed count", None)])
 def test_a_company_the_size_source_does_not_know_tonight_keeps_its_share_count(tmp_path, monkeypatch, why, expected):
     """🔴 Energy Transfer, Dillard's and Cullen/Frost had no market value on 9 of 14 nights in December 2026, while their
-    listings moved to another exchange, and so were in no scan that asks for a size."""
+    listings moved to another exchange, and so were in no scan that asks for a size. Nor was Texas Capital for weeks under its
+    new ticker, which no earlier night knew: it has the count we print (`listed_share.as_printed`)."""
     monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "s5.db"))
     import api.services.screener.snapshot_db as sdb
     import api.services.screener.snapshot_builder as b
     importlib.reload(sdb)
     importlib.reload(b)
-    from api.services.screener import asof_archive
+    from api.services.screener import asof_archive, finviz_universe, listed_share
     stale = why == "the row is stale"
     bars = _bars(60, end=datetime.date.today() - datetime.timedelta(days=120)) if stale else _bars(60)
     bars[-3]["c"] = 125.0                                               # that night's close; the newest is 100
     then, before, older = (int(bars[i]["t"]) for i in (-3, -5, -9))
     nights = {then: {"AAA": 100.0 * B_, "ZZZ": 1.0}, before: {"AAA": 500.0 * B_}, older: {"AAA": 900.0 * B_}}
-    if why == "no night had it":
+    printed = "printed count" in why or "its company's count" in why
+    if why == "no night had it" or printed and "earlier night" not in why:
         nights = {then: {"ZZZ": 1.0}}
     if why == "that night has no close here":
         nights = {19990104: {"AAA": 100.0 * B_}}
@@ -650,20 +654,29 @@ def test_a_company_the_size_source_does_not_know_tonight_keeps_its_share_count(t
     _stub_run_build_readers(monkeypatch, b, ["AAA", "BBB"], bars, {})
     monkeypatch.setattr(asof_archive, "load", load)
     monkeypatch.setattr(asof_archive, "kept_sessions", nights_kept)
-    monkeypatch.setattr(b, "_security_types", lambda: {"AAA": "ETF" if why == "a fund" else "Stock", "BBB": "Stock"})
+    monkeypatch.setattr(b, "_security_types", lambda: {"AAA": "ETF" if why.startswith("a fund") else "Stock", "BBB": "Stock"})
+    if printed:
+        monkeypatch.setattr(finviz_universe, "read_finviz_fields", lambda targets, failures=None: {
+            "AAA": {"shares_outstanding": 0.0 if "of nothing" in why else 42.43e6}})
+    if why == "a note with its company's count":
+        monkeypatch.setattr(listed_share, "NOTES", (*listed_share.NOTES, "AAA"))
     if why == "the source has it":
         monkeypatch.setattr(b, "_read_fundamentals", lambda t, price=None, failures=None: {"market_cap": 3.0 * B_})
     receipt = b.run_build(max_tickers=2)
     row = sdb.get_row("AAA")
     assert row["market_cap"] == (None if expected is None else pytest.approx(expected)) and row["price"] == 100.0
     assert sdb.get_row("BBB")["price"] == 100.0 and receipt["errors"] == 0
-    assert (receipt["sources"].get("massive_market_cap") or {}).get("an_earlier_night", 0) == (why == "an earlier night had it")
+    told = receipt["sources"].get("massive_market_cap") or {}
+    assert told.get("an_earlier_night", 0) == (why in ("an earlier night had it", "a printed count and an earlier night"))
+    assert told.get("the_printed_count", 0) == (why == "a new ticker with a printed count")
     assert len(loaded) == len(set(loaded)) == (0 if stale or why in ("the source has it", "the nights cannot be read") else len(nights))
 
 
 @pytest.mark.parametrize("why, expected", [
-    ("a split it has not taken in", 25.0), ("a fund", 250.0), ("the row is stale", 250.0), ("the splits cannot be read", 250.0),
-    ("a split that is no split", 250.0)])
+    ("a split it has not taken in", 25.0), ("only an older night had it", 25.0), ("a fund", 250.0), ("the row is stale", 250.0),
+    ("the splits cannot be read", 250.0), ("a split that is no split", 250.0), ("no night before it", 250.0),
+    ("the night before had the new count already", 250.0),
+    ("too old a night had it", 250.0), ("the nights cannot be read", 250.0), ("that night has no close here", 250.0)])
 def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatch, why, expected):
     """🔴 Magic Empire stood at $11 million on 2026-12-17 and at $780 million on the 18th, after 1 for 100 (`listed_share.counted`)."""
     monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "s6.db"))
@@ -672,18 +685,42 @@ def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatc
     importlib.reload(sdb)
     importlib.reload(b)
     from api.services import reference_corp_actions as rca
-    from api.services.screener import finviz_universe, listed_share
+    from api.services.screener import asof_archive, finviz_universe, listed_share
     stale = why == "the row is stale"
     bars = _bars(60, end=datetime.date.today() - datetime.timedelta(days=120)) if stale else _bars(60)
-    asked = []
+    since, split, before, *older = (int(bars[-k]["t"]) for k in range(4, 14))
+    bars[-6]["c"] = bars[-7]["c"] = 80.0                    # worth $20 million the night before, $25 million at tonight's 100
+    asked, opened = [], []
 
     def splits(first, last):
         asked.append((first, last))
         if why == "the splits cannot be read":
             raise OSError("the source is down")
-        return [{"ticker": t, "execution_date": "2026-12-15", "split_from": 0 if why == "a split that is no split" else 10, "split_to": 1}
-                for t in ("AAA", "BF.B", "DDD", "ZZZ")]
+        return [{"ticker": t, "execution_date": f"{str(split)[:4]}-{str(split)[4:6]}-{str(split)[6:]}", "split_to": 1,
+                 "split_from": 0 if why == "a split that is no split" else 10} for t in ("AAA", "BF.B", "DDD", "ZZZ")]
 
+    nights = {since: 250.0, split: 250.0, before: 20.0, **dict.fromkeys(older, 0.0)}
+    if why == "only an older night had it":
+        nights.update({before: 0.0, older[0]: 20.0})
+    elif why == "no night before it":
+        nights = {since: 250.0, split: 250.0}
+    elif why == "too old a night had it":
+        nights.update({before: 0.0, older[b.NIGHTS_BEFORE - 1]: 25.0})
+    elif why == "that night has no close here":
+        nights = {since: 250.0, 19990104: 25.0}
+    elif why == "the night before had the new count already":                       # at its old price of $8: worth $200 million, not 20
+        nights.update({before: (20.0, 8.0, 10.0 * M_), older[0]: (200.0, 8.0, 10.0 * M_)})
+
+    def load(session):
+        opened.append(session)
+        if why == "the nights cannot be read":
+            raise OSError("bucket down")
+        cap, price, printed = nights[session] if isinstance(nights[session], tuple) else (nights[session], 1.0, None)
+        return asof_archive.Session(asof_archive.encode_session(session, {
+            t: {"market_cap": cap * M_ or None, "price": price, "shares_outstanding": printed} for t in ("AAA", "BF-B", "DDD")}, "nightly"))
+
+    monkeypatch.setattr(asof_archive, "load", load)
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(nights))
     stocks = ("AAA", "BF-B", "CCC", "DDD")
     _stub_run_build_readers(monkeypatch, b, list(stocks), bars, {})
     monkeypatch.setattr(rca, "fetch_confirmed_splits", splits)
@@ -699,11 +736,123 @@ def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatc
     # CCC's counts agree, and of DDD the other source counts as many: more than one share class
     assert [sdb.get_row(t)["market_cap"] for t in stocks] == [pytest.approx(expected * M_)] * 2 + [250.0 * M_] * 2
     assert (receipt["sources"].get("massive_market_cap") or {}).get("counted_again", 0) == (2 if expected == 25.0 else 0)
-    # one request for the whole night, and none where no count is in doubt
+    # one request for the whole night, and none where no count is in doubt; of the nights only those before the split
     assert len(asked) == (0 if why in ("a fund", "the row is stale") else 1)
+    assert opened == 2 * {"a split it has not taken in": [before], "only an older night had it": [before, older[0]],
+                          "too old a night had it": [before, *older[:b.NIGHTS_BEFORE - 1]], "the nights cannot be read": [before],
+                          "that night has no close here": [19990104],
+                          "the night before had the new count already": [before, older[0]]}.get(why, [])
     for first, last in asked:
-        assert last <= datetime.date.today().isoformat()
-        assert (datetime.date.fromisoformat(last) - datetime.date.fromisoformat(first)).days == b.SPLIT_DAYS
+        assert last <= (datetime.date.today() + datetime.timedelta(days=b.SPLITS_AHEAD)).isoformat()
+        assert (datetime.date.fromisoformat(last) - datetime.date.fromisoformat(first)).days == b.SPLIT_DAYS + b.SPLITS_AHEAD
+
+
+@pytest.mark.parametrize("why, expected", [
+    ("the price did it", 250.0), ("nearly four times", 250.0), ("it lost four fifths", 250.0), ("a split long before", 250.0),
+    ("a split announced for later", 250.0), ("five times: rather a split nobody has told of", 50.0),
+    ("a split since last night", 100.0), ("a split tonight", 100.0), ("a split the next morning", 100.0), ("the splits cannot be read", 100.0),
+    ("a split its chart alone has", 100.0), ("no close of that night", 100.0),
+    ("last night counted otherwise", 100.0), ("last night had no size", 100.0), ("no night is kept", 100.0), ("only tonight is kept", 100.0),
+    ("the nights cannot be read", 100.0), ("a fund", 100.0), ("the row is stale", 100.0)])
+def test_the_size_goes_with_a_price_that_more_than_doubled(tmp_path, monkeypatch, why, expected):
+    """🔴 Waton Financial rose 119% on 2026-12-29 and stood at $35 million, the size of the day before, instead of $77 million: every
+    stock that more than doubled or halved in a day looked like one that had split. ⛔ And the night before a split tonight's price has
+    it in already: SES AI, at $7.12 for $0.37 on 2026-12-28, was worth $132 million and not $2.5 billion."""
+    monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "s7.db"))
+    import api.services.screener.snapshot_db as sdb
+    import api.services.screener.snapshot_builder as b
+    importlib.reload(sdb)
+    importlib.reload(b)
+    from api.services import reference_corp_actions as rca
+    from api.services.screener import asof_archive
+    bars = _bars(60, end=datetime.date.today() - datetime.timedelta(days=120)) if why == "the row is stale" else _bars(60)
+    tonight, last, older = (int(bars[-k]["t"]) for k in (1, 3, 5))                 # the night between was not kept
+    iso = lambda d: f"{str(d)[:4]}-{str(d)[4:6]}-{str(d)[6:]}"
+    later = lambda n: int((datetime.date.fromisoformat(iso(tonight)) + datetime.timedelta(days=n)).strftime("%Y%m%d"))
+    day = {"a split since last night": int(bars[-2]["t"]), "a split tonight": tonight, "a split long before": last,
+           "a split the next morning": later(1), "a split announced for later": later(b.SPLITS_AHEAD + 1)}.get(why)
+    price = {"nearly four times": 26.0, "it lost four fifths": 500.0, "five times: rather a split nobody has told of": 20.0}.get(why, 40.0)
+    size = 2.5 * price                                                               # 2.5 million shares; tonight at $100
+    then = {"last night counted otherwise": 150.0, "last night had no size": None}.get(why, size)
+    nights = {tonight: size, last: then, older: 150.0 if why != "last night counted otherwise" else size}
+    bars[-3]["c"] = 10 * price if why == "a split its chart alone has" else price
+    if why == "no close of that night":
+        nights[int(bars[-2]["t"])], last = size, int(bars[-2]["t"])
+        del bars[-2]
+    if why in ("no night is kept", "only tonight is kept"):
+        nights = {tonight: size} if why == "only tonight is kept" else {}
+    opened = []
+
+    def load(session):
+        opened.append(session)
+        if why == "the nights cannot be read":
+            raise OSError("bucket down")
+        return asof_archive.Session(asof_archive.encode_session(session, {
+            t: {"market_cap": nights[session] and nights[session] * M_, "price": price} for t in ("AAA", "BBB")}, "nightly"))
+
+    monkeypatch.setattr(asof_archive, "load", load)
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(nights))
+    monkeypatch.setattr(b, "settled_session", lambda: None)                         # tonight is the newest bar's day, whatever the clock says
+    _stub_run_build_readers(monkeypatch, b, ["AAA", "BBB"], bars, {})
+    known = [] if why == "the splits cannot be read" else [("ZZZ", iso(last))] + ([("AAA", iso(day))] if day else [])
+    monkeypatch.setattr(rca, "fetch_confirmed_splits", lambda first, last_: [
+        {"ticker": t, "execution_date": d, "split_from": 10, "split_to": 1} for t, d in known if first <= d <= last_])
+    monkeypatch.setattr(b, "_security_types", lambda: dict.fromkeys(("AAA", "BBB"), "ETF" if why == "a fund" else "Stock"))
+    monkeypatch.setattr(b, "_read_fundamentals", lambda t, price=None, failures=None: (
+        {"market_cap": size * M_, b.DOUBTED: 2.5 * M_ * 100.0} if t == "AAA" else {"market_cap": size * M_}))
+    receipt = b.run_build(max_tickers=2)
+    assert receipt["errors"] == 0
+    assert [sdb.get_row(t)["market_cap"] for t in ("AAA", "BBB")] == [pytest.approx(expected * M_), size * M_]
+    assert (receipt["sources"].get("massive_market_cap") or {}).get("a_day_s_move", 0) == (1 if expected == 250.0 else 0)
+    # no count is printed here: a split asks for the night before it as well (`listed_share.counted`)
+    assert opened == {"a split long before": [last, older], "a split since last night": [last, last], "a split tonight": [last, last]}.get(
+        why, [] if why in ("no night is kept", "only tonight is kept", "a fund", "the row is stale", "the splits cannot be read",
+                           "five times: rather a split nobody has told of") else [last])
+
+
+@pytest.mark.parametrize("why, expected", [("the night since had the new count", 12.5), ("the night since had the old one", 125.0), ("no night since", 125.0),
+                                           ("the night since had the old one, at a tenth of the price", 125.0),
+                                           ("a late night only", 125.0), ("the nights cannot be read", 125.0)])
+def test_a_company_without_a_printed_count_does_not_grow_by_a_split_either(tmp_path, monkeypatch, why, expected):
+    """🔴 707 Cayman stood at $2.6 million on 2026-12-29 and at $36 million on the 30th: the source had gone back to its count from before
+    the split, and no count is printed for it."""
+    monkeypatch.setenv("SCREENER_DB_PATH", str(tmp_path / "s8.db"))
+    import api.services.screener.snapshot_db as sdb
+    import api.services.screener.snapshot_builder as b
+    importlib.reload(sdb)
+    importlib.reload(b)
+    from api.services import reference_corp_actions as rca
+    from api.services.screener import asof_archive
+    bars = _bars(60)
+    bars[-3]["c"] = 8.0 if why.endswith("tenth of the price") else 80.0
+    tonight, late, split, before = (int(bars[-k]["t"]) for k in (1, 2, 3, 9))
+    nights = {tonight: 125.0, late: 125.0, split: 10.0 if why != "the night since had the old one" else 100.0, before: 12.5}        # 1.25 million shares before, 125,000 since
+    empty = []
+    if why == "no night since":
+        nights = {tonight: 125.0, before: 12.5}
+    elif why == "a late night only":                                                   # five nights without a size come first
+        empty = [int(bars[-k]["t"]) for k in range(8, 8 - b.NIGHTS_BEFORE, -1)]
+        nights.update(dict.fromkeys(empty, 0.0))
+        split = empty[0]
+    opened = []
+
+    def load(session):
+        opened.append(session)
+        if why == "the nights cannot be read" and session != before:
+            raise OSError("bucket down")
+        return asof_archive.Session(asof_archive.encode_session(session, {"AAA": {"market_cap": nights[session] * M_ or None, "price": 1.0}}, "nightly"))
+
+    monkeypatch.setattr(asof_archive, "load", load)
+    monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(nights))
+    _stub_run_build_readers(monkeypatch, b, ["AAA"], bars, {})
+    monkeypatch.setattr(b, "settled_session", lambda: None)
+    monkeypatch.setattr(rca, "fetch_confirmed_splits", lambda first, last: [
+        {"ticker": "AAA", "execution_date": f"{str(split)[:4]}-{str(split)[4:6]}-{str(split)[6:]}", "split_from": 10, "split_to": 1}])
+    monkeypatch.setattr(b, "_security_types", lambda: {"AAA": "Stock"})
+    monkeypatch.setattr(b, "_read_fundamentals", lambda t, price=None, failures=None: {"market_cap": 125.0 * M_})
+    receipt = b.run_build(max_tickers=1)
+    assert receipt["errors"] == 0 and sdb.get_row("AAA")["market_cap"] == pytest.approx(expected * M_)
+    assert opened == [before, *(empty or ([] if why == "no night since" else [split]))]
 
 
 def test_only_the_newest_nights_are_looked_through_for_a_size(monkeypatch):
@@ -713,11 +862,11 @@ def test_only_the_newest_nights_are_looked_through_for_a_size(monkeypatch):
 
     def load(session):
         loaded.append(session)
-        return None if session % 2 else asof_archive.Session(asof_archive.encode_session(session, {"AAA": {"market_cap": float(session)}}, "nightly"))
+        return None if session % 2 else asof_archive.Session(asof_archive.encode_session(session, {"AAA": {"market_cap": float(session)}, "CTGG": {"market_cap": 15.6e9}}, "nightly"))
 
     monkeypatch.setattr(asof_archive, "load", load)
     monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(range(20261101, 20261131)))
-    assert b._last_sizes() == {"AAA": (20261130, 20261130.0)}
+    assert b._last_sizes() == {"AAA": (20261130, 20261130.0)}                   # and never the size a note had for its company's
     assert loaded == list(range(20261130, 20261130 - b.SIZE_NIGHTS, -1))
 
 

@@ -6,7 +6,7 @@
       "id": "GKP-1",
       "mutant": "a program is told its outputs cannot carry an alert",
       "file": "app/src/components/chart/engine/evaluability.js",
-      "from": "  if (compute.kind === 'script') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)\n",
+      "from": "  if (compute.kind === 'script' || compute.kind === 'runtime') return scriptAnswer(def, key, base, SCRIPT_ALERT_NOTE)\n",
       "to": "",
       "rail": "cd app && npx vitest run src/components/chart/engine/evaluability.levelLines.test.js --maxWorkers=2",
       "expectRed": "its outputs are supported by both"
@@ -15,7 +15,7 @@
       "id": "GKP-2",
       "mutant": "a program is told it cannot be screened",
       "file": "app/src/components/chart/engine/evaluability.js",
-      "from": "    if (def && def.compute && def.compute.kind === 'script') {\n      const own",
+      "from": "    if (def && def.compute && (def.compute.kind === 'script' || def.compute.kind === 'runtime')) {\n      const own",
       "to": "    if (false) {\n      const own",
       "rail": "cd app && npx vitest run src/components/chart/engine/evaluability.levelLines.test.js --maxWorkers=2",
       "expectRed": "its outputs are supported by both"

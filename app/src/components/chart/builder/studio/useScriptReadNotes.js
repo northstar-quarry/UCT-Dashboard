@@ -6,7 +6,7 @@
 // `READ_NOTES_MS` apart); the answer is kept WITH the source it is about and given for that source only, so a note
 // about the last program is never shown under the next one.
 import { useEffect, useState } from 'react'
-import { READ_NOTES_MS, READ_NOTES_TRIES } from './scriptCodeWords'
+import { READ_NOTES_LATE_MS, READ_NOTES_MS, READ_NOTES_TRIES } from './scriptCodeWords'
 
 const notesOf = (r) => (r && Array.isArray(r.notes) ? r.notes.filter((n) => typeof n === 'string' && n) : [])
 
@@ -29,7 +29,9 @@ export function useScriptReadNotes(readNotes, source, on = true) {
       if (!live) return
       tries += 1
       if (r && r.pending && tries < READ_NOTES_TRIES) { id = setTimeout(ask, READ_NOTES_MS); return }
-      setUnread({ source, notes: r && !r.pending ? notesOf(r) : [] })
+      // (2026-12-31) still pending at the last try: what is late, by name (or nothing), until it arrives
+      setUnread({ source, notes: notesOf(r) })
+      if (r && r.pending && notesOf(r).length) id = setTimeout(ask, READ_NOTES_LATE_MS)
     }
     id = setTimeout(ask, READ_NOTES_MS)
     return () => { live = false; clearTimeout(id) }

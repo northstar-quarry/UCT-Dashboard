@@ -90,7 +90,7 @@ describe('ChecklistFromWinners — reading', () => {
     globalThis.fetch = fakeFetch({ suggestions: TOO_FEW })
     renderPanel()
     expect(await screen.findByText(TOO_FEW_TEXT)).toBeInTheDocument()
-    expect(TOO_FEW_TEXT).toBe('Log at least 10 winning trades, and this suggests checklist items from them.')
+    expect(TOO_FEW_TEXT).toBe('Log at least 10 winning share trades, and this suggests checklist items from the feelings you tag on them.')
     expect(screen.queryByRole('button', { name: /add to my checklist/i })).not.toBeInTheDocument()
   })
 

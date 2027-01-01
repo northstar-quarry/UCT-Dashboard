@@ -551,6 +551,8 @@ def work_finding(run: Any, n1: int, t1: float, longer: Sequence[Any], t3: float)
 
 def _threw(v: Verdict, why: Any, started: float) -> Verdict:
     """``v`` as RUN with the one finding `runtime-error` (the chart's run stopped on these bars, ``why``)."""
+    if isinstance(why, str) and len(why) > 200:        # (2026-12-31) the engine's stack goes before a word of the message does
+        why = re.sub(r"\n\s+at\s[\s\S]*$", "", why)
     why = whole_sentences(why, 200)
     v.findings = [Finding("runtime-error", "", "it stops with an error on these bars" + (f" ({why})" if why else ""))]
     v.ran = True
@@ -792,6 +794,10 @@ def check_plots(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: Int
             out.append(Finding("plots-sparse", key,
                                f"`{name}` has a value on only {len(vals)} of {len(columns.get(key))} bars, too little "
                                f"history to use, so it is not working on this chart"))
+        # ⭐ (2026-12-30, canary multi_part-002: "Squeeze is the same value (0) on every bar" of the asked squeeze dots) a
+        # row on one level whose COLOUR changes bar by bar says its state in the colour: flat by design
+        elif _state_row(columns.get(f"{key}__color"), range(len(columns.get(key) or []))):
+            continue
         elif (not intent.constant_ok and key not in edges and spec.get("type") not in UNDRAWN_TYPES and len(vals) >= 2
               and max(vals) - min(vals) <= 1e-12 * max(1.0, abs(max(vals))) and not _GUIDE_NAME.match(name)):
             out.append(Finding("plots-flat", key, f"`{name}` is the same value ({plain_number(vals[0])}) on every bar"))
@@ -1089,17 +1095,22 @@ def check_one_scale(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List
     price pane's scale is `check_scale`'s."""
     if not isinstance(meta, Mapping) or meta.get("pane") == "price":
         return []
-    drawn = []
+    drawn, moving = [], []
     for key, spec in _outputs(meta).items():
         if spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or spec.get("hidden"):
             continue
-        size = max((abs(x) for x in _finite(columns.get(key))), default=0)
-        if len(_finite(columns.get(key))) >= 10 and size > 0:
+        vals = _finite(columns.get(key))
+        size = max((abs(x) for x in vals), default=0)
+        if len(vals) >= 10 and size > 0:
             drawn.append((size, key, spec))
+            if min(vals) != max(vals):
+                moving.append((size, key, spec))
     if len(drawn) < 2:
         return []
     drawn.sort(key=lambda d: d[0])
-    (small, sk, ss), (big, _bk, bs) = drawn[0], drawn[-1]
+    # ⭐ (2026-12-30: an RSI heatmap, ten rows at the heights 1 to 10, was offered a pane for row 1) A LINE THAT NEVER MOVES IS
+    # FLAT ON ANY SCALE (a heatmap's row, a level): only one that moves can be flattened
+    (small, sk, ss), (big, _bk, bs) = min(moving, key=lambda d: d[0], default=drawn[-1]), drawn[-1]
     if big / small >= MIXED_SCALE_RATIO:
         return [Finding("mixed-scale", sk,
                         f"`{_label(sk, ss)}` (up to {small:.3g}) shares a pane with `{_label(_bk, bs)}` (up to {big:.3g}), "
@@ -2413,7 +2424,7 @@ MEMBER_FACTS: Dict[str, Any] = {
     **{code: None for code in (
         "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "hardcoded-asked", "from-high-lagged",
-        "first-event-latch", "anchor-moves", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
+        "first-event-latch", "anchor-moves", "latest-that", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
         "shading-most-bars",                           # (2026-12-23) `door_crowded_marks`: an unasked shade on most bars
@@ -2647,7 +2658,18 @@ def data_start_line(built: Any, today: Optional[_dt.date] = None) -> Optional[st
         return None
 
 
+def whole_names(line: Optional[str]) -> Optional[str]:
+    """⭐⭐ (2026-12-31, a real member's ask run again) A NAME IN A CHECK'S LINE NEVER ENDS ITS SENTENCE. The line "`Heavy volume, est. buying`
+    fired 16 times" was cut at "est. " by a later step that reads a reply sentence by sentence, and the member read "buying` fired
+    16 times". A full stop inside a quoted name is left out where a space follows it, so every such step sees one sentence."""
+    return re.sub(r"`[^`]*`", lambda m: re.sub(r"[.!?]+(?=\s)", "", m.group(0)), line) if line else line
+
+
 def line_for(verdict: Optional[Verdict]) -> Optional[str]:
+    return whole_names(_line_for(verdict))
+
+
+def _line_for(verdict: Optional[Verdict]) -> Optional[str]:
     if unfinished(verdict):
         return SELF_CHECK_UNFINISHED_LINE
     if verdict is None or not verdict.ran:
@@ -3470,6 +3492,13 @@ def _js_reads_supply(source: str, sym: str, tf: str) -> Optional[Any]:
         return lambda rows: {}
     if tfs == ["D"] and not syms and not data_ids and tf not in BAR_CAP:
         return js_daily_supply(sym, tf) if len(read_history(sym, "D", 30)) >= 30 else None
+    # ⭐⭐ (2026-12-31) the minutes inside each bar (`bar.intrabars('5', ...)`), from the store, asked before a higher timeframe
+    # is (a program on a 5-minute chart may read '1' inside its bars and '60' above them). Too few held here: not run
+    inside = [t for t in tfs if sjs._read_inside(source, t) and (not str(tf).isdigit() or int(t) < int(tf))]
+    if inside:
+        held = minutes_held(sym, tf, inside)
+        upper = _js_reads_supply(_without_timeframes(source, inside), sym, tf) if held else None
+        return None if upper is None else _with_minutes_inside(upper, tf, syms, tfs, inside, held)
     # ⭐⭐ (2026-12-19) a higher intraday timeframe on an intraday chart: the chart's own engine resamples its bars
     # (a list that is `['D']` alone keeps its own supply, `js_daily_supply`, below)
     minute = ([t for t in tfs if str(t).isdigit() or t in ("D", "W", "M")]
@@ -3486,9 +3515,11 @@ def _js_reads_supply(source: str, sym: str, tf: str) -> Optional[Any]:
             return None
         return _with_intrabars(upper, sym, tf, syms, [*tfs, "D"])
     from api.services import door_chart_reads as der
+    from api.services import door_selfcheck_samples
     # (2026-12-12) the symbol's own figures only the chart reads (earnings, analysts, levels) come from the document it
     # is sent, for this check only (the alert lane does not read them); daily bars, placed by the chart's own rules
-    charted = {d: r for d in data_ids if (r := der.read_of(d))} if tf == "D" else {}
+    # (2026-12-31) a list as it stands now is on the newest bar of a chart of any timeframe (`door_chart_reads.made_up`)
+    charted = {d: r for d in data_ids if (tf == "D" or d in door_selfcheck_samples.ids()) and (r := der.read_of(d))}
     data_ids = [d for d in data_ids if d not in charted]
     # ⭐⭐ (2026-12-19) a market's breadth series: the chart's own read of it, over the series this server holds
     market = [d for d in data_ids if market_read(d)] if tf == "D" and market_reads_on() else []
@@ -3570,6 +3601,47 @@ def _with_intrabars(upper: Any, sym: str, tf: str, syms: List[str], tfs: List[st
     return kwargs
 
 
+#: the most store bars one check reads inside its bars, newest first: what the chart itself asks for (`lowerTf.js::BARS_ROUTE_MAX`)
+MINUTE_ROWS_MAX = 60_000
+#: the days of minutes a check needs before it says anything: about 30 bars of the chart. ⚰️ On 15 days of them "Average first-hour
+#: volume has no value on any bar" was said of a right 20-day average: the check ran out of history, the indicator did not
+MINUTE_DAYS_NEEDED = {"D": 44, "W": 210, "M": 900}
+
+
+def minutes_held(sym: str, tf: str, codes: Sequence[str]) -> Optional[Dict[str, List[Mapping[str, Any]]]]:
+    """``{store timeframe: its bars}`` for the minutes read inside ``tf`` bars, or None when too few are held to check on."""
+    from api.services import script_server_lane as ssl
+    held = {}
+    for src in {ssl.minute_source(c) for c in codes}:
+        rows = read_history(sym, src, MINUTE_ROWS_MAX)
+        if not rows or rows[-1]["t"] - rows[0]["t"] < MINUTE_DAYS_NEEDED.get(str(tf), 1) * 86400:
+            return None
+        held[src] = rows
+    return held
+
+
+def _with_minutes_inside(upper: Any, tf: str, syms: List[str], tfs: List[str], codes: List[str],
+                         held: Mapping[str, List[Mapping[str, Any]]]) -> Any:
+    """``upper``'s supply with the minutes inside each bar added (``script_server_lane.minute_intrabar_column``)."""
+    from api.services import script_server_lane as ssl
+
+    def kwargs(rows: List[Mapping[str, Any]]) -> Dict[str, Any]:
+        out = dict(upper(rows) or {})
+        inner = (out.get("reads") or {}).get("read")
+        cut: Dict[Any, Any] = {}          # each timeframe's bars are cut to the session once, not once a field
+
+        def read(key: str) -> Dict[str, Any]:
+            k = ssl.parse_read_key(key)
+            if k and k.get("intrabars") and k["tf"] in codes:
+                col = ssl.minute_intrabar_column(list(rows), held[ssl.minute_source(k["tf"])], tf, k["tf"], k["field"],
+                                                 bool(k.get("extended")), cut)
+                return {"v": col} if col is not None else {"guard": "script:intrabars-chart", "message": "not on this chart"}
+            return inner(key) if callable(inner) else {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not declared"}
+        out["reads"] = {"symbols": list(syms), "timeframes": list(tfs), "read": read}
+        return out
+    return kwargs
+
+
 def _all_empty(col: Any) -> bool:
     # (2026-12-13) an intrabar read holds a list per bar: empty when no list holds a number
     num = lambda x: isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)  # noqa: E731
@@ -3598,7 +3670,7 @@ def watched(given: Mapping[str, Any], empty: set) -> Dict[str, Any]:
         from api.services import door_chart_reads as der
         for did, col in (out.get("data_columns") or {}).items():
             # (2026-12-21) a column the chart's own document answers with nothing is the build's silence, not a gap here
-            if _all_empty(col) and not isinstance(col, der.HeldNone):
+            if isinstance(col, der.MadeUp) or (_all_empty(col) and not isinstance(col, der.HeldNone)):
                 empty.add(str(did))
         return out
     except Exception:                                  # noqa: BLE001
@@ -3878,6 +3950,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         from api.services import door_last_bar_drawing   # (2026-12-24) a newest-bar drawing the newest bar never reaches
         v.facts = door_last_bar_drawing.with_fact(v.facts, source, tf, rows, full.get("drawings"),
                                                   lambda some: ssl.run(source, some, **supply(some)))
+        from api.services import door_selfcheck_samples   # (2026-12-31) run on made entries: no number of it is the member's
+        door_selfcheck_samples.unsaid(v, empty)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the check failed")

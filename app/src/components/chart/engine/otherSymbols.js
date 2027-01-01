@@ -1938,6 +1938,29 @@ export function financialNeeded(def) {
   return dataReadsNeeded(def, true)
 }
 
+/** ⭐⭐ (2026-12-30) The current levels this document reads of the chart's own symbol, as the request names them ('gex,posn'; ''
+ *  for none): the server works each out for a chart that reads it (`api/services/level_asks.py`, the same table). */
+const LEVEL_GROUPS = Object.freeze({ call_wall: 'gex', put_wall: 'gex', zero_gamma: 'gex', busiest_strike: 'gex',
+  dark_pool_level: 'dpl', dark_pool_zone_low: 'dpl', dark_pool_zone_high: 'dpl', max_pain: 'posn',
+  congress_recent: 'congress', segment_top_share: 'segments', call_words: 'calls', headlines_month: 'headlines',
+  block_largest_price: 'blocks', print_largest: 'prints', holders_top_ten: 'holders', expected_move: 'chain' })
+/** (2026-12-31) Dated series the server also works out only where a chart reads them (`chart_pictures.DATED`). */
+const ASKED_GROUPS = Object.freeze({ congress_buys: 'congress', congress_sells: 'congress' })
+export function currentLevelsNeeded(def) {
+  if (def && !isPineOriginDoc(def)) {
+    const vouched = formulaDataReadsOf(def)
+    return vouched.length ? currentLevelsNeeded(vouchedDataDoc(def, vouched)) : ''
+  }
+  if (!def || !def.meta || !Array.isArray(def.meta.otherSymbols)) return ''
+  const out = new Set()
+  for (const { ticker } of otherSymbolRequestsOf(def)) {
+    const r = financialReadOf(ticker)
+    const group = r && !r.symbol ? (r.current === true && LEVEL_GROUPS[r.series]) || ASKED_GROUPS[r.series] : null
+    if (group) out.add(group)
+  }
+  return [...out].sort().join(',')
+}
+
 function dataReadsNeeded(def, financial) {
   if (def && !isPineOriginDoc(def)) {                       // ⭐⭐ E106: a formula's vouched reads, as the Pine lane's
     const vouched = formulaDataReadsOf(def)

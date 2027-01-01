@@ -1,5 +1,5 @@
 /* A scan on a past day (owner 11-28): the day banner, progress, refusal and footer. UCT Signature. */
-.wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; font-family: var(--font-sans); background: var(--wl-bg-solid, var(--widget-canvas, #111214)); }
+.wrap { display: flex; flex-direction: column; height: 100%; min-height: 0; font-family: var(--font-sans); background: var(--wl-bg, var(--widget-fill, var(--widget-canvas, #111214))); }
 .wrap > * { flex-shrink: 0; }
 .head {
   display: flex;

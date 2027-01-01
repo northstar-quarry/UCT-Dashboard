@@ -12,6 +12,7 @@ import usePreferences from '../../../../hooks/usePreferences'
 import { useIsTouch } from '../../../../hooks/useBreakpoint'
 import { effectiveDayBasis } from '../../lib/dayBasis'
 import useJ2DayNotesMutation from '../../hooks/useJ2DayNotesMutation'
+import useDailyNote from '../../hooks/useDailyNote'
 import MiniMonthNav from './MiniMonthNav'
 import DayReflection from './DayReflection'
 import DayAttachments from './DayAttachments'
@@ -122,6 +123,7 @@ function Day({ date, from, turned }) {
   const effectiveBasis = effectiveDayBasis(account, prefs)
   const { metrics, trades, strategies, notes, isLoading, error, failed, refresh } = useJ2DayDetail(date, accountId, effectiveBasis)
   const { save } = useJ2DayNotesMutation(date)
+  const dailyNote = useDailyNote(date)
   // The rules this account trades by, offered for the day's checklist.
   const { rules: standing } = useJournalRules(accountId)
   const myRules = useMemo(() => (standing || []).map((r) => r?.label).filter((l) => typeof l === 'string' && l.trim()), [standing])
@@ -226,6 +228,7 @@ function Day({ date, from, turned }) {
                 optionsActivity={optionsInWords(strategies)}
                 date={date}
                 toCome={toCome}
+                dailyNote={dailyNote}
               />
               <DayAttachments date={date} attachments={notes?.attachments ?? []} onSave={save} />
               <section className={p.card} aria-label="Checklist">

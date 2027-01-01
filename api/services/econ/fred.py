@@ -116,6 +116,8 @@ SERIES: dict[str, tuple[str, str]] = {
     "WRESBAL": ("W", "bank reserves held at the Fed (weekly average)"),
     "CPIAUCSL": ("M", "the consumer price index (CPI), seasonally adjusted"),
     "UNRATE": ("M", "the unemployment rate, percent"),
+    # ⭐ (2026-12-31) the reading itself, as published each month: a program that worked it out from three months of releases drew nothing
+    "SAHMREALTIME": ("M", "the Sahm rule recession indicator, percentage points"),
     "FEDFUNDS": ("M", "the month's average effective federal funds rate, percent"),
     "DCOILWTICO": ("D", "the WTI crude oil spot price, dollars a barrel"),
     # ⭐⭐ LANE D2 (2026-12-01) the economic series members see under Economic whose UCT history is an L-class backfill
@@ -133,7 +135,7 @@ SERIES: dict[str, tuple[str, str]] = {
 }
 #: (2026-12-27) held because members' scripts name them: a turn is handed one when its words point at it, not on every turn
 #: (`definition_conversation.data_turn_notes`, whose size is bounded)
-BY_WORDS = frozenset({"M2", "M1SL", "WTREGEN", "WRESBAL", "CPIAUCSL", "UNRATE", "FEDFUNDS", "DCOILWTICO"})
+BY_WORDS = frozenset({"M2", "M1SL", "WTREGEN", "WRESBAL", "CPIAUCSL", "UNRATE", "SAHMREALTIME", "FEDFUNDS", "DCOILWTICO"})
 
 #: Read as `SERIES` is, but not offered to formulas by name: the numbers the registry reads at the agencies, held for the days
 #: an agency's own stop arriving (`api/services/econ_standin.py`; the Labor Department's claims pages answer 403 to this service).

@@ -15,16 +15,14 @@ const syncNow = vi.fn()
 vi.mock('../../hooks/useJ2SelectedAccount', () => ({ default: () => selected }))
 vi.mock('../../hooks/useSyncTrust', () => ({ default: () => trustState }))
 vi.mock('../../../../context/AuthContext', () => ({ useIsPaid: () => paid }))
-vi.mock('../../hooks/useJ2Trades', () => ({
-  default: () => ({
-    trades: [
-      { id: 't-tsla', symbol: 'TSLA', exitDate: '2026-06-11', pnlDollarNet: 15 },
-      { id: 't-aapl-old', symbol: 'AAPL', exitDate: '2026-02-02', pnlDollarNet: -40 },
-      { id: 't-aapl', symbol: 'AAPL', exitDate: '2026-06-10', pnlDollarNet: 250 },
-      { id: 't-nvda', symbol: 'NVDA', exitDate: '2026-06-12', pnlDollarNet: -80 },
-    ],
-  }),
-}))
+const CLOSED = [
+  { id: 't-tsla', symbol: 'TSLA', exitDate: '2026-06-11', pnlDollarNet: 15 },
+  { id: 't-aapl-old', symbol: 'AAPL', exitDate: '2026-02-02', pnlDollarNet: -40 },
+  { id: 't-aapl', symbol: 'AAPL', exitDate: '2026-06-10', pnlDollarNet: 250 },
+  { id: 't-nvda', symbol: 'NVDA', exitDate: '2026-06-12', pnlDollarNet: -80 },
+]
+let mockTrades
+vi.mock('../../hooks/useJ2Trades', () => ({ default: () => mockTrades }))
 
 import SyncTrustCenter from './SyncTrustCenter'
 
@@ -46,12 +44,13 @@ beforeEach(() => {
   reattach.mockReset().mockResolvedValue({ moved: 1 })
   syncNow.mockReset().mockResolvedValue({ trades: 2, positions: 7, options: 0 })
   paid = true
+  mockTrades = { trades: CLOSED, isLoading: false, failed: false, error: null, refresh: vi.fn() }
   status = { dupFlagsPending: 0, snaptradeConfigured: true }
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => status })))
   selected = { accountId: 'a1', account: { id: 'a1', name: 'RH', balanceSource: 'broker' }, accounts: [] }
   trustState = {
     trust: { anyBroker: true, accounts: [okAccount()], syncCadence: 'auto-syncs daily' },
-    syncLog: [syncRow()], orphans: [], reattach, syncNow, error: null, refresh: vi.fn(),
+    syncLog: [syncRow()], orphans: [], reattach, syncNow, error: null, refresh: vi.fn(), logLoading: false, logError: null, refreshLog: vi.fn(),
   }
 })
 const render = (el) => renderBare(<SWRConfig value={{ provider: () => new Map() }}><MemoryRouter>{el}</MemoryRouter></SWRConfig>)
@@ -63,6 +62,13 @@ describe('the brokers in one line', () => {
     const line = screen.getByRole('region', { name: 'Broker sync' })
     expect(line.textContent).toBe('Robinhood ••1234Up to date, 5 minutes agoSync now')
     expect(screen.queryByText(/Past syncs/)).toBeNull()
+  })
+
+  it('says when new trades were last asked for, and that once', () => {
+    withAccounts(okAccount({ lastSyncAt: '2026-12-28T01:00:00Z', fillsCheckedAt: '2026-12-28T14:56:00Z' }))
+    render(<SyncTrustCenter />)
+    open()
+    expect(screen.getAllByText(/Trades checked/).map((x) => x.textContent)).toEqual(['Trades checked 4 minutes ago'])
   })
 
   it('Sync now says what came in, and tells the page', async () => {
@@ -156,6 +162,30 @@ describe('the line opened', () => {
     expect(screen.getByText(/9 new trades/)).toBeInTheDocument()
   })
 
+  // Until 2026-12-31 a list that could not be read, or was still on its way, said that no sync had ever run.
+  it('past syncs that could not be read say so, with a way to ask again', () => {
+    trustState = { ...trustState, syncLog: [], logError: new Error('500') }
+    render(<SyncTrustCenter />)
+    open()
+    expect(screen.getByText("Couldn't load the past syncs.")).toBeInTheDocument()
+    expect(screen.queryByText('No sync has run yet.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(trustState.refreshLog).toHaveBeenCalledTimes(1)
+  })
+
+  it('past syncs on their way claim nothing; read and empty, they say so', () => {
+    trustState = { ...trustState, syncLog: [], logLoading: true }
+    const { unmount } = render(<SyncTrustCenter />)
+    open()
+    expect(screen.getByText('Loading')).toBeInTheDocument()
+    expect(screen.queryByText('No sync has run yet.')).toBeNull()
+    unmount()
+    trustState = { ...trustState, logLoading: false }
+    render(<SyncTrustCenter />)
+    open()
+    expect(screen.getByText('No sync has run yet.')).toBeInTheDocument()
+  })
+
   it('trades that may be there twice are counted in the line and looked at in the Settings', async () => {
     status = { dupFlagsPending: 2 }
     render(<SyncTrustCenter />)
@@ -181,6 +211,27 @@ describe('screenshots that lost their trade', () => {
     expect(names()[2]).toMatch(/^TSLA/)
     fireEvent.click(screen.getByRole('button', { name: 'Show all 4 trades' }))
     expect(names()).toHaveLength(4)
+  })
+
+  // Until 2026-12-31 both said "There is no closed trade to attach them to yet." to a member with hundreds of them.
+  it('closed trades that are on their way, or could not be read, are not none', () => {
+    Object.assign(mockTrades, { trades: [], isLoading: true })
+    lost()
+    const none = () => screen.queryByText('There is no closed trade to attach them to yet.')
+    expect(screen.getByText('Loading')).toBeInTheDocument()
+    expect(none()).toBeNull()
+    Object.assign(mockTrades, { isLoading: false, failed: true, error: new Error('500') })
+    fireEvent.click(screen.getByRole('button', { name: /^Pick the trade for/ }))      // shut and opened again
+    fireEvent.click(screen.getByRole('button', { name: /^Pick the trade for/ }))
+    expect(none()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(mockTrades.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('CONTROL: a member without a closed trade is told so', () => {
+    mockTrades.trades = []
+    lost()
+    expect(screen.getByText('There is no closed trade to attach them to yet.')).toBeInTheDocument()
   })
 
   it('without a symbol the exits closest to the day come first', () => {

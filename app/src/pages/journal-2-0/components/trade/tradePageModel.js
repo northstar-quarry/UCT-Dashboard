@@ -145,9 +145,10 @@ function compareTime(a, b) {
  * @param {string} tf  "1"|"5"|"15"|"30"|"60"|"D"|"W"|"M"
  * @param {object|null} [excursion]  {mfePrice, maePrice, ...} or null
  * @param {object} [ink]  the colours for the chart it goes on (lib/useTradeInk.js)
+ * @param {boolean} [isPrivate]  the member's figures are hidden: the entry arrow does not say how many (no mask reaches into a chart)
  * @returns {{ markers: Array, priceLines: Array }}
  */
-export function buildTradeMarkers(trade, tf, excursion = null, ink = tradeInk()) {
+export function buildTradeMarkers(trade, tf, excursion = null, ink = tradeInk(), isPrivate = false) {
   if (!trade || !tf) return EMPTY_MARKERS
   const isLong = trade.side === 'Long'
   const markers = []
@@ -160,7 +161,7 @@ export function buildTradeMarkers(trade, tf, excursion = null, ink = tradeInk())
       position: isLong ? 'belowBar' : 'aboveBar',
       color: isLong ? ink.buy : ink.sell,
       shape: isLong ? 'arrowUp' : 'arrowDown',
-      text: `${isLong ? 'BUY' : 'SHORT'}${trade.shares != null ? ` ${trade.shares}` : ''}`,
+      text: `${isLong ? 'BUY' : 'SHORT'}${trade.shares != null && !isPrivate ? ` ${trade.shares}` : ''}`,
       size: 2,
     })
   }

@@ -7,6 +7,7 @@ import useSWR, { mutate as swrMutate } from 'swr'
 import { writeListIntoCaches } from '../../../lib/watchlistCache'
 import { useFlagged } from '../../../hooks/useFlagged'
 import { FLAGGED_LIST_LABEL } from '../../../hooks/flaggedLabel'
+import { POSITIONS_PICK } from './positionsPick'
 import { aliasKey } from '../../watchlist/communityPick'
 import { PREBUILT_DIRECTORY_URL, PICKER_MY_LISTS_URL } from '../../watchlist/prebuiltDirectory'
 
@@ -90,7 +91,7 @@ export function useWatchlistLibrary(query = '', enabled = true) {
   const community = (Array.isArray(communityLists) ? communityLists : []).filter((wl) => match(wl.name))
   const prebuilt = (Array.isArray(prebuiltLists) ? prebuiltLists : []).filter((wl) => match(wl.name))
   return {
-    flagged, flaggedLabel, showFlagged: match(flaggedLabel),
+    flagged, flaggedLabel, showFlagged: match(flaggedLabel), showPositions: match(POSITIONS_PICK.name),
     mine, community, prebuilt, prebuiltGroups: groupPrebuiltLists(prebuilt),
     myLists, mutateMine,
   }

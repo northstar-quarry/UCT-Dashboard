@@ -15,6 +15,11 @@ import { makeBoard } from './__fixtures__/board'
 import { setupPanel, ONE } from './testing/panelHarness'
 import { selectGroups } from './routing'
 
+// The days named here are in 2026. A day with no year is this year's, and a day of another year is said with its year, so the
+// clock starts there and runs on (a read-back here waits by it): on the real one these turned red when the year did.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T17:00:00Z'), shouldAdvanceTime: true }) })
+afterEach(() => { vi.useRealTimers() })
+
 vi.mock('../pages/journal-2-0/components/VoiceInputButton', () => ({ default: () => null }))
 registerBuiltins()
 const CTX = { surface: 'charts' }

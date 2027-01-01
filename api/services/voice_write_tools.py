@@ -16,15 +16,18 @@ Each confirm function:
 """
 
 import logging
-from datetime import date as _date
 
+from api.services.placeholder_stop import had_no_stop
 from api.services.voice_action_signer import sign_action
 
 _log = logging.getLogger(__name__)
 
 
 def _today_iso() -> str:
-    return _date.today().isoformat()
+    """Today in New York, the day the Journal's notes and trades stand under and the voice reads them from (voice_journal_tools). (Until
+    2026-12-31 it was the server's own day, UTC: what was said in the evening stood under the next one.)"""
+    from api.services.journal_two.calendar import et_today
+    return et_today()
 
 
 def _find_open_j2_position_by_symbol(user_id: str, sym: str) -> dict | None:
@@ -258,6 +261,18 @@ def preview_update_position(*, user_id: str, symbol: str, field: str, value) -> 
     return {"action_id": action_id, "narration": narration, "tool": "update_position"}
 
 
+def _where_the_stop_is(pos: dict, stop: float) -> dict:
+    """What "move my stop there" changes: where the stop is TODAY. The first one stays, because the trade's R is reckoned from it. For a
+    position that never had one this is the first, unless it stands at the entry or in profit. (The page: "I've moved my stop"; the
+    joystick: `stopPatchFor`.) Until 2026-12-31 the first one was changed: the R of the trade went with it, a stop that had been raised
+    before did not move at all, and one at breakeven was refused."""
+    entry = float(pos.get("entryPrice") or 0)
+    in_profit = entry > 0 and (stop <= entry if pos.get("side") == "Short" else stop >= entry)
+    if pos.get("raiseToBreakeven") or in_profit or not had_no_stop(pos.get("stopPrice"), entry):
+        return {"raiseToBreakeven": True, "breakevenStop": stop}
+    return {"stopPrice": stop}
+
+
 def confirm_update_position(payload_args: dict) -> dict:
     try:
         from api.services.journal_two import positions as j2_positions
@@ -270,16 +285,15 @@ def confirm_update_position(payload_args: dict) -> dict:
     if not pos:
         return {"ok": False, "error": f"no open position found for {sym}"}
 
-    # Map snake_case field → camelCase payload key for j2_positions.update_position
-    field_map = {"stop_price": "stopPrice", "notes": "notes"}
-    field_camel = field_map.get(payload_args["field"], payload_args["field"])
-
+    field, value = payload_args["field"], payload_args["value"]
     try:
-        j2_positions.update_position(
+        saved = j2_positions.update_position(
             user_id=user_id,
             position_id=pos["id"],
-            patch={field_camel: payload_args["value"]},
+            patch=_where_the_stop_is(pos, float(value)) if field == "stop_price" else {field: value},
         )
+        if saved is None:      # closed since it was looked for
+            return {"ok": False, "error": f"no open position found for {sym}"}
         return {
             "ok": True,
             "summary": f"{sym} {payload_args['field']} updated in Journal 2.0.",
@@ -316,7 +330,8 @@ def confirm_add_daily_note(payload_args: dict) -> dict:
         return {"ok": False, "error": "Journal 2.0 not available"}
 
     user_id = payload_args["user_id"]
-    date_iso = payload_args.get("date") or _today_iso()
+    from api.services.voice_journal_tools import _norm_date
+    date_iso = _norm_date(payload_args.get("date"))      # "yesterday" is a day, as where it is read back
     new_text = payload_args["text"]
     emotion = (payload_args.get("emotion") or "").strip()
 
@@ -386,16 +401,17 @@ def confirm_log_mistake(payload_args: dict) -> dict:
                     f"{prev_notes}\n\nMistake: {mistake_line}".strip()
                     if prev_notes else f"Mistake: {mistake_line}"
                 )
-                j2_positions.update_position(
+                saved = j2_positions.update_position(
                     user_id=user_id,
                     position_id=pos["id"],
                     patch={"notes": new_notes},
                 )
-                return {
-                    "ok": True,
-                    "summary": f"Mistake noted on {sym} J2 position.",
-                    "position_id": pos["id"],
-                }
+                if saved is not None:      # else it was closed since it was looked for
+                    return {
+                        "ok": True,
+                        "summary": f"Mistake noted on {sym} J2 position.",
+                        "position_id": pos["id"],
+                    }
             except Exception:  # noqa: BLE001
                 _log.exception("confirm_log_mistake: J2 position update failed; falling through to day-notes")
 

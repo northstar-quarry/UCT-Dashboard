@@ -313,3 +313,9 @@ def test_a_maturity_alone_names_no_treasury_and_a_read_not_served_is_never_named
     weekly = [r["ticker"] for r in dc.data_turn_notes({"sym": "AAPL", "tf": "W"}, "10 year treasury yield")
               .get("data_reads_inside") or []]
     assert "ECON:UST10Y" not in weekly                     # a daily series: not served on a weekly chart
+
+
+def test_a_sahm_rule_is_handed_the_published_reading():
+    from api.services import definition_conversation as dc
+    assert dc.econ_phrase_reads("sahm rule on my chart") == ["FRED:SAHMREALTIME", "FRED:UNRATE"]
+    assert {"FRED:SAHMREALTIME", "FRED:UNRATE"} <= set(dc.formula_data_reads())

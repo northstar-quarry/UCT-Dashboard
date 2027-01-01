@@ -120,7 +120,7 @@
   font-size: calc(10px * var(--wl-font-scale, 1));
   color: var(--wl-text, var(--text-muted));
   border-top: 1px solid var(--widget-divider-strong, var(--wl-divider-strong, color-mix(in srgb, var(--text) 11%, transparent)));
-  background: var(--wl-bg-solid, var(--wl-bg, var(--bg)));
+  background: var(--wl-bg-foot, var(--wl-bg, var(--bg)));
   white-space: nowrap;
   overflow: hidden;
 }

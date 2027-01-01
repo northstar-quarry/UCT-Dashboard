@@ -1,18 +1,16 @@
 /**
  * Insights, Playbook: how each setup did, one row to a setup, and under it the symbols that made and lost the most.
  *
- *   - "Trades" opens those trades in the journal. The setup goes into the address the way the filters write it
- *     (`sc_setup`, each name encoded once), together with the tab: two address writes in one tick would keep only the last.
+ *   - The number under "Trades" opens those trades in the journal, for a setup and for a symbol (analytics/useTradesDoor.js).
+ *   - Closed trades without a setup are in no row: how many they are stands under the rows, with the way to give them one.
  *   - "Details" opens My Playbook at that setup: ranges, the trades behind every number, what was written before them.
  *   - Exit efficiency shows only where at least 10 trades and 90% of the setup's trades were analysed, as on Exit quality,
  *     so the two pages never disagree. Rule adherence is ticked by hand, so there the 10 trades are enough.
  *   - The per-setup figures are kept per account. With all accounts chosen the rows come from the page's own answer.
  */
-import { useCallback, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
-import UIcon from '../../../../components/ui/UIcon'
-import { SCOPE_VERSION } from '../../../../lib/journal-2-0/scope'
 import Waiting from '../../board/Waiting'
 import { useFeatureFlag } from '../../featureFlags'
 import useJ2Playbook from '../../hooks/useJ2Playbook'
@@ -22,9 +20,10 @@ import { PLAYBOOK_PATH, playbookEnabled } from '../../lib/myPlaybookLink'
 import { RouteLanding } from '../../lib/routeFocus'
 import { TOO_FEW_BELOW } from '../../lib/sampleSize'
 import LoadFailed from '../LoadFailed'
-import { factorText, plural, rateText, rText, tooFew } from '../analytics/partWords'
-import { Nothing, Part, StatTable } from '../analytics/parts'
+import { EXPECTANCY, factorText, giveSetup, noSetupText, plural, rateOf, rateWithCount, rText, tooFew, withoutSetup } from '../analytics/partWords'
+import { Nothing, Part, StatTable, TradesButton } from '../analytics/parts'
 import p from '../analytics/parts.module.css'
+import useTradesDoor from '../analytics/useTradesDoor'
 import styles from './PlaybookSection.module.css'
 
 const MIN_COVERAGE = 0.9
@@ -34,7 +33,7 @@ const exitShown = (r) => {
 }
 const rulesShown = (r) => (r.adherenceCoverage?.computed ?? 0) >= TOO_FEW_BELOW
 
-const SORTS = [['pnl', 'Highest P&L'], ['trades', 'Most trades'], ['win', 'Highest win rate']].map(([value, label]) => ({ value, label }))
+const SORTS = [['pnl', 'Highest net P&L'], ['trades', 'Most trades'], ['win', 'Highest win rate']].map(([value, label]) => ({ value, label }))
 const sorted = (rows, by, pnlOf) => [...rows].sort((a, b) => {
   if (by === 'trades') return b.tradeCount - a.tradeCount
   // A rate that stands on too few trades to judge goes after the ones that can be judged.
@@ -45,22 +44,12 @@ const pnlOfSetup = (r) => r.totalPnlDollar ?? r.totalPnl ?? 0
 const pnlOfSymbol = (r) => r.totalPnl
 
 export default function PlaybookSection({ analytics = null }) {
-  const { apiParams, setFacet } = useScope()
+  const { apiParams } = useScope()
   const { stats, isLoading, error, allAccounts, refresh } = useJ2Playbook(apiParams)
-  const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const { toTrades, all: closedTrades } = useTradesDoor(analytics?.attribution?.bySymbol)
   const rulesOn = useFeatureFlag('adherence')
   const [by, setBy] = useState('pnl')
   const doorOn = playbookEnabled()
-
-  const openTrades = useCallback((name) => {
-    setFacet('setups', [name])
-    const next = new URLSearchParams(searchParams)
-    next.set('sc_setup', encodeURIComponent(name))
-    next.set('sc_v', String(SCOPE_VERSION))
-    next.set('j2tab', 'journal')
-    navigate(`?${next.toString()}`, { replace: true })
-  }, [setFacet, navigate, searchParams])
 
   const bySetup = analytics?.attribution?.bySetup
   const all = useMemo(() => (allAccounts ? bySetup || [] : stats), [allAccounts, bySetup, stats])
@@ -71,18 +60,11 @@ export default function PlaybookSection({ analytics = null }) {
     const first = rows[0]?.setup
     return [
       { key: 'setup', label: 'Setup', cell: (r) => r.setup },
-      { key: 'pnl', label: 'P&L', main: true, money: true, bar: pnlOfSetup, sign: pnlOfSetup, cell: (r) => fmtSignedDollar(pnlOfSetup(r)) },   // privacy: a money column (StatTable)
-      {
-        key: 'trades', label: 'Trades',
-        cell: (r) => (
-          <button type="button" className={styles.trades} aria-label={`View ${r.tradeCount} ${r.setup} ${r.tradeCount === 1 ? 'trade' : 'trades'} in the journal`} onClick={() => openTrades(r.setup)}>
-            {r.tradeCount}<UIcon name="chevronRight" size={11} gold={false} />
-          </button>
-        ),
-      },
-      { key: 'win', label: 'Win rate', cell: (r) => (r.winCount == null ? rateText(r.winRate, r.tradeCount) : rateText(r.winRate, r.winCount + r.lossCount, r.winCount)) },
+      { key: 'pnl', label: 'Net P&L', main: true, money: true, bar: pnlOfSetup, sign: pnlOfSetup, cell: (r) => fmtSignedDollar(pnlOfSetup(r)) },   // privacy: a money column (StatTable)
+      { key: 'trades', label: 'Trades', cell: (r) => <TradesButton n={r.tradeCount} of={r.setup} onClick={toTrades({ setups: [r.setup] })} /> },
+      { key: 'win', label: 'Win rate', cell: rateWithCount },
       { key: 'r', label: 'Average R', extra: doorOn, cell: (r) => rText(r.avgR) },
-      rows.some((r) => r.expectancy != null) && { key: 'exp', label: 'Expectancy', money: true, extra: doorOn, cell: (r) => fmtSignedDollar(r.expectancy) },   // privacy: a money column (StatTable)
+      rows.some((r) => r.expectancy != null) && { key: 'exp', label: 'Expectancy', title: EXPECTANCY, money: true, extra: doorOn, cell: (r) => fmtSignedDollar(r.expectancy) },   // privacy: a money column (StatTable)
       rows.some((r) => r.profitFactor != null) && { key: 'pf', label: 'Profit factor', extra: doorOn, cell: (r) => factorText(r.profitFactor) },
       rows.some(exitShown) && { key: 'exit', label: 'Exit efficiency', cell: (r) => (exitShown(r) ? `${Math.round(r.exitEfficiency * 100)}%` : '—') },
       rulesOn && rows.some(rulesShown) && { key: 'rules', label: 'Rules kept', cell: (r) => (rulesShown(r) ? `${Math.round(r.adherence * 100)}%` : '—') },
@@ -94,12 +76,13 @@ export default function PlaybookSection({ analytics = null }) {
         ),
       },
     ].filter(Boolean)
-  }, [rows, rulesOn, doorOn, openTrades])
+  }, [rows, rulesOn, doorOn, toTrades])
 
   // Where a move to Insights puts the keyboard: the door to My Playbook follows it (lib/routeFocus.jsx).
   const landing = doorOn ? <RouteLanding title="Insights, Playbook" /> : null
-  const door = doorOn ? <Link className={p.quiet} to={PLAYBOOK_PATH} data-testid="open-my-playbook">Open My Playbook</Link> : null
+  const toPlaybook = doorOn ? <Link className={p.quiet} to={PLAYBOOK_PATH} data-testid="open-my-playbook">Open My Playbook</Link> : null
   const waiting = isLoading && !stats.length
+  const none = withoutSetup(analytics)
   return (
     <>
       <Part
@@ -111,11 +94,12 @@ export default function PlaybookSection({ analytics = null }) {
         {waiting && <Waiting kind="table" />}
         {rows.length > 0 && <>{landing}<StatTable label="Results by setup" columns={columns} rows={rows} keyOf={(r) => r.setup} countOf={(r) => r.tradeCount} lineOf={rulesOn ? rulesNote : undefined} /></>}
         {!rows.length && !waiting && !error && (
-          <>{landing}<Nothing action={door}>{allAccounts && !analytics ? 'Choose one account to see your setups.' : 'No setups yet. Give your trades a setup and this shows how each one did.'}</Nothing></>
+          <>{landing}<Nothing action={toPlaybook}>{allAccounts && !analytics ? 'Choose one account to see your setups.' : 'No setups yet. Give your trades a setup and this shows how each one did.'}</Nothing></>
         )}
+        {rows.length > 0 && none > 0 && <p className={p.foot}>{noSetupText(none)} <Link className={p.inline} to={closedTrades}>{giveSetup(none)}</Link></p>}
         {allAccounts && rows.length > 0 && <p className={styles.note}>Choose one account to see expectancy, profit factor and the last five trades too.</p>}
       </Part>
-      <BySymbol symbols={analytics?.attribution?.bySymbol} />
+      <BySymbol symbols={analytics?.attribution?.bySymbol} toTrades={toTrades} />
     </>
   )
 }
@@ -145,25 +129,26 @@ function LastFive({ results }) {
 
 // ── By symbol ──
 
-const SYMBOL_COLUMNS = [
+const symbolColumns = (toTrades) => [
   { key: 'symbol', label: 'Symbol', cell: (r) => r.symbol },
-  { key: 'pnl', label: 'P&L', main: true, money: true, bar: pnlOfSymbol, sign: pnlOfSymbol, cell: (r) => fmtSignedDollar(r.totalPnl) },   // privacy: a money column (StatTable)
-  { key: 'n', label: 'Trades', cell: (r) => r.tradeCount },
-  { key: 'win', label: 'Win rate', cell: (r) => rateText(r.winRate, r.tradeCount) },
-  { key: 'avg', label: 'Average', money: true, cell: (r) => fmtSignedDollar(r.avgPnl) },   // privacy: a money column (StatTable)
+  { key: 'pnl', label: 'Net P&L', main: true, money: true, bar: pnlOfSymbol, sign: pnlOfSymbol, cell: (r) => fmtSignedDollar(r.totalPnl) },   // privacy: a money column (StatTable)
+  { key: 'n', label: 'Trades', cell: (r) => <TradesButton n={r.tradeCount} of={r.symbol} onClick={toTrades({ symbol: r.symbol })} /> },
+  { key: 'win', label: 'Win rate', cell: rateOf },
+  { key: 'avg', label: 'Expectancy', title: EXPECTANCY, money: true, cell: (r) => fmtSignedDollar(r.avgPnl) },   // privacy: a money column (StatTable)
 ]
-const SHORT_COLUMNS = SYMBOL_COLUMNS.slice(0, 3)
+const SHORT = 3      // the columns of the two lists beside each other: the symbol, its result and its trades
 const ENDS = 5
 
-function BySymbol({ symbols }) {
+function BySymbol({ symbols, toTrades }) {
   const [all, setAll] = useState(false)
   const [by, setBy] = useState('pnl')
   const rows = useMemo(() => sorted(symbols || [], all ? by : 'pnl', pnlOfSymbol), [symbols, all, by])
   // Both ends on one scale, so a bar in one list compares with a bar in the other.
   const scale = useMemo(() => rows.map(pnlOfSymbol), [rows])
+  const columns = useMemo(() => symbolColumns(toTrades), [toTrades])
   if (!rows.length) return null
   const many = rows.length > 2 * ENDS
-  const table = (label, some, columns) => <StatTable label={label} columns={columns} rows={some} keyOf={(r) => r.symbol} scale={scale} countOf={columns === SYMBOL_COLUMNS ? (r) => r.tradeCount : undefined} />
+  const table = (label, some, of = columns) => <StatTable label={label} columns={of} rows={some} keyOf={(r) => r.symbol} scale={scale} countOf={of === columns ? (r) => r.tradeCount : undefined} />
   if (!many || all) {
     return (
       <Part title="By symbol" right={(
@@ -172,15 +157,15 @@ function BySymbol({ symbols }) {
           {many && <button type="button" className={p.btn} onClick={() => setAll(false)}>Show fewer</button>}
         </>
       )}>
-        {table('Results by symbol', rows, SYMBOL_COLUMNS)}
+        {table('Results by symbol', rows)}
       </Part>
     )
   }
   return (
     <Part title="By symbol" right={<button type="button" className={p.btn} onClick={() => setAll(true)}>Show all {plural(rows.length, 'symbol')}</button>}>
       <div className={p.pair}>
-        <div><h4 className={styles.end}>Highest result</h4>{table('Symbols with the highest result', rows.slice(0, ENDS), SHORT_COLUMNS)}</div>
-        <div><h4 className={styles.end}>Lowest result</h4>{table('Symbols with the lowest result', rows.slice(-ENDS).reverse(), SHORT_COLUMNS)}</div>
+        <div><h4 className={styles.end}>Highest result</h4>{table('Symbols with the highest result', rows.slice(0, ENDS), columns.slice(0, SHORT))}</div>
+        <div><h4 className={styles.end}>Lowest result</h4>{table('Symbols with the lowest result', rows.slice(-ENDS).reverse(), columns.slice(0, SHORT))}</div>
       </div>
     </Part>
   )

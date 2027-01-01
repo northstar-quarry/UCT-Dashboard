@@ -135,7 +135,7 @@ const LEFT_AXIS_OPTIONS = Object.freeze({
  * rectangle the bars did rather than a different one.
  */
 const VOLUME_HOST_AXIS_OPTIONS = Object.freeze({
-  borderVisible: false, visible: true, autoScale: true,
+  borderVisible: false, visible: true, autoScale: true, mode: 0,
   scaleMargins: Object.freeze({ top: 0.12, bottom: 0 }),
 })
 
@@ -857,6 +857,11 @@ export function resolvePlacement(instance, def, ctx) {
     // ⚠️ ABSENT ⇒ TRUE, so every caller and test written before the flag existed
     // keeps the shipped answer. Only `StockChart` can know it, and it passes it.
     const barsHoldRight = c.nativeVolumeInPane !== false
+    // ⭐ (2026-12-31) AN AVERAGE OF VOLUME IS IN THE BARS' OWN UNITS, so it is read on the bars' own ladder. On the left axis
+    // it sat at a height that had nothing to do with the bars, and that empty axis cut a blank strip off the canvas's left.
+    if (c.nativeVolumeInPane === true && def.id === 'movingAverage' && instance?.inputs?.source === 'volume') {
+      return { paneIndex: Number.isInteger(c.VOL_PANE_INDEX) ? c.VOL_PANE_INDEX : 1, scaleId: 'right', scaleOptions: null, autoscale: 'default', magnitude: true }
+    }
     const axis = barsHoldRight ? LEFT_AXIS_OPTIONS : VOLUME_HOST_AXIS_OPTIONS
     return {
       paneIndex: Number.isInteger(c.VOL_PANE_INDEX) ? c.VOL_PANE_INDEX : 1,
@@ -953,7 +958,7 @@ export function resolvePlacement(instance, def, ctx) {
         // Byte-identical to the visible answer: same margins, same autoscale,
         // same declared range. Hiding the axis changes where the numbers are
         // PRINTED, never how the line is framed.
-        scaleOptions: { borderVisible: false, scaleMargins: { ...PANE_BAND }, ...range },
+        scaleOptions: { borderVisible: false, mode: 0, scaleMargins: { ...PANE_BAND }, ...range },
         autoscale: 'default',
         ...(fixed ? { autoscaleRange: fixed } : {}),
         // No tag: there is no axis to hang it on, and an overlay series' tag
@@ -969,7 +974,9 @@ export function resolvePlacement(instance, def, ctx) {
       // straight to `applyOptions`, and a caller that mutated it would poison
       // every later resolve.
       // a formula's whole declared range sits just inside its pane: the wider band labelled an RSI's axis 120
-      scaleOptions: { borderVisible: false, scaleMargins: { ...(fixed && fixed.within === true ? RANGE_BAND : fixed && def.compute && RANGE_BAND_KINDS.has(def.compute.kind) ? RANGE_BAND : PANE_BAND) }, ...range },
+      // ⭐ (2026-12-31) `mode: 0`: a pane is born from the chart-wide scale options, which hold the PRICE pane's Log or
+      // Percent (the library merges them there), and on log an RSI drew flat and MACD drew as square blocks.
+      scaleOptions: { borderVisible: false, mode: 0, scaleMargins: { ...(fixed && fixed.within === true ? RANGE_BAND : fixed && def.compute && RANGE_BAND_KINDS.has(def.compute.kind) ? RANGE_BAND : PANE_BAND) }, ...range },
       autoscale: 'default',
       ...(fixed ? { autoscaleRange: fixed } : {}),
       // ⭐ THE PANE'S OWN AXIS CARRIES THE INDICATOR'S LAST VALUE, in a tag, in the

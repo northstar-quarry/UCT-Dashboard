@@ -980,7 +980,7 @@ def forget_assistant_memory(question: Optional[str] = Query(None, max_length=32)
     removed and nothing else holds a copy."""
     from api.services import definition_conversation, indicator_memory
     memory = indicator_memory.Memory(user["id"])
-    memory.forget(question)
+    definition_conversation.forget_memory(memory, question)
     return definition_conversation.memory_view(memory, _saved_or_none(user["id"]))
 
 

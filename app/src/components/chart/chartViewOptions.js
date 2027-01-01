@@ -18,6 +18,8 @@
 // The "Price label on the scale" row writes the existing `showPriceLabels` key — it already IS the price series'
 // last-value label — so it needs no key here.
 
+import { WHOLE_NUMBER_FORMAT } from './engine/wholeNumberFormat.js'
+
 export const LINE_STYLE_NUM = { solid: 0, dotted: 1, dashed: 2 }   // lightweight-charts LineStyle
 export const PRICE_LINE_STYLES = [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]
 export const GRID_LINES = [['off', 'Off'], ['horizontal', 'Horizontal'], ['vertical', 'Vertical'], ['both', 'Both']]
@@ -73,6 +75,12 @@ export function gridLinesOf(cs) {
   return g.lines === 'horizontal' || g.lines === 'vertical' ? g.lines : 'both'
 }
 
+/** How the grid lines are drawn: `grid.style`, absent = solid (Create from picture reads it off the picture). */
+export function gridStyleOf(cs) {
+  const s = cs?.grid?.style
+  return Object.prototype.hasOwnProperty.call(LINE_STYLE_NUM, s) ? s : 'solid'
+}
+
 /** The grid patch the "Lines" control writes — `visible` stays the master, so old readers keep working. */
 export function gridPatchFor(grid, value) {
   const g = { ...(grid || {}) }
@@ -86,9 +94,10 @@ export function gridPatchFor(grid, value) {
 /** lightweight-charts `grid` options: the member's colour on the lines that show, transparent on the rest. */
 export function gridOptionsFor(cs, color) {
   const which = gridLinesOf(cs)
+  const style = LINE_STYLE_NUM[gridStyleOf(cs)]
   return {
-    vertLines: { color: (which === 'both' || which === 'vertical') ? color : 'transparent' },
-    horzLines: { color: (which === 'both' || which === 'horizontal') ? color : 'transparent' },
+    vertLines: { color: (which === 'both' || which === 'vertical') ? color : 'transparent', style },
+    horzLines: { color: (which === 'both' || which === 'horizontal') ? color : 'transparent', style },
   }
 }
 
@@ -163,7 +172,7 @@ export function priceDecimalsOf(cs) { return intIn(cs?.scaleTime?.priceDecimals,
 
 /** A lightweight-charts priceFormat for N decimals. */
 export function priceFormatForDecimals(n) {
-  return { type: 'price', precision: n, minMove: n === 0 ? 1 : Number((10 ** -n).toFixed(n)) }
+  return n === 0 ? WHOLE_NUMBER_FORMAT : { type: 'price', precision: n, minMove: Number((10 ** -n).toFixed(n)) }
 }
 /** lightweight-charts' own default priceFormat — what "Auto" puts back. */
 export const AUTO_PRICE_FORMAT = Object.freeze({ type: 'price', precision: 2, minMove: 0.01 })

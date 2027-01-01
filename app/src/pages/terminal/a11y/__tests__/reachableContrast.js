@@ -31,8 +31,13 @@ export function reachableCss() {
  * The same names on a page that hands its pop-ups its own theme are measured by styles/signatureSurfaces.test.js.
  */
 const PANEL = ['--signature-panel', '--signature-card']
+// The chart bar's menus paint `--menu-bg`, dark in every theme, and their words are the `--menu-*` inks (12-31).
+const MENU = ['--menu-bg', '--menu-hover']
 export const POPUPS = {
   'components/mobile/ContextPopover.module.css': { root: '.menu.signature.sigFlat', rules: /^\.menu\.signature\b(?!.*themed)/, grounds: PANEL },
+  'pages/charts/grid/GroupChip.module.css': { root: '.menu', rules: /^\.(menu|head|title|stats|up|dn|section|note|item|muted)(?![\w-])/, grounds: MENU },
+  'pages/charts/grid/PageBar.module.css': { root: '.menu', rules: /^\.(menu|section|note|item|itemOn|itemLbl|hint|tagSm|check|searchIcon|search|shelf|shelfOn|shelfN|footBtn)(?![\w-])/, grounds: MENU },
+  'pages/charts/share/SendToDiscord.module.css': { root: '.panel', rules: /./, grounds: PANEL },
   'pages/charts/widgets/BreadthSettingsPanel.module.css': { root: '.panel', rules: /./, grounds: PANEL },
   'pages/charts/widgets/LeverageInverseControl.module.css': { root: '.panel', rules: /^\.(panel|groupLabel|row|wrapTabs)/, grounds: PANEL },
   'pages/charts/widgets/TickListMenu.module.css': { root: '.menu', rules: /./, grounds: PANEL },

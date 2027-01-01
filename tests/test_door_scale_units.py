@@ -45,8 +45,19 @@ def test_THE_ADVICE_sizes_ten_times_apart_names_the_small_line_and_is_never_a_re
 
 def test_CONTROL_the_spread_is_ten_times_not_less():
     meta = _pane(a=("line", "A"), b=("line", "B"))
-    assert v.check_one_scale(meta, {"a": [9.9] * 20, "b": [1.0] * 20}) == []
-    assert [f.key for f in v.check_one_scale(meta, {"a": [10.0] * 20, "b": [1.0] * 20})] == ["b"]
+    assert v.check_one_scale(meta, {"a": [9.9] * 20, "b": [1.0, 0.9] * 10}) == []
+    assert [f.key for f in v.check_one_scale(meta, {"a": [10.0] * 20, "b": [1.0, 0.9] * 10})] == ["b"]
+
+
+def test_a_line_that_never_moves_is_not_offered_a_pane():
+    """(2026-12-30) an RSI heatmap, ten rows drawn at the heights 1 to 10, ended on "RSI 5 row (up to 1) ... looks almost
+    flat there; it can have a pane of its own if you ask"."""
+    rows = {f"r{k}": ("line", f"RSI {k * 5} row") for k in range(1, 11)}
+    assert v.check_one_scale(_pane(**rows), {f"r{k}": [float(k)] * 160 for k in range(1, 11)}) == []
+    # a level beside a line that moves: the line that moves is still the one named
+    meta = _pane(level=("line", "Level"), a=("line", "A"), b=("line", "B"))
+    said = v.check_one_scale(meta, {"level": [0.1] * 20, "a": [50.0, 40.0] * 10, "b": [1.0, 0.9] * 10})
+    assert [f.key for f in said] == ["b"]
 
 
 def test_NO_LANE_SENDS_A_BUILD_BACK_for_the_scale_its_lines_share():

@@ -194,7 +194,8 @@ def legacy_would_fire(params: dict[str, Any], *,
         return []
 
     scan_ctx = {"live_prices": dict(live_prices or {})}
-    user_ctx = {"positions": list(positions), "watch_syms": set()}
+    # As `engine.py` hands them to it: the rule asks for the source only to know a broker's placeholder, and a stop the member moved is theirs.
+    user_ctx = {"positions": [{**p, "source": None} if p.get("stop_moved") else p for p in positions], "watch_syms": set()}
     candidates = _legacy_rules.rule_stop_watch(scan_ctx, user_ctx)
 
     seen: set[str] = set()

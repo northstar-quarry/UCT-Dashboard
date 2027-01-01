@@ -1,0 +1,42 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) A reply makes one offer once, and going back names what came back.",
+  "mutants": [
+    {
+      "id": "RO-1",
+      "mutant": "the pane is offered twice",
+      "file": "api/services/script_js_conversation.py",
+      "from": "        if not own and not any(advice in e for e in earlier):",
+      "to": "        if not any(advice in e for e in earlier):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_advice_once.py",
+      "expectRed": "test_a_pane_the_reply_already_offers_is_not_offered_again"
+    },
+    {
+      "id": "RO-2",
+      "mutant": "any offer is dropped where a pane was offered",
+      "file": "api/services/script_js_conversation.py",
+      "from": "own = \"pane of its own if you ask\" in advice and any(",
+      "to": "own = any(",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_advice_once.py",
+      "expectRed": "test_a_pane_the_reply_already_offers_is_not_offered_again"
+    },
+    {
+      "id": "RO-3",
+      "mutant": "a pane only described counts as offered",
+      "file": "api/services/script_js_conversation.py",
+      "from": "(?=.*\\b(?:can|could|would you|want|like me to|if you)\\b)",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_advice_once.py",
+      "expectRed": "test_a_pane_the_reply_already_offers_is_not_offered_again"
+    },
+    {
+      "id": "RO-4",
+      "mutant": "one name is left out of the list",
+      "file": "app/src/components/chart/builder/authoring/settingsBack.js",
+      "from": "names.length === LIST_MAX + 1 ? names.length : LIST_MAX",
+      "to": "LIST_MAX",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/authoring/settingsBack.test.js",
+      "expectRed": "never leaves out just one"
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) A table nobody placed counts every line's newest values and the indicator's own labels, and a scale of whole numbers rounds to the nearest one.",
+  "mutants": [
+    {
+      "id": "TR-1",
+      "mutant": "a blank point in one line hides the whole bar again",
+      "file": "app/src/components/chart/engine/objectTableMarks.js",
+      "from": "if (!Number.isFinite(hi) || !Number.isFinite(lo)) continue",
+      "to": "if (hi === null || lo === null) continue",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "a blank in one never hides the others"
+    },
+    {
+      "id": "TR-2",
+      "mutant": "the room between two lines counts as line",
+      "file": "app/src/components/chart/engine/objectTableCorner.js",
+      "from": "(m.spans || [m]).some(",
+      "to": "[m].some(",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "the room between two lines far apart is room"
+    },
+    {
+      "id": "TR-3",
+      "mutant": "only two lines' pieces are kept",
+      "file": "app/src/components/chart/engine/objectTableMarks.js",
+      "from": "...(was.spans || [{ top: was.top, bottom: was.bottom }])",
+      "to": "{ top: was.top, bottom: was.bottom }",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "each keeps its own piece of a bar"
+    },
+    {
+      "id": "TR-4",
+      "mutant": "the indicator's labels cost a table nothing",
+      "file": "app/src/components/chart/engine/objectTableCorner.js",
+      "from": "for (const l of labels) if (meets(b, l))",
+      "to": "for (const l of []) if (meets(b, l))",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "keeps off the indicator"
+    },
+    {
+      "id": "TR-5",
+      "mutant": "an old label costs what a newest bar does",
+      "file": "app/src/components/chart/engine/objectTableCorner.js",
+      "from": "l.right >= newX ? NEWEST_COST : LABEL_COST",
+      "to": "NEWEST_COST * 4",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableCorner.test.js",
+      "expectRed": "keeps off the indicator"
+    },
+    {
+      "id": "TR-6",
+      "mutant": "a table's first place never hears where the labels are",
+      "file": "app/src/components/chart/engine/objectLayer.js",
+      "from": "if (unplaced && boxes.length) {",
+      "to": "if (false) {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableStack.test.js",
+      "expectRed": "asked again once the labels are written"
+    },
+    {
+      "id": "TR-7",
+      "mutant": "words with no body are not reported",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "if (stood) stood(...textBoxOf(lines, tx, ctx.textAlign), lineTop(0), lineTop(n - 1) + g.pitch)",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableStack.test.js",
+      "expectRed": "asked again once the labels are written"
+    },
+    {
+      "id": "TR-8",
+      "mutant": "a shape's words are not reported",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "if (stood) stood(...textBoxOf(lines, tx, ctx.textAlign), y + g.glyphTop - (n - 1) * g.pitch, gy1)",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableStack.test.js",
+      "expectRed": "asked again once the labels are written"
+    },
+    {
+      "id": "TR-9",
+      "mutant": "a label with a body is not reported",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "if (stood && text) stood(bx, bx + w, by, by + h)",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/__tests__/objectTableStack.test.js",
+      "expectRed": "asked again once the labels are written"
+    },
+    {
+      "id": "WN-1",
+      "mutant": "an output of no decimals takes the library's floor again",
+      "file": "app/src/components/chart/engine/pool.js",
+      "from": "if (type === 'price' && precision === 0) return WHOLE_NUMBER_FORMAT",
+      "to": "",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/wholeNumberFormat.test.js",
+      "expectRed": "is what an output of no decimals"
+    },
+    {
+      "id": "WN-2",
+      "mutant": "a price axis of no decimals takes the library's floor again",
+      "file": "app/src/components/chart/chartViewOptions.js",
+      "from": "return n === 0 ? WHOLE_NUMBER_FORMAT : {",
+      "to": "return {",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/wholeNumberFormat.test.js",
+      "expectRed": "is what an output of no decimals"
+    },
+    {
+      "id": "WN-3",
+      "mutant": "minus zero is written",
+      "file": "app/src/components/chart/engine/wholeNumberFormat.js",
+      "from": "return v < 0 && s !== '0' ?",
+      "to": "return v < 0 ?",
+      "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/wholeNumberFormat.test.js",
+      "expectRed": "never writes minus zero"
+    }
+  ]
+}

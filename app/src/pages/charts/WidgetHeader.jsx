@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useLayoutEffect, useContext } from 'react'
+import useKeepOnScreen from '../../hooks/useKeepOnScreen'
 import { useLongPressBinder } from '../../components/mobile/useLongPress'
 import MoreDoor from '../../components/mobile/MoreDoor'
 import { createPortal } from 'react-dom'
@@ -10,6 +11,7 @@ import styles from './ChartsWorkspace.module.css'
 import Input from '../../components/ui/Input'
 import { nextGroup, isSuspendedGroup } from './colorGroups'
 import useExtraGroupsEnabled from './useExtraGroupsEnabled'
+import { HeaderShotButton } from './share/WidgetShotButton'
 
 // 'N' = grey "not linked": the widget syncs its ticker with nothing. The cycle
 // (A B C D [E F G H] N) comes from colorGroups.js — E-H only while
@@ -51,6 +53,7 @@ export default function WidgetHeader({
   onFloatToTab,         // (floating) (targetId) => move this widget into that widget's tabs
   linkedToChart = false, // (floating) a grey dot that still follows ONE chart, itself not linked (FloatingListWindow)
   onHeaderDragStart,    // (floating) pointerdown on the grip → the panel begins dragging
+  onShot = null,        // (button) => open the "share a picture" window (share/widgetShotContext.js)
 }) {
   const extraGroupsOn = useExtraGroupsEnabled()
   const host = useContext(HostWidgetsContext)   // the page's own widget types, offered as tabs too (hostWidgets.js)
@@ -216,6 +219,7 @@ export default function WidgetHeader({
   // Portaled to the tab's own document (popped-out windows too), fixed at the pointer.
   const [tabMenu, setTabMenu] = useState(null)   // { id, x, y, target }
   const tabMenuRef = useRef(null)
+  useKeepOnScreen(tabMenuRef, !!tabMenu)   // by its measured size (it was clamped by an assumed 176 x 150)
   useEffect(() => {
     if (!tabMenu) return undefined
     const doc = tabMenu.target.ownerDocument
@@ -238,12 +242,10 @@ export default function WidgetHeader({
   const openTabMenu = (e, tab) => {
     e.preventDefault()
     e.stopPropagation()
-    const win = e.currentTarget.ownerDocument.defaultView || window
-    const W = 176, H = 150
     setTabMenu({
       id: tab.id,
-      x: Math.max(6, Math.min(e.clientX, win.innerWidth - W - 6)),
-      y: Math.max(6, Math.min(e.clientY + 2, win.innerHeight - H - 6)),
+      x: Math.max(6, e.clientX),
+      y: Math.max(6, e.clientY + 2),
       target: e.currentTarget.ownerDocument.body,
     })
   }
@@ -454,6 +456,7 @@ export default function WidgetHeader({
     // charts-no-drag, so the gaps between buttons can't start a widget drag.
     return (
       <span className={`${styles.ctrlGroup} charts-no-drag`} data-guide="widget.controls">
+        <HeaderShotButton onShot={onShot} className={styles.popOutBtn} />
         {addControl}
         {onFloat && (
           <button
@@ -496,6 +499,7 @@ export default function WidgetHeader({
   const ico = (name) => <UIcon name={name} size={15} strokeWidth={1.9} gold={false} />
   const windowButtons = (iconic) => (
     <>
+      <HeaderShotButton onShot={onShot} className={styles.popOutBtn} />
       {addControl}
       {/* Grid mode: pop this widget out to float on top of another widget. */}
       {!floating && onFloat && (

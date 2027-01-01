@@ -8,7 +8,7 @@ import { Link } from 'react-router-dom'
 import { dateWord } from '../../../lib/journal-2-0'
 import { renderInline } from '../lib/coachMarkdown'
 import { plural, rText, sentence, toneOf } from './analytics/partWords'
-import { optionHref } from './notebook/widgets/builtViews/drillLine'
+import { optionHref, tradeHref } from '../lib/tradeLinks'
 import c from './compass/compass.module.css'
 
 /** A result in whole dollars, its sign first: "+$5,010", "-$748", "$0". */
@@ -62,7 +62,7 @@ export default function CompassOverview({ overview, children = null }) {
           <ul className={c.trades}>
             {reviews.map((r) => (
               <li key={r.id}>
-                <Link to={r.is_option ? optionHref(r.trade_id) : `/journal-2-0/trade/${encodeURIComponent(r.trade_id)}`}>
+                <Link to={r.is_option ? optionHref(r.trade_id) : tradeHref(r.trade_id)}>
                   <b>{r.symbol || 'Trade'}</b>
                   {known(r.r_multiple) && <span data-tone={toneOf(r.r_multiple)}>{rText(r.r_multiple)}</span>}
                   {r.summary && <small>{renderInline(r.summary)}</small>}

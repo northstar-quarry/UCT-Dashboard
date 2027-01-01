@@ -1,5 +1,6 @@
 // The open book's rows: which positions a board's filter bar leaves, and an option strategy drawn as one of them.
 import { hasNoRealStop } from '../../../lib/journal-2-0'
+import { symbolKey } from '../../../lib/journal-2-0/scope'
 import { optionFits, strategyFace } from './optionCalcs'
 
 const some = v => (Array.isArray(v) && v.length ? v : null)
@@ -7,10 +8,10 @@ const some = v => (Array.isArray(v) && v.length ? v : null)
 /** The positions and option strategies a board's side, setup and symbol leave. Off a board, everything (the same arrays back).
  *  A mistake or a feeling is asked of finished trades: it takes nothing off what is open. */
 export function narrowBook(positions, strategies, scope) {
-  const sides = some(scope?.sides), setups = some(scope?.setups), symbol = scope?.symbol || null
+  const sides = some(scope?.sides), setups = some(scope?.setups), symbol = symbolKey(scope?.symbol)
   if (!sides && !setups && !symbol) return { positions, strategies }
   return {
-    positions: positions.filter(p => (!sides || sides.includes(p.side)) && (!setups || setups.includes(p.setup)) && (!symbol || p.symbol === symbol)),
+    positions: positions.filter(p => (!sides || sides.includes(p.side)) && (!setups || setups.includes(p.setup)) && (!symbol || symbolKey(p.symbol) === symbol)),
     strategies: strategies.filter(s => optionFits(s, { symbol, exact: true, sides, setups })),
   }
 }
@@ -32,7 +33,7 @@ export function optionToRow(s, optionMarks) {
     side: face.side,
     sideKind: face.long ? 'long' : 'short',
     underlying: s.underlying,
-    entryDate: s.entryDate,
+    entryDate: s.entryEstimated ? null : s.entryDate,
     shares: qty,                                   // contracts
     entryPrice: face.entryPrice,                   // premium per contract
     optCurrent: (bcv != null && qty) ? Math.abs(bcv) / (qty * 100) : null,  // mark/contract

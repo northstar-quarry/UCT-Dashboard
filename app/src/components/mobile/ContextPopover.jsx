@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useIsTouch } from '../../hooks/useBreakpoint'
+import useKeepOnScreen from '../../hooks/useKeepOnScreen'
 import Sheet from './Sheet'
 import useFocusTrap, { focusableWithin } from './useFocusTrap'
 import { menusOfPage } from '../chart/menusOf'
@@ -124,6 +125,9 @@ export default function ContextPopover({
       top: Math.min(anchor.y, vh - h - 8),
     })
   }, [open, isTouch, anchor, width])
+  // The clamp above measures once, as the menu opens. This holds it whole after that as well: content that arrives
+  // or grows later, a menu taller than the window (capped, and it scrolls), an anchor above the top edge.
+  useKeepOnScreen(menuRef, open && !isTouch)
 
   // Desktop: keyboard containment. The touch branch is a `Sheet`, which
   // already traps, focuses its panel and restores — this is the OTHER branch,

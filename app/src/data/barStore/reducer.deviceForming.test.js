@@ -119,6 +119,6 @@ describe('M1 the device\'s own earlier forming bar is superseded by its newer co
     vi.setSystemTime(NEWER)
     const s = reduce(s1, device([...closedTo(595), { ...A, c: 102.2, v: 6 }], { through: T(603), formingAt: 600 }), { nowMs: NEWER, streamLive: false })
     expect(s.developing?.ticked).toBe(true)
-    expect(ohlcv(s.developing)).toEqual(ticked)
+    expect(ohlcv(s.developing)).toEqual([...ticked.slice(0, 4), 6])   // (...over the newer copy's own row of the bucket: its volume)
   })
 })

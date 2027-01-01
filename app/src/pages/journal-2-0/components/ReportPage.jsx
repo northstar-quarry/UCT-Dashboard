@@ -14,13 +14,14 @@ import { formatETFull } from '../../../utils/timeAgo'
 import Waiting from '../board/Waiting'
 import useJ2Accounts from '../hooks/useJ2Accounts'
 import { fmtSignedDollar, fmtSignedPct, tradeDay } from '../lib/calendar'
+import { dayInOnePiece, optionClosedToRow } from '../lib/optionCalcs'
 import { REPORT_PARTS, REPORT_PERIODS } from '../lib/reportParts'
 import { WORDING } from '../lib/sampleSize'
-import { netOf, RESULTS } from '../lib/tradeLog'
+import { closedLast, netOf, RESULTS } from '../lib/tradeLog'
 import LoadFailed from './LoadFailed'
 import WrappedDoor from './WrappedDoor'
 import PaperLine from './analytics/PaperLine'
-import { factorText, hourWord, plural, rateText, rText, sentence, tooFew, toneOf, weekdayWord } from './analytics/partWords'
+import { EXPECTANCY, factorText, hourWord, noSetupText, noTimeText, plural, rateText, rateWithCount, rText, sentence, tooFew, toneOf, weekdayWord, whole, withoutSetup } from './analytics/partWords'
 import { Figure, Figures } from './analytics/parts'
 import p from './analytics/parts.module.css'
 import s from './ReportPage.module.css'
@@ -39,13 +40,20 @@ export default function ReportPage() {
   const parts = search.has('sections') ? search.get('sections').split(',') : REPORT_PARTS.map(([key]) => key)
   const inAccount = accountId ? { account_id: accountId } : {}
   const results = useSWR(`/api/j2/analytics?${new URLSearchParams({ ...inAccount, ...(from && { date_from: from }), ...(to && { date_to: to }) })}`, fetcher, READ)
-  const log = useSWR(`/api/j2/trades?${new URLSearchParams(inAccount)}`, fetcher, READ)
+  // The trades themselves stand in two lists: shares, and the option trades that are over. The sums hold both.
+  const shares = useSWR(`/api/j2/trades?${new URLSearchParams(inAccount)}`, fetcher, READ)
+  const options = useSWR(`/api/j2/options?${new URLSearchParams(inAccount)}`, fetcher, READ)
   const { accounts } = useJ2Accounts()
 
-  const trades = useMemo(() => (log.data?.trades ?? [])
+  const trades = useMemo(() => [...(shares.data?.trades ?? []), ...(options.data?.strategies ?? []).filter((s) => s.status !== 'open').map(optionClosedToRow)]
     .map((t) => ({ ...t, day: tradeDay(t.exitDate) || '' }))
-    .filter((t) => (!from || t.day >= from) && (!to || t.day <= to))
-    .sort((a, b) => a.exitDate.localeCompare(b.exitDate)), [log.data, from, to])
+    .filter((t) => t.day && (!from || t.day >= from) && (!to || t.day <= to))
+    .sort((a, b) => closedLast(b, a)), [shares.data, options.data, from, to])
+  const log = {
+    error: (!shares.data && shares.error) || (!options.data && options.error) || null,
+    waiting: (!shares.data && !shares.error) || (!options.data && !options.error),
+    again: () => { shares.mutate(); options.mutate() },
+  }
 
   if (!results.data) {
     return (
@@ -55,17 +63,12 @@ export default function ReportPage() {
     )
   }
   const account = accountId ? accounts.find((a) => a.id === accountId)?.name : 'All accounts'
-  const period = REPORT_PERIODS.find(([key]) => key === (search.get('period') || 'month'))?.[1]
-  // The sheet adds up share trades. A member who trades options too reads how many it leaves out, and what they made.
-  const options = results.data.options?.headline
-  const left = options?.count > 0 && (
-    <p className={s.left}>{`${plural(options.count, 'option trade')} in this period ${options.count === 1 ? 'is' : 'are'} not in this report: `}<span data-private>{fmtSignedDollar(options.totalPnl)}</span>{' in all.'}</p>
-  )
+  // An address without a period holds every trade. (Until 2026-12-30 it said "This month" above them.)
+  const period = REPORT_PERIODS.find(([key]) => key === (search.get('period') || (from || to ? null : 'all')))?.[1]
   return (
     <Paper accountId={accountId} about={[account, period, from && to && `${long(from)} to ${long(to)}`].filter(Boolean)}>
-      {left}
       {results.data.tradeCount === 0
-        ? <p className={s.none}>{left ? 'No share trades in this period.' : 'No trades in this period.'}</p>
+        ? <p className={s.none}>No trades in this period.</p>
         : <Parts a={results.data} parts={parts} trades={trades} log={log} />}
     </Paper>
   )
@@ -116,7 +119,7 @@ function Section({ name, hint, children }) {
   )
 }
 
-/** Rows on paper. `columns`: `[name, cell(row), { text?, money?, sign?(row), result?, top?, low? }]`; one that is not `text`
+/** Rows on paper. `columns`: `[name, cell(row), { text?, money?, sign?(row), result?, top?, low?, title? }]`; one that is not `text`
  *  stands at the right. More than four do not fit a phone: there a row is its name (with the `top` ones beside it) and its
  *  `result`, and the rest in small words under them, the `low` ones last and without their column's name. */
 function Table({ columns, rows, keyOf }) {
@@ -125,7 +128,7 @@ function Table({ columns, rows, keyOf }) {
   return (
     <div className={s.scroll}>
       <table className={s.table} data-wide={columns.length > 4 || undefined}>
-        <thead><tr>{columns.map(([name, , o = {}]) => <th key={name} scope="col" className={o.text ? undefined : s.right}>{name}</th>)}</tr></thead>
+        <thead><tr>{columns.map(([name, , o = {}]) => <th key={name} scope="col" title={o.title} className={o.text ? undefined : s.right}>{name}</th>)}</tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={keyOf(r)}>
@@ -141,26 +144,19 @@ function Table({ columns, rows, keyOf }) {
   )
 }
 
-const PNL = (of) => ['P&L', (r) => fmtSignedDollar(of(r)), { money: true, sign: of, result: true }]   // privacy: a money column (Table)
+const PNL = (of, name = 'Net P&L') => [name, (r) => fmtSignedDollar(of(r)), { money: true, sign: of, result: true }]   // privacy: a money column (Table)
 const TRADES = ['Trades', (r) => r.tradeCount.toLocaleString('en-US')]
 const FEW = sentence(WORDING.too_few)
-/** A win rate with its count. The results give the share alone; the count is that of the trades themselves, where it agrees. */
-const RATE = (trades, isIn) => ['Win rate', (r) => {
-  if (r.winRate == null) return '—'
-  const of = (result) => trades.filter((t) => isIn(t, r) && t.result === result).length
-  const [won, lost] = [of('Win'), of('Loss')]
-  return Math.abs(won / (won + lost) - r.winRate) < 0.005 ? rateText(r.winRate, won + lost, won) : pct(r.winRate)
-}]
-/** Setups or symbols. Which of them stand on too few trades to judge is said once where all of them do. */
-function Groups({ title, name, of, rows, trades, columns = [] }) {
+/** Setups or symbols. Which of them stand on too few trades to judge is said once where all of them do. `note`: what is in none of them. */
+function Groups({ title, name, of, rows, columns = [], note = null }) {
   const allFew = rows.every((r) => tooFew(r.tradeCount))
-  const counted = trades.filter((t) => !t.analyticsExcluded)
   return (
     <Section name={title} hint={allFew ? FEW : null}>
       <Table rows={rows} keyOf={of} columns={[
         [name, (r) => <>{of(r)}{!allFew && tooFew(r.tradeCount) && <small>{FEW}</small>}</>, { text: true }],
-        TRADES, RATE(counted, (t, r) => of(t) === of(r)), ...columns, PNL((r) => r.totalPnl),
+        TRADES, ['Win rate', rateWithCount], ...columns, PNL((r) => r.totalPnl),
       ]} />
+      {note && <p className={s.note}>{note}</p>}
     </Section>
   )
 }
@@ -184,7 +180,10 @@ function Parts({ a, parts, trades, log }) {
     return [...byDay.values()].sort((x, y) => x.day.localeCompare(y.day))
   }, [a, curve, asCurve, asDays])
   const hours = a.performance.hourly.filter((h) => h.tradeCount > 0)
+  const noTime = a.tradeCount - hours.reduce((n, h) => n + h.tradeCount, 0)
+  const quantity = trades.some((t) => t.isOption) ? 'Quantity' : 'Shares'      // an option trade's are contracts
   const { bySetup = [], bySymbol = [] } = a.attribution
+  const noSetup = withoutSetup(a)
 
   return (
     <>
@@ -209,21 +208,22 @@ function Parts({ a, parts, trades, log }) {
       {parts.includes('hourly') && hours.length > 0 && (
         <Section name="By hour" hint="New York time, by when the trade was closed">
           <Table rows={hours} keyOf={(h) => h.hour} columns={[['Hour', (h) => hourWord(h.hour), { text: true }], TRADES, PNL((h) => h.pnl)]} />
+          {noTime > 0 && <p className={s.note}>{noTimeText(noTime)}</p>}
         </Section>
       )}
       {parts.includes('bySetup') && bySetup.length > 0 && (
-        <Groups title="By setup" name="Setup" of={(r) => r.setup} rows={bySetup} trades={trades} columns={[['Average R', (r) => rText(r.avgR), { sign: (r) => r.avgR }]]} />
+        <Groups title="By setup" name="Setup" of={(r) => r.setup} rows={bySetup} columns={[['Average R', (r) => rText(r.avgR), { sign: (r) => r.avgR }]]} note={noSetup > 0 && noSetupText(noSetup)} />
       )}
       {parts.includes('bySymbol') && bySymbol.length > 0 && (
-        <Groups title="By symbol" name="Symbol" of={(r) => r.symbol} rows={bySymbol} trades={trades} columns={[
-          ['Average P&L', (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)), { money: true, sign: (r) => r.avgPnl }],   // privacy: a money column (Table)
+        <Groups title="By symbol" name="Symbol" of={(r) => r.symbol} rows={bySymbol} columns={[
+          ['Expectancy', (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)), { title: EXPECTANCY, money: true, sign: (r) => r.avgPnl }],   // privacy: a money column (Table)
         ]} />
       )}
       {days.length > 0 && (
         <Section name="Day by day">
           <Table rows={days} keyOf={(d) => d.day} columns={[
             ['Day', (d) => long(d.day), { text: true }],
-            asDays && ['P&L', (d) => (d.pnl == null ? '—' : fmtSignedDollar(d.pnl)), { money: true, sign: (d) => d.pnl }],   // privacy: a money column (Table)
+            asDays && ['Net P&L', (d) => (d.pnl == null ? '—' : fmtSignedDollar(d.pnl)), { money: true, sign: (d) => d.pnl }],   // privacy: a money column (Table)
             asCurve && ['Balance', (d) => money(d.balance), { money: true }],   // privacy: a money column (Table)
             asCurve && ['Drawdown', (d) => (d.drawdown == null ? '—' : fmtSignedDollar(d.drawdown)), { money: true }],   // privacy: a money column (Table)
           ].filter(Boolean)} />
@@ -231,15 +231,15 @@ function Parts({ a, parts, trades, log }) {
       )}
       {parts.includes('trades') && (
         <Section name="Every trade" hint={trades.length ? plural(trades.length, 'trade') : null}>
-          {log.error && !log.data && <LoadFailed what="the list of trades" error={log.error} onRetry={() => log.mutate()} />}
-          {log.isLoading && <Waiting kind="table" n={6} />}
+          {log.error && <LoadFailed what="the list of trades" error={log.error} onRetry={log.again} />}
+          {log.waiting && !log.error && <Waiting kind="table" n={6} />}
           {trades.length > 0 && (
-            <Table rows={trades} keyOf={(t) => t.id} columns={[
-              ['Closed', (t) => long(t.day), { text: true }], ['Symbol', (t) => t.symbol, { text: true, top: true }], ['Side', (t) => t.side, { text: true, top: true }],
-              ['Shares', (t) => t.shares?.toLocaleString('en-US') ?? '—'],
+            <Table rows={trades} keyOf={(t) => (t.isOption ? `option ${t.id}` : t.id)} columns={[
+              ['Closed', (t) => whole(long(t.day)), { text: true }], ['Symbol', (t) => dayInOnePiece(t.symbol), { text: true, top: true }], ['Side', (t) => whole(t.side || '—'), { text: true, top: true }],
+              [quantity, (t) => t.shares?.toLocaleString('en-US') ?? '—', { money: true }],   // privacy: beside its two prices the number of shares is the result
               ['Entry', (t) => money(t.entryPrice)],   // privacy: a price, not an amount of the member's
               ['Exit', (t) => money(t.exitPrice)],     // privacy: a price, not an amount of the member's
-              ['Setup', (t) => t.setup || '—', { text: true, low: true }], ['R', (t) => rText(t.rMultiple), { low: true }], PNL(netOf), ['Result', (t) => RESULTS[t.result] || '—', { text: true, low: true }],
+              ['Setup', (t) => t.setup || '—', { text: true, low: true }], ['R', (t) => rText(t.rMultiple), { low: true }], PNL(netOf, 'P&L'), ['Result', (t) => RESULTS[t.result] || '—', { text: true, low: true }],
             ]} />
           )}
           {uncounted > 0 && <p className={s.note}>{`${plural(uncounted, 'trade')} in this list ${uncounted === 1 ? 'is' : 'are'} not counted in the results above.`}</p>}

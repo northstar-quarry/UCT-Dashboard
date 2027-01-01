@@ -401,3 +401,22 @@ def test_notes_by_setup_lists_the_notes_behind_each_setup(conn, client):
     p = client.get("/api/j2/my-playbook").json()
     assert p["notesBySetup"]["Breakout"] == [{"noteId": nid, "title": "Pre-trade", "tradeCount": 1}]
     assert p["notesBySetup"]["EP"] == []
+
+
+def test_a_trade_that_no_note_names_is_not_asked_about(conn, client, monkeypatch):
+    """Several reads for each of a member's 10,000 trades kept the page away for half a minute (2026-12-30). A note counts by the embed that
+    names its trade, and by the plan frozen for the trade."""
+    from api.services.journal_two import playbook_patterns as pp
+    asked = []
+    real = pp._linked_note_ids
+    monkeypatch.setattr(pp, "_linked_note_ids", lambda c, u, t: asked.append(t["id"]) or real(c, u, t))
+    named, nid = noted_trade(conn, r=1.0, text="the plan", setup="Breakout")
+    planned = add_trade(conn, r=1.0, setup="Breakout")
+    for _ in range(5):
+        add_trade(conn, r=-1.0, setup="Breakout")
+    conn.execute("INSERT INTO j2_trade_plan_links (user_id, trade_ref, symbol, source_kind, match_tier, note_id, plan_json, matched_at)"
+                 " VALUES (?, ?, 'NVDA', 'note', 'exact', ?, '{}', '2026-05-01T00:00:00Z')", (U, f"id:{planned}", nid))
+    conn.commit()
+    p = client.get("/api/j2/my-playbook").json()
+    assert p["notesBySetup"]["Breakout"] == [{"noteId": nid, "title": "Pre-trade", "tradeCount": 2}]
+    assert set(asked) == {named, planned}

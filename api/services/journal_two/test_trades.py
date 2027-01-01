@@ -328,6 +328,59 @@ def test_close_within_be_range_classifies_as_be(db_conn):
     assert result["trade"]["result"] == "BE"
 
 
+# ── What was written at opening goes along (2026-12-31) ──────────────────────
+
+
+@pytest.mark.parametrize("opening, closing, note", [
+    ("Breakout over 29", "scale out", "Breakout over 29\n\n---\nClose: scale out"),
+    ("Breakout over 29", None, "Breakout over 29"),
+    ("Breakout over 29", "  ", "Breakout over 29"),
+    (None, " scale out ", "Close: scale out"),
+    (None, None, None),
+])
+def test_a_trade_keeps_what_was_written_at_opening_and_at_closing(db_conn, opening, closing, note):
+    """A part and the rest alike, in what is stored and in what is answered. The words of the opening used to stay on the position, and once
+    that was closed nothing showed them any more."""
+    from api.services.journal_two import trades as svc
+
+    pid = _seed_yss(db_conn, "u1")
+    db_conn.execute("UPDATE j2_positions SET notes = ? WHERE id = ?", (opening, pid))
+    db_conn.commit()
+    for shares in (100, 150):
+        payload = {"shares": shares, "exitPrice": 34.50, "exitDate": "2026-04-10", "notes": closing}
+        assert svc.close_position("u1", pid, payload, SETTINGS_BE_20, conn=db_conn)["trade"]["notes"] == note
+    assert [r["notes"] for r in db_conn.execute("SELECT notes FROM j2_trades")] == [note, note]
+    assert db_conn.execute("SELECT notes FROM j2_positions WHERE id = ?", (pid,)).fetchone()["notes"] == opening
+
+
+# ── Closed on the day it was opened (2026-12-31) ─────────────────────────────
+
+
+@pytest.mark.parametrize("opened, closed, fits", [
+    ("2026-04-09T14:31:00+00:00", "2026-04-09", True),       # at 10:31 in the morning; the form sends the day alone
+    ("2026-04-09T14:31:00+00:00", "2026-04-08", False),
+    ("2026-04-10T00:30:00+00:00", "2026-04-09", True),       # at 8:30 in the evening: the 9th in New York, the 10th in UTC
+    ("2026-04-10T00:30:00+00:00", "2026-04-08", False),
+    ("2026-04-09T00:00:00+00:00", "2026-04-09", True),       # neither has a time
+    ("2026-04-09T00:00:00+00:00", "2026-04-09T13:45:00+00:00", True),
+    ("2026-04-09T14:31:00+00:00", "2026-04-09T15:00:00+00:00", True),
+    ("2026-04-09T14:31:00+00:00", "2026-04-09T14:00:00+00:00", False),      # two moments, the wrong way round
+])
+def test_a_position_can_be_closed_on_the_day_it_was_opened(db_conn, opened, closed, fits):
+    from api.services.journal_two import trades as svc
+
+    pid = _seed_yss(db_conn, "u1")
+    db_conn.execute("UPDATE j2_positions SET entry_date = ? WHERE id = ?", (opened, pid))
+    db_conn.commit()
+    payload = {"shares": 100, "exitPrice": 34.50, "exitDate": closed}
+    if not fits:
+        with pytest.raises(svc.CloseValidationError, match="before entryDate"):
+            svc.close_position("u1", pid, payload, SETTINGS_BE_20, conn=db_conn)
+        return
+    assert svc.close_position("u1", pid, payload, SETTINGS_BE_20, conn=db_conn)["trade"]["holdDays"] == 0
+    assert db_conn.execute("SELECT trading_day_et FROM j2_trades").fetchone()[0] == "2026-04-09"
+
+
 # ── list_trades_for_user ─────────────────────────────────────────────────────
 
 
@@ -580,6 +633,46 @@ def test_delete_trade_user_isolation(db_conn):
     assert svc.delete_trade("u1", t["id"], conn=db_conn) is True
     # Gone now
     assert svc.delete_trade("u1", t["id"], conn=db_conn) is False
+
+
+def test_a_deleted_trade_takes_what_was_kept_beside_it(db_conn):
+    """Left behind, the plan of a trade typed in by mistake stayed "acted on" and off the Setups board, and its screenshots asked for
+    another trade for good. A broker's trade comes back with the next sync, and finds all of it again."""
+    from api.services.journal_two import trades as svc
+
+    mine, broker, theirs = (svc.create_trade_manual(u, _valid_manual_payload(), SETTINGS_STD, conn=db_conn)["id"] for u in ("u1", "u1", "u2"))
+    db_conn.execute("UPDATE j2_trades SET source = 'broker', external_id = 'bk:1', account_id = 'acc' WHERE id = ?", (broker,))
+    db_conn.execute("INSERT INTO j2_broker_accounts (id, user_id, snaptrade_account_id, j2_account_id, created_at, updated_at)"
+                    " VALUES ('ba', 'u1', 'S1', 'acc', 'x', 'x')")
+    again = [dict(r) for r in db_conn.execute("SELECT * FROM j2_trades WHERE id = ?", (broker,))]
+    refs = [("u1", f"id:{mine}"), ("u1", "ext:bk:1"), ("u2", f"id:{theirs}")]
+    beside = {
+        "j2_trade_attachments": "(id, filename, created_at, user_id, trade_ref) VALUES (hex(randomblob(8)), 'a.png', 'x', ?, ?)",
+        "j2_trade_plan_links": "(symbol, source_kind, match_tier, plan_json, matched_at, user_id, trade_ref) VALUES ('NVDA', 'note', 'x', '{}', 'x', ?, ?)",
+        "j2_trade_plan_misses": "(stamp, checked_at, user_id, trade_ref) VALUES ('x', 'x', ?, ?)",
+        "j2_trade_adherence": "(updated_at, user_id, trade_ref) VALUES ('x', ?, ?)",
+        "j2_trade_excursions": "(computed_at, user_id, trade_ref) VALUES ('x', ?, ?)",
+        "j2_trade_former_refs": "(former_ref, user_id, trade_ref) VALUES ('ext:before', ?, ?)",
+    }
+    db_conn.execute("DROP TABLE j2_trade_former_refs")      # here a trade may have had one name before, as often as the test likes
+    db_conn.execute("CREATE TABLE j2_trade_former_refs (user_id, former_ref, trade_ref)")
+    for table, columns in beside.items():
+        db_conn.executemany(f"INSERT INTO {table} {columns}", refs)
+    def left(table):
+        return {tuple(r) for r in db_conn.execute(f"SELECT user_id, trade_ref FROM {table}")}
+
+    assert svc.delete_trade("u1", mine, conn=db_conn) and svc.delete_trade("u1", broker, conn=db_conn)
+    for table in beside:
+        assert left(table) == set(refs[1:]), table
+
+    # Once its account is no longer connected no sync brings it back: all of it goes with it.
+    db_conn.executemany(f"INSERT INTO j2_trades ({', '.join(again[0])}) VALUES ({', '.join('?' * len(again[0]))})", [tuple(r.values()) for r in again])
+    db_conn.execute("UPDATE j2_broker_accounts SET status = 'disabled'")
+    files = []
+    assert svc.delete_all_trades("u1", conn=db_conn, remove_files=lambda *a: files.append(a)) == 1
+    assert files == [("u1", "ext:bk:1", ["a.png"])]
+    for table in beside:
+        assert left(table) == {refs[2]}, table
 
 
 def test_delete_all_trades_only_affects_requesting_user(db_conn):

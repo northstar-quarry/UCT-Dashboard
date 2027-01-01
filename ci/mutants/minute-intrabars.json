@@ -1,0 +1,177 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "about": "The minutes inside each bar for JavaScript indicators, and three rules found by asking real members' failed requests again (2026-12-31).",
+ "mutants": [
+  {
+   "id": "MI-1",
+   "mutant": "extended hours are always read",
+   "file": "app/src/components/chart/engine/scriptIntrabars.js",
+   "from": "extended === true : showsExtended(list)",
+   "to": "true : showsExtended(list)",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneMinuteIntrabars.test.js",
+   "expectRed": "the table both sides hold"
+  },
+  {
+   "id": "MI-2",
+   "mutant": "a bar in minutes reads past the next bar",
+   "file": "app/src/components/chart/engine/scriptIntrabars.js",
+   "from": "next && typeof next.t === 'number' ? next.t : Infinity",
+   "to": "Infinity",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneMinuteIntrabars.test.js",
+   "expectRed": "the table both sides hold"
+  },
+  {
+   "id": "MI-3",
+   "mutant": "minutes not held are never settled: a wait without end",
+   "file": "app/src/components/chart/engine/scriptIntrabars.js",
+   "from": "(!e || e.status === SOURCE_STATUS.LOADING)",
+   "to": "true",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneMinuteIntrabars.test.js",
+   "expectRed": "waits while they load"
+  },
+  {
+   "id": "MI-4",
+   "mutant": "a declared code is fetched though nothing reads inside a bar",
+   "file": "app/src/components/chart/engine/scriptIntrabars.js",
+   "from": "|| !CALLS.test(String(c.source || ''))",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneMinuteIntrabars.test.js",
+   "expectRed": "waits while they load"
+  },
+  {
+   "id": "MI-5",
+   "mutant": "the minutes are not part of what a run is of",
+   "file": "app/src/components/chart/engine/scriptColumns.js",
+   "from": "(inner ? `|min:${inner.sig || ''}` : '')",
+   "to": "''",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneMinuteIntrabars.test.js",
+   "expectRed": "never the last one"
+  },
+  {
+   "id": "MI-6",
+   "mutant": "the chart never asks for the bars",
+   "file": "app/src/components/chart/engine/useSecondarySources.js",
+   "from": "mergeWindows(lowerTfWindowsNeeded(insts, defOf, tf, barCount), scriptMinuteWindows(insts, defOf, tf, barCount))",
+   "to": "lowerTfWindowsNeeded(insts, defOf, tf, barCount)",
+   "rail": "cd app && npx vitest run src/components/chart/engine/useLowerTfSources.test.jsx",
+   "expectRed": "asks once for the 5 minute bars"
+  },
+  {
+   "id": "MI-7",
+   "mutant": "the server reads the extended hours always",
+   "file": "api/services/script_server_lane.py",
+   "from": "start, step, src = (240 if extended else SESSION_OPEN_MINUTE)",
+   "to": "start, step, src = 240",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
+   "expectRed": "THE_TABLE_BOTH_SIDES_HOLD"
+  },
+  {
+   "id": "MI-8",
+   "mutant": "the server reads past the next bar",
+   "file": "api/services/script_server_lane.py",
+   "from": "upto = min(upto, chart_rows[i + 1][\"t\"])",
+   "to": "pass",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
+   "expectRed": "THE_TABLE_BOTH_SIDES_HOLD"
+  },
+  {
+   "id": "MI-9",
+   "mutant": "a build that reads inside its bars is sent back",
+   "file": "api/services/script_js_conversation.py",
+   "from": " and not _read_inside(source, str(t).strip().upper())]",
+   "to": "]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
+   "expectRed": "IS_NOT_SENT_BACK"
+  },
+  {
+   "id": "MI-10",
+   "mutant": "a code read both ways is let through",
+   "file": "api/services/script_js_conversation.py",
+   "from": "return not above and bool(",
+   "to": "return bool(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
+   "expectRed": "IS_NOT_SENT_BACK"
+  },
+  {
+   "id": "MI-11",
+   "mutant": "a check on too little history says the build is empty",
+   "file": "api/services/door_self_verify.py",
+   "from": "        if not rows or rows[-1][\"t\"] - rows[0][\"t\"] < MINUTE_DAYS_NEEDED.get(str(tf), 1) * 86400:",
+   "to": "        if not rows:",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
+   "expectRed": "TOO_LITTLE_HISTORY"
+  },
+  {
+   "id": "MI-12",
+   "mutant": "a name's full stop cuts the line",
+   "file": "api/services/door_self_verify.py",
+   "from": "return whole_names(_line_for(verdict))",
+   "to": "return _line_for(verdict)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
+   "expectRed": "NEVER_CUTS_THE_LINE"
+  },
+  {
+   "id": "MI-13",
+   "mutant": "an alert on the minutes inside a bar is armed and never fires",
+   "file": "api/services/alert_user_series.py",
+   "from": "    if inside:\n        raise AdmissionRefused(",
+   "to": "    if False:\n        raise AdmissionRefused(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
+   "expectRed": "REFUSE_IT_UP_FRONT"
+  },
+  {
+   "id": "MI-14",
+   "mutant": "a scan of the 1-minute bars is accepted",
+   "file": "api/services/screener/scan_script.py",
+   "from": "             or t in ssl.intrabar_minutes()]",
+   "to": "             ]",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
+   "expectRed": "REFUSE_IT_UP_FRONT"
+  },
+  {
+   "id": "MI-15",
+   "mutant": "the reply denies the premarket the program drew",
+   "file": "api/services/definition_conversation.py",
+   "from": "if not kinds or _READS_EXTENDED_INSIDE.search(",
+   "to": "if not kinds or False and _READS_EXTENDED_INSIDE.search(",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
+   "expectRed": "NEVER_DENIES"
+  },
+  {
+   "id": "MI-16",
+   "mutant": "a character is drawn beside a dot again",
+   "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+   "from": "      const char = bare ? {",
+   "to": "      const char = false ? {",
+   "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneBarcolorChar.test.js",
+   "expectRed": "draws that character alone"
+  },
+  {
+   "id": "MI-17",
+   "mutant": "nobody is told from which day the minutes are held",
+   "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+   "from": "    notes.push(...minutesHeldNotesOf(def, run.bars, at.lowerTf, at.tf, ticker))",
+   "to": "",
+   "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js",
+   "expectRed": "from which day they are held"
+  },
+  {
+   "id": "MI-18",
+   "mutant": "minutes still loading are a final answer",
+   "file": "app/src/components/chart/builder/inspect/jsInspection.js",
+   "from": "if (got.pending || (minutes && minutes.pending))",
+   "to": "if (got.pending)",
+   "rail": "cd app && npx vitest run src/components/chart/builder/inspect/jsInspection.supply.test.js",
+   "expectRed": "from which day they are held"
+  },
+  {
+   "id": "MI-19",
+   "mutant": "only the word predict is understood as a forecast of the earnings gap",
+   "file": "api/services/data_catalogue.py",
+   "from": "(?:next|upcoming)\\s+earnings\\s+(?:gap|move|reaction)",
+   "to": "(?:next|upcoming)\\s+earnings\\s+(?:never)",
+   "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_minute_intrabars.py",
+   "expectRed": "test_THE_WRITER_IS_TOLD_THE_MEMBERS_OWN_WAY_COMES_FIRST"
+  }
+ ]
+}

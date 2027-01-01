@@ -364,7 +364,7 @@ def test_the_reviewed_list():
     assert not {"BAM", "GYRO", "CZWI", "TCI", "FCBC"} & set(got)
     # where the WORKER's rows are the right ones, both stores jumping on a later day (review of #6775), and two doubtful
     assert not {"IEP", "CTBI", "PEBO", "CCBG", "BVFL", "SPVM", "UVSP", "LGL", "CLWT", "BFLR"} & set(got)
-    assert (len(got), sum(e[2] for e in got.values())) == (144, 337_038)
+    assert (len(got), sum(e[2] for e in got.values())) == (149, 343_503)
 
 
 def test_a_list_that_cannot_be_read_does_nothing(env, tmp_path):

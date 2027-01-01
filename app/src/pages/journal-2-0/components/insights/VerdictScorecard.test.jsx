@@ -38,12 +38,18 @@ describe('VerdictScorecard', () => {
     expect(screen.getAllByRole('rowheader').map((h) => h.firstChild.textContent)).toEqual(['Go', 'Hold', 'Skip'])
     expect(document.body.textContent).not.toMatch(/\bGO\b|\bHOLD\b|\bSKIP\b/)
     const go = rowOf('Go')
-    expect(cell(go, 'P&L').textContent).toBe('+$1,240.50')
-    expect(cell(go, 'P&L').querySelector('[data-private]')).not.toBeNull()
+    expect(cell(go, 'Net P&L').textContent).toBe('+$1,240.50')
+    expect(cell(go, 'Net P&L').querySelector('[data-private]')).not.toBeNull()
     expect(cell(go, 'Trades').textContent).toBe('24')
     expect(cell(go, 'Win rate').textContent).toBe('62%')
     expect(cell(go, 'Average R').textContent).toBe('+0.80R')
     expect(within(rowOf('Skip')).getByText('Taken against the verdict')).toBeInTheDocument()
+  })
+
+  it('under ten wins and losses the win rate is their count, where the server counts them', () => {
+    const [go, hold, skip] = FULL.byVerdict
+    open({ ...FULL, byVerdict: [go, hold, { ...skip, overridden: { ...skip.overridden, winCount: 2, lossCount: 6 } }] })
+    expect(cell(rowOf('Skip'), 'Win rate').textContent).toBe('2 of 8')
   })
 
   it('says it where a verdict has too few trades to judge, and only there', () => {

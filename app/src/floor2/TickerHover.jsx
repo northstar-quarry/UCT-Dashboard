@@ -1,9 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import ChartCard from './ChartCard'
+import useKeepOnScreen from '../hooks/useKeepOnScreen'
 
 // Hovering any $TICKER (elements tagged data-ticker) pops a mini live-style chart.
 export default function TickerHover({ rootRef }) {
   const [h, setH] = useState(null) // { ticker, x, y }
+  const boxRef = useRef(null)
+  useKeepOnScreen(boxRef, !!h)   // whole on the screen by its measured size (it assumed a card 356 x 210)
   useEffect(() => {
     const root = rootRef.current
     if (!root) return
@@ -32,10 +35,8 @@ export default function TickerHover({ rootRef }) {
   }, [rootRef])
 
   if (!h) return null
-  const left = Math.max(8, Math.min(h.x, window.innerWidth - 356))
-  const top = Math.min(h.y + 6, window.innerHeight - 210)
   return (
-    <div className="ticker-hover" style={{ position: 'fixed', left, top, zIndex: 300, pointerEvents: 'none' }}>
+    <div ref={boxRef} className="ticker-hover" style={{ position: 'fixed', left: Math.max(8, h.x), top: h.y + 6, zIndex: 300, pointerEvents: 'none' }}>
       <ChartCard ticker={h.ticker} tf="1D" caption={null} height={150} />
     </div>
   )

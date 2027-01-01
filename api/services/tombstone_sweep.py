@@ -82,6 +82,10 @@ AUTH_SWEEP = (
     # A lock-screen watch registered on a stale session after the purge (uct-ios lane L): its push token
     # must not keep receiving a deleted member's symbol and alert level.
     ("app_live_activities", "DELETE FROM app_live_activities WHERE user_id = ?"),
+    # Send to Discord: a link written late would let a gone account post.
+    ("discord_share_links", "DELETE FROM discord_share_links WHERE user_id = ?"),
+    ("discord_share_states", "DELETE FROM discord_share_states WHERE user_id = ?"),
+    ("discord_share_log", "DELETE FROM discord_share_log WHERE user_id = ?"),
     ("app_device_credentials", "DELETE FROM app_device_credentials WHERE user_id = ?"),
     ("app_session_handoffs", "DELETE FROM app_session_handoffs WHERE user_id = ?"),
     ("indicator_alert_rev",

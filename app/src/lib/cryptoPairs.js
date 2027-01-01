@@ -193,14 +193,14 @@ export function pairQuoteView(quote) {
   }
 }
 
-/** Pure: the note after a chart header's change. `tight` (a narrow row): only what must be said, the age of an old price or
- *  the credit CoinGecko's plan requires; null when there is neither. */
+/** Pure: the note after a chart header's change: only what must be said, the age of an old price or the credit CoinGecko's plan
+ *  requires; null when there is neither (owner 12-30: no price, source and time beside the day change; the change's hover
+ *  text has them). `tight` (a narrow row) says an old price's age in fewer words. */
 export function pairNoteText(view, tight = false) {
   if (!view || view.kind !== 'price') return null
   const credit = view.source === 'CoinGecko' ? COINGECKO_CREDIT : null
   if (view.lastTraded) return [...(tight ? [view.aged] : [view.price, view.lastTraded]), credit].filter(Boolean).join(' · ')
-  if (tight) return credit
-  return `${view.price} · ${pairSourceName(view.source)}${view.asOf ? `, ${view.asOf}` : ''}`
+  return credit
 }
 
 /** Pure: a chart header's source note, `{ text, title, href }`; the credit links to CoinGecko, as its plan asks. Null: no text. */

@@ -1,0 +1,123 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2026-12-30) A current level is worked out because an indicator or an alert reads it, and bar.options() reads the options picture as it stands now.",
+  "mutants": [
+    {
+      "id": "LO-1",
+      "mutant": "the options picture is read on past bars",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (__i !== __n - 1) return null;\n    var col = __dvData[OPTIONS",
+      "to": "if (__i < 0) return null;\n    var col = __dvData[OPTIONS",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneOptionsNow.test.js --maxWorkers=2",
+      "expectRed": "OP1"
+    },
+    {
+      "id": "LO-2",
+      "mutant": "a chart whose reading is on its way draws as if UCT had none",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "if (secondary && (!entry || entry.status === 'loading' || entry.status === 'pending')) return null",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneOptionsNow.test.js --maxWorkers=2",
+      "expectRed": "OP2"
+    },
+    {
+      "id": "LO-3",
+      "mutant": "another symbol's reading is drawn on this chart",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "if (doc && !ours) return null",
+      "to": "if (doc && entry === undefined) return null",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneOptionsNow.test.js --maxWorkers=2",
+      "expectRed": "OP2"
+    },
+    {
+      "id": "LO-4",
+      "mutant": "a chart of minutes is refused for want of daily bars",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "ids.some((id) => !readsNow(id))) {",
+      "to": "true) {",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneOptionsNow.test.js --maxWorkers=2",
+      "expectRed": "OP1"
+    },
+    {
+      "id": "LO-5",
+      "mutant": "the levels an indicator reads are never named to the server",
+      "file": "app/src/components/chart/engine/useSecondarySources.js",
+      "from": "ensureFinancial(chartSymbol, fetcher, levels) : null",
+      "to": "ensureFinancial(chartSymbol, fetcher) : null",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneOptionsNow.test.js --maxWorkers=2",
+      "expectRed": "LV2"
+    },
+    {
+      "id": "LO-6",
+      "mutant": "a recorded level is taken for a current one",
+      "file": "app/src/components/chart/engine/otherSymbols.js",
+      "from": "(r.current === true && LEVEL_GROUPS[r.series])",
+      "to": "LEVEL_GROUPS[r.series]",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneOptionsNow.test.js --maxWorkers=2",
+      "expectRed": "LV1"
+    },
+    {
+      "id": "LO-7",
+      "mutant": "a newer reading on its way takes the last one off the chart",
+      "file": "app/src/components/chart/engine/eventSupply.js",
+      "from": "if (keepHeld(s, PENDING_RETRY_MS)) return cache.get(s)",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneOptionsNow.test.js --maxWorkers=2",
+      "expectRed": "LV3"
+    },
+    {
+      "id": "LO-8",
+      "mutant": "two asks for one symbol start two builds",
+      "file": "api/services/level_asks.py",
+      "from": "if began is not None:",
+      "to": "if began is not None and began < 0:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_level_asks.py",
+      "expectRed": "test_an_ask_starts_one_build_and_waits_for_it"
+    },
+    {
+      "id": "LO-9",
+      "mutant": "a symbol with nothing is asked for on every request",
+      "file": "api/services/level_asks.py",
+      "from": "if now - _quiet.get(key, -QUIET_S) < QUIET_S or",
+      "to": "if",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_level_asks.py",
+      "expectRed": "test_one_that_came_back_with_nothing_is_left_alone_for_a_while"
+    },
+    {
+      "id": "LO-10",
+      "mutant": "a build that never ends is waited for for ever",
+      "file": "api/services/level_asks.py",
+      "from": "waiting = waiting or now - began < GIVE_UP_S",
+      "to": "waiting = True",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_level_asks.py",
+      "expectRed": "test_a_build_that_never_ends_is_not_waited_for_for_ever"
+    },
+    {
+      "id": "LO-11",
+      "mutant": "an alert is judged on an empty reading while one is on its way",
+      "file": "api/services/alert_user_series.py",
+      "from": "if doc is None or doc.get(\"state\") != \"ready\":\n            raise ssl.ScriptRefused(ast_data_supply.UNAVAILABLE, f\"{ast_data_supply.GATHERING} {sym}",
+      "to": "if doc is None and False:\n            raise ssl.ScriptRefused(ast_data_supply.UNAVAILABLE, f\"{ast_data_supply.GATHERING} {sym}",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_level_asks.py",
+      "expectRed": "test_an_alert_waits_for_the_reading_then_has_it"
+    },
+    {
+      "id": "LO-12",
+      "mutant": "the chart is told there is no level while it is being worked out",
+      "file": "api/routers/pine_financial.py",
+      "from": "if waiting and doc.get(\"state\") == \"ready\":",
+      "to": "if waiting and doc.get(\"state\") == \"never\":",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_level_asks.py",
+      "expectRed": "test_the_chart_is_told_to_wait_while_a_level_it_reads_is_worked_out"
+    },
+    {
+      "id": "LO-13",
+      "mutant": "strikes far from the price are sent",
+      "file": "api/services/signature/gex_walls.py",
+      "from": "abs(row[0] - spot) / spot <= rules.GXW_MAX_DIST_PCT and row[1]",
+      "to": "row[1]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_level_asks.py",
+      "expectRed": "test_the_strikes_are_the_chains_own_near_the_price_and_busiest"
+    }
+  ]
+}

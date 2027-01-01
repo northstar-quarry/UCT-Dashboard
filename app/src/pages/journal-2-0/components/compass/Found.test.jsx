@@ -14,6 +14,7 @@ const table = (name) => within(screen.getByRole('table', { name })).getAllByRole
 describe('what a field is called, and what it says', () => {
   it.each([
     ['net_pnl_dollar', 'Net P&L'], ['trade_count', 'Trades'], ['win_rate', 'Win rate'], ['avg_r', 'Average R'], ['some_new_field', 'Some new field'], ['toString', 'ToString'],
+    ['paid_dollar', 'Paid'], ['received_dollar', 'Received'], ['mistake_tags', 'Mistakes'], ['emotion_tags', 'Feelings'],
   ])('%s is "%s"', (key, words) => { expect(fieldName(key)).toBe(words) })
 
   it.each([
@@ -36,7 +37,7 @@ describe('what a field is called, and what it says', () => {
   })
 
   it('dollars are masked in privacy mode; a rate, a count and a percentage are not. Only a result has a colour', () => {
-    expect(['net_pnl_dollar', 'entry_price', 'account_size', 'avg_loss_dollar'].map((k) => isMoney(k, 5))).toEqual([true, true, true, true])
+    expect(['net_pnl_dollar', 'entry_price', 'account_size', 'avg_loss_dollar', 'paid_dollar', 'received_dollar'].map((k) => isMoney(k, 5))).toEqual([true, true, true, true, true, true])
     expect(['win_rate', 'pnl_pct', 'trade_count', 'hold_days', 'avg_r'].map((k) => isMoney(k, 5))).toEqual([false, false, false, false, false])
     expect(['net_pnl_dollar', 'avg_r'].map((k) => signOf(k, -5))).toEqual([-5, -5])
     expect(['entry_price', 'trade_count', 'profit_factor'].map((k) => signOf(k, -5))).toEqual([undefined, undefined, undefined])
@@ -58,6 +59,26 @@ describe('Found', () => {
     expect(rows[1]).toEqual(['S0', 'Long', 'Dec 1', '-$1.00'])
     expect(screen.getByText('And 3 more.')).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/t0|pnl_dollar/)
+  })
+
+  it('an option trade says what it is instead of a side, and its size in contracts', () => {
+    const option = (more) => ({ symbol: 'SPY', option: 'Put credit spread', side: 'Short', contracts: 2, received_dollar: 85, expires: '2027-01-15', shares: null, entry_price: null, days_held: 3, ...more })
+    const { unmount } = show({ count: 3, positions: [
+      { symbol: 'AAPL', side: 'Long', shares: 100, entry_price: 150, stop_price: 140, days_held: 12 }, option(), option({ symbol: 'TSLA', option: 'Long put', side: 'Long', contracts: 1, expired: true }),
+    ] }, 'Open positions', 'get_open_positions')
+    expect(table('Positions')).toEqual([['Symbol', 'Side', 'Shares', 'Entry', 'Stop', 'Days held'], ['AAPL', 'Long', '100', '$150.00', '$140.00', '12'],
+      ['SPY', 'Put credit spread', '2 contracts', '—', '—', '3'], ['TSLA', 'Long put, expired', '1 contract', '—', '—', '3']])
+    unmount()
+    show({ count: 1, positions: [option()] }, 'Open positions', 'get_open_positions')
+    expect(table('Positions')).toEqual([['Symbol', 'Side', 'Days held', 'Received', 'Expires', 'Contracts'], ['SPY', 'Put credit spread', '3', '$85.00', 'Jan 15, 2027', '2']])
+  })
+
+  it('an average over some of the trades says over how many', () => {
+    const { unmount } = show({ trade_count: 4, avg_r: 2, r_count: 1 })
+    expect(figures()).toEqual({ Trades: '4', 'Average R': '+2.00R (1 of 4)' })
+    unmount()
+    show({ setups: [{ setup: 'Flag', trade_count: 3, avg_r: 1, r_count: 3 }, { setup: 'Range', trade_count: 5, avg_r: -0.5, r_count: 2 }, { setup: 'Hedge', trade_count: 2, avg_r: null, r_count: 0 }] })
+    expect(table('Setups').slice(1)).toEqual([['Flag', '3', '+1.00R'], ['Range', '5', '-0.50R (2 of 5)'], ['Hedge', '2', '—']])
   })
 
   it('a list kept by name is a table too, and so are two groups with the same figures', () => {

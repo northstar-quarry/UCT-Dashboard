@@ -19,6 +19,7 @@ import pytest
 from api.services.screener import asof_archive as h
 from api.services.screener import asof_backfill as B
 from api.services.screener import asof_columns as AC
+from api.services.screener import asof_dividends
 from api.services.screener import asof_money
 from api.services.screener import asof_scan
 from api.services.screener import asof_supervisor as sup
@@ -116,13 +117,15 @@ def market(tmp_path, monkeypatch):
     monkeypatch.setattr(massive, "get_grouped_daily_closes", lambda day, adjusted=True: pytest.fail("adjusted") if adjusted else {
         t.replace("-", "."): b["c"] * traded.get(t, 1.0) for t, v in bars.items() for b in v if b["t"] == int(day.replace("-", ""))})
     monkeypatch.setattr(asof_traded, "filed_lists", lambda names, whose: filings)
+    on_record = {}                                                     # {TICKER: [[ex-date, dollars, special]]}
+    monkeypatch.setattr(asof_dividends, "fetch", lambda until: on_record)
     kinds = {"OLDA": "Stock", "OLDB": "Stock", "NEWC": "Stock", "FUND": "ETF", "LATE": "Stock"}
     h.publish(NIGHT, {t: {"price": 1.0, "security_type": k, "ipo_date": "2024-12-01" if t == "LATE" else "2001-01-02"}
                       for t, k in kinds.items()}, "nightly")
     h.write_index("nightly", {str(NIGHT): {"n": 5, "at": 1.0}})
 
     class M:
-        store, series, statements, paid, filings_list, prices = r2, bars, asked, traded, filings, con
+        store, series, statements, paid, filings_list, prices, dividends = r2, bars, asked, traded, filings, con, on_record
 
         @staticmethod
         def run(**kw):
@@ -199,6 +202,57 @@ def test_the_ratings_rank_the_curated_names_and_the_larger_companies_alone(marke
     assert seen["curated"] == set(OLD)
 
 
+def test_a_ticker_used_again_is_rated_by_its_own_chart(market, monkeypatch):
+    """GOLD was Barrick's ticker and is another company's now. The store has Barrick's prices under it, the chart its own: its row was
+    made from the chart and its rating from the store (2027-01-01), in a run for all names and in one for some."""
+    from api.services.screener import rs_history
+    read, asked = rs_history.default_bars_reader, {}
+    monkeypatch.setattr(rs_history, "default_bars_reader", lambda t, n, to: [
+        (b[0], *(x * 1.01 ** i for x in b[1:5]), b[5]) for i, b in enumerate(read(t, n, to))] if t == "OLDB" else read(t, n, to))
+    chart = asof_scan.served_daily
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: asked.update({t: asked.get(t, 0) + 1}) or chart(t))
+
+    def told(s):
+        return {t: r["rs_rating_score"] for t, r in B.rows_of(market.day(s)).items()}
+
+    def right(s):
+        return {t: pytest.approx(rs_history.ibd_score([b["c"] for b in market.series[t] if b["t"] <= s][-rs_history.READ_BARS:]), rel=1e-5)
+                for t in ALL}
+    market.run()
+    assert all(told(s) == right(s) for s in (S1, S2, S3))
+    assert max(n for t, n in asked.items() if t in ALL) == 1                 # from the store once, for the rows and the ratings together
+    asked.clear()
+    market.run(only={"OLDA"}, block=1)
+    assert all(told(s) == right(s) for s in (S1, S2, S3))
+    assert max(n for t, n in asked.items() if t in ALL) == 1
+
+
+def test_a_name_outside_the_ranked_population_has_no_rating_and_moves_none(market, monkeypatch):
+    from api.services.screener import rs_history
+    monkeypatch.setattr(rs_history, "ranking_universe", lambda: {*OLD, LATE})
+    market.run()
+    got = {t: r.get("rs_rating_ibd") for t, r in B.rows_of(market.day(S3)).items()}
+    assert got[NEW] is None and got["OLDA"] == 99 and got["OLDB"] == 33       # the best and the last of three
+
+
+def test_before_its_chart_begins_a_ticker_is_rated_by_its_former_owners_prices(tmp_path, monkeypatch):
+    """The row of the former owner stays on the days before the chart begins, and its rating with it. No window holds both."""
+    from api.services.screener import rs_history
+    chart = [dict(b) for b in BARS["OLDB"][200:]]
+    store = [(d, *(3 * 1.01 ** i,) * 4, 1e6) for i, d in enumerate(DAYS)]
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: chart if t == "GOLD" else [])
+    monkeypatch.setattr(rs_history, "default_bars_reader", lambda t, n, to: [b for b in store if b[0] <= to][-n:])
+    series = B._w_rs_series(["GOLD", "GONE"], DAYS[-1], 320, str(tmp_path), 0)
+
+    def rated(i):
+        return {t: (r["bars"], r["score"]) for t, r in B.ratings_at(series, set(), DAYS[i]).items()}
+    own, his = [b["c"] for b in chart], [b[4] for b in store]
+    at = lambda closes: (len(closes), None if len(closes) < 64 else pytest.approx(rs_history.ibd_score(closes), abs=1e-5))
+    assert rated(199) == {"GOLD": at(his[:200]), "GONE": at(his[10:200])}    # the store is read 320 bars deep
+    assert rated(200)["GOLD"] == at(own[:1]) and rated(262)["GOLD"] == at(own[:63])
+    assert rated(329) == {"GOLD": at(own), "GONE": at(his[60:])}
+
+
 def test_a_fund_only_the_list_knows_is_not_ranked_among_the_stocks(market, monkeypatch):
     """The machine that builds the past has no Screener table: it knew 101 of the 5,798 funds and ranked the rest as stocks."""
     from api.services.screener import rs_history
@@ -270,6 +324,120 @@ def test_some_names_are_built_anew_and_the_others_rows_stay(market, monkeypatch)
         market.change(s, lambda rows: rows["OLDB"].update(rsi14=12.5), version=AC.ROW_VERSION)
     assert market.run(only={"OLDB"})["written"] == 3
     assert all(B.rows_of(market.day(s))["OLDB"]["rsi14"] != 12.5 for s in before)
+
+
+def test_a_run_for_some_names_leaves_the_others_their_grade(market, monkeypatch):
+    """⚰️ 2026-12-30: the Acc/Dis grade ranks a ratio no file keeps. A run for 459 names had it of those alone, and took the grade
+    off the 3,400 other stocks of every day from 2025-11-05 on."""
+    _some_names(market, monkeypatch)
+    seen, ranked = {}, AC.session_pass
+
+    def ranking(session, rows, *a):
+        seen[session] = {t: r.get(AC.ACCDIS_RATIO) for t, r in rows.items()}
+        ranked(session, rows, *a)
+    monkeypatch.setattr(AC, "session_pass", ranking)
+    asked, read = [], asof_scan.served_daily
+    with monkeypatch.context() as m:
+        m.setattr(asof_scan, "served_daily", lambda t: asked.append(t) or read(t))
+        market.run(only={"OLDB"}, block=1)
+    assert sorted(t for t in asked if t in ALL) == sorted(ALL), "three blocks, and every chart read once"
+    by_some = dict(seen)
+    assert set(by_some) == {S1, S2, S3} and all(set(of) == ALL and None not in of.values() for of in by_some.values())
+    for s in by_some:
+        grade = {t: r.get("accdis") for t, r in B.rows_of(market.day(s)).items()}
+        assert grade.pop("FUND") is None and all(g in tuple("ABCDE") for g in grade.values()), (s, grade)
+    # by the last 66 closes to that day, no later one
+    bars = [b for b in market.series["OLDA"] if b["t"] <= S1]
+    assert by_some[S1]["OLDA"] == pytest.approx(AC.ratio(bars[-66:])[AC.ACCDIS_RATIO])
+    seen.clear()
+    monkeypatch.setattr(AC, "ROW_VERSION", AC.ROW_VERSION + 1)                # every row a stored one: the run over all names
+    market.run()
+    assert seen == by_some
+
+
+def test_a_run_for_some_names_soon_after_a_day_leaves_the_others_their_grade(market, monkeypatch):
+    """⚰️ 2026-12-31: a day built within `SETTLED_S` of its session is built again as a whole by a run over all names. A run for some
+    took it for such a day too, asked nobody for the others' ratio, and from 2026-09-22 on 380 of 3,700 stocks had a grade."""
+    _some_names(market, monkeypatch)
+    was = {s: B.rows_of(market.day(s)) for s in (S1, S2, S3)}
+    for s in was:
+        market.set_index("backfill", s, at=B._noon(s) + AC.SETTLED_S / 2)
+    market.run(only={"OLDB"})
+    for s in was:
+        now = B.rows_of(market.day(s))
+        assert set(now) == ALL and all(now[t]["accdis"] in tuple("ABCDE") for t in ALL - {"FUND"}), (s, {t: r.get("accdis") for t, r in now.items()})
+        assert all(_own(now[t]) == _own(was[s][t]) for t in ALL - {"OLDB"}), "their rows stay"
+        assert now["OLDB"]["price"] == pytest.approx(2 * was[s]["OLDB"]["price"])
+
+
+def test_the_others_are_asked_for_on_the_days_that_have_them(market, monkeypatch):
+    """A name whose chart cannot be read, or has no such day, costs nobody else the grade."""
+    _some_names(market, monkeypatch)
+    market.change(S1, lambda rows: rows.pop("LATE"), version=AC.ROW_VERSION)
+    market.series["OLDA"][:] = [b for b in market.series["OLDA"] if b["t"] != S2]
+    read = asof_scan.served_daily
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: 1 / 0 if t == "NEWC" else read(t))
+    market.run(only={"OLDB"})
+    got = {s: {t: r.get("accdis") for t, r in B.rows_of(market.day(s)).items()} for s in (S1, S2, S3)}
+    assert "LATE" not in got[S1] and all(got[s]["LATE"] for s in (S2, S3))
+    assert got[S1]["OLDA"] and got[S2]["OLDA"] is None and got[S3]["OLDA"] and all(got[s]["NEWC"] is None and got[s]["OLDB"] for s in got)
+
+
+#: What the table of reports gives a row.
+TOLD = ("next_earnings_date", "days_to_earnings", "earnings_session", "report_reaction_pct", "post_earn_drift_5d")
+
+
+def test_a_run_for_some_names_tells_the_others_of_their_reports(market, monkeypatch):
+    """⚰️ 2026-12-31: the reaction to the last report is a column younger than the rows a day held. On June 16, 2025 the 1,040 names
+    added had one and none of the 2,500 larger ones; and ACV Auctions, a name of the old list, had no next report at all."""
+    _some_names(market, monkeypatch)
+    iso, at = lambda d: f"{str(d)[:4]}-{str(d)[4:6]}-{str(d)[6:]}", len(DAYS) - 20          # noqa: E731
+    # OLDA: a report a month ago, up an eighth on the session after it, and one on S2. Its rows know of neither, one has the drift of a third.
+    # NEWC: one six weeks ago, its next only in the night's calendar, and four days of its chart at 26 times the price
+    EH.write({"OLDA": [(iso(DAYS[at]), "amc"), (iso(S2), "bmo")], "NEWC": [(iso(DAYS[-30]), "amc")]}, EH.db_path())
+    for b in market.series["OLDA"][at + 1:]:
+        b.update({c: b[c] * 1.125 for c in "ohlc"})
+    for b in market.series["NEWC"][-14:-10]:
+        b.update({c: b[c] * 26 for c in "ohlc"})
+    night = B.rows_of(market.day(NIGHT))
+    night["NEWC"].update(next_earnings_date="2025-05-01", earnings_session="bmo")
+    h.publish(NIGHT, night, "nightly")
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: (rows["LATE"].update(days_to_earnings=44.0, post_earn_drift_5d=3.5), rows["OLDA"].update(post_earn_drift_5d=9.9)), version=AC.ROW_VERSION)
+    market.run(only={"OLDB"})
+    got = {s: B.rows_of(market.day(s)) for s in (S1, S2, S3)}
+    told = lambda s, t: {c: got[s][t].get(c) for c in TOLD}                  # noqa: E731
+    close = {b["t"]: b["c"] for b in market.series["OLDA"]}
+    took, went = (close[DAYS[b]] / close[DAYS[a]] - 1 for a, b in ((at, at + 1), (at + 1, at + 6)))
+    assert told(S1, "OLDA") == {"next_earnings_date": iso(S2), "days_to_earnings": 1.0, "earnings_session": "bmo",
+                                "report_reaction_pct": pytest.approx(100 * took, abs=.01), "post_earn_drift_5d": pytest.approx(100 * went, abs=.01)}
+    assert told(S2, "OLDA") == {"next_earnings_date": iso(S2), "days_to_earnings": 0.0, "earnings_session": "bmo",
+                                "report_reaction_pct": None, "post_earn_drift_5d": None}, "how it takes this one is not known that day"
+    assert got[S3]["OLDA"].get("post_earn_drift_5d") is None
+    # nothing is read across the seam of a chart that contradicts itself; the calendar is another matter
+    day = datetime.date(S3 // 10000, S3 // 100 % 100, S3 % 100)
+    assert told(S3, "NEWC") == {"next_earnings_date": "2025-05-01", "days_to_earnings": float((datetime.date(2025, 5, 1) - day).days), "earnings_session": "bmo",
+                                "report_reaction_pct": None, "post_earn_drift_5d": None}
+    assert all(got[s]["LATE"]["days_to_earnings"] == 44.0 and got[s]["LATE"]["post_earn_drift_5d"] == 3.5 for s in got), "no reports in the table: its row's stay"
+    # and a row built anew says the same
+    market.run(only={"OLDA", "NEWC"})
+    assert {(s, t): {c: B.rows_of(market.day(s))[t].get(c) for c in TOLD} for s in got for t in ("OLDA", "NEWC")} == {(s, t): told(s, t) for s in got for t in ("OLDA", "NEWC")}
+
+
+def test_a_seam_before_the_report_takes_nothing_from_it(monkeypatch):
+    """A chart may have contradicted itself years before: `asof_columns.reported` withholds only what is read across the newest seam."""
+    from api.services.screener import technicals
+    bars = _series("OLDA")
+    reports, last = [(DAYS[-20], "amc")], DAYS[-1]
+    whole = AC.reported(bars, reports, last)
+    assert whole["report_reaction_pct"] and whole["post_earn_drift_5d"]
+    for since, given in ((300, True), (22, True), (15, False)):
+        monkeypatch.setattr(technicals, "series_contradicts_itself", lambda b, s=since: (True, s))
+        assert AC.reported(bars, reports, last, torn=True) == (whole if given else {"report_reaction_pct": None, "post_earn_drift_5d": None}), since
+    monkeypatch.setattr(technicals, "series_contradicts_itself", lambda b: (False, None))           # it had not yet, that day
+    assert AC.reported(bars, reports, last, torn=True) == whole
+    ahead = AC.reported(bars, [(20250602, "bmo")], last)                     # no report yet: nothing is said of one, so a row keeps what it has
+    assert ahead["next_earnings_date"] == "2025-06-02" and not set(ahead) & {"report_reaction_pct", "post_earn_drift_5d"}
 
 
 def test_some_names_only_on_the_days_that_are_rebuilt(market, monkeypatch):
@@ -412,6 +580,29 @@ def test_a_name_the_chart_has_lost_keeps_its_row(market, monkeypatch):
     assert "OLDB" in market.day(S1).tickers and "price" in B.rows_of(market.day(S1))["OLDB"]
 
 
+def test_a_row_of_a_day_the_chart_has_lost_takes_the_price_that_was_paid(market, monkeypatch):
+    """Western Gas Partners, whose ticker is another company's now: the row it had stays, at that day's close and with what goes by
+    the price; on a day nobody traded it, as it is. A run for some names looks only at theirs. One without a row gets none."""
+    from api.services import massive
+    market.as_it_was(monkeypatch)
+    lost, others = {b["t"]: b["c"] for b in market.series.pop("OLDB")}, massive.get_grouped_daily_closes
+    market.series.pop("LATE")
+    for s in (S1, S2):
+        market.change(s, lambda rows: rows["OLDB"].update(market_cap=rows["OLDB"]["price"] * 5e6, shares_outstanding=5e6, ps=2.0, eps_ttm=1.5, pe_ttm=20.0))
+    was = {s: B.rows_of(market.day(s))["OLDB"] for s in (S1, S2)}
+    iso = f"{S1 // 10000}-{S1 // 100 % 100:02d}-{S1 % 100:02d}"
+    monkeypatch.setattr(massive, "get_grouped_daily_closes", lambda day, adjusted=True: {**others(day, adjusted), **({"OLDB": 0.9 * lost[S1], "LATE": 5.0} if day == iso else {})})
+    money = ("price", "market_cap", "ps", "pe_ttm", "shares_outstanding", "eps_ttm")
+    for run, times in (({}, 0.9), ({}, 0.9), ({"only": {"OLDB"}}, 0.9), (None, 1.0), ({"only": {"OLDA"}}, 1.0), ({"only": {"OLDB"}}, 0.9)):
+        if run is None:
+            market.change(S1, lambda rows: rows["OLDB"].update({c: was[S1][c] for c in money}), version=AC.ROW_VERSION)
+        else:
+            market.run(**run)
+        now = {s: B.rows_of(market.day(s))["OLDB"] for s in (S1, S2)}
+        assert [now[S1][c] / was[S1][c] for c in money] == pytest.approx([times] * 4 + [1.0] * 2), run
+        assert [now[S2][c] for c in money] == [was[S2][c] for c in money] and was[S1]["price"] == pytest.approx(lost[S1]) and "LATE" not in market.day(S1).tickers
+
+
 def test_a_day_built_soon_after_itself_is_built_anew(market, monkeypatch):
     market.as_it_was(monkeypatch)
     for s, days in ((S1, 99), (S2, 101)):
@@ -454,7 +645,7 @@ def test_a_column_the_stored_rows_lack_is_left_out(market, monkeypatch):
 
 def test_a_rare_column_is_not_taken_for_a_later_one():
     stored = {f"S{i}": {"price": 1.0} for i in range(100)}
-    new = {f"N{i}": {"price": 1.0, "later": 2.0, "sector": "Tech", **({"rare": 1.0} if i < 20 else {})} for i in range(100)}
+    new = {f"N{i}": {"price": 1.0, "later": 2.0, "sector": "Tech", AC.ACCDIS_RATIO: 1.2, **({"rare": 1.0} if i < 20 else {})} for i in range(100)}
     assert B._came_later(stored, new) == {"later"}
     assert B._came_later(dict(list(stored.items())[:99]), new) == set()
 
@@ -519,6 +710,8 @@ def test_names_come_from_the_nights_the_newest_last(market):
     h._LOADED.clear()
     names = B.todays_names(strict=True)
     assert set(names) == ALL | {"GONE"}
+    price = names["NEWC"].pop("prices")
+    assert list(price) == [S3, NIGHT] and price[S3] == 1.0                  # what each night had it at, for `one_share`
     assert names["NEWC"] == {"security_type": "Stock", "ipo_date": "2001-01-02", "is_etf": False, "coming": [(S3, "2025-05-01", "bmo")]}
     assert names["FUND"]["is_etf"] is True and names["GONE"]["is_etf"] is False
 
@@ -533,6 +726,7 @@ def test_a_nights_size_and_its_shares_are_the_newest_known(market):
     names = B.todays_names(strict=True)
     assert (names["OLDA"]["size"], names["OLDA"]["count"]) == (pytest.approx(8e9), pytest.approx(4e8))
     assert names["OLDB"]["count"] == pytest.approx(2e8) and "count" not in names["FUND"] and "count" not in names["NEWC"]
+    assert names["OLDA"]["prices"] == {S3: 10.0, NIGHT: 20.0} and names["FUND"]["prices"] == {S3: 7.0, NIGHT: 7.0} and "prices" not in names["NEWC"]
 
 
 # ── what a company has listed beside its share ─────────────────
@@ -568,6 +762,46 @@ def test_a_banks_note_among_the_funds_is_not_the_bank():
     assert B.beside_the_share(names, _of("VXX VXZ", "GLD")) == {"VXX": None, "VXZ": None}       # Barclays' own shares are not listed here
     assert B.beside_the_share(names, _of("SVIX UVIX")) == {"SVIX": None, "UVIX": None}          # one trust, two funds
     assert B.beside_the_share(names, _of("DHC DHCNI DHCNL")) == {"DHCNI": None, "DHCNL": None}  # a company typed as a fund, and its notes
+
+
+def test_a_note_the_nights_took_for_the_company_has_no_count():
+    """Qwest's, with Lumen's 1.02 billion shares in the nights of December 2026: alone under their own company, or beside Lumen."""
+    names = _night(LUMN=(8.2, 8.0), CTHH=(18.6, 18.2), CTGG=(17.9, 17.5), KO=(300.0, 70.0))
+    assert B.beside_the_share(names, _of("LUMN", "CTHH CTGG", "KO")) == {"CTHH": None, "CTGG": None} == B.beside_the_share(names, {})
+    assert B.beside_the_share(names, _of("LUMN CTHH CTGG", "KO")) == {"CTHH": None, "CTGG": None}
+    assert B.beside_the_share(_night(KO=(300.0, 70.0)), _of("KO")) == {}                        # not on the list: nothing to say
+
+
+@pytest.mark.parametrize("why, old, new, note", [
+    ("both are listed for a while, at one price", {3: 90.94, 4: 91.2, 8: 89.9}, {3: 90.94, 4: 91.2, 8: 89.9, 10: 88.1}, False),      # Texas Capital
+    ("the one went the day before the other came", {10: 9.1, 11: 9.4}, {14: 25.9, 15: 26.4}, False),                               # Avere, NextCure before
+    ("one of them has its split already", {22: 1.31, 23: 1.35, 24: 1.4}, {22: 1.31, 23: 1.35, 24: 11.2}, False),                   # MTXL, one for eight
+    ("a price is rounded", {3: .3299, 4: .2819}, {3: .33, 4: .282}, False),
+    ("a note at the share's price for a night", {3: 24.9, 4: 25.9, 8: 27.0}, {3: 24.9, 4: 25.0, 8: 25.1}, True),
+    ("a second class as near as two are", {3: 58.1, 4: 57.0, 8: 59.0}, {3: 58.6, 4: 57.55, 8: 59.6}, True),                        # Zillow's: no count known
+    ("a preferred share that happens to stand beside it", {3: 24.9, 4: 25.0, 8: 25.1}, {3: 25.0, 4: 25.1, 8: 25.2}, True),
+    ("a note that had gone before the share came", {10: 9.1, 11: 9.4}, {3: 24.9, 4: 25.0}, True),
+    ("no night says at what price", {}, {}, True), ("no night says the share's price", {}, {3: 24.9}, True)])
+def test_a_company_under_its_new_ticker_is_not_taken_for_its_note(why, old, new, note):
+    """🔴 Texas Capital, Treeline and Slate had no size, ratios or ratings on any past day: a size stands only by the old ticker in the nights."""
+    names = _night(TCBI=(3.86, 90.94), TXCP=(None, 88.1), STRC=(None, 98.76))
+    names["TCBI"]["prices"], names["TXCP"]["prices"], names["STRC"]["prices"] = old, new, dict.fromkeys([*old, *new], 98.76)
+    assert B.beside_the_share(names, _of("TCBI TXCP STRC")) == {"STRC": None, **({"TXCP": None} if note else {})}
+    names["TXCP"].update(size=0.03e9, count=0.4e6)                             # with a count of its own, too few by far
+    assert B.beside_the_share(names, _of("TCBI TXCP STRC")) == {"STRC": None, **({"TXCP": 0.4e6} if note else {})}
+
+
+def test_of_several_that_came_after_the_share_none_is_known_to_be_it():
+    names = _night(NXTC=(0.04, 9.4), AVRX=(None, 25.9), AVRXL=(None, 24.8), AVRP=(None, 25.1))
+    names["NXTC"]["prices"] = {10: 9.1, 11: 9.4}
+    names["AVRX"]["prices"] = names["AVRXL"]["prices"] = names["AVRP"]["prices"] = {14: 25.0, 15: 25.2}
+    assert B.beside_the_share(names, _of("NXTC AVRX")) == {}
+    assert B.beside_the_share(names, _of("NXTC AVRXL")) == {"AVRXL": None}         # its fifth letter says what it is
+    assert B.beside_the_share(names, _of("NXTC AVRX AVRP")) == {"AVRX": None, "AVRP": None}
+    for without in ("NXTC", "AVRX"):                                              # no night has its price: nobody knows which came first
+        prices = names[without].pop("prices")
+        assert B.beside_the_share(names, _of("NXTC AVRX")) == {"AVRX": None}, without
+        names[without]["prices"] = prices
 
 
 def test_no_company_is_taken_for_a_note():
@@ -615,6 +849,32 @@ def test_a_preferred_share_has_its_own_size_and_no_ratio_to_the_companys_shares(
         assert all(rows[t]["gross_margin"] == 44.0 for t in ("NEWC", "LATE", "OLDB"))               # the company's own stay
 
 
+def test_a_yield_is_what_was_paid_over_the_price_paid(market, monkeypatch):
+    """By the record of payments, on a row built anew and on one that was there (its filings say another year's dividends), at the price
+    traded that day; a note has its own payments and no earnings, and a fund none."""
+    said = {"dividends_per_share_ttm": 9.0, "eps_diluted_ttm": 4.0}
+    point = lambda value: [[datetime.datetime(2023, 1, 5, tzinfo=datetime.timezone.utc).timestamp(), value, "2022-12-31", "instant"],
+                           [datetime.datetime.strptime(str(DAYS[-40]), "%Y%m%d").replace(tzinfo=datetime.timezone.utc).timestamp(), value, f"{str(DAYS[-40])[:4]}-{str(DAYS[-40])[4:6]}-{str(DAYS[-40])[6:]}", "instant"]]
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {t: {c: point(v) for c, v in said.items()} for t in names if t != "FUND"})
+    monkeypatch.setattr(B, "beside_the_share", lambda statics, whose: {"LATE": None, "NEWC": None})
+    day = lambda back: DAYS[DAYS.index(S3) - back]
+    market.dividends.update({t: [[day(30), 0.6, False], [day(10), 0.7, False]] for t in (*OLD, "NEWC", "FUND")})
+    market.paid.update(OLDA=2.0)                                       # so its row is built anew; OLDB's stays
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: [rows[t].update(dividend_yield=0.09, payout_ratio=1.0, eps_ttm=4.0, rsi_14=77.0) for t in OLD])
+    market.run()
+    for s in (S1, S2, S3):
+        rows, close = B.rows_of(market.day(s)), {t: {b["t"]: b["c"] for b in market.series[t]} for t in ALL}
+        assert rows["OLDB"]["rsi_14"] == 77.0 != rows["OLDA"].get("rsi_14")
+        for t, times in (("OLDA", 2.0), ("OLDB", 1.0)):
+            assert rows[t]["price"] == pytest.approx(times * close[t][s])
+            assert rows[t]["dividend_yield"] == pytest.approx(1.3 / rows[t]["price"] * 100, rel=1e-4)
+            assert rows[t]["payout_ratio"] == pytest.approx(1.3 / rows[t]["eps_ttm"] * 100, rel=1e-4)
+        assert rows["NEWC"]["dividend_yield"] == pytest.approx(1.3 / rows["NEWC"]["price"] * 100, rel=1e-4) and "payout_ratio" not in rows["NEWC"]
+        assert not {"dividend_yield", "payout_ratio"} & rows["FUND"].keys() and not {"dividend_yield", "payout_ratio"} & rows.get("LATE", {}).keys()
+
+
 @pytest.mark.parametrize("counted", [True, False])
 def test_a_size_nobody_traded_is_not_stored_nor_kept(counted, market, monkeypatch):
     """Each trades 20 to 60 million dollars a day. OLDB's stored rows came from a build that did not look. OLDA has merged no
@@ -643,7 +903,7 @@ def test_a_size_nobody_traded_is_not_stored_nor_kept(counted, market, monkeypatc
         rows = B.rows_of(market.day(s))
         assert {t: rows[t].get("market_cap") and pytest.approx(rows[t]["market_cap"]) for t in size} == {
             "OLDA": 5e12 if counted else None, "OLDB": None, "NEWC": None, "LATE": 5e9}
-        assert not RESTS_ON_A_SHARE & rows["NEWC"].keys() and rows["NEWC"]["gross_margin"] == 44.0
+        assert RESTS_ON_A_SHARE & rows["NEWC"].keys() == {"dividend_yield"} and rows["NEWC"]["gross_margin"] == 44.0      # it is over the price alone
 
 
 def test_a_day_no_number_of_shares_is_known_for_goes_by_the_nearest(market, monkeypatch):
@@ -708,7 +968,8 @@ def test_a_slip_in_a_filing_is_on_no_day_built_or_kept(market, monkeypatch):
     for s in (S1, S2, S3):
         rows = B.rows_of(market.day(s))
         for t in ("OLDA", "NEWC"):
-            assert not {"eps_ttm", "pe_ttm", "earnings_yield", "payout_ratio", "dividend_yield"} & rows[t].keys()
+            assert not {"eps_ttm", "pe_ttm", "earnings_yield"} & rows[t].keys()
+            assert rows[t]["dividend_yield"] == rows[t]["payout_ratio"] == 0.0                    # nothing was paid, whatever the slip says
             assert rows[t]["ps"] > 0                                                              # what the slip does not touch stays
         assert rows["NEWC"]["revenue_ps"] == pytest.approx(50.0, rel=1e-3)
         assert not {"shares_outstanding", "revenue_ps", "book_value_ps"} & rows["OLDB"].keys() and rows["OLDB"]["eps_ttm"] == pytest.approx(4.0)
@@ -922,6 +1183,59 @@ def test_a_receipts_number_by_another_vendor_goes_with_those_at_home():
     assert of([home[0], (20210331, 0.0), home[1]]) == (ours, math.inf)                      # what was withheld is none
     assert _told(filed=home, security_type="ADR") == (8e7, math.inf)                        # near enough
     assert of([(20191231, 1e6), (20260930, 1e6)], "Stock") == (3e6, math.inf)               # a company's own are of one class, and it grew
+
+
+def test_a_receipts_shares_at_home_are_none_of_its_receipts(monkeypatch):
+    """Toyota's annual report has those at home, two to a receipt, as the dataset has of Honda: the number of receipts another vendor says of then stands."""
+    of = lambda n=2e8, kind="ADR", **more: _told(filed=[(20210331, n)], security_type=kind, **more)
+    ours = (8e7, asof_money.SLIPPED)
+    assert of() == ours and of(paid={20210615: 20.0}) == (1.6e8, asof_money.SLIPPED)
+    assert of(1.79e8) != ours and of(1.81e8) == ours                                        # over what there is today
+    assert of(3.5e8, count=1.7e8, beside=[(20191231, 1.95e8), (20210331, 1.95e8), (20260930, 1.7e8)]) != (1.95e8, asof_money.SLIPPED)      # near enough to it
+    assert of(kind="Stock") != ours
+    home, right = ({"caps": ((20210301, 20210615, 20211001), (size,) * 3)} for size in (2e9, 8e8))
+    assert _told(security_type="ADR", **home) == ours and _told(**home) is None and _told(security_type="ADR", **right) is None
+    # not by a number that is of a class of it, or where its own reports say how many there were
+    with monkeypatch.context() as m:
+        m.setattr(asof_money, "MISCOUNTED", {"WHO"})
+        assert of() != ours and _told(security_type="ADR") is None and _told(security_type="ADR", **home) is None
+    with monkeypatch.context() as m:
+        m.setitem(asof_money.PART, "WHO", 0.67)
+        assert of() != ours and _told(security_type="ADR", **home) is None and _told(security_type="ADR") == (8e7, math.inf)
+    monkeypatch.setitem(asof_money.REPORTED, "WHO", [(20211231, 5e7)])
+    assert of() != ours and _told(security_type="ADR", **home) is None
+
+
+def test_a_receipts_number_between_two_half_years():
+    """Rentokil reports twice a year: from July 19 to its August report no number of the year before is in force any more."""
+    half = [(20191231, 8e7), (20201001, 8e7), (20210930, 8.8e7), (20260930, 1e8), (20261215, 1e8)]
+    assert _told(security_type="ADR", beside=half) == (pytest.approx(8e7 * 1.1 ** (257 / 364)), math.inf)
+    assert _told(beside=half) is None                                                       # a company's own shares: as before
+    assert _told(security_type="ADR", beside=half, count=2e8) is None                       # not the ones it has today
+
+
+def test_a_day_the_dataset_counts_a_receipts_shares_at_home(market, monkeypatch):
+    """Honda's size goes by the receipts there were, in a kept row (OLDA) as in a new one (NEWC); so does Toyota's, whose filings have those at
+    home (LATE). OLDB is a company's own share."""
+    from api.services.screener import asof_mcap, fmp_history
+    who = ("OLDA", "OLDB", NEW, LATE)
+    h.publish(NIGHT, {t: {"price": 10.0, "market_cap": 1e9, "security_type": "Stock" if t == "OLDB" else "ADR"} for t in who}, "nightly")
+    close = {t: {b["t"]: b["c"] for b in market.series[t]} for t in ALL}
+    monkeypatch.setattr(asof_mcap, "read", lambda path, names: {t: ((S1, S2, S3), tuple(close[t][s] * 4e8 for s in (S1, S2, S3))) for t in names if t in who and t != LATE})
+    theirs = [_quarter(DAYS[-200], 9e7), _quarter(DAYS[-60], 9e7), _quarter(DAYS[-1], 1e8)]
+    monkeypatch.setattr(B, "_w_fund_metrics", lambda names, filed_by=None: {
+        t: {"shares_outstanding": [_quarter(DAYS[-60], 3.6e8, "instant")] if t == LATE else [], fmp_history.BESIDE: theirs, "revenue_ttm": [_quarter(DAYS[-60], 4e9)]}
+        for t in names if t in who})
+    market.as_it_was(monkeypatch)
+    for s in (S1, S2, S3):
+        market.change(s, lambda rows: [rows[t].update(market_cap=rows[t]["price"] * 4e8, ps=rows[t]["price"] * 0.1) for t in ("OLDA", "OLDB")])
+    market.run()
+    for s in (S1, S2, S3):
+        rows = B.rows_of(market.day(s))
+        for t in who:
+            size = rows[t]["price"] * (4e8 if t == "OLDB" else 9e7)
+            assert rows[t]["market_cap"] == pytest.approx(size, rel=1e-4) and rows[t]["ps"] == pytest.approx(size / 4e9, rel=1e-3), (s, t)
+            assert "shares_outstanding" not in rows[t], (s, t)
 
 
 def test_a_cleaned_number_is_of_the_shares_the_price_was_paid_for(market, monkeypatch):
@@ -1461,6 +1775,39 @@ def test_a_block_of_days_gives_each_day_the_row_it_gets_alone(market):
             assert row and {c: block[s][t].get(c) for c in row} == row, (s, t)
 
 
+def test_the_all_time_high_of_a_past_day_is_the_whole_charts(market, monkeypatch):
+    """A row is made of the newest 5,000 bars. By those alone Cisco stood at its all-time high in August 2021, 29% under March 2000."""
+    chart = market.series["OLDA"]
+    monkeypatch.setattr(asof_scan, "DEEP_BARS", 260)
+    at = next(i for i, b in enumerate(chart) if b["t"] == S1)
+    assert at > 260 + 20
+    first, older, later = at - 260 - 15, [dict(b) for b in chart], dict(chart[-1])
+    older[first].update(h=900.0)                                                  # before the bars the rows are made of
+    later.update(t=20991231, h=5000.0)                                            # after the day: says nothing about it
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: [*older, later] if t == "OLDA" else market.series[t])
+    block = asof_scan._w_ticker_block(["OLDA"], [S1, S2, S3], {})
+    for s in (S1, S2, S3):
+        alone, close = asof_scan._build_chunk(s, ["OLDA"], {})["OLDA"], next(b["c"] for b in older if b["t"] == s)
+        for row in (block[s]["OLDA"], alone):
+            assert row["dist_ath_pct"] == pytest.approx((close / 900.0 - 1) * 100, abs=0.01), s
+            assert row["new_ath"] in (False, 0) and row["dist_52w_high_pct"] > -50                 # the year's high is the year's
+    older[first].update(h=chart[first]["h"])
+    peak = {**next(b for b in older if b["t"] == S2)}
+    next(b for b in older if b["t"] == S2).update(h=800.0)
+    block = asof_scan._w_ticker_block(["OLDA"], [S1, S2, S3], {})
+    assert block[S1]["OLDA"]["dist_ath_pct"] > -50                                # the day before the high: not yet
+    assert block[S2]["OLDA"]["new_ath"] in (True, 1)
+    assert block[S3]["OLDA"]["dist_ath_pct"] == pytest.approx((next(b["c"] for b in older if b["t"] == S3) / 800.0 - 1) * 100, abs=0.01)
+    assert peak["h"] < 800.0
+
+
+def test_the_highest_price_of_a_chart_up_to_a_day():
+    bars = [{"t": 20200101 + i, "o": 1.0, "h": h, "l": 1.0, "c": 1.0} for i, h in enumerate((5.0, 9.0, 7.0, float("nan"), 11.0))]
+    tops = asof_scan._tops(bars)
+    assert [asof_scan._top_at(tops, d) for d in (20191231, 20200101, 20200102, 20200103, 20200104, 20200105, 20300101)] == [None, 5.0, 9.0, 9.0, 9.0, 11.0, 11.0]
+    assert asof_scan._top_at(asof_scan._tops([]), 20200101) is None
+
+
 # ── how it runs ────────────────────────────────────────────────
 
 def test_the_newest_days_come_first_and_in_small_blocks():
@@ -1780,6 +2127,39 @@ def test_a_long_pause_is_logged_so_it_is_not_taken_for_a_hang(paced, monkeypatch
     with caplog.at_level("INFO", logger=B.log.name):
         pool.submit(int)
         _until(lambda: sum("still paused" in r.getMessage() for r in caplog.records) >= 2)
+
+
+def test_a_run_reads_the_charts_with_their_corrections_before_it_reads_one(market, monkeypatch, caplog):
+    from api.services import bars_corrections
+    order, read, there = [], asof_scan.served_daily, {"is": True}
+    monkeypatch.setattr(bars_corrections, "load_local", lambda: order.append("corrections") or there["is"])
+    monkeypatch.setattr(asof_scan, "served_daily", lambda t: order.append(t) or read(t))
+    with caplog.at_level("INFO", logger=B.log.name):
+        market.run()
+        assert order[0] == "corrections" and len(order) > 5 and "charts read with their published corrections" in caplog.text
+        there["is"] = False
+        market.run(force=True)
+    assert "charts read WITHOUT their published corrections" in caplog.text
+
+
+def test_real_processes_read_the_charts_with_their_corrections(tmp_path, monkeypatch):
+    """⚰️ 2026-12-31: a process of its own had none of them, and every past day was built so."""
+    from api.services import bars_corrections
+    folder = tmp_path / "bars_corrections"
+    (folder / "v7").mkdir(parents=True)
+    (folder / "manifest.json").write_text(json.dumps({"version": 7, "symbols": ["CIG"], "revs": {"CIG": 7}}), encoding="utf-8")
+    (folder / "v7" / "CIG.json.gz").write_bytes(bars_corrections.encode_payload("CIG", 7, [
+        {"tf": "D", "src": "store", "d": "2008-06-16", "op": "set", "f": {"c": [0.0003, 23.55], "h": [0.0003, 23.9], "l": [0.0003, 23.4], "o": [0.0003, 23.6]}}]))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BARS_CORRECTIONS_SERVE", "1")
+    monkeypatch.setattr(sup, "pace", lambda most: 1)
+    pool = B._Paced(1)
+    try:
+        assert pool.submit(bars_corrections.active, "CIG").result(60) and not pool.submit(bars_corrections.active, "AAPL").result(60)
+        got = pool.submit(bars_corrections.apply_rows, "CIG", "D", [(20080616, 0.0003, 0.0003, 0.0003, 0.0003, 9.0)]).result(60)
+        assert [float(x) for x in got[0][1:5]] == [23.6, 23.9, 23.4, 23.55]
+    finally:
+        pool.close()
 
 
 def test_real_processes_go_with_a_pause_and_come_back(monkeypatch):

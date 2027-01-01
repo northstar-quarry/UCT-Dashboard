@@ -2,6 +2,7 @@
 from __future__ import annotations
 import importlib, json, os, sqlite3, tempfile, uuid
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 import pytest
 
 
@@ -18,6 +19,13 @@ def db_conn(monkeypatch):
     yield conn
     conn.close()
     os.unlink(tmp.name)
+
+
+def _midday():
+    """Noon in New York on today's trading day. A loss streak counts one day's losses, so the tests of it seed around noon:
+    seeded "40 minutes ago" they fell on the day before in the first half hour after midnight, and failed by the clock alone."""
+    from api.services.journal_two.calendar import et_today
+    return datetime.fromisoformat(f"{et_today()}T12:00:00").replace(tzinfo=ZoneInfo("America/New_York")).astimezone(timezone.utc)
 
 
 def _seed_account(db_conn, user_id="u_i"):
@@ -312,7 +320,7 @@ def test_portfolio_loss_streak_fires_across_accounts(db_conn):
     from api.services.journal_two import interventions as iv
     a1 = _seed_named_account(db_conn, "u_pf", "Default")
     a2 = _seed_named_account(db_conn, "u_pf", "Cash")
-    now = datetime.now(timezone.utc)
+    now = _midday()
     # 4 losses interleaved across the two accounts, newest last
     for i, acc in enumerate([a1, a2, a1, a2]):
         _insert_closed_trade(
@@ -329,7 +337,7 @@ def test_portfolio_loss_streak_does_not_fire_with_only_3(db_conn):
     from api.services.journal_two import interventions as iv
     a1 = _seed_named_account(db_conn, "u_pf2", "Default")
     a2 = _seed_named_account(db_conn, "u_pf2", "Cash")
-    now = datetime.now(timezone.utc)
+    now = _midday()
     for i, acc in enumerate([a1, a2, a1]):
         _insert_closed_trade(
             db_conn, user_id="u_pf2", account_id=acc["id"],
@@ -362,7 +370,7 @@ def test_portfolio_rules_persist_under_all_bucket(db_conn):
     from api.services.journal_two import interventions as iv
     a1 = _seed_named_account(db_conn, "u_pf4", "Default")
     a2 = _seed_named_account(db_conn, "u_pf4", "Cash")
-    now = datetime.now(timezone.utc)
+    now = _midday()
     for i, acc in enumerate([a1, a2, a1, a2]):
         _insert_closed_trade(
             db_conn, user_id="u_pf4", account_id=acc["id"],
@@ -378,7 +386,7 @@ def test_single_account_mode_unaffected_by_portfolio_rules(db_conn):
     """Per-account evaluate still uses the original 4 rules, not portfolio ones."""
     from api.services.journal_two import interventions as iv
     acc = _seed_account(db_conn, "u_pf5")
-    now = datetime.now(timezone.utc)
+    now = _midday()
     for i in range(3):
         _insert_closed_trade(
             db_conn, user_id="u_pf5", account_id=acc["id"],

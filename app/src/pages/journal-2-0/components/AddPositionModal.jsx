@@ -9,7 +9,8 @@
  * ⛔ The thesis note: the position has no id until it is saved, so the note is made (or picked) first and linked only once the
  * server has given the position its id; never a made-up reference. `tradeRefType: 'position'`: it lives in j2_positions until it
  * closes, and note_trade_links.py moves the link to the trade then. A link that fails never undoes the position: the form stays
- * open to try the LINK again, and never saves the position twice.
+ * open to try the LINK again, and never saves the position twice. A position that fails keeps the note that was made for it: the
+ * next try uses that one (until 2026-12-31 every try made another).
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import UIcon from '../../../components/ui/UIcon'
@@ -17,6 +18,7 @@ import CompassAssistButton from '../../../components/voice/CompassAssistButton'
 import { useIsPaid } from '../../../context/AuthContext'
 import { computeDefaultShares, computeSuggestedTarget, prefillStop } from '../lib/disciplineGuards'
 import { regimeWord } from '../lib/blocks/regimeWords'
+import { stopInProfit } from '../../../lib/journal-2-0'
 import { buildWidgetEmbedAttrs } from '../lib/widgetEmbedCore'
 import { settleNoteWrite } from '../lib/offline/settleNoteWrite'
 import { todayET } from '../lib/calendar'
@@ -37,7 +39,7 @@ import SecuritySymbolInput from './SecuritySymbolInput'
 import SetupStatsPanel from './SetupStatsPanel'
 import ThesisNoteField from './ThesisNoteField'
 import VoiceInputButton from './VoiceInputButton'
-import { AreaField, CancelButton, FormField, FormRow, FormWindow, MainButton, NumberField, PlainButton, SetupField, SideField, TextField } from './formParts'
+import { AreaField, CancelButton, ChoiceField, FormField, FormRow, FormWindow, MainButton, NumberField, PlainButton, SetupField, SideField, TextField } from './formParts'
 import f from './formParts.module.css'
 
 const FIVE_DAYS = 5 * 86400
@@ -56,7 +58,7 @@ function stopHint(rule, side, prefill) {
   return ''
 }
 
-export default function AddPositionModal({ settings, onSave, onClose, prefill, accountName, preEntryChecklist = false }) {
+export default function AddPositionModal({ settings, onSave, onClose, prefill, accountName, preEntryChecklist = false, accountChoice = null }) {
   const notesId = useId()
   const [symbol, setSymbol] = useState(prefill?.symbol || '')
   const [side, setSide] = useState('Long')
@@ -78,7 +80,10 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
   const { accountId } = useJ2SelectedAccount()
   const note = useAccountNote(accountName)
   const { run: runVerdict, verdict, isLoading: verdictLoading, error: verdictError, reset: resetVerdict } = usePreTradeVerdict(accountId)
-  const guards = useEntryGuards({ settings, accountId, setup, shares, entryPrice, stopPrice, side })
+  // Already moved into profit: it is saved as where the stop is now, and nothing measures the first risk from it.
+  const moved = stopInProfit(side, entryPrice, stopPrice)
+  const firstStop = moved ? '' : stopPrice
+  const guards = useEntryGuards({ settings, accountId, setup, shares, entryPrice, stopPrice: firstStop, side })
   const { stats: setupStats } = useJ2SetupStats(accountId, setup)
   const { regime } = useJ2CurrentRegime()
   const { interventions, dismiss: dismissIntervention } = useInterventions(accountId)
@@ -118,8 +123,6 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
     if (stopPrice === '') return null
     const stop = Number(stopPrice)
     if (!(stop >= 0)) return { field: 'stopPrice', words: 'A stop can’t be below zero.' }
-    if (side === 'Long' && stop >= entry) return { field: 'stopPrice', words: 'On a long position the stop goes below the entry.' }
-    if (side === 'Short' && stop <= entry) return { field: 'stopPrice', words: 'On a short position the stop goes above the entry.' }
     return null
   }
 
@@ -161,6 +164,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
     // Its research type too, so it is the same as a thesis note made any other way. Best effort: without it the note is still
     // usable. ⛔ But a PUT that SUCCEEDS has moved the revision, and that has to be landed or the next offline drain forks it.
     if (id) {
+      setThesis({ type: 'existing', id, title: thesis.title, made: true })
       fetch(`/api/j2/notes/${id}`, {
         method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ properties: { 'builtin:research_type': side === 'Short' ? 'short_thesis' : 'long_thesis' } }),
@@ -175,15 +179,17 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
     setLinkWords('')
     if (no) return
     setSaving(true)
+    let noteId = null
     try {
-      const noteId = await thesisNote()
+      noteId = await thesisNote()
       const position = {
         symbol: symbol.trim().toUpperCase(),
         side,
         entryDate,
         shares: Number(shares),
         entryPrice: Number(entryPrice),
-        stopPrice: stopPrice === '' ? null : Number(stopPrice),
+        stopPrice: firstStop === '' ? null : Number(firstStop),
+        ...(moved && { raiseToBreakeven: true, breakevenStop: Number(stopPrice) }),
         setup: setup.trim() || null,
         notes: notes.trim() || null,
         // What Compass said, when it was asked: the closed trade carries it on.
@@ -210,15 +216,16 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
       if (ticksSaved && checklist.isOpen()) onClose?.()
     } catch (e) {
       console.error('Failed to save position:', e)
-      setWrong({ field: null, words: 'Couldn’t save this position. Nothing was changed; try again.' })
+      const made = noteId && (thesis.type === 'new' || thesis.made)
+      setWrong({ field: null, words: `Couldn’t save this position. ${made ? 'Its thesis note is in your Notebook, and the next try uses it.' : 'Nothing was changed; try again.'}` })
     } finally {
       setSaving(false)
     }
   }
   const saveTicksAgain = async () => { if ((await checklist.retry()) && checklist.isOpen()) close() }
 
-  const target = computeSuggestedTarget({ side, entryPrice, stopPrice, rMultiple: settings?.defaultRMultipleTarget })
-  const canCheck = !!(symbol && shares && entryPrice && stopPrice)
+  const target = computeSuggestedTarget({ side, entryPrice, stopPrice: firstStop, rMultiple: settings?.defaultRMultipleTarget })
+  const canCheck = !!(symbol && shares && entryPrice && firstStop)
   const check = () => {
     runVerdict({ symbol: symbol.trim().toUpperCase(), side, shares: Number(shares) || 0, entry_price: Number(entryPrice) || 0, stop_price: Number(stopPrice) || 0, setup: setup || undefined })
     fetch('/api/j2/telemetry', {
@@ -255,6 +262,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
         </>
       )}
     >
+      {accountChoice && <ChoiceField label="Account" {...accountChoice} />}
       <DisciplineLockBanner state={guards.lock} overrideArmed={guards.lockAllowed} onArmOverride={guards.allowLock} />
       {isPaid && <InterventionBanner interventions={interventions} onDismiss={dismissIntervention} />}
       <FormRow>
@@ -271,11 +279,11 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
       </FormRow>
       <FormRow>
         <NumberField label="Stop price" money value={stopPrice} onChange={(v) => { setStopPrice(v); setStopTyped(true) }} wrong={wrong?.field === 'stopPrice'}
-          hint={[!stopTyped && stopPrice !== '' && stopHint(defaultStop, side, prefill), target != null && `Target at ${settings.defaultRMultipleTarget}R: $${/* privacy: price */ target.toFixed(2)}.`].filter(Boolean).join(' ')} />
+          hint={moved ? 'This stop locks in profit. To see R, add your first stop later in Edit.' : [!stopTyped && stopPrice !== '' && stopHint(defaultStop, side, prefill), target != null && `Target at ${settings.defaultRMultipleTarget}R: $${/* privacy: price */ target.toFixed(2)}.`].filter(Boolean).join(' ')} />
         <TextField label="Entry date" needed type="date" value={entryDate} onChange={setEntryDate} max={todayET()} wrong={wrong?.field === 'entryDate'} />
       </FormRow>
       <div>
-        <SetupField value={setup} setups={settings?.setups ?? []} onChange={setSetup} />
+        <SetupField typed value={setup} setups={settings?.setups ?? []} onChange={setSetup} />
         <SetupStatsPanel stats={setupStats} isAPlus={guards.aPlus} />
       </div>
       {checklist.on && <LogTradeChecklistSlot {...checklist.slotProps} />}

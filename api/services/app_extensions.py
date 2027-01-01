@@ -350,10 +350,11 @@ def _quotes(symbols: list[str]) -> dict[str, dict[str, Any]]:
 
 
 def _row(sym: str, q: Optional[dict[str, Any]]) -> dict[str, Any]:
+    from api.services import coingecko
     q = q or {}
     observed = q.get("observed_at") or (q.get("fetched_at_ms") and int(q["fetched_at_ms"]) // 1000) \
         or q.get("session_close_at")
-    return {
+    row = {
         "sym": sym,
         "last": _num(q.get("price")),
         "chg_pct": _num(q.get("change_pct")),
@@ -361,6 +362,13 @@ def _row(sym: str, q: Optional[dict[str, Any]]) -> dict[str, Any]:
         "as_of": int(observed) if _num(observed) else None,
         "url": view_urls.chart_url(sym) or view_urls.CHARTS_PATH,
     }
+    # CoinGecko's plan asks for its credit ("Data provided by CoinGecko") beside every price it supplies, and a widget
+    # cannot show it unless the row says whose price it is. A row priced by CoinGecko carries `source`, the key and
+    # the value its /api/live-prices row has, so the widgets decide exactly as the page does (CoinGeckoCredit.jsx
+    # isCoinGeckoSource). Every other row (a stock, a fund, a coin priced by FMP) has NO such key: it is unchanged.
+    if q.get("source") == coingecko.SOURCE:
+        row["source"] = coingecko.SOURCE
+    return row
 
 
 def _exposure(user: dict) -> dict[str, Any]:
@@ -450,7 +458,8 @@ def summary(user: dict, *, now: Optional[float] = None) -> dict[str, Any]:
 #   GET /api/app/widget/lists            bearer, widget scope -> the member's own lists (the widget's picker)
 #   GET /api/app/widget/quotes?list=<id> bearer, widget scope, PAID -> up to 8 rows of one list
 #
-# Market data only (last price, % change, the session); never a balance, a position or a note. The list is read
+# Market data only (last price, % change, the session; on a row CoinGecko priced, its `source`: see `_row`); never a
+# balance, a position or a note. The list is read
 # READ ONLY and only the member's own (WHERE user_id = ?: an id from another member's list answers the default list,
 # exactly as an unknown id does). The text the widgets draw is written here with the website's quote rules
 # (app/src/lib/presentation/quoteCore.js), so iOS, Android and the site print one number one way.

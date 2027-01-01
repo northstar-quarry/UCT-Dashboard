@@ -10,6 +10,7 @@
  */
 import { useState } from 'react'
 import useSWR, { useSWRConfig } from 'swr'
+import { whyNot } from '../lib/coachWords'
 import { sendJson } from '../lib/sendJson'
 import useOutliving from './useOutliving'
 
@@ -43,7 +44,7 @@ export default function useTradeReview(accountId, tradeId) {
       return next
     } catch (e) {
       console.error('Compass trade review:', e)
-      setWork({ busy: false, error: sentence })
+      setWork({ busy: false, error: whyNot(e, sentence) })
       return null
     }
   }

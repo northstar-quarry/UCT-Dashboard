@@ -144,6 +144,18 @@ describe('the request box', () => {
   })
 })
 
+it('"Not now" to the question about AI is no error: the request stays in the box', async () => {
+  const user = userEvent.setup()
+  server.plan = () => json(428, { detail: { code: 'ai_consent_required', providers: ['Anthropic'] } })
+  renderBox()
+  await user.type(screen.getByRole('textbox', { name: 'What should Notebook do?' }), 'tag my notes')
+  await user.click(screen.getByRole('button', { name: 'Plan changes' }))
+  await waitFor(() => expect(posts('/plan')).toHaveLength(1))
+  expect(await screen.findByRole('button', { name: 'Plan changes' })).toBeEnabled()
+  expect(screen.getByRole('textbox', { name: 'What should Notebook do?' })).toHaveValue('tag my notes')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
 describe('the review list', () => {
   it('groups changes by note, shows before and after, and checks all', async () => {
     const user = userEvent.setup()

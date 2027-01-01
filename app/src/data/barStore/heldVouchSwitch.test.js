@@ -1,5 +1,6 @@
 // THE SWITCH OF "NOTHING TRADED SINCE", AND ITS LOADER (2026-12-29, heldVouchSwitch.js, `uct.press.vouch`).
-//   V1 what each stored value and each build value means       V2 off: nothing is loaded, watched or put on the window
+//   V1 what each stored value and each build value means; nothing set is on, with both witnesses (since 2027-01-01)
+//   V2 off: nothing is loaded, watched or put on the window
 //   V3 on: the rule is loaded after the page's first chart paint, never before; until then nobody vouches
 //   V4 a rule that does not load is said and kept, and every switch is decided as with the switch off
 //   V5 the server's kill, over a member's own '1'               V6 the bar store holds the rule of this page's switch
@@ -27,16 +28,16 @@ const chunk = () => {
 }
 
 describe('the switch', () => {
-  it('V1 the browser\'s own value wins; \'0\' is off over the build; anything else counts as not set', () => {
+  it('V1 the browser\'s own value wins; \'0\' is off, the browser\'s over the build too; anything else counts as not set; nothing set is on', () => {
     const table = [
-      [null, undefined, null], [null, '', null], [null, '0', null], [null, 'yes', null],
+      [null, undefined, '1'], [null, '', '1'], [null, '0', null], [null, 'yes', '1'],
       [null, '1', '1'], [null, 'device', 'device'], [null, 'server', 'server'],
       ['1', undefined, '1'], ['device', '1', 'device'], ['server', 'device', 'server'],
-      ['0', '1', null], ['0', 'server', null],
-      ['', '1', '1'], ['on', undefined, null], ['on', 'device', 'device'],
+      ['0', '1', null], ['0', 'server', null], ['0', undefined, null], ['1', '0', '1'], ['device', '0', 'device'],
+      ['', '1', '1'], ['on', undefined, '1'], ['on', 'device', 'device'], ['on', '0', null], ['', '', '1'],
     ]
     for (const [stored, buildConst, want] of table) expect([stored, buildConst, resolvePressVouch({ stored, buildConst })]).toEqual([stored, buildConst, want])
-    expect(resolvePressVouch()).toBe(null)
+    expect(resolvePressVouch()).toBe('1')
   })
 
   it('V1b read once a page', () => {
@@ -46,9 +47,13 @@ describe('the switch', () => {
     expect(pressVouchMode()).toBe('device')
     __setPressVouchForTests(undefined)
     expect(pressVouchMode()).toBe(null)
+    localStorage.removeItem(PRESS_VOUCH_KEY)
+    __setPressVouchForTests(undefined)
+    expect(pressVouchMode(), 'a browser that set nothing').toBe('1')
   })
 
-  it('V2 off (the default): no handle, nothing loaded, nothing on the window', async () => {
+  it('V2 off (\'0\' in the browser): no handle, nothing loaded, nothing on the window', async () => {
+    localStorage.setItem(PRESS_VOUCH_KEY, '0')
     const c = chunk()
     markFirstChartPaint()
     expect(appHeldVouch({}, { load: c.load })).toBe(null)
@@ -98,20 +103,25 @@ describe('the switch', () => {
     expect(warn).toHaveBeenCalledTimes(1)
   })
 
-  it('V5 the server\'s kill turns it off, over the browser\'s own \'1\'', () => {
-    localStorage.setItem(PRESS_VOUCH_KEY, '1')
-    expect(pressVouchMode()).toBe('1')
-    document.cookie = 'uct_chart_speed=0; path=/'
-    __resetChartSpeedForTests()
-    expect([pressVouchMode(), appHeldVouch({})]).toEqual([null, null])
+  it('V5 the server\'s kill turns it off, over the browser\'s own \'1\' and where nothing is set', () => {
+    for (const own of ['1', null]) {
+      reset()
+      if (own) localStorage.setItem(PRESS_VOUCH_KEY, own)
+      expect(pressVouchMode()).toBe('1')
+      document.cookie = 'uct_chart_speed=0; path=/'
+      __resetChartSpeedForTests()
+      expect([own, pressVouchMode(), appHeldVouch({})]).toEqual([own, null, null])
+    }
   })
 
-  it('V6 the bar store\'s facade asks this page\'s switch, once, and holds the real rule', async () => {
+  it('V6 the bar store\'s facade asks this page\'s switch, once, and holds the real rule: with nothing set, too', async () => {
     const store = { peek: () => null, registry: { keys: () => [], subscribe: () => () => {} }, network: {} }
     const o = { store, tickerMeta: () => {}, deviceSource: () => null }
+    localStorage.setItem(PRESS_VOUCH_KEY, '0')
     createPrefetch(o)
     expect(window.__uctHeldVouch, 'off').toBe(undefined)
-    __setPressVouchForTests('1')
+    localStorage.removeItem(PRESS_VOUCH_KEY)
+    __setPressVouchForTests(undefined)
     markFirstChartPaint()
     createPrefetch(o)
     await vi.waitFor(() => expect(window.__uctHeldVouch.status()).toEqual({ mode: '1', loadError: null, device: false, words: 0, asks: 0, names: 0 }), { timeout: 10_000 })

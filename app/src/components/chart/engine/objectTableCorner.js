@@ -17,6 +17,9 @@ const OBSTACLE_COST = 400
 /** A table moves only for a clear gain, so it does not hop while the chart is panned. */
 const WORTH_MOVING = 8
 
+/** What an older label costs, beside the bars': words are read, so a few bars' worth. One at the newest bar costs what a newest bar does. */
+const LABEL_COST = 4
+
 const meets = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
 
 /** The box a `w` x `h` table takes at `place` inside `area` ({left, top, right, bottom}). */
@@ -29,17 +32,21 @@ export function boxAt(place, { w, h }, area, margin, beside = null) {
 }
 
 /** @param marks   `{x, top, bottom}` of each bar in view, oldest first (in the pane's own pixels)
+ *                 (`spans`: the pieces of a bar several lines cross, each `{top, bottom}`)
  *  @param avoid   the chrome's boxes
+ *  @param labels  the boxes of the indicator's own drawn labels
  *  @param beside  where the indicator's name ends in a pane of its own, or null
  *  @param current where it is now, or null */
-export function cornerFor({ size, area, marks = [], avoid = [], beside = null, current = null, margin = 8 }) {
+export function cornerFor({ size, area, marks = [], avoid = [], labels = [], beside = null, current = null, margin = 8 }) {
   const firstNew = marks.length - NEWEST
+  const newX = marks.length ? marks[Math.max(0, firstNew)].x : Infinity
   const cost = (place, extra) => {
     const b = boxAt(place, size, area, margin, beside)
     let n = extra
     for (const o of avoid) if (meets(b, o)) n += OBSTACLE_COST
+    for (const l of labels) if (meets(b, l)) n += l.right >= newX ? NEWEST_COST : LABEL_COST
     marks.forEach((m, i) => {
-      if (m.x >= b.left && m.x <= b.right && m.bottom >= b.top && m.top <= b.bottom) n += i >= firstNew ? NEWEST_COST : 0.4 + 0.6 * (i / marks.length)
+      if (m.x >= b.left && m.x <= b.right && (m.spans || [m]).some((s) => s.bottom >= b.top && s.top <= b.bottom)) n += i >= firstNew ? NEWEST_COST : 0.4 + 0.6 * (i / marks.length)
     })
     return n
   }
@@ -49,7 +56,9 @@ export function cornerFor({ size, area, marks = [], avoid = [], beside = null, c
   const now = scored.find(([p]) => p === current)
   // (2026-12-16) a table sitting on bars moves to a place that hides nothing at all, however small the gain: it was
   // placed before the view settled (the bars loaded, the scale fitted), and it stayed over the candles beside an empty corner
-  const clear = best[1] === 0 && now && now[1] > 0
+  // (2026-12-30) ...a centre too: what it hides is counted without the little a centre costs beside a corner, or a table
+  // stayed over fifteen candles with the whole bottom centre empty
+  const clear = now && cost(best[0], 0) === 0 && cost(now[0], 0) > 0
   return now && !clear && now[1] - best[1] < WORTH_MOVING ? current : best[0]
 }
 

@@ -23,11 +23,13 @@
 }
 .input, .money { height: 34px; font-variant-numeric: tabular-nums; }
 .input { padding: 0 10px; }
+.soFar { max-height: 120px; margin: 4px 0 0; overflow-y: auto; color: var(--set-dim); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .area { display: block; min-height: 72px; padding: 8px 10px; font-weight: 400; line-height: 1.5; resize: vertical; }
 .money { display: flex; align-items: center; gap: 6px; padding-left: 10px; color: var(--set-dim); }
 .moneyInput { flex: 1; min-width: 0; height: 100%; padding: 0 10px 0 0; border: 0; border-radius: 0 6px 6px 0; background: none; color: var(--set-text); font: inherit; font-variant-numeric: tabular-nums; }
 .input::placeholder, .area::placeholder, .moneyInput::placeholder { color: var(--set-dim); font-weight: 400; opacity: 1; }
 .input:disabled { border-color: var(--set-edge); background: var(--set-soft); color: var(--set-text); -webkit-text-fill-color: currentColor; opacity: 1; }
+.money:has(:disabled) { border-color: var(--set-edge); background: var(--set-soft); }
 /* The ring is round the whole field, the dollar sign included. */
 .input:focus-visible, .area:focus-visible, .money:focus-within { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .moneyInput:focus-visible { outline: none; }

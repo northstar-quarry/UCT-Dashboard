@@ -15,6 +15,8 @@
   border: 1px solid var(--set-outline); border-radius: 10px; background: var(--set-raised); box-shadow: var(--set-shadow);
   color: var(--set-text); font-size: 12.5px; line-height: 1.45; white-space: normal;
 }
+/* In a bar that slides sideways (the note's toolbar): against the window, under the microphone (lib/underButton). */
+.failed.placed { position: fixed; }
 .failedActions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .failedBtn { min-height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--set-soft); color: var(--set-text); font: inherit; font-weight: 600; cursor: pointer; }
 .failedBtn:hover { background: var(--set-soft-hi); color: var(--set-bright); }

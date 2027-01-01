@@ -6,6 +6,7 @@
  *   R1 the list open: the stock under the first is next; after a step the one after it, and going up the one above
  *   R2 a mouse resting on a row makes that row next, and the click that follows lands on it; its name is gone once it has
  *   R2b a mouse drawn across the list names nothing and asks the server for nothing; the row it stops on is asked for once
+ *   R9 (2026-12-31, red first) a row the mouse comes to: the live prices of it and of the rows beside it are asked for, before its bars
  *   R3 a press with no rest before it makes its row next, after the press's own paint
  *   R4 a finger, a right press, a list with no chart on its colour and a list of the last screen name nothing
  *   R5 two lists on one colour: the one that leads names its rows, and the other once the member picks in it
@@ -27,7 +28,7 @@ import { act, cleanup, createEvent, fireEvent, screen, render, waitFor, within }
 import { MemoryRouter } from 'react-router-dom'
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-const seen = vi.hoisted(() => ({ overlays: [], warmed: [], watchlist: null, live: false, asks: 0 }))
+const seen = vi.hoisted(() => ({ overlays: [], warmed: [], near: [], watchlist: null, live: false, asks: 0 }))
 vi.mock('../../../charts/widgets/ChartWidget', async () => {
   const { useWorkspace } = await import('../../../charts/WorkspaceContext')
   const { ChartHostOverlayContext } = await import('../../../charts/widgets/chartHostOverlay')
@@ -52,6 +53,7 @@ vi.mock('../../../../hooks/useNeighborWarm', () => ({ useNeighborWarm: () => {} 
 vi.mock('../../../../utils/prefetchBars', () => ({
   prefetchBars: () => {}, prefetchBarsToIDB: () => {}, warmMemFromIDB: () => {}, prewarmVisibleList: () => {}, prefetchListDeep: () => {},
   prefetchBarOnIntent: (sym, tf) => { seen.warmed.push(`${sym} ${tf}`) },
+  rowsNear: (sym, beside) => { seen.near.push([sym, ...beside]) },
 }))
 import ScreenerWorkspace from '../ScreenerWorkspace'
 import { AuthContext } from '../../../../context/AuthContext'
@@ -170,6 +172,15 @@ describe('the stock the chart draws ahead', () => {
     await settle(ROW_HOVER_WARM_MS + 60)
     expect(seen.warmed).toEqual([])
     expect(nextShadowSym('NVDA')).toBe('QCOM')
+  })
+
+  test('R9 the mouse comes to it: its live price and those of the rows beside it', async () => {
+    await start()
+    seen.near.length = 0
+    act(() => pointer('pointerOver', rowOf('w-r', 'ARM').firstElementChild))
+    await settle(60)
+    expect(seen.near).toEqual([['ARM', 'AVGO', 'AMD', 'QCOM']])   // (NVDA is on the chart)
+    expect(seen.warmed).toEqual([])
   })
 
   test('R2c not one a wheel turn left under a pointer that never moved', async () => {

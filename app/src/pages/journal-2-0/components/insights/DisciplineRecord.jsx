@@ -66,26 +66,38 @@ export default function DisciplineRecord({ accountId }) {
       </Part>
     )
   }
+  // How many trades it looks back on. Other sizes may hold share trades where this one has none, so the menu stays.
+  const right = windows.length > 1 && <ChoiceMenu ariaLabel="Trades counted" value={w.size} options={windows.map((x) => ({ value: x.size, label: `Last ${x.size} trades` }))} onChange={setSize} />
+  if (w.options === w.trades) {
+    return (
+      <Part title={TITLE} help={HELP} data-testid="discipline-record" hint={plural(w.trades, 'option trade')} right={right}>
+        <Nothing>A plan is checked against share trades, and {w.trades === 1 ? 'this is an option trade' : 'all of these are option trades'}.</Nothing>
+      </Part>
+    )
+  }
   const notes = [
-    w.needsPick > 0 && `${plural(w.needsPick, 'trade')} ${w.needsPick === 1 ? 'waits' : 'wait'} for you to pick its plan.`,
+    w.needsPick > 0 && `${plural(w.needsPick, 'trade')} ${w.needsPick === 1 ? 'waits for you to pick its plan' : 'wait for you to pick their plan'}.`,
     w.options > 0 && `${plural(w.options, 'option trade')} ${w.options === 1 ? 'is' : 'are'} not graded.`,
     w.target?.reachedNotTaken > 0 && `Price reached your target ${plural(w.target.reachedNotTaken, 'time')} without the exit taking it.`,
     w.editedAfterEntry > 0 && `${plural(w.editedAfterEntry, 'plan')} ${w.editedAfterEntry === 1 ? 'was' : 'were'} changed after the entry.`,
   ].filter(Boolean)
+  // The trades that can be checked, and what became of them: the parts add up to the whole. Option trades are in the note alone.
+  const checked = plural(w.trades - w.options, w.options ? 'share trade' : 'closed trade')
+  const none = !w.planned && !w.needsPick
+  const split = [`${w.planned} planned`, `${w.unplanned} not`, w.needsPick > 0 && `${w.needsPick} waiting`].filter(Boolean).join(', ')
   return (
-    <Part
-      title={TITLE} help={HELP} data-testid="discipline-record"
-      hint={`${plural(w.trades, 'closed trade')}: ${w.planned} planned, ${w.unplanned} not`}
-      right={windows.length > 1 && <ChoiceMenu ariaLabel="Trades counted" value={w.size} options={windows.map((x) => ({ value: x.size, label: `Last ${x.size} trades` }))} onChange={setSize} />}
-    >
-      {!w.planned && <Nothing>None of these trades had a plan. Write one before you enter, and its entry, stop, size and target are checked here.</Nothing>}
-      <StatTable
-        label={`Plan checks over the last ${w.size} closed trades`} rows={w.planned ? ROWS : ROWS.slice(0, 1)} keyOf={(r) => r.key}
-        columns={[
-          { key: 'check', label: 'Check', cell: (r) => r.label },
-          { key: 'often', label: 'How often', main: true, cell: (r) => <RateCell stat={r.pick ? r.pick(w) : w[r.key]} /> },
-        ]}
-      />
+    <Part title={TITLE} help={HELP} data-testid="discipline-record" hint={none ? checked : `${checked}: ${split}`} right={right}>
+      {none && <Nothing>None of these trades had a plan. Write one before you enter, and its entry, stop, size and target are checked here.</Nothing>}
+      {/* Without one plan there is nothing to check. (Until 2026-12-31 a row said "0%, thin sample" of what the sentence above says.) */}
+      {w.planned > 0 && (
+        <StatTable
+          label={`Plan checks over the last ${w.size} closed trades`} rows={ROWS} keyOf={(r) => r.key}
+          columns={[
+            { key: 'check', label: 'Check', cell: (r) => r.label },
+            { key: 'often', label: 'How often', main: true, cell: (r) => <RateCell stat={r.pick ? r.pick(w) : w[r.key]} /> },
+          ]}
+        />
+      )}
       {notes.length > 0 && <p className={p.foot}>{notes.join(' ')}</p>}
     </Part>
   )

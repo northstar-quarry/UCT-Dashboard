@@ -31,6 +31,8 @@ import ChartDetailDock from './ChartDetailDock'
 import { normalizeDock } from './chartDock'
 import { chartFeaturesOf, addFeature, removeFeature, setFeatureOpen } from './chartFeatures'
 import styles from '../ChartsWorkspace.module.css'
+import { useWidgetShotSource } from '../share/widgetShotContext'
+import { tfWords } from '../share/tfWords'
 import ChartTabStrip from './ChartTabStrip'
 import { prefetchReplayTimeframes, prefetchAllTimeframes, keepTails } from '../../../utils/barsWarm'
 import { whenFirstChartPainted } from '../../../lib/firstChartPaint'
@@ -309,6 +311,8 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
     settle: { debounceMs: symDebounceMs, isWarm: symIsWarm },
     member: switchMember,
   })
+  // the share picture's title: what this chart is of (charts/share)
+  useWidgetShotSource(() => ({ kind: 'chart', title: sym, note: tfWords(tf), up: chartCs?.candles?.upColor, down: chartCs?.candles?.downColor }))
   // (review of #2934, U1) a switch still held after PENDING_CUE_MS shows a small cue over the outgoing chart
   const pendingCueSym = usePendingCue(requestedSym, sym)
   // A host outside /charts may add price lines for the symbol on show (chartHostOverlay.js).

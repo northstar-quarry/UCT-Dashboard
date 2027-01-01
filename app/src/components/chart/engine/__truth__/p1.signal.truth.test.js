@@ -143,7 +143,9 @@ describe('P1 signal — 18 / 10: arming needs the shared gate to approve THIS si
       const g = signalAlertGate(c.definition, c.plotKey, { tf: 'D' })
       const alert = evaluability(c.definition, c.plotKey, LANES.ALERT, { tf: 'D' })
       const type = outputTypeOf(c.definition, c.plotKey).type
-      if (c.expect.status === 'refused') {
+      if (c.browser) {                      // the server's to answer (p1.core): never approved here as a yes/no it cannot see
+        expect(g.status, c.name).toBe(STATUS.REFUSED)
+      } else if (c.expect.status === 'refused') {
         expect(g.status, c.name).toBe(STATUS.REFUSED)
         expect(g.gate, c.name).toBe(c.expect.gate)
       } else if (type === OUTPUT_TYPES.SERIES) {

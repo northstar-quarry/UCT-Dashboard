@@ -80,6 +80,23 @@ def test_symbol_exact_excludes_longer_tickers_and_default_stays_prefix():
     assert _ids(conn, FilterSpec(symbol="NV")) == ["t1", "t3"]
 
 
+@pytest.mark.parametrize("typed", ["BRK.B", "brk.b", " BRK-B "])
+def test_a_share_class_is_found_however_it_is_written(typed):
+    """Shares are stored as BRK-B (`symbol_normalize`), an option put in by hand as it was typed. Until 2026-12-31 "BRK.B" found no trade."""
+    from api.services.journal_two.filters import strategies_where
+    conn = _conn_with_trades()
+    for tid, sym in (("b1", "BRK-B"), ("b2", "BRK-A"), ("b3", "RY.TO")):
+        _insert(conn, tid, sym, "Long", "VCP", "2026-04-22")
+    assert _ids(conn, FilterSpec(symbol=typed, symbol_exact=True)) == _ids(conn, FilterSpec(symbol=typed)) == ["b1"]
+    assert _ids(conn, FilterSpec(symbol="brk.")) == ["b1", "b2"]
+    assert _ids(conn, FilterSpec(symbol="RY.TO", symbol_exact=True)) == _ids(conn, FilterSpec(symbol="ry-to")) == ["b3"]
+    conn.execute("CREATE TABLE o (id TEXT, underlying TEXT)")
+    conn.executemany("INSERT INTO o VALUES (?, ?)", [("o1", "BRK.B"), ("o2", "BRK-B"), ("o3", "BRK.A")])
+    for exact in (True, False):
+        sql, params = strategies_where(FilterSpec(symbol=typed, symbol_exact=exact))
+        assert [r["id"] for r in conn.execute(f"SELECT id FROM o WHERE 1 {sql} ORDER BY id", params)] == ["o1", "o2"]
+
+
 def test_symbol_exact_applies_to_option_trades_too():
     from api.services.journal_two.filters import strategies_where
     assert strategies_where(None) == strategies_where(FilterSpec()) == ("", [])
@@ -320,7 +337,7 @@ def _board_db():
     conn.row_factory = sqlite3.Row
     conn.execute(
         "CREATE TABLE j2_trades (id TEXT, user_id TEXT, account_id TEXT, symbol TEXT, side TEXT, setup TEXT,"
-        " exit_date TEXT, trading_day_et TEXT, mistake_tags TEXT, emotion_tags TEXT, analytics_excluded INTEGER)")
+        " entry_date TEXT, exit_date TEXT, trading_day_et TEXT, mistake_tags TEXT, emotion_tags TEXT, analytics_excluded INTEGER, source TEXT, external_id TEXT)")
     rows = [
         ("a", "u", "x", "NVDA", "2026-12-01", '["Chased"]', '["Calm"]', 0),
         ("b", "u", "x", "NVDA", "2026-12-02", '["Chased"]', '["FOMO"]', 0),
@@ -329,8 +346,8 @@ def _board_db():
         ("e", "other", "x", "AMD", "2026-12-05", None, None, 0),
     ]
     for i, u, a, s, d, m, e, ex in rows:
-        conn.execute("INSERT INTO j2_trades VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                     (i, u, a, s, "Long", None, f"{d}T20:00:00+00:00", d, m, e, ex))
+        conn.execute("INSERT INTO j2_trades VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)",
+                     (i, u, a, s, "Long", None, f"{d}T15:00:00+00:00", f"{d}T20:00:00+00:00", d, m, e, ex))
     return conn
 
 

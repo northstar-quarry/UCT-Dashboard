@@ -287,8 +287,10 @@ def test_options_net_matches_trading_days_options_part(conn):
     add_opt(conn, UID, status="open", entry="2026-10-08T14:00:00Z")
     add_opt(conn, UID, closed_at="2026-09-29T18:00:00Z", pnl=500.0)       # outside the range
     opts = scan_eval(conn, raw(range=rng))[2].total.cells[0].value
-    equity = scan_eval(conn, {"v": 1, "source": "closed_trades", "range": rng,
-                              "measures": [{"key": "net_pnl"}]})[2].total.cells[0].value
+    closed = scan_eval(conn, {"v": 1, "source": "closed_trades", "range": rng,
+                              "measures": [{"key": "net_pnl"}]})[1]
+    equity = round(sum(r["net"] for r in closed.rows if not r["is_option"]), 2)
+    assert equity == 59.0 and round(sum(r["net"] for r in closed.rows if r["is_option"]), 2) == opts     # both kinds are closed trades
     _p, sc, _res = scan_eval(conn, {"v": 1, "source": "trading_days", "range": rng,
                                     "measures": [{"key": "avg_day_pnl"}]})
     day_total = round(sum(r["net"] for r in sc.rows), 6)
@@ -368,6 +370,14 @@ def test_formulas_filters_and_splits_on_options(conn):
     out = run_out(raw(measures=("net_pnl",)) | {"formulas": f, "split": {"by": "formula:f2"},
                                                  "view": {"type": "bar"}})
     assert {r["label"]: r["v1"] for r in out["rows"]} == {"bullish": 105.0, "bearish": -30.0}
+
+
+def test_an_option_is_found_by_either_spelling_of_its_stock(conn):
+    for underlying in ("BRK.B", "BRK-B", "BRK.A"):
+        add_opt(conn, UID, underlying=underlying)
+    for typed in ("BRK.B", "BRK-B"):
+        out = run_out(raw(measures=("strategies",), filters=[{"field": "underlying", "op": "in", "values": [typed]}]))
+        assert out["value"]["v1"] == 2, typed
 
 
 def test_list_rows_label_underlying_and_strategy(conn):

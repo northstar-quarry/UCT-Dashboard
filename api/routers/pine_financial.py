@@ -10,11 +10,11 @@
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from api.middleware.auth_middleware import get_current_user_with_plan, is_paid_user
-from api.services import pine_financial
+from api.services import level_asks, pine_financial
 from api.services.ticker_resolver import require_route_symbol
 
 router = APIRouter()
@@ -36,10 +36,20 @@ def _admitted(user: dict) -> bool:
 
 
 @router.get("/api/pine/financial/{ticker}")
-def get_pine_financial(ticker: str, user: dict = Depends(require_paid)):
+def get_pine_financial(ticker: str, user: dict = Depends(require_paid),
+                       levels: str = Query("", max_length=60, description="what this chart's indicators read as it stands now: "
+                                          "gex, dpl, posn, congress, segments, calls")):
     if not _admitted(user):
         raise HTTPException(status_code=404, detail="Not Found")
-    doc = pine_financial.read(require_route_symbol(ticker))
+    sym = require_route_symbol(ticker)
+    # ⭐⭐ (2026-12-30) a level an indicator on this chart reads is worked out because it reads it (`level_asks`): the figures wait
+    # for it, as for a copy being gathered
+    asked = level_asks.groups_said(levels) if levels else ()
+    waiting = level_asks.ask(sym, asked) if asked else False
+    doc = pine_financial.read(sym, asked=asked) if asked else pine_financial.read(sym)
+    if waiting and doc.get("state") == "ready":
+        doc = {"schema": pine_financial.SCHEMA, "symbol": sym, "state": "pending",
+               "sentence": f"UCT is working out what this chart reads of {sym} as it stands now; ask again in a few seconds."}
     if doc.get("state") == "pending":
         return JSONResponse(status_code=202, content=doc, headers={"Retry-After": "5"})
     return doc

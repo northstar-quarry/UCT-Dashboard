@@ -106,7 +106,7 @@ export default function ScatterView({ params, onDrill, width: forced, height: ta
   const unplaced = quad ? ['gave', 'tight'].filter((id) => !caps.some((c) => c.id === id)) : []
   const where = { gave: 'top left', tight: 'bottom right' }
   const there = [['win', 'Win'], ['loss', 'Loss'], ['be', 'Breakeven']].filter(([r]) => !board || pts.some((x) => x.point.r === r))
-  // On a board a trade with no stop is already counted under the chart ("58 of 63 trades, 5 have no stop"): once.
+  // On a board a trade with no R is already counted under the chart ("58 of 63 trades, 5 have no R"): once.
   const counted = board && (Array.isArray(p.coverage) ? p.coverage : []).some((c) => typeof c?.have === 'number' && c.have < c.total)
   return (
     <div className={styles.chartWrap}>

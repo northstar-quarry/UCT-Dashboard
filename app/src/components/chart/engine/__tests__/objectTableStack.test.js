@@ -170,12 +170,12 @@ describe('a named table and the chart\'s own controls', () => {
     Object.defineProperty(el, 'offsetHeight', { value: h, configurable: true })
     el.getBoundingClientRect = () => ({ height: h, width: w, top: 0, left: 0 })
   })
-  function mountWith(container, tableRoom) {
+  function mountWith(container, tableRoom, more = {}) {
     const frames = []
     const layer = createObjectLayer({
       instanceId: 'n', container, doc: document, insets: { top: 30 },
       raf: (cb) => { frames.push(cb); return frames.length }, cancel: () => {},
-      mapping: () => ({ width: 800, height: 600, rightInset: 60, timeToX: () => 0, priceToY: () => 0, pane: null, mainPane: null, tableRoom }),
+      mapping: () => ({ width: 800, height: 600, rightInset: 60, timeToX: () => 0, priceToY: () => 0, pane: null, mainPane: null, tableRoom, ...more }),
     })
     return { layer, flush: () => frames.splice(0).forEach((f) => f()) }
   }
@@ -199,6 +199,27 @@ describe('a named table and the chart\'s own controls', () => {
     // asked once: not again on a paint where nothing changed size
     one.layer.repaint(); one.flush()
     expect(asked).toHaveBeenCalledTimes(1)
+  })
+
+  it('a table nobody placed is asked again once the labels are written, and stands clear of one at the newest bar', () => {
+    const run = (labels) => {
+      const container = document.createElement('div')
+      document.body.appendChild(container)
+      const bars = Array.from({ length: 40 }, (_, i) => ({ x: 10 + i * 18, top: 300, bottom: 304 }))
+      const one = mountWith(container, () => ({ beside: null, marks: bars, avoid: [] }), { timeToX: () => 700, priceToY: () => 60 })
+      const pen = new Proxy({ measureText: (t) => ({ width: String(t).length * 7 }) }, { get: (o, k) => (k in o ? o[k] : () => {}), set: () => true })
+      container.querySelector('canvas').getContext = () => pen
+      one.layer.set({ ...state({ id: 1, cells: cells('a'), position: 'auto' }), labels }, 's1')
+      sized(container, 200, 100)
+      one.flush()
+      return container.querySelector('[data-uct-object-table]').getAttribute('data-uct-table-position')
+    }
+    expect(run([])).toBe('top_right')
+    const end = (style) => [{ id: 'l', x: 1, y: 1, text: '+120%', style, color: null, textcolor: '#FFFFFF', size: 'normal' }]
+    expect(run([{ ...end('label_center')[0], color: '#2962FF' }])).toBe('bottom_right')      // a body
+    expect(run(end('none'))).toBe('bottom_right')                                             // words alone
+    expect(run(end('circle'))).toBe('bottom_right')                                           // a shape's words
+    expect(run([{ ...end('circle')[0], text: '' }])).toBe('top_right')                        // CONTROL: a shape alone is no words
   })
 
   it('a rebuilt table keeps its step before the next paint; two at one corner move together', () => {

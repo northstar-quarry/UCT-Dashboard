@@ -78,6 +78,20 @@
 .table[data-narrow] tbody tr[data-line] td { margin-left: 0; padding: 0; font-size: 11.5px; }
 .table[data-narrow] .bar { display: none; }
 .table[data-narrow] .barCell > .value { min-width: 0; }
+/* A main figure that is no total has its name before it (`said`), so it takes more of the row's first line. */
+.table[data-narrow] tbody td[data-said] { display: flex; align-items: baseline; justify-content: flex-end; min-width: 150px; }
+.table[data-narrow] tbody td[data-said]::before { content: attr(data-label) '\00a0'; color: var(--set-faint); font-size: 12px; }
+.table[data-narrow][data-said] tbody .rowName { flex-basis: calc(100% - 210px); }
+/* `titled`: the first heading stands over the rows; the others are read out, and stand beside their figures. */
+.table[data-narrow][data-titled] thead { position: static; display: block; width: auto; height: auto; overflow: visible; clip-path: none; }
+.table[data-narrow][data-titled] thead tr { display: block; }
+.table[data-narrow][data-titled] thead th { display: block; height: auto; padding: 0 2px 6px; }
+.table[data-narrow][data-titled] thead th:not(:first-child) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+
+/* A number that opens its trades. */
+.trades { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.trades svg { color: var(--set-faint); }
+.trades:hover { background: var(--set-soft-hi); color: var(--set-bright); }
 
 /* ── Words and buttons ── */
 .few { color: var(--set-faint); font-size: 11.5px; }
@@ -87,13 +101,8 @@
 }
 .quiet:hover:not(:disabled) { background: var(--set-soft); color: var(--set-bright); }
 .quiet:disabled { color: var(--set-faint); cursor: default; }
-.inline { padding: 0; border: 0; background: none; color: var(--set-rest); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.inline { position: relative; padding: 0; border: 0; background: none; color: var(--set-rest); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .inline:hover { color: var(--set-bright); }
-/* A row's own button: where there is a mouse, seen when the row is pointed at or reached with the keyboard. */
-@media (hover: hover) and (min-width: 1025px) {
-  .table .onRow { opacity: 0; }
-  .table tr:hover .onRow, .table .onRow:focus-visible, .table .onRow[aria-expanded='true'] { opacity: 1; }
-}
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 28px; padding: 0 12px; border: 0; border-radius: 7px;
   background: var(--set-soft); color: var(--set-text); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: none; cursor: pointer;
@@ -102,7 +111,7 @@
 .btn[data-main] { background: var(--set-soft-top); color: var(--set-bright); }
 .btn[data-main]:hover:not(:disabled) { background: var(--set-soft-top-hi); }
 .btn:disabled { color: var(--set-faint); cursor: default; }
-.quiet:focus-visible, .btn:focus-visible, .inline:focus-visible, .help:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
+.quiet:focus-visible, .btn:focus-visible, .inline:focus-visible, .help:focus-visible, .trades:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
 .help {
   position: relative; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%;
   background: var(--set-soft); color: var(--set-dim); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
@@ -145,4 +154,6 @@
   .quiet, .btn { min-height: var(--tap-min, 44px); }
   .icon { min-width: var(--tap-min, 44px); height: var(--tap-min, 44px); }
   .help::after { content: ''; position: absolute; inset: -13px; }   /* it looks 18px and is pressed as 44 */
+  .trades::after { content: ''; position: absolute; inset: -9px -4px; }
+  .inline::after { content: ''; position: absolute; inset: -14px -6px; }
 }

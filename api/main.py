@@ -382,6 +382,7 @@ from api.routers import waitlist as waitlist_router  # pre-launch COMING SOON ca
 from api.routers import ai_consent as ai_consent_router  # App Store 5.1.2(i): AI consent yes/no
 from api.routers import member_places as member_places_router  # Lane Y4: last places, "Pick up where you left off" (D5)
 from api.routers import member_ticker_context as member_ticker_context_router  # Lane CTX: "Your context" on the stock page
+from api.routers import discord_share as discord_share_router  # Send a widget picture to Discord
 from api.routers import send_to_phone as send_to_phone_router  # Lane P (X8): send what I am looking at to my phone
 from api.routers import ltr_call_request as ltr_call_request_router  # /live-trading-room call requests
 # landing_analytics existed but was never mounted, so the landing page's track()
@@ -13506,6 +13507,7 @@ app.include_router(ai_consent_router.router)
 app.include_router(member_places_router.router)
 app.include_router(member_ticker_context_router.router)
 app.include_router(send_to_phone_router.router)
+app.include_router(discord_share_router.router)
 app.include_router(ltr_call_request_router.router)
 app.include_router(landing_analytics_router.router)
 app.include_router(support_status_router.router)
@@ -13763,6 +13765,8 @@ app.include_router(charts_list_sources_router.router)  # /api/charts/list-source
 app.include_router(user_definitions_router.router)  # /api/user-definitions/* — Phase D
 app.include_router(pine_translate_router.router)  # /api/pine/translate — dark behind PINE_TRANSLATE_ENABLED
 from api.routers import indicator_vision as indicator_vision_router  # noqa: E402
+from api.routers import chart_picture as chart_picture_router  # noqa: E402
+app.include_router(chart_picture_router.router)  # /api/chart-picture/read — a chart screenshot in, its look out
 app.include_router(indicator_vision_router.router)  # /api/indicator-vision/* — a screenshot in, ranked candidate indicators out
 from api.routers import indicator_telemetry as indicator_telemetry_router  # noqa: E402
 app.include_router(indicator_telemetry_router.router)  # /api/indicator-telemetry/event — Phase One Track C, client half (import_submitted/compile_finished only)

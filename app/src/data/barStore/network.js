@@ -51,6 +51,7 @@ import { fullBarsFor, FIRST_PAINT_BARS, dateCoverMaxFor, dateCoverFor } from '..
 import { barsSessionQuery, drawnInRth, rthRowCount } from '../../components/chart/barTime'
 import { inExtendedSession, sessionClampApplies } from './extendedSession'
 import { RTH_VISIBLE_FRACTION } from '../../utils/barsBackfill'
+import { COVER_ROWS } from './coverRows'
 // THE /api/bars URL and count: the one builder, a leaf the page's boot imports too (./barsUrl.js)
 import { barsCountOf, barsUrlOf } from './barsUrl'
 import { rthRowsOf } from './drawnRows'
@@ -58,8 +59,9 @@ import { ACTION, parseKey, isIntradayTf, isDateTf, PERIOD_SEC, unixToDateLabel, 
 import { barsHistorySplitEnabled, historySealedDate } from '../../utils/barsHistorySplit'
 import { nextTask } from '../historyLake/source'
 import { pauseOrLeft } from '../../lib/leftWork'
-import { pressLeftWorkOn } from '../../components/chart/pressSwitch'
-import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS, besideDeltaFits } from './reducer'
+import { pressLeftWorkOn, pressRefusedCopyOn } from '../../components/chart/pressSwitch'
+import { pageViewNeed } from '../../components/chart/paintLog'
+import { lakeCopyAddsNothing, preIngestLocal, answerReplacesHistory, answerRefusal, answerOldestT, riseKeepFloor, BASIS_EPS, besideDeltaFits, unaskedFrom } from './reducer'
 import { notePressure } from './serverPressure'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { coinPushLive, onCoinPush, PUSH_BACKSTOP_MS, PUSH_MIN_GAP_MS } from '../../lib/coinPush'
@@ -67,6 +69,7 @@ import { joinPartial } from './partialRows'
 import { windowEndOf } from './historyFeed'
 import { windowKeepFrom, keptFellShort } from './windowTrim'
 import { seriesStartOf, provenLakeFloor } from './seriesStart'
+import { copyStartOn } from './copyStartSwitch'
 import { _closeMismatch } from '../../utils/barsMerge'
 // (the date-window diagnostics' switch: the device diagnostics' key, the one the rig sets; diag.js imports nothing)
 import { DEVICE_DIAG_KEY } from '../deviceStore/diag'
@@ -135,6 +138,15 @@ export const ERROR_RETRY_MAX_MS = 30_000
  *  the key counts as answered with the error: meanwhile a display holding for the key's answer keeps waiting (inside its
  *  hang guard) instead of committing a lake / device copy without its tail as current. */
 export const RATE_LIMIT_HOLD_ROUNDS = 3
+/** ⭐ (2026-12-31) THE SERVER IS AWAY, which says nothing about the chart. A release restarts the chart server (2 to 17 s, three
+ *  times in that day's session), and a line drops: the ask comes back from the gateway (502, 504, 52x, 530) or not at all. A chart
+ *  with nothing to show said "Failed to load chart for TSLA" at the first of these, and asked again after 1.5, 3, 6, 12 s, so it
+ *  stood empty for up to twice the outage. For this long in a row it now keeps its loading state and asks every ~AWAY_RETRY_MS; past
+ *  it, it is the error it always was. ⛔ Only a chart with NO rows: one that has some shows them at once, as before. */
+export const AWAY_HOLD_MS = 20_000
+export const AWAY_RETRY_MS = 1500
+/** Did nobody answer (never the server's own word on this chart: a 4xx, a 500, a 503)? */
+export const serverAway = (e) => e?.status == null || e.status === 502 || e.status === 504 || (e.status >= 520 && e.status <= 530)
 /** The server's "nothing older than this bar" for a key is not asked again for this long (`olderDone`). */
 export const OLDER_DONE_MS = 10 * 60_000
 /** ...for at most this many (key, oldest bar) notes (the oldest note goes first). */
@@ -237,6 +249,10 @@ export const STAGE_DEEP_MAX_BARS = 60_000
 export const RISE_PAGE_MAX = 5
 /** The pagers' chains kept at once (`pageRuns`: key -> the chain of its staged rev), oldest dropped first. */
 const PAGE_RUNS_MAX = 4
+
+/** (2026-12-31, reducer `unaskedFrom`) The oldest stretch between a saved copy and the first answer that is still asked for: a copy in
+ *  this browser is at most one session old (barsIDB `_entryReadable`), a page left open over a long weekend a little more. */
+export const UNASKED_MAX_S = 5 * 86400
 
 const finite = (x) => typeof x === 'number' && Number.isFinite(x)
 
@@ -434,6 +450,9 @@ export function createNetwork({
   // (key) => true when the entry already starts at its symbol's first served bar (index.js: persist.deviceWhole, the
   // full-depth daily device copy, zero-network PR 3.2): its deep history join is never due
   wholeHistory = null,
+  // (key, {urgent}) => the first bar (unix s) of the symbol's series as the device's whole copy states it, null where it states
+  // none, or a promise of either (index.js: persist.wholeStart): read once an answer has landed short (`_askCopyStart`)
+  copyStart = null,
   // (sym) => the symbol's listing as this browser holds it (index.js: the kept FINAL /api/ticker-ipo answer,
   // hooks/useTickerIpo `keptTickerIpo`), or null: a date window short of its rows that starts on the first trade day is the
   // whole series before the date (`_listingWhole`)
@@ -478,7 +497,7 @@ export function createNetwork({
   /** A `steady` moment as a time, on `now`'s clock as it is known now. */
   const _timeOf = (at) => (typeof at === 'number' ? now() - (steady() - at) : null)
   /** (2026-12-08, diagnostics) key -> how its last tail request ended: 'answered' | 'refused:<gen|history_rev|foreign>' |
-   *  'needs-full:<why>' | 'aborted' | 'timed-out' | 'evicted' | 'error:<status>' | 'limited' | 'warm-shed' | 'no-data' |
+   *  'needs-full:<why>' | 'aborted' | 'timed-out' | 'evicted' | 'error:<status>' | 'limited' | 'away' | 'warm-shed' | 'no-data' |
    *  'bad-answer:<error>' | 'threw' (bounded, oldest out; read by nothing that decides): `tailEnd` */
   const tailEnds = new Map()
   /** (2026-12-10) intraday key -> the first row the server holds, as its last FULL answer stated it (`held_from`,
@@ -797,7 +816,8 @@ export function createNetwork({
     const p = parseKey(r.key)
     const gen = s.gen
     const session = _session(r)
-    const wanted = barsCountFor(r.key, { depth: Math.max(r.depth, s.depthFloor || 0), session, cover: r.cover })
+    const unseen = _refusedUnseen(r, s, p)
+    const wanted = barsCountFor(r.key, { depth: Math.max(r.depth, unseen ? 0 : s.depthFloor || 0), session, cover: r.cover })
     const split = _splitFor(r, p)
     let bars = split ? Math.min(wanted, dateCoverFor(p.tf, r.cover)) : wanted
     // (review of #3093) the cover page is at most DATE_COVER_MAX: `r.cover` is clamped to one page where it is written
@@ -838,12 +858,13 @@ export function createNetwork({
     // (`newest`: only the rows from the server's newest one on, prefetch.recheckTail. A handful, however long ago that row
     // was: no budget to check. The rows before it are re-read by the key's ordinary polls.)
     const newestT = newest && isIntradayTf(p.tf) && !p.window && s.restSeen && !s.needsFull ? serverTailOf(s) : null
-    const from = newestT ?? deltaStartFor(s, p, livePairKeys.has(r.key) ? PAIR_MUTABLE_WINDOW_S : MUTABLE_WINDOW_S)
+    const unasked = r.unaskedDue && !side && !full && newestT == null ? _unasked(s) : null
+    const from = unasked ?? newestT ?? deltaStartFor(s, p, livePairKeys.has(r.key) ? PAIR_MUTABLE_WINDOW_S : MUTABLE_WINDOW_S)
     // (FIX E, above) a short copy's first request of a CHART's record asks the whole window. A one-shot ask alone (a warm, the
     // switch's prepare) keeps its delta: the prepare's own short-copy rule (prefetch holdsWholeSeries) asks the full read
     // when the copy is not proven whole, and paints at once when the lake proves it is
     const shortFirst = !side && r.refs > 0 && !r.answered && from != null && _copyShort(r, s, p, session)
-    const delta = !full && !shortFirst && from != null && (newestT != null || deltaWithinBudget(p.tf, from, now(), bars))
+    const delta = !full && !shortFirst && from != null && (newestT != null || unasked != null || deltaWithinBudget(p.tf, from, now(), bars))
     lastDelta.delete(r.key)
     lastDelta.set(r.key, !!delta)
     if (lastDelta.size > 1000) lastDelta.delete(lastDelta.keys().next().value)
@@ -916,7 +937,13 @@ export function createNetwork({
       // so the chart dropped to the answer's window and its depth came back through later windows: visible. Held here while
       // the NEW identity's deeper rows are fetched (bounded, STAGE_DEEP_MAX_MS), then the answer and those rows land in ONE
       // task: the old frame until then (never shown as the new series), the whole new depth after.
-      const stage = delta ? null : _stageDeep(r, gen, json)
+      // (`alone`: a refused copy nobody sees, `_refusedUnseen`: nothing on screen can vanish, so the answer waits for no older rows)
+      const alone = !delta && unseen && !_onScreen(r.key)
+      // ⛔ (review of #7054) ...UNLESS THE SERVER FILLED IN CANDLES FURTHER BACK THAN IT REACHES (`additive`: every held row stays valid). They are
+      // not in it, and once its history_rev is taken over nothing asks for them again. The copy goes whole then, as for a rewrite.
+      const told = alone && json.history_change_kind === 'additive' && !(json.history_changed_from >= json.bars[0]?.t)
+        ? { ...json, history_change_kind: null } : json
+      const stage = delta || alone ? null : _stageDeep(r, gen, json)
       const staged = stage ? await stage : null
       if (stage && !registry.has(r.key)) return { aborted: true, evicted: true }   // (E1: the key went while it waited)
       // a device join waiting for idle on this key goes first, in this task, when this answer can keep some of it
@@ -926,8 +953,8 @@ export function createNetwork({
       // (2026-12-08, diagnostics) a refusal of this answer is named for the switch's record (`tailEnd`)
       const refused = answerRefusal(registry.getSnapshot(r.key), json, { type, gen })
       _noteAnsweredKind(r.key, delta ? 'since' : p?.window ? 'to' : stage ? (isDateTf(p.tf) ? 'full+history' : 'full+to') : 'full')
-      let after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : json,
-        ...(delta ? {} : { neverShrink: true, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
+      let after = registry.dispatch(r.key, { type, key: r.key, gen, payload: delta ? { ...json, since: from } : told,
+        ...(delta ? {} : { neverShrink: !alone, ...(staged?.riseEnd ? { riseEnd: true } : {}) }),
         // (review of #6538, F3) a regular-hours chart shows this key too: the extended answer's band cut waits (reducer rule 1)
         ...(!delta && (r.sessions.get('rth') || 0) > 0 ? { rthShown: true } : {}),
         ...(landed ? { deeper: landed.lake ? { bars: landed.lake.bars, ..._lakeMark(landed.lake) } : { json: landed.server, asked: landed.asked } } : {}) })
@@ -959,7 +986,7 @@ export function createNetwork({
       // own sealed-history rule proved nothing older exists) and the rows held reach back to it: the deep history has
       // nothing to join, so it is settled here, exactly as its own "nothing older" answer settles it. The switch's hold ends
       // on this answer (a young listing never covers a view, and waited for the history: 0.4-4 s on an edge MISS).
-      if (!delta && isDateTf(p.tf) && !refused && !riseHeld && _statedWhole(after, json)) _settleDeep(r.key)
+      if (!delta && isDateTf(p.tf) && !refused && !riseHeld) { if (_statedWhole(after, json)) _settleDeep(r.key); else _askCopyStart(r, after, _wholeAnswerStart(json, bars)) }
       if (riseHeld) { /* staged: the held frame stays */ }
       // (c) the deeper window never came: what the server proved has landed; the held depth is asked again now
       else if (staged && staged.failed) _deepenAfterStage(r, staged)
@@ -999,6 +1026,14 @@ export function createNetwork({
       // ⭐ (review of #2947, N1) a window's `filling` answer (bars_fetch `to-filling`: Retry-After 3 is a HEADER only, the
       // body has no retry_after) is asked again (`_armFillRetry`, in bounded rounds) until it is complete
       const filling = json.filling === true
+      // ⭐ (review of #7054) ...AND ITS OLDER ROWS ARE ASKED FROM THE LAKE AT ONCE, waited for by nobody: a first visit asks them beside its page. Left
+      // until the chart is shown, a view these bars do not fill (regular hours) waited for them at the press, and a long average moved after it.
+      if (alone && !refused && after && !after.needsFull && history?.olderBars && _lakeCarries(r)) api.lakeSeed(r.key, { bars: LAKE_WINDOW_BARS, ahead: true }).catch(() => {})
+      if (unasked != null) r.unaskedDue = false
+      else if (!r.unaskedSeen && r.refs > 0 && _unasked(after) != null) {   // (once a visit: the record goes with its last chart)
+        r.unaskedSeen = true
+        setTimer(() => { if (keys.get(r.key) === r && r.refs > 0) _deferShown(r, 'unasked') }, SHOWN_DEPTH_QUIET_MS)   // (after the first pictures)
+      }
       if (pairCandidate(p.sym) && Number(json.live_poll_ms) > 0) {
         livePairKeys.add(r.key)
         if (livePairKeys.size > 1000) livePairKeys.delete(livePairKeys.values().next().value)
@@ -1748,6 +1783,40 @@ export function createNetwork({
     const from = typeof json?.history_from === 'string' ? dateLabelToUnix(json.history_from) : NaN
     return Number.isFinite(from) && !!after?.bars?.length && after.bars[0].t <= from
   }
+  /** Where does this D/W/M answer start (unix s), when it holds every row the server has: it gave FEWER than the `asked` rows? NaN
+   *  where it does not say so: as many as asked (older ones may exist), a part of an answer (`partial`, `filling`), no rows. */
+  function _wholeAnswerStart(json, asked) {
+    const rows = json?.bars
+    if (!Array.isArray(rows) || !rows.length || !(rows.length < asked) || json.partial === true || json.filling === true) return NaN
+    const t = rows[0]?.t
+    return typeof t === 'string' ? dateLabelToUnix(t) : Number(t)
+  }
+  const copyAsks = new Set()   // the keys whose device copy is being read for `_askCopyStart`
+  /**
+   * ⭐⭐ (2026-12-30, the market-hours runs: BTA D shown after 1,693 ms, its every row answered after 36; NHP D after 667) THE
+   * DEVICE'S COPY SAYS WHERE THE SERIES STARTS, WHERE THE SERVER CANNOT. A young listing never covers a view, so its D / W / M switch
+   * waited for the deep history to say "nothing older" (an edge MISS) wherever the answer stated no `history_from` (the server
+   * holds no listing date for it). The device holds that word for most of them: a nightly copy marked as the WHOLE series.
+   * It was read only for an entry the copy itself had filled (persist.deviceWhole), and a copy never joins one the server filled
+   * first. So an answer that holds every row the server has (`_wholeAnswerStart`) and starts on EXACTLY the day the copy starts
+   * settles the depth, as `history_from` does (`_statedWhole`).
+   * ⛔ ANY DIFFERENCE CLAIMS NOTHING, and the history is waited for as before: a server that holds older days starts earlier, one
+   * that lost days starts later, a copy not marked whole or not last night's states no start.
+   * ⛔ AND NOTHING IS HIDDEN: only the WAIT ends. A chart still asks its history, and an older row it holds still joins.
+   */
+  function _askCopyStart(r, after, from) {
+    const key = r.key
+    if (!copyStart || !Number.isFinite(from) || !copyStartOn() || copyAsks.has(key)) return
+    // (read again when the copy's word comes: the entry may have been rebuilt meanwhile, or its history joined)
+    const due = () => { const s = registry.peek(key); return !!s?.bars?.length && s.bars[0].t === from && !s.needsFull && api.deepPending(key) }
+    if (after?.needsFull || !due()) return
+    const settle = (first) => { copyAsks.delete(key); if (first === from && due()) _settleDeep(key) }
+    let said = null
+    try { said = copyStart(key, { urgent: r.refs > 0 || _wantedNow(key) }) } catch { return }
+    if (typeof said?.then !== 'function') { settle(said); return }
+    copyAsks.add(key)
+    said.then(settle, () => { copyAsks.delete(key) })
+  }
   /** Queue the key's one history job. ⛔ (2026-12-10) A JOB THAT NEVER RAN, OR WAS ABORTED, ASKED NOTHING: `histAsked` is
    *  given back, so the key's next tail answer (or a waiting display, `_joinWanted`) asks it again. It stayed true, and a
    *  record that outlived the abort (a one-shot ask riding the key when its last subscriber left: `stop`) never asked the
@@ -2399,6 +2468,11 @@ export function createNetwork({
           // (review of #3012, LOW) a rate-limited FULL read is still to come: `fullDue` stays until its repeat settles
           return { error: true, limited: true, retryAfterMs: e?.retryAfterMs ?? null }
         }
+        // (AWAY_HOLD_MS) nobody answered a chart that has nothing to show: not its error yet
+        if (kind === 'tail' && r.refs > 0 && serverAway(e) && !registry.peek(r.key)?.bars?.length) {
+          r.awaySince ??= steady()
+          if (steady() - r.awaySince < AWAY_HOLD_MS) return { error: true, limited: true, away: true }
+        }
         fullFailed()   // (F1) the full read settled (failed): nothing more is coming from it
         // (review of #3012, LOW) the rounds end with the error: the key's next ask starts a fresh count
         limitRounds.delete(r.key)
@@ -2428,6 +2502,7 @@ export function createNetwork({
       // (2026-12-14) ...and a beside delta left unapplied (`notAnswer`, `_besideDelta`) is no answer of this life at all
       if (kind === 'tail' && !out?.notAnswer) {
         limitRounds.delete(r.key)
+        r.awaySince = null
         const was = r.filling || fillRounds.has(r.key)   // (the record may be a new one: a one-shot's is collected)
         r.filling = json?.filling === true
         // ⛔ (2026-11-30, BCSF D -> 1m: a kept copy 2 minutes behind painted on a press) WHEN the tail last answered, not only
@@ -2481,7 +2556,7 @@ export function createNetwork({
     if (kind === 'tail') {
       promise.then((res) => {
         if (res?.aborted) _noteEnd(r.key, res.timedOut ? 'timed-out' : res.evicted ? 'evicted' : 'aborted')
-        else if (res?.warmShed || res?.limited) _noteEnd(r.key, res.limited ? 'limited' : 'warm-shed')
+        else if (res?.warmShed || res?.limited) _noteEnd(r.key, res.away ? 'away' : res.limited ? 'limited' : 'warm-shed')
       }, () => _noteEnd(r.key, 'threw'))
     }
     return promise
@@ -2742,6 +2817,7 @@ export function createNetwork({
     const s = registry.getSnapshot(r.key)
     const p = parseKey(r.key)
     if (res?.noData) return NO_DATA_POLL_MS
+    if (res?.away) return AWAY_RETRY_MS * (0.75 + Math.random() / 2)   // (at random: a whole release's charts never ask in one moment)
     if (res?.error) {
       r.errors++
       const backoff = Math.min(ERROR_RETRY_MAX_MS, ERROR_RETRY_MS * 2 ** Math.min(r.errors - 1, 8))
@@ -2820,6 +2896,7 @@ export function createNetwork({
     if (owed.has('prime')) _deferShown(r, 'prime')
     if (owed.has('lake')) _deferShown(r, 'lake')
     if (owed.has('depth')) _deferShown(r, 'depth')
+    if (owed.has('unasked')) _deferShown(r, 'unasked')
   }
   // ── (SHOWN_DEPTH_QUIET_MS) a shown key's depth, once the page has been free of presses that long, then in idle time ──
   // ⭐ (2026-12-04, production: ~80-95 /api/hist requests a click on a 5m + 60m board, for symbols the member had left)
@@ -2827,6 +2904,8 @@ export function createNetwork({
   // pieces still out are aborted, a decode still queued is dropped and a join not yet landed is not applied (lakeSeed
   // `own`), unless another caller that must not lose the load has joined it (lakeSeed `strong`).
   function _payShown(r, what) {
+    // the stretch between a saved copy and the first answer (`_unasked`): the key's next poll, sent now, starts there
+    if (what.has('unasked')) { r.unaskedDue = true; _schedule(r, 0) }
     const signal = _leaveSignal(r)
     const seed = () => api.lakeSeed(r.key, signal ? { signal, own: true } : undefined)
     if (what.has('prime') && history?.prime && _lakeCarries(r)) { try { if (signal) history.prime(r.key, { signal }); else history.prime(r.key) } catch { /* a warm only */ } }
@@ -2842,6 +2921,23 @@ export function createNetwork({
    *  no AbortController. */
   /** Is `key` on a chart the member can see now? */
   function _onScreen(key) { const r = keys.get(key); return !!r && r.refs > 0 && !_hiddenOnly(r) }
+  /**
+   * ⭐⭐ (2026-12-31, the extended 1h chart of a busy ticker opened again the same day: 1 to 4 s) IS `s` A SAVED COPY THE SERVER REFUSED,
+   * AND NOBODY SEES IT? One rise of the ticker's history_rev since the copy was saved refuses it whole (reducer applyRest:
+   * 'restored_seal'), and any visit that reads old bars can raise it. It was then read again as deep as it had been (4,000 - 7,000 bars,
+   * 0.7 - 2.3 s), and the answer waited for its older rows as well (`_stageDeep`), so that nothing vanishes from a chart on
+   * screen. With no chart on screen nothing can: it is asked a first visit's bars (the view's own cover, where one is known), and the
+   * answer takes the copy's place at once.
+   * ⛔ NOTHING OF THE REFUSED COPY STAYS, but the rows the server itself says did not change (reducer keepsHeldBelow). The older rows
+   * follow in front of the oldest one held: from the lake as soon as the answer stands, else as on a first visit (`_noteAnswered`: owed
+   * while hidden, paid once shown and quiet).
+   * ⛔ A chart on screen keeps the whole rule. It is asked again when the answer lands: a chart shown meanwhile never shrinks. So does a copy
+   * the server has answered on this page (a staged rise backs off on it, reducer `stagedRise`). And so does every copy of
+   * a timeframe the page shows zoomed out (paintLog pageViewNeed): a first visit's bars do not fill that view, the copy's depth was asked
+   * right after them, and the picture came later than before.
+   */
+  const _refusedUnseen = (r, s, p) => !!s?.needsFull && s.invalidatedFor === 'restored_seal' && isIntradayTf(p?.tf) && !p.window
+    && s.bars.length > 0 && !_onScreen(r.key) && pressRefusedCopyOn() && pageViewNeed(p.tf) <= COVER_ROWS
   /** Whose the lake pieces of `key` are, when no chart waits on them: a shown chart's depth, or a row's around it. */
   const _lakeRank = (key) => (_onScreen(key) ? 1 : 2)
   /** A chart began to wait: the pieces it wants that wait their turn go now (historyLake/lane.js). */
@@ -2851,6 +2947,8 @@ export function createNetwork({
     if (!r.leaveCtl) r.leaveCtl = new AbortController()
     return r.leaveCtl.signal
   }
+  /** Where the request for the stretch nobody asked for starts (reducer `unaskedFrom`), or null: none, or too long ago. */
+  const _unasked = (s) => { const t = unaskedFrom(s); return t != null && now() / 1000 - t <= UNASKED_MAX_S ? t : null }
   function _deferShown(r, what) {
     if (!r.shownOwed) r.shownOwed = new Set()
     r.shownOwed.add(what)
@@ -3454,6 +3552,28 @@ export function createNetwork({
       return !finite(lakeFirst) || first >= lakeFirst
     },
     /**
+     * ⭐ (2026-12-31, a range press on a young monthly chart waited 6 s) D/W/M: DID `key`'s DEEP HISTORY SETTLE HERE WITH NOTHING OLDER
+     * TO JOIN, at the depth held now? Its sealed answer joined (as historyComplete), or the server's own answer said where the
+     * series starts and the rows held reach it (`_statedWhole`): that one may leave the history unasked, so historyComplete
+     * never comes. ⛔ Never a row count, and not once a history failed or answered partial, whatever was stated before (its rows
+     * may be the ones the statement did not know of).
+     */
+    historySettled(key) {
+      const r = keys.get(key)
+      return !r?.splitOff && !r?.partialSettled && _deepJoinedAt(key, registry.peek(key)?.bars.length || -1)
+    },
+    /**
+     * ⛔ (2026-12-31, review of #7029) D/W/M: ARE OLDER ROWS OF `key` STILL TO COME THOUGH NO READ MAY BE OUT THIS MOMENT? Its history failed
+     * and the full read asked instead is due (`fullDue`: not brought yet, or refused under load and asked again) or failed too (`fullFailed`:
+     * the key's loop asks it again 0.03 to 1.5 s later, and mostly gets it), or its history answered partial and is asked again within
+     * PARTIAL_RETRY_MS[0]. A read of the newest bars that ends meanwhile is not the history's last word. With the server down for good a
+     * press waits out its timer. False once that full read answered, and from the second partial answer on (asked again too late).
+     */
+    historyComing(key) {
+      const r = keys.get(key)
+      return !!r && (r.splitOff ? !!r.fullDue || !!r.fullFailed : !!r.partialSettled && (r.partialTries || 0) <= 1)
+    },
+    /**
      * ⛔ (follow-up of #3381, F1) D/W/M: is the deep history UNAVAILABLE for `key` now, as opposed to settled? deepPending
      * reads false in three cases that are not "nothing more exists": the split-off key's full read failed, or was shed
      * (`fullFailed`), or a partial answer was the last word while its retry is due (`partialSettled`). A chart short of its
@@ -3791,6 +3911,8 @@ export function createNetwork({
      * The chart's timeframe-switch hold keys on it (useBarSnapshotBars).
      */
     answered(key) { return !!keys.get(key)?.answered || _keptAnswer(key) },
+    /** Is `key` on a chart the member can see now, not only on hidden layers'? */
+    onScreen: _onScreen,
     /** When this life's newest SUCCESSFUL tail answer landed (ms, the network clock), or null. An error answer is no
      *  proof of rows: it sets `answered` but never this. */
     /** Which answer (the `steady` clock at its landing): one value per answer, so a chart may subscribe to it. */

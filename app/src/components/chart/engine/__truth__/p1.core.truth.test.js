@@ -191,17 +191,19 @@ describe('P1 core — 8/9/10/11: one gate, P0\'s refusals, the chart agrees with
   it('10 sym UNSUPPLIED in the alert lane — ASKED every case of the shared fixture; CLAIMED the server\'s answer; DID the browser preflight matches status, gate and codes (server side: test_p1_truth_core.py)', () => {
     for (const c of ALERT_FIXTURE.cases) {
       const g = evaluability(c.definition, c.plotKey, LANES.ALERT)
-      expect({ status: g.status, gate: g.gate || null, codes: g.codes || [] }, c.name).toEqual(c.expect)
+      // (2026-12-31) `browser`: where the browser cannot know (a pasted script run bar by bar is served by a server setting), it
+      // leaves the answer to the server; `expect` is the server's with that setting off
+      expect({ status: g.status, gate: g.gate || null, codes: g.codes || [] }, c.name).toEqual(c.browser || c.expect)
       expect(g.authority, c.name).toBe('server')
       if (g.status === STATUS.SUPPORTED) expect(g.final, c.name).toBe(false)
     }
     // ⭐ PHASE 5 SUPERSEDES P1-10: the alert lane SUPPLIES another symbol now; an
-    // ambiguous spelling or more than twelve tickers (the fetch budget, 2026-11-30) is still withheld by name.
+    // ambiguous spelling or more tickers than an indicator may read (the fetch budget, 2026-11-30) is still withheld by name.
     const sym = ALERT_FIXTURE.cases.find((c) => c.name.startsWith('sym SPY ratio'))
     expect(sym.expect).toEqual({ status: 'supported', gate: null, codes: [] })
     const vix = ALERT_FIXTURE.cases.find((c) => c.name.startsWith('sym VIX ambiguous'))
     expect(vix.expect).toEqual({ status: 'refused', gate: 'withheld', codes: ['other-symbol:ambiguous'] })
-    const three = ALERT_FIXTURE.cases.find((c) => c.name.startsWith('sym thirteen tickers'))
+    const three = ALERT_FIXTURE.cases.find((c) => c.name.startsWith('sym one ticker past the budget'))
     expect(three.expect).toEqual({ status: 'refused', gate: 'withheld', codes: ['other-symbol:fan-out'] })
   })
 
@@ -259,7 +261,8 @@ describe('P1 core — 14/15/16: typing and gating never touch definition semanti
       compute: { kind: 'runtime', fn: 'runtime:x', outputs: { value: 0 } } }
     expect(outputTypeOf(rt, 'value')).toMatchObject({ type: null, untyped: 'untyped:runtime-output' })
     expect(evaluability(rt, 'value', LANES.SIGNAL).guard).toBe(GATE_GUARDS.UNTYPED)
-    expect(evaluability(rt, 'value', LANES.ALERT)).toMatchObject({ status: STATUS.REFUSED, gate: 'lane' })
+    // (2026-12-31) the server runs it (`alert_user_series._gate_server_lane`), so the browser leaves the answer to it
+    expect(evaluability(rt, 'value', LANES.ALERT)).toMatchObject({ status: STATUS.SUPPORTED, authority: 'server', final: false })
   })
 })
 

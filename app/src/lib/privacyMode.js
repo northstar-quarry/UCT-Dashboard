@@ -59,6 +59,10 @@ export function splitDollars(text) {
   return parts
 }
 
+/** A sentence with its dollar figures masked while privacy mode shows, still in one piece of text. What stays on screen asks `usePrivacyOn` as
+ *  well, so that it is written anew when the mode changes. */
+export const hideDollars = (text) => splitDollars(text).map((p) => (p.money ? hideIfPrivate(p.text) : p.text)).join('')
+
 /** Is the page masked right now (the attribute is the one truth on screen). */
 export function privacyShowing() {
   return typeof document !== 'undefined' && document.documentElement?.dataset?.privacy === 'on'

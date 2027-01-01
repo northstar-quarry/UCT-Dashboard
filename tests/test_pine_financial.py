@@ -212,7 +212,7 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         "UCT_INSIDER_NET:D": "insider_net", "UCT_NEWS_COUNT:D": "news_count",
         "UCT_GEX_CALL_WALL:D": "call_wall", "UCT_GEX_PUT_WALL:D": "put_wall", "UCT_GEX_ZERO_GAMMA:D": "zero_gamma",
         "UCT_DARK_POOL_LEVEL:D": "dark_pool_level", "UCT_DARK_POOL_ZONE_LOW:D": "dark_pool_zone_low",
-        "UCT_DARK_POOL_ZONE_HIGH:D": "dark_pool_zone_high", "UCT_MAX_PAIN:D": "max_pain",
+        "UCT_DARK_POOL_ZONE_HIGH:D": "dark_pool_zone_high", "UCT_MAX_PAIN:D": "max_pain", "UCT_OPTIONS_NOW:D": "busiest_strike",
         # ⭐ E107 (2026-11-30): earnings as events, tests/test_pine_financial_earnings_events.py
         "UCT_NEXT_EARNINGS_DAYS:D": "next_report_days", "UCT_NEXT_EARNINGS_DATE:D": "next_report_date",
         "UCT_NEXT_EARNINGS_SESSION:D": "next_report_session",
@@ -236,7 +236,11 @@ def test_the_map_is_the_catalogs_seven_pairs_each_a_stored_series():
         "UCT_GEX_CALL_WALL_RECORDED:D": "call_wall", "UCT_GEX_PUT_WALL_RECORDED:D": "put_wall",
         "UCT_GEX_ZERO_GAMMA_RECORDED:D": "zero_gamma", "UCT_DARK_POOL_LEVEL_RECORDED:D": "dark_pool_level",
         "UCT_DARK_POOL_ZONE_LOW_RECORDED:D": "dark_pool_zone_low",
-        "UCT_DARK_POOL_ZONE_HIGH_RECORDED:D": "dark_pool_zone_high", "UCT_MAX_PAIN_RECORDED:D": "max_pain"}
+        "UCT_DARK_POOL_ZONE_HIGH_RECORDED:D": "dark_pool_zone_high", "UCT_MAX_PAIN_RECORDED:D": "max_pain",
+        # (2026-12-31): tests/test_chart_pictures.py
+        "UCT_CONGRESS_BUYS:D": "congress_buys", "UCT_CONGRESS_SELLS:D": "congress_sells", "UCT_CONGRESS_NOW:D": "congress_recent",
+        "UCT_SEGMENTS_NOW:D": "segment_top_share", "UCT_CALLS_NOW:D": "call_words", "UCT_HEADLINES_NOW:D": "headlines_month", "UCT_BLOCKS_NOW:D": "block_largest_price",
+        "UCT_PRINTS_NOW:D": "print_largest", "UCT_HOLDERS_NOW:D": "holders_top_ten", "UCT_CHAIN_NOW:D": "expected_move"}
     got ={k: v for k, v in every.items() if not v.get("store")}
     assert {k: v["series"] for k, v in got.items()} == {
         "TOTAL_REVENUE:FQ": "revenue_q", "TOTAL_REVENUE:TTM": "revenue_ttm",

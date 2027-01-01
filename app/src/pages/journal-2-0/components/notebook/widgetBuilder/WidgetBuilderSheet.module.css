@@ -297,6 +297,10 @@
   gap: var(--space-sm);
   transition: opacity var(--duration-fast) var(--ease-out);
 }
+/* Privacy mode: the colour of a hidden figure would still say whether it is a gain or a loss. */
+.previewView[data-masked] :is(td, span, b) {
+  color: var(--set-dim) !important;
+}
 .previewView[aria-busy='true'] {
   opacity: var(--preview-dim-opacity);
 }

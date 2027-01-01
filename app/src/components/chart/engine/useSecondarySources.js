@@ -22,7 +22,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { symbolsNeeded } from './sourceRef'
 import { fetchableOtherSymbols, isPineOriginDoc, heldKeyParts, heldDepthOf, OWN_DAILY_KEY, BARS_ASK_MAX, eventsNeeded, financialNeeded,
-  financialSymbolsNeeded,
+  financialSymbolsNeeded, currentLevelsNeeded,
   heldFetchOf, CHART_SESSION_KEY, chartSessionEntryOf, storeTickerOf } from './otherSymbols'
 import { resampleSpec } from '../timeframes'
 // ⭐⭐ T4 E2 — the chart's own corporate events: one door (`/api/pine/events/<symbol>`), never `/api/bars`
@@ -122,7 +122,7 @@ export function secondaryNeedUrls(keys, tf, barCount, chartSymbol = null, heldSe
   return urls
 }
 
-export function ensureChartSources(keys, tf, barCount, fetcher, chartSymbol = null, heldSessions = 0, extended = false) {
+export function ensureChartSources(keys, tf, barCount, fetcher, chartSymbol = null, heldSessions = 0, extended = false, levels = '') {
   const list = Array.isArray(keys) ? keys : []
   const windows = chartBarsWindows(list, tf, barCount, chartSymbol, heldSessions, extended)
   const out = new Map()
@@ -154,7 +154,7 @@ export function ensureChartSources(keys, tf, barCount, fetcher, chartSymbol = nu
     }
     // ⭐⭐ T4 F1b — this chart symbol's financial figures: their own door and cache (`financialSupply.js`)
     if (k === FINANCIAL_KEY) {
-      const fin = chartSymbol ? ensureFinancial(chartSymbol, fetcher) : null
+      const fin = chartSymbol ? ensureFinancial(chartSymbol, fetcher, levels) : null
       if (fin) out.set(k, fin)
       continue
     }
@@ -175,6 +175,7 @@ export function ensureChartSources(keys, tf, barCount, fetcher, chartSymbol = nu
 }
 import { coinBarsAsk } from './pineCrypto.js'
 import { lowerTfWindowsNeeded, lowerTfKeyOf } from './lowerTf'
+import { scriptMinuteWindows, mergeWindows } from './scriptIntrabars'
 import { isAppVisible } from '../../../lib/deskVisibility'
 
 /** ⭐⭐ RS RATING L11 PR 2 — how often a forming series is re-read (`secondaryBars.refreshSecondaryTail`). */
@@ -230,6 +231,16 @@ export function financialNeededBy(instances, defOf) {
     if (def && financialNeeded(instanceDocumentForFetch(def, inst))) return true
   }
   return false
+}
+
+/** ⭐⭐ (2026-12-30) The current levels any instance's document reads of the chart's symbol ('gex,posn'; ''): `currentLevelsNeeded`. */
+export function currentLevelsNeededBy(instances, defOf) {
+  const out = new Set()
+  for (const inst of Array.isArray(instances) ? instances : []) {
+    const def = inst && defOf ? defOf(inst.defId) : null
+    if (def) for (const g of currentLevelsNeeded(instanceDocumentForFetch(def, inst)).split(',')) if (g) out.add(g)
+  }
+  return [...out].sort().join(',')
 }
 
 /** ⭐⭐ (2026-11-30) — the OTHER symbols whose financial figures any instance's document reads
@@ -323,12 +334,13 @@ export function useSecondarySources(instances, defOf, tf, barCount, fetcher, rev
     if (chartSymbol && eventsNeededBy(listed, defOf)) symbols.push(EVENTS_KEY)
     // ⭐⭐ T4 F1b — and its financial figures, for a Pine document that reads `request.financial` (`financialNeeded`)
     if (chartSymbol && financialNeededBy(listed, defOf)) symbols.push(FINANCIAL_KEY)
+    const levels = chartSymbol && symbols.includes(FINANCIAL_KEY) ? currentLevelsNeededBy(listed, defOf) : ''
     // ⭐⭐ (2026-11-30) and each OTHER symbol's, for a formula that reads it (`EV-FRA-D0@NVDA`: `financialSymbolsNeeded`)
     for (const s of financialSymbolsNeededBy(listed, defOf)) symbols.push(financialKeyOf(s))
     const offAnswer = askedOff.size
       ? onOwnDailyAnswer((k, yes) => { if (alive && yes === false && askedOff.has(k)) setOwnDailyGen((n) => n + 1) })
       : null
-    const key = `${symbols.join(',')}|${tf}|${barCount}|${heldSessions}|${extended ? 'eth' : 'rth'}`
+    const key = `${symbols.join(',')}|${tf}|${barCount}|${heldSessions}|${extended ? 'eth' : 'rth'}${levels ? `|${levels}` : ''}`
     // ⭐⭐ (2026-11-26, Fred RS load time) the page remembers the bars windows its charts need NOW, and its next load asks
     // for them as the entry bundle runs (`lib/bootSecondaryBars.js`): Fred RS's SP:SPX no longer waits for the chart, the
     // layout and the definitions to land before its round trip starts
@@ -341,7 +353,7 @@ export function useSecondarySources(instances, defOf, tf, barCount, fetcher, rev
       // null-key-means-no-traffic idiom `compareSwrUrl` and
       // `useSignatureIndicators` already use. It returns the SHARED empty state,
       // so "needs nothing" is one stable identity rather than a new object.
-      const map = symbols.length ? ensureChartSources(symbols, tf, barCount, fetcher, chartSymbol, heldSessions, extended) : null
+      const map = symbols.length ? ensureChartSources(symbols, tf, barCount, fetcher, chartSymbol, heldSessions, extended, levels) : null
       setState((prev) => {
         if (!map) return prev.map === null ? prev : EMPTY
         return prev.key === key && sameEntries(prev.map, map) ? prev : { key, map }
@@ -357,6 +369,7 @@ export function useSecondarySources(instances, defOf, tf, barCount, fetcher, rev
     // ⭐⭐ T4 E2 — and an events answer landing (or its retry coming due) binds again
     const unsubEvents = symbols.includes(EVENTS_KEY) ? subscribeEvents(apply) : null
     const unsubFinancial = symbols.some(isFinancialKey) ? subscribeFinancial(apply) : null
+    const unsubLevels = levels ? subscribeFinancial(apply, levels) : null
     // ⭐⭐ T4 B2 — and a breadth answer landing (or its retry coming due)
     const unsubBreadth = symbols.some(isBreadthKey) ? subscribeBreadth(apply) : null
     // ⭐⭐ RS RATING L11 PR 2 — a forming series is re-read while this chart is up (`liveTailTick`); a
@@ -364,9 +377,10 @@ export function useSecondarySources(instances, defOf, tf, barCount, fetcher, rev
     const timer = setInterval(() => {
       liveTailTick(symbols, tf, barCount, fetcher, typeof chartFormingOf === 'function' ? chartFormingOf() : null, chartSymbol,
         heldSessions, extended)
+      if (levels && isAppVisible()) apply()          // (2026-12-30) a current level older than its cache's age is asked for again
     }, LIVE_TAIL_MS)
     return () => {
-      alive = false; unsub(); if (unsubEvents) unsubEvents(); if (unsubFinancial) unsubFinancial()
+      alive = false; unsub(); if (unsubEvents) unsubEvents(); if (unsubFinancial) unsubFinancial(); if (unsubLevels) unsubLevels()
       if (unsubBreadth) unsubBreadth(); clearInterval(timer)
       if (offAnswer) offAnswer()
     }
@@ -468,7 +482,9 @@ export function useLowerTfSources(instances, defOf, symbol, tf, barCount, fetche
 
   useEffect(() => {
     const sym = typeof symbol === 'string' ? symbol.trim().toUpperCase() : ''
-    const windows = sym ? lowerTfWindowsNeeded(instances ? instances() : null, defOf, tf, barCount) : []
+    // (2026-12-31) and the minutes a JavaScript indicator reads inside each bar (`bar.intrabars('5', ...)`)
+    const insts = sym && instances ? instances() : null
+    const windows = sym ? mergeWindows(lowerTfWindowsNeeded(insts, defOf, tf, barCount), scriptMinuteWindows(insts, defOf, tf, barCount)) : []
     const key = `${sym}|${tf}|${windows.map((w) => `${lowerTfKeyOf(w)}:${w.bars}`).join(',')}`
     let alive = true
 

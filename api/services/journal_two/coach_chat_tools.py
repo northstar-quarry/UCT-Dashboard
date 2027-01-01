@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from datetime import datetime, timezone, timedelta, date
+from datetime import datetime, time, timezone, timedelta, date
 from typing import Any, Callable
 
 from api.services.auth_db import get_connection
@@ -28,7 +28,7 @@ from api.services.journal_two import coach_data_assembler, coach_words
 from api.services.journal_two.calendar import et_today
 from api.services.journal_two.coach_scope import is_unified
 from api.services.journal_two.filters import DAY_SQL
-from api.services.journal_two.timeutil import compute_hour_et, compute_trading_day_et
+from api.services.journal_two.timeutil import ET, compute_hour_et, compute_trading_day_et
 
 
 _UNIFIED_REJECT = {
@@ -71,11 +71,15 @@ def _date_from_for_period(period: str) -> str | None:
 
 
 def _trades_range_to_iso(days: int) -> tuple[datetime, datetime]:
+    """From the New York midnight `days` days ago (0: today alone) to two days from now.
+
+    It begins with a whole day. Until 2026-12-30 it began at this hour, `days` days ago: a trade stored with its date alone counts on
+    its whole day, so "how did I do today" would have held yesterday's trades of an account that a file or a broker fills."""
+    first = date.fromisoformat(et_today()) - timedelta(days=max(0, int(days)))
+    start = datetime.combine(first, time(), ET).astimezone(timezone.utc)
     # End is 48 hours ahead of now so trades logged with same-day or next-day
     # ISO timestamps (e.g. due to timezone offsets) are always captured.
-    end = datetime.now(timezone.utc) + timedelta(days=2)
-    start = end - timedelta(days=int(days) + 2)
-    return start, end
+    return start, datetime.now(timezone.utc) + timedelta(days=2)
 
 
 def _range_said(start: datetime) -> str:
@@ -118,10 +122,10 @@ def _exec_list_recent_trades(*, user_id, account_id, args, conn=None) -> dict:
 
 def _exec_get_aggregates(*, user_id, account_id, args, conn=None) -> dict:
     period = (args.get("period") or "week").lower()
-    today = date.today()
+    today = date.fromisoformat(et_today())
     days_map = {
-        "today": 1, "week": 7, "month": 30,
-        "ytd": (today - date(today.year, 1, 1)).days or 1,
+        "today": 0, "week": 7, "month": 30,
+        "ytd": (today - date(today.year, 1, 1)).days,
         "all": 3650,
     }
     days = days_map.get(period, 7)
@@ -144,11 +148,9 @@ def _breakdown_trades(trades: list[dict], dimension: str) -> list[dict]:
         buckets.setdefault(key, []).append(t)
     out = []
     for k, group in buckets.items():
-        agg = coach_data_assembler._aggregate_trades(group)
-        # r_count: the trades avg_r is a mean over (those carrying an r_multiple), so a merge of
+        # Its `r_count`: the trades avg_r is a mean over (those carrying an r_multiple), so a merge of
         # two buckets can weight avg_r correctly (personal_edge, review M-B).
-        r_count = sum(1 for t in group if t.get("r_multiple") is not None)
-        out.append({"key": k, **agg, "r_count": r_count})
+        out.append({"key": k, **coach_data_assembler._aggregate_trades(group)})
     out.sort(key=lambda b: b.get("net_pnl_dollar") or 0, reverse=True)
     return out
 
@@ -171,7 +173,8 @@ def _bucket_key(t: dict, dimension: str) -> str | None:
     if dimension == "symbol":
         return (t.get("symbol") or "").upper() or None
     if dimension == "regime":
-        return t.get("regime") or "(no regime)"
+        # the market's regime is recorded for share trades only: an option trade is in no group, not in "none was recorded"
+        return None if t.get("option") else t.get("regime") or "(no regime)"
     if dimension == "day_of_week":
         return _weekday(t.get("exit_date"))
     if dimension == "hour":
@@ -187,7 +190,9 @@ def _bucket_key(t: dict, dimension: str) -> str | None:
 
 def _exec_get_open_positions(*, user_id, account_id, args, conn=None) -> dict:
     rows = coach_data_assembler._open_positions(conn or get_connection(), user_id, account_id)
-    return {"count": len(rows), "positions": rows}
+    over = [r for r in rows if r.get("expired")]      # held no more: their last day is over, and the member has not ended them yet
+    held = [r for r in rows if not r.get("expired")]
+    return {"count": len(held), "positions": held, **({"past_their_last_day_and_not_closed_yet": over} if over else {})}
 
 
 def _exec_get_trader_profile(*, user_id, account_id, args, conn=None) -> dict:
@@ -211,9 +216,9 @@ def _exec_get_trader_profile(*, user_id, account_id, args, conn=None) -> dict:
 def _exec_get_recent_recaps(*, user_id, account_id, args, conn=None) -> dict:
     kind = (args.get("kind") or "all").lower()
     limit = int(args.get("limit", 10))
-    sql = """SELECT id, output_type, body, summary, metadata, created_at
+    sql = """SELECT id, account_id, output_type, body, summary, metadata, created_at
              FROM j2_coach_outputs
-             WHERE user_id = ? AND account_id = ? AND forgotten = 0"""
+             WHERE user_id = ? AND account_id = ? AND forgotten = 0 AND body != ''"""
     params: list = [user_id, account_id]
     if kind == "eod":
         sql += " AND output_type = 'eod_recap'"
@@ -223,7 +228,9 @@ def _exec_get_recent_recaps(*, user_id, account_id, args, conn=None) -> dict:
         sql += " AND output_type IN ('eod_recap', 'weekly_review')"
     sql += " ORDER BY created_at DESC LIMIT ?"
     params.append(limit)
-    rows = (conn or get_connection()).execute(sql, params).fetchall()
+    c = conn or get_connection()
+    rows = c.execute(sql, params).fetchall()
+    shares_only = coach_data_assembler.counted_shares_only(c, user_id)
     out = []
     for r in rows:
         try:
@@ -236,6 +243,7 @@ def _exec_get_recent_recaps(*, user_id, account_id, args, conn=None) -> dict:
             "day_or_week": meta.get("day") or meta.get("week_start"),
             "summary": r["summary"] or "",
             "body": r["body"] or "",
+            **({"counted": "share trades only"} if shares_only(r, meta) else {}),
         })
     return {"count": len(out), "recaps": out}
 
@@ -317,21 +325,21 @@ def _exec_analyze_hold_duration(*, user_id, account_id, args, conn=None) -> dict
     losers = [t for t in trades if t.get("result") == "Loss"]
 
     def _stats(group: list[dict]) -> dict:
-        if not group:
+        # an option the broker held before it was connected: how long is not known, and is not 0 days
+        holds = sorted(float(t["hold_days"]) for t in group if t.get("hold_days") is not None)
+        if not holds:
             return {"count": 0, "avg_days": None, "median_days": None}
-        holds = sorted(float(t.get("hold_days") or 0) for t in group)
         avg = sum(holds) / len(holds)
         median = holds[len(holds) // 2]
-        return {"count": len(group), "avg_days": round(avg, 1), "median_days": round(median, 1)}
+        return {"count": len(holds), "avg_days": round(avg, 1), "median_days": round(median, 1)}
 
     w = _stats(winners)
     l = _stats(losers)
-    hint = "balanced"
-    if w["avg_days"] and l["avg_days"]:
-        if l["avg_days"] < w["avg_days"] * 0.5:
-            hint = "cutting_winners_short"
-        elif l["avg_days"] > w["avg_days"] * 1.5:
-            hint = "holding_losers"
+    # Losers held clearly longer than winners, and by more than a day, is the one habit these averages can show. Until 2026-12-30 winners
+    # held long beside losers cut fast were "cutting winners short", and losers held 8 days beside winners of the same day were "balanced".
+    hint = None
+    if w["avg_days"] is not None and l["avg_days"] is not None:
+        hint = "holding_losers" if l["avg_days"] > max(w["avg_days"] * 1.5, w["avg_days"] + 1) else "balanced"
     n = w["count"] + l["count"]
     return {"winners": w, "losers": l, "hint": hint, "days": days, "confidence": _confidence_for(n)}
 
@@ -341,13 +349,10 @@ def _exec_analyze_sequence(*, user_id, account_id, args, conn=None) -> dict:
     n = int(args.get("n", 3))
     days = int(args.get("days", 180))
     start, end = _trades_range_to_iso(days)
-    trades = coach_data_assembler._trades_in_range(conn or get_connection(), user_id, account_id, start, end)
-    trades.sort(key=lambda t: t.get("exit_date") or "")
-    captured: list[dict] = []
-    for i, t in enumerate(trades):
-        if t.get("result") == prior_outcome:
-            captured.extend(trades[i + 1:i + 1 + n])
-    agg = coach_data_assembler._aggregate_trades(captured)
+    trades = coach_data_assembler._trades_in_range(conn or get_connection(), user_id, account_id, start, end)      # oldest first
+    # each trade once: one that stands behind three wins was counted three times, and its loss with it (until 2026-12-30)
+    places = {j for i, t in enumerate(trades) if t.get("result") == prior_outcome for j in range(i + 1, i + 1 + n)}
+    agg = coach_data_assembler._aggregate_trades([t for j, t in enumerate(trades) if j in places])
     trade_count = agg.get("trade_count", 0)
     return {"prior_outcome": prior_outcome, "n": n, **agg, "confidence": _confidence_for(trade_count)}
 
@@ -393,7 +398,7 @@ def _exec_analyze_sizing_curve(*, user_id, account_id, args, conn=None) -> dict:
 
 def _exec_analyze_correlation(*, user_id, account_id, args, conn=None) -> dict:
     positions = coach_data_assembler._open_positions(conn or get_connection(), user_id, account_id)
-    open_count = len(positions)
+    open_count = sum(1 for p in positions if not p.get("expired"))
     return {"open_positions_overlap": {"sector": None, "theme": None}, "open_count": open_count,
             "note": "How the open positions overlap by sector or theme is not known here, only how many are open.",
             "confidence": _confidence_for(open_count)}
@@ -543,7 +548,7 @@ def _tag_trade_preview(*, user_id, account_id, args, conn=None) -> dict:
     if named is None:
         return {"error": "trade not found"}
     pieces = [f"the {kind}{'s' if len(tags) > 1 else ''} {coach_words.quoted(map(coach_words.tag, tags))}"
-              for kind, tags in (("mistake", args.get("mistake_tags") or []), ("emotion", args.get("emotion_tags") or [])) if tags]
+              for kind, tags in (("mistake", args.get("mistake_tags") or []), ("feeling", args.get("emotion_tags") or [])) if tags]
     if not pieces:
         return {"error": "no tags were given"}
     return _asks(f"Add to your {named}: {' and '.join(pieces)}.", "Add to the trade")
@@ -590,7 +595,7 @@ def _set_weekly_focus_execute(*, user_id, account_id, args, conn=None) -> dict:
     c = conn or get_connection()
     row = c.execute(
         """SELECT id, metadata FROM j2_coach_outputs
-           WHERE user_id = ? AND account_id = ? AND output_type = 'weekly_review'
+           WHERE user_id = ? AND account_id = ? AND output_type = 'weekly_review' AND forgotten = 0
            ORDER BY created_at DESC LIMIT 1""",
         (user_id, account_id),
     ).fetchone()
@@ -599,7 +604,7 @@ def _set_weekly_focus_execute(*, user_id, account_id, args, conn=None) -> dict:
         import uuid as _uuid
         review_id = str(_uuid.uuid4())
         meta = {"week_start": datetime.now(timezone.utc).date().isoformat(),
-                "this_weeks_focus": text, "key_observations": []}
+                "this_weeks_focus": text, "key_observations": [], **coach_data_assembler.COUNTS_ALL}
         c.execute(
             """INSERT INTO j2_coach_outputs
                (id, user_id, account_id, output_type, body, summary, metadata, forgotten, created_at)
@@ -953,7 +958,8 @@ _TOOLS_UNGATED: dict[str, dict[str, Any]] = {
         "input_schema": {
             "type": "object",
             "properties": {
-                "days": {"type": "integer", "default": 30, "minimum": 1, "maximum": 365},
+                "days": {"type": "integer", "default": 30, "minimum": 0, "maximum": 365,
+                         "description": "How many days back, in whole New York days. 0 is today alone."},
                 "symbol": {"type": "string"},
                 "setup": {"type": "string"},
                 "result": {"type": "string", "enum": ["Win", "Loss", "BE"]},
@@ -981,7 +987,7 @@ _TOOLS_UNGATED: dict[str, dict[str, Any]] = {
     },
     "get_open_positions": {
         "name": "get_open_positions",
-        "description": "List currently open positions (overnight bets).",
+        "description": "List currently open positions (overnight bets): share positions, and option trades (`option` says what kind; `expired`: its last day is over and it is held no more, only not closed in the journal yet).",
         "requires_confirm": False,
         "executor": _exec_get_open_positions,
         "input_schema": {"type": "object", "properties": {}},
@@ -1068,7 +1074,7 @@ _TOOLS_UNGATED.update({
     },
     "analyze_hold_duration": {
         "name": "analyze_hold_duration",
-        "description": "Compare winners' vs losers' hold durations — surfaces cutting-winners-short or holding-losers patterns.",
+        "description": "Compare how long winners and losers were held. `hint` is holding_losers when losers were held clearly longer than winners, else balanced.",
         "requires_confirm": False,
         "executor": _exec_analyze_hold_duration,
         "input_schema": {
@@ -1081,7 +1087,7 @@ _TOOLS_UNGATED.update({
     },
     "analyze_sequence": {
         "name": "analyze_sequence",
-        "description": "Aggregate the N trades that follow each Win (or Loss) — reveals revenge-trading or overconfidence patterns.",
+        "description": "Aggregate the trades that came within N trades after a Win (or Loss), each counted once — reveals revenge-trading or overconfidence patterns.",
         "requires_confirm": False,
         "executor": _exec_analyze_sequence,
         "input_schema": {

@@ -17,13 +17,32 @@ export const FINANCIAL_MAX_AGE_MS = 6 * 3600 * 1000
 const FINANCIAL = makeDoorCache({ path: '/api/pine/financial/', field: 'financial', maxAgeMs: FINANCIAL_MAX_AGE_MS,
   revOf: (doc) => (doc.refreshedAt == null ? '' : String(doc.refreshedAt)) })
 
+// ⭐⭐ (2026-12-30) THE SAME DOOR, ASKED BY A CHART THAT READS A CURRENT LEVEL (a GEX wall, a dark-pool zone, max pain, the options
+// by strike): the levels are named in the request (`?levels=gex`), so the server works them out for it, and the answer is held
+// minutes, not hours. ⚰️ They were served only while some member had the matching overlay open, and then six hours old.
+export const LEVELS_MAX_AGE_MS = 5 * 60 * 1000
+/** (2026-12-31) Groups that change by the day, not by the minute (`chart_pictures.GROUPS`): held as the figures are. */
+const SLOW_GROUPS = new Set(['congress', 'segments', 'calls', 'blocks', 'holders'])
+const LEVELS = new Map()                 // 'gex,posn' -> its own cache
+const doorOf = (levels) => {
+  if (!levels) return FINANCIAL
+  if (!LEVELS.has(levels)) {
+    LEVELS.set(levels, makeDoorCache({ path: '/api/pine/financial/', query: `?levels=${levels}`, field: 'financial',
+      maxAgeMs: levels.split(',').every((g) => SLOW_GROUPS.has(g)) ? FINANCIAL_MAX_AGE_MS : LEVELS_MAX_AGE_MS, keepWhilePending: true, revOf: (doc) => `${doc.refreshedAt == null ? '' : doc.refreshedAt}|${levelsAsOf(doc)}` }))
+  }
+  return LEVELS.get(levels)
+}
+/** When each current level in this answer was worked out, so a newer one is a new entry. */
+const levelsAsOf = (doc) => Object.values((doc && doc.fields) || {}).filter((f) => f && f.current)
+  .map((f) => (f.now && f.now.asOf) || (Array.isArray(f.points) && f.points[0] && f.points[0].publicAt) || '').join(',')
+
 /** The one URL this module asks. */
-export function financialUrl(symbol) { return FINANCIAL.urlOf(symbol) }
+export function financialUrl(symbol, levels = '') { return doorOf(levels).urlOf(symbol) }
 /** Notified whenever an entry changes, so a chart can bind again. @returns {() => void} */
-export function subscribeFinancial(fn) { return FINANCIAL.subscribe(fn) }
+export function subscribeFinancial(fn, levels = '') { return doorOf(levels).subscribe(fn) }
 /** Test seam. */
-export function clearFinancial() { FINANCIAL.clear() }
+export function clearFinancial() { FINANCIAL.clear(); for (const d of LEVELS.values()) d.clear() }
 /** Ask the door now. */
-export function fetchFinancial(symbol, fetcher) { return FINANCIAL.fetch(symbol, fetcher) }
+export function fetchFinancial(symbol, fetcher, levels = '') { return doorOf(levels).fetch(symbol, fetcher) }
 /** The chart's entry for its symbol's figures (`{status: 'loading'}` until the door answers); the same object until it changes. */
-export function ensureFinancial(symbol, fetcher) { return FINANCIAL.ensure(symbol, fetcher) }
+export function ensureFinancial(symbol, fetcher, levels = '') { return doorOf(levels).ensure(symbol, fetcher) }

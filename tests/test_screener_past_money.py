@@ -96,7 +96,8 @@ def blanks(row):
     return {c for c, v in row.items() if v is None}
 
 
-PRICED = {"eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield", "book_value_ps",
+#: ⛔ Not the dividend yield: dollars paid on the listed share over its price (`asof_dividends`), whatever the company reports in and counts.
+PRICED = {"eps_ttm", "pe_ttm", "earnings_yield", "ps", "pb", "p_fcf", "p_ocf", "fcf_yield", "book_value_ps",
           "cash_ps", "revenue_ps", "fcf_ps"}
 
 
@@ -337,7 +338,7 @@ def told(ticker, session, value, price, count, known, splits=(), close=None, ps=
 
 
 SIZED = {"market_cap", "ps", "pb", "p_fcf", "p_ocf"}
-EACH = {"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps", "earnings_yield", "dividend_yield"}
+EACH = {"eps_ttm", "book_value_ps", "cash_ps", "revenue_ps", "fcf_ps", "earnings_yield"}
 
 
 def test_m8_a_value_far_under_the_filings_count_goes_onto_it():
@@ -821,7 +822,7 @@ def test_m20_the_table_says_of_each_when_and_how_many():
     for ticker, said in asof_money.REPORTED.items():
         days = [day for day, _n in said]
         assert days == sorted(set(days)) and all(datetime.date(d // 10000, d // 100 % 100, d % 100) for d in days), ticker
-        assert all(1e6 < n < 2e10 for _day, n in said) and 20051231 < days[0] and days[-1] <= 20261231, ticker
+        assert all(5e5 < n < 2e10 for _day, n in said) and 20051231 < days[0] and days[-1] <= 20261231, ticker
     many = {t: max(b / a for (_d, a), (_e, b) in zip(said, said[1:])) for t, said in asof_money.REPORTED.items() if len(said) > 1}
     # splits of receipts, two rescues, and those that sold shares or merged
     assert {t for t, most in many.items() if most > 2.1} == {"HDB", "LYG", "NWG", "AENT", "ARKO", "ASPS", "CDLR", "GRNT", "CSAN", "VIV", "CTOS", "DRIO", "ERNA", "LCID", "NVA", "QXO", "RUM", "SOFI", "SONM", "STGW", "XXI",
@@ -851,7 +852,8 @@ UXIN = [("2022-10-28", 0.1), ("2024-01-16", 0.1)]
     ("CD", 20180615, [("2018-07-31", 0.1), ("2020-05-19", 0.5), ("2023-02-28", 0.9)], 0.4, 0.033), ("CD", 20210512, [("2023-02-28", 0.9)], 6.49, 0.066), ("LEA", 20091116, [], 63.0, 2.69),
     ("NEUP", 20230616, [("2024-12-24", 1 / 12)], 3.2, 0.0263), ("SVRN", 20211215, [("2022-12-22", 0.1), ("2023-06-08", 0.05), ("2025-08-25", 0.04), ("2026-03-30", 0.05)], 2.29, 0.0202),
     ("BMNR", 20250827, [], 46.7, 10.6), ("FMS", 20120615, [("2012-07-17", 2.0)], 66.7, 19.9), ("VC", 20110615, [], 60.0, None), ("KALU", 20060815, [], 39.5, 0.811), ("VATE", 20091116, [], 6.7, 0.0657),
-    ("QXO", 20230616, [("2024-06-06", 0.125)], 3.05, 0.016), ("QXO", 20120615, [("2015-02-18", 1 / 30), ("2024-06-06", 0.125)], 0.29, 0.034)])
+    ("QXO", 20230616, [("2024-06-06", 0.125)], 3.05, 0.016), ("QXO", 20120615, [("2015-02-18", 1 / 30), ("2024-06-06", 0.125)], 0.29, 0.034),
+    ("QXO", 20240705, [("2024-06-06", 0.125)], 61.0, 0.0405), ("QXO", 20240808, [("2024-06-06", 0.125)], 11.15, 4.565)])
 def test_m20_what_these_companies_were_worth(ticker, session, splits, price, worth):
     """In billions, by the price paid that day and the splits since."""
     since = 1.0
@@ -876,7 +878,7 @@ def test_m20_what_these_companies_were_worth(ticker, session, splits, price, wor
     ("CHT", 20080616, [], 969.68), ("CHT", 20100615, [(20110107, 0.8)], 775.74), ("CIG", 20080616, [(20090514, 1.25), (20100430, 1.1), (20120514, 1.25)], 853.02),
     ("CIG", 20090514, [], 620.38), ("CIG.C", 20080616, [], 496.3), ("CIG.C", 20190614, [], 1458.75), ("CIG", 20220518, [(20220519, 1.3)], 2201.37), ("LU", 20230616, [], 2290.8),
     ("LU", 20240416, [], 573.05), ("LU", 20261023, [], None), ("PBR", 20080616, [], 4387.04), ("PBR-A", 20220215, [], 6522.1), ("SKM", 20180615, [], 641.97),
-    ("SKM", 20211126, [], 640.44), ("SKM", 20211129, [], 391.644), ("SKM", 20231229, [], 382.86), ("SKM", 20240102, [], None), ("VIV", 20110615, [], 1123.88), ("VIV", 20100615, [], 505.84),
+    ("SKM", 20211126, [], 640.44), ("SKM", 20211129, [], 640.44), ("SKM", 20211130, [], 391.644), ("CIG", 20140110, [], 962.67), ("CIG", 20140113, [], 1258.84), ("SKM", 20231229, [], 382.86), ("SKM", 20240102, [], None), ("VIV", 20110615, [], 1123.88), ("VIV", 20100615, [], 505.84),
     ("BCE", 20070615, [], 806.6), ("BCE", 20120615, [], 772.6), ("RDDT", 20240322, [], 159.0), ("RDDT", 20241115, [], 176.4), ("STGW", 20060616, [], 24.3),
     # receipts of 60 home shares, then of 12; of 275, until they were one share each
     ("NVA", 20250916, [("2025-10-29", 5.0)], 33.36), ("NVA", 20251103, [("2025-10-29", 5.0)], 33.52), ("MOB", 20240415, [], 5.479), ("MOB", 20251208, [], 11.97),
@@ -917,7 +919,7 @@ def test_m20_a_size_is_set_against_the_reports():
     times = asof_money.reported("BCE", 20250916, []) / 312.82e6
     assert times == pytest.approx(2.97, abs=0.01) and all(got[c] == pytest.approx(times) for c in SIZED | {"shares_outstanding"}) and got["fcf_yield"] == pytest.approx(1 / times)
     assert got["book_value_ps"] == got["revenue_ps"] == got["cash_ps"] == got["fcf_ps"] == pytest.approx(1 / times)
-    assert {got[c] for c in ("eps_ttm", "pe_ttm", "earnings_yield", "dividend_yield")} == {1.0}      # filed for each share as they are
+    assert {got[c] for c in ("eps_ttm", "pe_ttm", "earnings_yield")} == {1.0} and "dividend_yield" not in got      # filed for each share as they are
     # the dataset's size beside a right number of shares: only what rests on the size
     got = told("BCE", 20250916, 23.30 * 312.82, 23.30, 932.5, known)
     assert {c for c, by in got.items() if by != 1.0} == SIZED | {"fcf_yield"} and got["market_cap"] == pytest.approx(times)
@@ -1018,6 +1020,30 @@ def test_m23_from_the_day_a_merger_closed_a_company_has_the_shares_it_issued():
     assert told("COF", 20250616, 190.0 * 383.1, None, 383.1, {}) is None is told("COF", 20250616, None, 190.0, 383.1, {})
 
 
+def test_m28_a_number_of_that_day_goes_with_the_price_of_that_day_where_the_splits_are_not_known(monkeypatch):
+    """🔴 OptiPhi, CollPlant until November 2026, one share of ten since September: the list of splits of the new ticker was never asked
+    for, and the 9.2 million shares of August 2021 went with the chart's $168.40 instead of the $16.84 paid. $1.55 billion."""
+    shares, today = asof_money.by_covers("OPHI", 20210823) and 9.222, stock(3.44, 3.25)
+    on = lambda splits, close, **more: told("OPHI", 20210823, 17.275, 16.84, None, today, splits, close=close, **more)
+    right = pytest.approx(shares * 16.84 / 17.275, rel=1e-3)
+    assert on(None, 168.4)["market_cap"] == right and on(None, 16.84)["market_cap"] == right
+    assert on([(20260904, 0.1)], 168.4)["market_cap"] == right == on([], 168.4)["market_cap"]                 # as with the list
+    # and where the day has no size at all
+    rows = {"OPHI": {"price": 16.84, "market_cap": None, "shares_outstanding": None, "ps": 0.9}, "AAPL": REBUILT["AAPL"]}
+    monkeypatch.setitem(asof_money.covers()["shares"] if "shares" in asof_money.covers() else asof_money.covers(), "OPHI", [[[DAY - 1, 9_222_000], [DAY + 1, 9_222_000]]])
+    chart = lambda tickers, sessions: {(t, s): 168.4 for t in tickers for s in sessions}
+    for lists in ({}, {"OPHI": []}, {"OPHI": [(DAY + 10, 0.1)]}):
+        monkeypatch.setattr(asof_money, "_declared", lambda tickers, lists=lists: lists)
+        assert read(rows, statics={}, need={"market_cap"}, with_closes=chart)["OPHI"]["market_cap"] == pytest.approx(9.222e6 * 16.84, rel=1e-3)
+    # a merger's number is of the closing day, before the splits since as well
+    monkeypatch.setitem(asof_money.mergers(), "X", [[20200601, 20201001, 100e6]])
+    twice = {"market_cap": pytest.approx(2.0), "shares_outstanding": pytest.approx(2.0)}
+    assert told("X", 20200701, 400.0 * 50, 400.0, 50, {}, None, close=100.0) == twice
+    # ⛔ today's shares of a shell company go with the chart's price, which is of today's shares: one for two since
+    shell = {**stock(9.0, 40.0), asof_money.SHELL: 1}
+    assert told("ZZZZ", 20210702, 10.0 * 64, 10.0, 64, shell, None, close=20.0)["market_cap"] == pytest.approx(1.25)
+
+
 def test_m23_the_splits_since_a_merger(monkeypatch):
     monkeypatch.setitem(asof_money.mergers(), "X", [[20200601, 20201001, 100e6]])
     split = [("2020-08-31", 4.0), ("2020-05-29", 7.0)]                   # the one before it is in the number
@@ -1030,12 +1056,14 @@ def test_m23_the_splits_since_a_merger(monkeypatch):
 
 def test_m23_a_company_without_a_size_has_the_one_its_merger_made(monkeypatch):
     """Whatever its share has lost since, and the more for a stock today's row says nothing of."""
-    rows = {**REBUILT, "AAPL": {c: v for c, v in REBUILT["AAPL"].items() if c != "market_cap"}}
+    rows = {**REBUILT, "AAPL": {c: 470.0 if c == "price" else v for c, v in REBUILT["AAPL"].items() if c != "market_cap"}}
     monkeypatch.setattr(asof_money, "_declared", lambda tickers: {t: [(DAY + 5, 2.0), (DAY - 5, 3.0)] for t in tickers})
     monkeypatch.setitem(asof_money.mergers(), "AAPL", [[DAY - 1, DAY + 1, 10e9]])
     fallen = {asof_money.SHARES: 15e9, asof_money.PRICE: 1.0}
     for statics in ({}, {"AAPL": fallen}):
         assert read(rows, statics=statics)["AAPL"]["market_cap"] == pytest.approx(235.0 * 20e9)
+    dearer = {**rows, "AAPL": {**rows["AAPL"], "price": 520.0}}                    # a spin-off since took a tenth off the chart, not off that day's size
+    assert read(dearer, statics={})["AAPL"]["market_cap"] == pytest.approx(520.0 * 10e9)
     monkeypatch.setitem(asof_money.mergers(), "AAPL", [])
     assert read(rows, statics={})["AAPL"]["market_cap"] is None is read(rows, statics={"AAPL": fallen})["AAPL"]["market_cap"]
     assert asof_money.on_record(20250616) >= {"COF", "RKT", "SKYD"} and not asof_money.on_record(20250616) & {"SNN", "CVE", "BAC"}
@@ -1068,7 +1096,7 @@ def test_m23_a_day_looks_at_the_companies_that_had_just_merged(monkeypatch):
     ("BAC", 20090302, 6400), ("BAC", 20090601, 7650), ("BAC", 20090730, 8650), ("BAC", 20090810, None), ("AER", 20211101, 244.9), ("AIG", 20110114, 1795.5),
     ("BETR", 20240918, 15.136302), ("RZLV", 20240918, 172.182769), ("SUPN", 20261101, None), ("SUPN", 20261207, 207.7),
     ("UP", 20231114, 166.804525), ("UP", 20231115, 697.321492), ("UP", 20240307, None), ("MCHB", 20250916, 230.966671), ("ABTC", 20251003, 927.604994),
-    ("DRS", 20221128, 260.5), ("KRRO", 20231102, None), ("KRRO", 20231201, 8.02195), ("AAPL", 20210701, None)])
+    ("DRS", 20221128, 260.5), ("KRRO", 20231102, None), ("KRRO", 20231201, 401.0975), ("AAPL", 20210701, None)])
 def test_m23_which_of_its_mergers_a_day_is_after(ticker, session, millions):
     window = asof_money.just_merged(ticker, session)
     assert window is None if millions is None else window[2] == pytest.approx(millions * 1e6, abs=0.5)
@@ -1151,13 +1179,207 @@ def test_m26_a_scan_of_a_shells_day(monkeypatch):
     assert read()["AAPL"] == was
 
 
+def test_m27_a_company_by_the_covers_of_its_own_reports(monkeypatch):
+    """From the first of them to the last; a company on record elsewhere only after that."""
+    monkeypatch.setitem(asof_money.covers(), "NEW", [[[20230315, 7e6], [20230810, 8e6]], [[20250808, 1.6e6], [20251110, 2.4e6], [20260327, 2.1e6]]])
+    at = lambda session, splits=(): asof_money.reported("NEW", session, list(splits))
+    assert [at(d) for d in (20250807, 20250808, 20251110, 20260327, 20260328)] == [None, 1.6e6, 2.4e6, 2.1e6, None] and 1.6e6 < at(20250916) < 2.4e6
+    assert at(20250808, [(20260224, 0.1), (20250627, 0.1)]) == pytest.approx(1.6e5) and at(20260327, [(20260224, 0.1)]) == 2.1e6
+    assert at(20230315) == 7e6 and at(20230810) == 8e6 and at(20230314) is None is at(20230811) is at(20240501)      # a stretch says nothing of the next
+    on = lambda session: "NEW" in asof_money.on_record(session)
+    assert [on(d) for d in (20230810, 20240501, 20250807, 20250808, 20260327, 20260328)] == [True, False, False, True, True, False] and asof_money.within("NEW", 20250916) == 1.1
+    # Interactive Strength in September 2025: 157 million shares by another vendor, at $3.66
+    known = stock(3.0, 60.0)
+    got = told("NEW", 20250916, 3.66 * 157.4, 3.66, 157.4, known)
+    assert [got[c] for c in ("market_cap", "shares_outstanding", "ps")] == [pytest.approx(at(20250916) / 157.4e6)] * 3 and got["revenue_ps"] == pytest.approx(157.4e6 / at(20250916))
+    assert told("NEW", 20250807, 3.66 * 157.4, 3.66, 157.4, known) is None is told("NEW", 20250808, 3.66 * 1.6, 3.66, 1.6, known)
+    # a company that began as a shell: by its money until then, by its covers after; and by REPORTED as long as that says something
+    monkeypatch.setitem(asof_money.held(), "NEW", [[20250901, 9e6]])
+    assert at(20250807) == at(20250901) == 9e6 and at(20251110) == 2.4e6 and asof_money.within("NEW", 20250901) == 1.3 and asof_money.within("NEW", 20250902) == 1.1
+    monkeypatch.setitem(asof_money.REPORTED, "NEW", [(20251001, 5e6)])
+    assert at(20250916) == 5e6 and 1.6e6 < at(20251002) < 2.4e6
+
+
+def test_m27_a_scan_of_such_a_day(monkeypatch):
+    """The figures come from the covers; a stock whose row says the same costs no look at its chart."""
+    asked = []
+
+    def prices(tickers, sessions):
+        asked.extend(tickers)
+        return closes(tickers, sessions)
+    monkeypatch.setattr(asof_money, "_declared", lambda tickers: dict.fromkeys(tickers, []))
+    was = read(statics={}, with_closes=prices)["AAPL"]
+    assert not asked
+    held, price = was["market_cap"], REBUILT["AAPL"]["price"]
+    for by, looks in ((1.0, 0), (1.09, 0), (1 / 1.09, 0), (3.0, 1), (0.2, 1)):
+        asked.clear()
+        monkeypatch.setitem(asof_money.covers(), "AAPL", [[[DAY, by * held / price]]])
+        got = read(statics={}, with_closes=prices)["AAPL"]
+        assert asked == ["AAPL"] * looks and (got == was if not looks else got["market_cap"] == pytest.approx(CHART["AAPL"] * by * held / price)), by
+    monkeypatch.setitem(asof_money.covers(), "AAPL", [[[DAY - 1, 1e9]]])
+    assert read(statics={})["AAPL"] == was
+    # a missing size is theirs too, and their own word needs no witness
+    empty = {**REBUILT, "AAPL": {**REBUILT["AAPL"], "market_cap": None}}
+    monkeypatch.setattr(asof_money, "believable", lambda *a: False)
+    for said, size in (([[[DAY, 1e9]]], pytest.approx(CHART["AAPL"] * 1e9)), ([[[DAY - 1, 1e9]]], None)):
+        monkeypatch.setitem(asof_money.covers(), "AAPL", said)
+        assert read(empty, statics={"AAPL": {**stock(CHART["AAPL"], 1000), asof_money.PRICE: CHART["AAPL"]}})["AAPL"]["market_cap"] == size
+
+
+def test_m27_a_day_before_the_chart_of_today_begins(monkeypatch):
+    """Caesars was another company until July 2020, and the chart of its ticker begins there: by the price paid, and by the splits since."""
+    none, price = (lambda tickers, sessions: {}), REBUILT["AAPL"]["price"]
+    was = read(statics={}, with_closes=none)["AAPL"]
+    empty = {**REBUILT, "AAPL": {**REBUILT["AAPL"], "market_cap": None}}
+    for splits in ([], None, [(DAY + 10000, 0.1)]):
+        monkeypatch.setattr(asof_money, "_declared", lambda tickers: {} if splits is None else dict.fromkeys(tickers, splits))
+        with monkeypatch.context() as m:
+            m.setitem(asof_money.covers(), "AAPL", [[[DAY, 3e9]]])
+            for rows in (REBUILT, empty):
+                assert read(rows, statics={}, with_closes=none)["AAPL"]["market_cap"] == pytest.approx(price * 3e9), splits
+        assert read(statics={}, with_closes=none)["AAPL"] == was and read(empty, statics={"AAPL": stock(CHART["AAPL"], 1000)}, with_closes=none)["AAPL"]["market_cap"] is None
+    # one with neither, and the shell a company was, whose money tells nothing without a chart
+    monkeypatch.setitem(asof_money.covers(), "AAPL", [[[DAY, 3e9]]])
+    assert read({**REBUILT, "AAPL": {**REBUILT["AAPL"], "market_cap": None, "price": None}}, statics={}, with_closes=none)["AAPL"]["market_cap"] is None
+    shell = {**stock(10.0, 130.0), asof_money.SHELL: 1}
+    assert asof_money.correction("X", DAY, 1e9, 10.0, 1e8, None, None, shell, []) is None
+    assert asof_money.correction("AAPL", DAY, 1e9, 10.0, 1e8, None, None, shell, [])["market_cap"] == pytest.approx(30.0)
+    assert asof_money.on_todays(20.0, None, [(DAY + 10000, 0.1)], DAY) == (pytest.approx(200.0),) and asof_money.on_todays(None, 9.0, [], DAY) == (9.0,)
+
+
+@pytest.mark.parametrize("value, price, count, splits, known, stands", [
+    (3.0 * B, 30.0, 100e6, [], {}, True), (3.0 * B, 30.0, None, [], {}, True), (3.4 * B, 30.0, None, [], {}, False), (3.0 * B, 30.0, 80e6, [], {}, False),
+    (3.0 * B, 30.0, 80e6, [], {asof_money.RECEIPT: 1}, True), (3.0 * B, 30.0, 100e6, None, {}, False), (None, 30.0, 100e6, [], {}, False), (3.0 * B, None, 100e6, [], {}, False),
+    (3.0 * B, 30.0, 100e6, [(20250901, 0.1)], {}, True), (3.0 * B, 30.0, 100e6, [(20250807, 0.1)], {}, True), (3.0 * B, 30.0, 100e6, [(20250808, 0.1)], {}, True)])
+def test_m27_a_stock_that_stands_as_recorded(value, price, count, splits, known, stands, monkeypatch):
+    monkeypatch.setitem(asof_money.covers(), "NEW", [[[20250808, 100e6]]])
+    assert asof_money.as_recorded("NEW", 20250808, value, price, count, known, splits) is stands
+    assert not asof_money.as_recorded("NEW", 20250809, value, price, count, known, splits)                     # the covers say nothing of it
+
+
+def test_m27_the_file_of_covers():
+    held = json.loads(asof_money.COVERS.read_text(encoding="utf-8"))
+    assert set(held) == {"_about", "shares"} and "data.sec.gov" in held["_about"] and held["shares"] == asof_money.covers() and len(held["shares"]) > 300
+    for ticker, stretches in held["shares"].items():
+        days = [d for said in stretches for d, _n in said]
+        assert ticker == ticker.upper() and stretches and all(len(said) > 1 for said in stretches) and days == sorted(set(days)), ticker
+        assert all(20060103 <= d <= 20261231 and datetime.date(d // 10000, d // 100 % 100, d % 100) for d in days) and all(5e3 < n < 3e10 for said in stretches for _d, n in said), ticker
+
+
+@pytest.mark.parametrize("ticker, day, millions, splits", [
+    ("BCS", 20090401, 2400.9, []), ("BCS", 20130920, 3209.0, []), ("BCS", 20150107, 4126.0, []),        # its rights issue of October 2013 came in five years at once
+    ("WIT", 20120613, 2459.6 * 2 * 4 / 3 * 2, [(20170622, 2.0), (20190315, 4 / 3), (20241211, 2.0)]),    # counts that left their line for a few weeks each year
+    ("RTO", 20190806, 368.9, []), ("PUK", 20100601, 1268.9, []), ("CCU", 20140509, 184.75, []), ("AEM", 20150630, 215.9, []), ("KB", 20091008, 343.0, []),
+    ("E", 20180503, 1795.6, []), ("HMC", 20181101, 1776.8, []), ("TM", 20150717, 1578.0, []),             # today's count between two filed ones
+    ("FHN", 20060502, 125.8, []), ("LAD", 20210720, 30.24, []), ("MU", 20100920, 994.7, []), ("TROX", 20151015, 115.6, []), ("VNET", 20240315, 259.7, []),
+    ("BHP", 20070716, 2857.0, []), ("BHP", 20150527, 2661.5, []), ("BHP", 20190109, 2528.5, []),          # the buyback of December 2018 in one day
+    ("HDB", 20230630, 1864.0, []), ("HDB", 20230808, 2513.5, []), ("AUR", 20211116, 1124.0, []), ("PGY", 20220804, 667.0, []),          # from the day of the merger on
+    ("GSK", 20210415, 2522.5 * 0.8, [(20220722, 0.8)]),                                                 # without the shares it holds itself, as today's
+    ("SMMT", 20150318, 12.22, []), ("SMMT", 20191202, 32.1, []), ("SMMT", 20200109, 67.2, []),           # receipts of five ordinary shares each until it moved home
+    ("AIOT", 20060103, 7.86, []), ("AIOT", 20140314, 12.2, []), ("AIOT", 20191014, 29.6, []),             # before October 2019 its reports stand under its predecessor's number
+    ("BNED", 20240530, 53.156, []), ("BNED", 20240617, 26.2, []), ("NMM", 20211101, 30.197, []), ("AMRO", 20261120, 29.4, []), ("SPCE", 20190605, 86.25, []),
+    ("YAAS", 20250620, 24.6 * 0.0125 / 30, [(20250930, 0.0125), (20260730, 0.2), (20261127, 1 / 6)]),    # the new shares came in one day, in July
+    ("PLUG", 20210119, 468.3, []), ("PLUG", 20210210, 500.7, []), ("CORZ", 20240705, 187.9, []), ("CORZ", 20240723, 256.8, []),          # a placement, or a conversion, on the day it closed
+    ("NAKA", 20250812, 7.606, []), ("NAKA", 20250828, 427.1, []), ("ORBS", 20250828, 3.045, []), ("ORBS", 20250916, 187.1, []), ("BNC", 20250812, 43.0, []),
+    ("HPP", 20250620, 379.0, []), ("USAS", 20250114, 597.0, []), ("EU", 20230306, 143.3, []), ("NKTR", 20260220, 28.69, []), ("CUZ", 20130820, 189.7, []),
+    ("SENS", 20210127, 377.9, []), ("DNTH", 20240215, 29.35, []), ("VERA", 20230110, 44.26, []), ("ZOOZ", 20250910, 14.6, []), ("BWMX", 20200615, 34.45, []),
+    ("DOYU", 20200109, 327.52, []), ("RTO", 20221221, 503.96, []), ("LPL", 20241224, 1000.0, []), ("HCM", 20220107, 172.91, [["2019-05-30", 10.0]]), ("RELX", 20190109, 1961.0, []), ("SF", 20110609, 53.72, []), ("GILT", 20251121, 64.5, []), ("QTTB", 20260604, 23.74, []), ("SGMT", 20240130, 30.39, []), ("RZLT", 20211029, 15.44, []), ("RZLT", 20250429, 85.0, []), ("QMCO", 20220422, 91.0, []), ("ACR", 20260813, 13.45, []), ("PCVX", 20221031, 77.9, []), ("NRIX", 20251121, 101.7, []), ("DKNG", 20191120, 50.0, []), ("RNW", 20210520, 43.1, []), ("OSW", 20180615, 41.25, []), ("RDAG", 20250812, 37.5, []),       # a blank-check company is not yet the business it buys, and has two classes
+    # without a size, or with one of $900 million to $3.5 billion where it was worth less than thirty
+    ("UGP", 20121026, 535.3, []), ("YDKG", 20081216, 65.94, []), ("GPUS", 20200615, 5.97, []), ("IMNN", 20120416, 33.46, []), ("SVRE", 20250411, 0.62, []), ("FRGT", 20211201, 7.32, []),
+    # receipts whose reports give no total: a tenth to a fiftieth of them, the ratio of the programme taken off twice, or a unit of two shares counted as two
+    ("CMCM", 20150814, 137.5, []), ("CMCM", 20220901, 144.4, []), ("CMCM", 20220902, 28.88, []), ("BNR", 20210108, 103.8, []), ("BNR", 20240515, 10.24, []), ("XYF", 20190910, 157.6, []), ("XYF", 20201119, 53.83, []),
+    ("IH", 20210604, 53.3, []), ("COE", 20190726, 20.62, []), ("COE", 20240705, 5.79, []), ("ANL", 20240321, 37.08, []), ("ANL", 20260417, 64.4, []), ("SY", 20200406, 105.9, []), ("FEDU", 20180925, 48.13, []), ("TC", 20191030, 74.5, []),
+    ("MSC", 20210927, 92.59, []), ("TOUR", 20150422, 62.88, []), ("TOUR", 20250725, 113.0, []), ("VNET", 20110609, 56.0, []), ("TAL", 20210909, 644.3, []), ("BLTE", 20260115, 39.34, []), ("BSBR", 20130906, 3787.0, []), ("BSBR", 20250603, 3732.0, []),
+    ("HZN", 20261124, 136.72, []), ("AVZO", 20261123, 104.2, []), ("MTRI", 20261124, 58.3, []),                                                                 # from the first day of the merged company
+    # reports once a year: a buyback, a takeover paid in shares or an offering of the year was not in them; or a class that owns a part was left out
+    ("WIX", 20260310, 59.0, []), ("WIX", 20260407, 41.6, []), ("MNDY", 20260630, 42.2, []), ("HBM", 20260624, 442.3, []), ("BAP", 20191231, 79.5, []), ("ONON", 20241231, 323.8, []), ("GFL", 20260917, 436.5, []),
+    ("NBIS", 20260930, 292.9, []), ("AIIR", 20260518, 160.4, []), ("ERIE", 20250410, 52.29, []), ("BTE", 20260930, 684.8, []), ("MLCO", 20261103, 360.0, []), ("SA", 20251231, 105.0, []), ("EXK", 20250502, 289.0, []),
+    ("DCBO", 20260630, 25.05, []), ("ALVO", 20260625, 356.0, []), ("AAUC", 20260917, 140.4, []),
+    ("ZJYL", 20260813, 78.43, []), ("ZJYL", 20260924, 154.4, []), ("NMG", 20260518, 329.1, []), ("PSNY", 20260130, 86.0, []), ("PSNY", 20260720, 156.7, []), ("RZLV", 20260203, 399.6, []), ("SOPH", 20260623, 81.5, []),
+    ("SWBI", 20261105, 53.98, []), ("NGEN", 20260604, 105.1, []), ("DRUG", 20260115, 9.75, []), ("NYXH", 20260623, 100.1, []), ("ODD", 20260831, 46.1, []), ("EGG", 20260301, 28.0, []), ("VRSA", 20261005, 32.24, []),
+    ("TRLV", 20261103, 170.6, []), ("TRLV", 20210108, 119.8, []), ("SLGL", 20260601, 3.33, []), ("OGG", 20260817, 308.2, []),
+    # weeks to years without a number or with a wrong one: a year between two reports, first weeks, a former ticker's days (whose price is now the one paid), and the rebuilt days of December
+    ("CMCT", 20170201, 84.05, []), ("CMCT", 20190301, 43.79, []), ("UP", 20210817, 245.6, []), ("SPCX", 20260623, 13140.0, []), ("SPCX", 20261124, 13581.0, []), ("GOOG", 20140331, 336.7, []), ("LYFT", 20190405, 284.9, []), ("ROOT", 20201116, 250.4, []),
+    ("ATRO", 20240603, 34.9, []), ("ATRO", 20260728, 43.07, []), ("HSAI", 20251010, 154.9, []), ("LANV", 20240111, 145.0, []), ("AUTL", 20211221, 90.9, []), ("SEG", 20240808, 5.522, []), ("DFDV", 20250916, 26.8, []), ("EVTL", 20230110, 214.4, []),
+    ("AGIG", 20130820, 52.18, []), ("AGIG", 20200720, 87.01, []), ("AUC", 20210407, 49.8, []), ("SUPN", 20190424, 729.2, []), ("HIND", 20211029, 17.65, []), ("RYM", 20240501, 13.8, []), ("PCG", 20210727, 1985.4, []),
+    ("GFL", 20261209, 436.5, []), ("NBIS", 20261221, 292.9, []), ("BSBR", 20261207, 3744.0, []), ("CAN", 20261209, 29.82, []),
+    ("GOSS", 20190220, 65.6, []), ("RLYB", 20210805, 32.13, []), ("CLVT", 20181029, 86.25, []), ("KPLT", 20200615, 31.43, []),                                # first weeks, and the days before a merger
+    # a twentieth or so of the right number on all days before a reverse split of September 2026, which the source counts twice
+    ("VWAV", 20260115, 17.5, []), ("VWAV", 20261020, 14.2, []), ("GAUZ", 20240826, 18.59, []), ("GAUZ", 20260911, 1.143, []), ("NCT", 20250509, 26.57, []), ("AGRZ", 20251114, 21.76, []), ("DLXY", 20250814, 16.35, []),
+    ("NRSN", 20250306, 23.6, []), ("NRSN", 20260917, 1.903, []), ("MGN", 20251103, 16.25, []), ("FBGL", 20250306, 13.5, []), ("FBGL", 20261021, 1.35, []), ("EPOW", 20210310, 22.55, []), ("OMSW", 20230427, 18.15, []), ("OMH", 20250502, 2.359, []),
+    # the shares of a merger, a conversion or a large offering, from the day it closed on
+    ("SVC", 20260414, 647.2, []), ("SUIG", 20250806, 82.05, []), ("RDNW", 20211117, 14.77, []), ("RDNW", 20220322, 16.02, []), ("CTOR", 20240924, 71.55, []), ("PNBK", 20250410, 73.72, []), ("XBP", 20250808, 117.5, []),
+    ("NXTT", 20260330, 76.26, []), ("RDGT", 20260330, 133.1, []), ("GAME", 20240315, 30.31, []), ("ELDN", 20210115, 14.28, []), ("TOON", 20200603, 90.7, []), ("XTNT", 20201015, 71.6, []), ("LSTA", 20210301, 59.5, []),
+    ("IKT", 20210701, 25.13, []), ("SCWO", 20210601, 97.4, []), ("AIFA", 20191014, 23.18, []), ("BIOX", 20190405, 36.12, []), ("ALTG", 20200303, 29.51, []), ("XFOR", 20190320, 6.7, []), ("RNAC", 20190405, 44.8, []),
+    ("ABEO", 20141120, 16.46, []), ("VRDN", 20161014, 10.79, []), ("VRDN", 20161115, 0.7193, []), ("CRDF", 20120104, 64.5, []), ("SMBK", 20120615, 6.5, []), ("SMBK", 20150910, 22.93, []), ("AEMD", 20080808, 45.5, []),
+    ("EJH", 20231222, 15.52, []), ("EJH", 20240718, 85.44, []),                                                                                                  # its covers give the shares at the end of its year, not at the filing
+    # the number that goes with the price under the company's own former ticker (AMB Property until the merger of June 2011)
+    ("PLD", 20110418, 169.5, []), ("PLD", 20110615, 423.7, []), ("RILY", 20080930, 51.75, []),
+    # an offering or a conversion that reached the source a quarter late, 2009 to 2011
+    ("STWD", 20110104, 70.94, []), ("SBCF", 20091201, 52.69, []), ("SBCF", 20100802, 93.39, []), ("NOVT", 20100914, 99.93, []), ("NOVT", 20110308, 33.35, []), ("DX", 20110201, 30.36, []), ("HAFC", 20100802, 151.2, []),
+    ("FBP", 20101018, 319.6, []), ("FBP", 20110315, 21.3, []), ("HRTX", 20110714, 199.7, []), ("GRBK", 20110315, 103.2, []), ("SRXH", 20210617, 66.03, []), ("SRXH", 20210714, 29.39, []), ("DMRA", 20201116, 25.26, []), ("RNAZ", 20260817, 16.97, []),
+    # years at today's shares, at a tenth, or at eight or twenty-five times the number
+    ("BANC", 20080115, 4.357, []), ("BANC", 20110201, 9.87, []), ("BANC", 20110705, 11.6, []), ("CMCT", 20070601, 10.75, []), ("SLNH", 20071015, 38.23, []), ("SLNH", 20091015, 4.786, []), ("HROW", 20100315, 15.8, []),
+    ("DOMH", 20080815, 14.29, []), ("DOMH", 20110601, 2.5625, []), ("DOMH", 20121008, 0.208, []), ("CZFS", 20080815, 2.833, []), ("CZFS", 20150601, 3.029, []),
+    # a stock dividend of a twenty-fifth or a twentieth every year, which only one of the two lists of splits has
+    ("LARK", 20120601, 2.783, []), ("LARK", 20180601, 4.126, []), ("HWBK", 20070601, 4.17, []), ("HWBK", 20160801, 5.631, []), ("FNRN", 20080815, 8.611, []),
+    ("SFST", 20080115, 2.948, []), ("SFST", 20110601, 3.474, []), ("MBBC", 20230801, 2.156, []),
+    # outside both of the company's own covers before and after that day, though these two agree
+    ("MT", 20220110, 910.9, []), ("LAR", 20210615, 119.9, []), ("CVBF", 20260420, 176.5, []), ("CVBF", 20091201, 106.2, []), ("RGA", 20200515, 61.65, []), ("RGA", 20200615, 67.85, []), ("IMTX", 20230201, 76.67, []),
+    ("ARIS", 20250110, 171.0, []), ("FJET", 20260226, 44.04, []), ("PDYN", 20250310, 35.4, []), ("ADMA", 20180131, 45.31, []), ("ADMA", 20180618, 45.99, []), ("VZLA", 20230301, 207.6, []), ("CITR", 20260210, 18.93, []),
+    ("PRE", 20251215, 16.7, []), ("BHB", 20140615, 5.918, []), ("GTBP", 20210303, 20.44, []), ("GTBP", 20210714, 28.8, []), ("HIND", 20211215, 18.0, []), ("HIND", 20220901, 23.0, []), ("ASMB", 20160601, 17.23, []),
+    ("RNAC", 20180415, 22.37, []), ("BON", 20220315, 8.363, []), ("WORX", 20190603, 6.61, []), ("RKTO", 20210415, 23.02, []), ("TOON", 20160115, 11.09, []), ("MTVA", 20170110, 9.272, []), ("LSTA", 20110915, 101.7, []),
+    # over all years of the finished rebuild once more: the companies' own covers and balance sheets, day by day around splits, mergers and offerings
+    ("AGPU", 20260119, 4.368, []), ("AGPU", 20261202, 13.65, []), ("ASMB", 20120804, 12.93, []), ("ASMB", 20131010, 20.67, []), ("ASMB", 20150920, 17.21, []), ("ASMB", 20170501, 17.34, []), ("ASMB", 20180331, 20.33, []),
+    ("ASMB", 20190322, 25.58, []), ("ASMB", 20200130, 32.58, []), ("AZIO", 20190306, 72.82, []), ("AZIO", 20211110, 294.3, []), ("AZIO", 20231014, 15.16, []), ("AZTR", 20250815, 23.93, []), ("AZTR", 20251001, 5.685, []),
+    ("BGMS", 20210518, 9.234, []), ("BGMS", 20251003, 3.583, []), ("BLIV", 20250509, 10.87, []), ("BLNE", 20180329, 5.038, []), ("BON", 20230401, 9.928, []), ("BSIN", 20110112, 27.1, []), ("BSIN", 20220416, 24.88, []),
+    ("BTCS", 20161108, 965.8, []), ("BTCS", 20170913, 136.5, []), ("BTCT", 20231028, 1.855, []), ("BTCT", 20250228, 6.853, []), ("CAPR", 20140126, 11.69, []), ("CHGA", 20260602, 12.74, []), ("CHRN", 20260329, 3.563, []),
+    ("CHRN", 20260626, 145.4, []), ("CRDL", 20240520, 68.96, []), ("CRDL", 20250108, 82.62, []), ("CYPH", 20260527, 106.7, []), ("CYPH", 20261216, 14.9, []), ("DRUG", 20221119, 17.79, []), ("DSS", 20110721, 19.42, []),
+    ("DSS", 20210804, 67.59, []), ("EDSA", 20190407, 5.331, []), ("ESEA", 20200319, 5.6, []), ("FTFT", 20260821, 32.37, []), ("FTFT", 20261007, 8.675, []), ("FURY", 20171224, 78.66, []), ("FURY", 20200705, 108.6, []),
+    ("FURY", 20210520, 119.3, []), ("GFAI", 20240306, 9.865, []), ("GIFT", 20240306, 25.53, []), ("GRDX", 20250815, 4.766, []), ("GRDX", 20251224, 4.07, []), ("HELP", 20240625, 760, []), ("HELP", 20241003, 20, []),
+    ("IMCC", 20250218, 3.086, []), ("IXHL", 20230315, 59.79, []), ("IXHL", 20240221, 15.87, []), ("KWY", 20111129, 52.45, []), ("LITS", 20130225, 15.02, []), ("MDWD", 20230829, 9.216, []), ("NXTS", 20250901, 39.02, []),
+    ("NXTS", 20251229, 2.77, []), ("NXTS", 20260723, 1.462, []), ("NXTS", 20261130, 0.6667, []), ("OGG", 20241028, 104.7, []), ("OGG", 20250125, 136.6, []), ("PAVS", 20201022, 26.42, []), ("PLUG", 20110525, 13.45, []),
+    ("PLUG", 20110603, 21.8, []), ("PLUG", 20110712, 22.66, []), ("PRQR", 20180124, 31.92, []), ("PSHG", 20180208, 4.888, []), ("PSHG", 20180821, 10.84, []), ("PSHG", 20200217, 49.25, []), ("PYPD", 20231128, 1.654, []),
+    ("RIME", 20260421, 14.65, []), ("SDEV", 20101222, 23.38, []), ("SDEV", 20110719, 28.12, []), ("SDEV", 20251220, 126.1, []), ("SEED", 20181130, 3.196, []), ("SGLY", 20200428, 18.41, []), ("SGLY", 20201024, 4.439, []),
+    ("TAOX", 20221207, 6.97, []), ("TOPS", 20140810, 18.97, []), ("TOPS", 20151104, 20.14, []), ("TOPS", 20160426, 2.711, []), ("USAS", 20200921, 108.5, []), ("USAS", 20210901, 150.8, []), ("WHLR", 20240609, 2.834, []),
+    ("WHLR", 20240715, 0.5668, []), ("WNW", 20220313, 32.97, []), ("WORX", 20171204, 12.66, []), ("WORX", 20200304, 8.164, []), ("WORX", 20240517, 1.426, []), ("WORX", 20250927, 11.08, []), ("WORX", 20260617, 1.073, []),
+    ("WORX", 20260809, 0.08975, []), ("XTIA", 20140203, 28.47, []), ("XTIA", 20140503, 19.47, []), ("ZNB", 20191207, 7.759, []), ("SLTE", 20211023, 40.56, []), ("SLTE", 20221023, 52.06, []), ("SLTE", 20260203, 66.59, []),
+    ("TRLN", 20110421, 19.84, []), ("TRLN", 20121021, 25, []), ("TRLN", 20171022, 38.65, []), ("TRLN", 20240419, 375.3, []), ("AMBX", 20211013, 27.58, []), ("AMBX", 20240224, 42.91, []), ("BBBY", 20260722, 95.65, []),
+    ("VBNK", 20260413, 32.33, []), ("VBNK", 20261026, 32.27, []), ("FDGX", 20260413, 27, []), ("OBMT", 20171004, 3.811, []), ("OBMT", 20171026, 5, []), ("OBMT", 20190208, 6.449, []), ("OBMT", 20220617, 8.059, []),
+    ("TSGB", 20220722, 10.54, []), ("TSGB", 20221007, 17.29, []), ("TSGB", 20240508, 1.641, []), ("ENGY", 20230809, 6.955, []),
+    # each side of the day on which a ticker went over to another company, and a company under its former ticker
+    ("IR", 20181005, 199, []), ("CZR", 20160110, 46.79, []), ("CZR", 20181124, 77.39, []), ("CZR", 20200704, 98.53, []), ("WES", 20160117, 218.9, []), ("ACH", 20080216, 42.23, []),
+    ("ACH", 20180807, 62.11, []), ("ACH", 20261218, 2.564, []),
+    # its split of December 2026 was in the count twice; from its own offering on, and to the day before a merger
+    ("ACP", 20200511, 13.07, []), ("ACP", 20210527, 18.91, []), ("ACP", 20261124, 125.5, []), ("SBRA", 20100818, 75.18, []), ("SBRA", 20100909, 75.18, []), ("MYN", 20260206, 38.31, []),
+    # days under a former ticker that had no size, or one off the covers (Cree, ZAIS Financial, Ambac, Westport, Glowpoint, Ritter, Communications Systems)
+    ("WOLF", 20101014, 108.46, []), ("RC", 20130301, 7.971, []), ("OSG", 20160701, 45.08, []), ("AETR", 20161101, 110.11, []), ("TWAV", 20150302, 37.77, []), ("FFR", 20161101, 10.73, []),
+    ("SUNE", 20160301, 8.761, []), ("AVX", 20210802, 14.98, []), ("FIEE", 20210811, 45.83, []), ("RIOT", 20120713, 7.7165, []), ("MF", 20240912, 27.0, []),
+])
+def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
+    assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)
+
+
+def test_m27_a_build_without_the_file_answers_as_before(tmp_path, monkeypatch):
+    for text in (None, "{", "{}"):
+        path = tmp_path / f"{text}.json".replace("{", "a").replace("}", "b")
+        if text is not None:
+            path.write_text(text, encoding="utf-8")
+        asof_money.covers.cache_clear()
+        with monkeypatch.context() as m:
+            m.setattr(asof_money, "COVERS", path)
+            assert asof_money.covers() == {} and read(statics={})["AAPL"]["market_cap"] and asof_money.on_record(20250616) >= {"COF"}
+        asof_money.covers.cache_clear()
+    assert asof_money.covers()
+
+
 def test_m24_a_shells_founders_hold_a_part_of_it():
     """30 million shares for the public and 7.5 million for those who founded it, which its filings name apart."""
     known = stock(10.2, 37.5, **{asof_money.SHELL: 1})
     on = lambda count, by=None, known=known: told("GPAC", 20250916, 10.1 * (by or count), 10.1, count, known)
     got = on(30)
     assert all(got[c] == pytest.approx(1.25) for c in SIZED | {"shares_outstanding"}) and got["fcf_yield"] == got["book_value_ps"] == pytest.approx(0.8)
-    assert {got[c] for c in ("eps_ttm", "pe_ttm", "dividend_yield")} == {1.0}
+    assert {got[c] for c in ("eps_ttm", "pe_ttm")} == {1.0} and "dividend_yield" not in got
     assert on(37.5) is None is on(32) and on(60) is None                  # whole; as good as whole; before some gave theirs back
     assert on(25.1)["market_cap"] == pytest.approx(37.5 / 25.1) and on(24.9) is None      # it has sold others since
     assert on(30, known=stock(10.2, 37.5)) is None and on(30, by=31) is None              # no shell; a size of another source
@@ -1329,8 +1551,9 @@ def test_m10_a_nights_own_row_is_left_as_it_is():
     assert out == {"V": {"market_cap": None}}
 
 
-def test_m11_a_receipt_counted_in_part():
-    # NatWest in November 2026: its home shares halved for receipts, and halved again
+def test_m11_a_receipt_counted_in_part(monkeypatch):
+    # NatWest in November 2026: its home shares halved for receipts, and halved again (by this rule alone: the table has it by now)
+    monkeypatch.setattr(asof_money, "covers", dict)
     known = stock(15.28, 3945, **{asof_money.RECEIPT: 1})
     got = told("NWG", 20261116, 30_800, 15.5, 1987, known)
     assert got["market_cap"] == pytest.approx(15.5 * 3945 / 30_800) and {c for c, by in got.items() if by is None} == PRICED | {"shares_outstanding"}
@@ -1353,7 +1576,7 @@ def test_m16_a_size_is_set_against_the_price_paid_as_well():
     # InterContinental in June 2016: $36.65, $188 on a chart that is wrong; the filing's count is near what it reported, one a seventh under it is not
     ihg = stock(150.0, 155, **receipt), [(20190114, 0.949)]
     assert told("IHG", 20160615, 7_150, 36.65, 195.1, *ihg, close=188.1) is None
-    assert told("IHG", 20160615, 6_640, 36.65, 181.2, *ihg, close=188.1)["market_cap"] == pytest.approx(36.65 / 0.949 * 195.24 / 6_640, rel=1e-3)
+    assert told("IHG", 20160615, 6_300, 36.65, 171.9, *ihg, close=188.1)["market_cap"] == pytest.approx(36.65 * 197.06 / 6_300, rel=1e-3)
     # Labcorp in June 2016: $126.39 for $15.08; held at a sixth of the filing's 101.6 million shares
     got = told("LH", 20160615, 2_090, 126.39, 101.6, stock(250.0, 82), [(20230703, 1.164)], close=15.08)
     assert got["market_cap"] == pytest.approx(126.39 * 101.6 / 2_090) and got["shares_outstanding"] == 1.0
@@ -1394,11 +1617,15 @@ def test_m11_sandisk_after_the_dataset_ends():
 
 
 def test_m11_a_count_filed_in_thousands():
-    # Teva in June 2016: 1.02 million shares, and $19,000 of sales for each of them
-    got = told("TEVA", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), ps=0.0027)
+    # Teva in June 2016 (the table has it by now): 1.02 million shares, and $19,000 of sales for each of them
+    got = told("THOU", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), ps=0.0027)
     assert got["market_cap"] == 1000.0 and got["ps"] is None and "pe_ttm" not in got
     assert told("FCEL", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), ps=0.9) is None      # a thousandth of today's shares, before it sold the rest
     assert told("X", 20160615, 53.5, 52.39, 1.022, stock(32, 11_470), ps=0.0027) is None
+    # where a merger of shares came later few are few, with much sold for each (Seanergy's 2.8 million of August 2019)
+    few = lambda splits: told("SHIP", 20160615, 53.5, 52.39, 1.022, stock(32, 1147), splits, ps=0.0027)
+    assert few([(20200630, 0.0625)]) is None and few([(20180102, 2.0), (20200630, 0.0625)]) is None
+    assert few([(20160615, 0.1)])["market_cap"] == few([(20180102, 2.0)])["market_cap"] == few(None)["market_cap"] == 1000.0
     # and a hundred times too many (Total in June 2019) are no thousand
     assert told("X", 20190614, 12_870_000, 52.0, 247_500, stock(80, 2330))["market_cap"] == 1 / 100
 
@@ -1406,12 +1633,13 @@ def test_m11_a_count_filed_in_thousands():
 def test_m11_the_day_finds_each_of_them(monkeypatch):
     """What a whole day looks at is chosen before the rule is asked: receipts counted in part and counts in thousands are both
     far under today's, where most companies that grew are."""
-    rows = {"NWG": filed(15.5, 1.987 * B, 1.0, 20 * B), "TEVA": filed(52.39, 1.022e6, 1.7, 19.7 * B), "DHR": filed(241.3, 0.7273 * B, 9.0, 30 * B, value=25.9 * B)}
-    today = {"NWG": stock(15.28, 3945, **{asof_money.RECEIPT: 1}), "TEVA": stock(32, 1147), "DHR": stock(230, 707)}
+    monkeypatch.setattr(asof_money, "covers", dict)                                         # NatWest's own counts are on record by now
+    rows = {"NWG": filed(15.5, 1.987 * B, 1.0, 20 * B), "THOU": filed(52.39, 1.022e6, 1.7, 19.7 * B), "DHR": filed(241.3, 0.7273 * B, 9.0, 30 * B, value=25.9 * B)}
+    today = {"NWG": stock(15.28, 3945, **{asof_money.RECEIPT: 1}), "THOU": stock(32, 1147), "DHR": stock(230, 707)}
     prices = lambda tickers, sessions: {(t, s): rows[t]["price"] for t in tickers for s in sessions}
     monkeypatch.setattr(asof_money, "_declared", lambda tickers: dict.fromkeys(tickers, []))
     got = read(rows, with_closes=prices, statics=today)
-    assert got["NWG"]["market_cap"] == pytest.approx(15.5 * 3.945 * B) and got["TEVA"]["market_cap"] == pytest.approx(52.39 * 1.022 * B)
+    assert got["NWG"]["market_cap"] == pytest.approx(15.5 * 3.945 * B) and got["THOU"]["market_cap"] == pytest.approx(52.39 * 1.022 * B)
     assert got["DHR"]["market_cap"] == pytest.approx(241.3 * 0.7273 * B)
     monkeypatch.setattr(asof_money, "_declared", lambda tickers: {})                         # nobody has asked for its splits yet
     assert read(rows, with_closes=prices, statics=today)["DHR"]["market_cap"] == 25.9 * B

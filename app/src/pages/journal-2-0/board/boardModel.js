@@ -654,11 +654,15 @@ export function resetBoard(state, id, presets, types) {
 }
 export const clearBoard = (state, id) => withBoard(state, id, b => (b.widgets.length ? edited(b, []) : b))
 
-export function setSetting(state, key, value) {
-  if (!typeOk(key)) return state
+export const setSetting = (state, key, value) => setSettings(state, { [key]: value })
+/** Several at once, as one change. `undefined` takes a setting away. */
+export function setSettings(state, patch) {
   const next = { ...state.settings }
-  if (value === undefined) delete next[key]
-  else next[key] = value
+  for (const [key, value] of Object.entries(patch)) {
+    if (!typeOk(key)) continue
+    if (value === undefined) delete next[key]
+    else next[key] = value
+  }
   const settings = cleanBag(next, MAX_SETTINGS) || {}
   return JSON.stringify(settings) === JSON.stringify(state.settings) ? state : { ...state, settings }
 }

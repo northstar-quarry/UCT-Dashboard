@@ -72,6 +72,7 @@ import { choiceHint, dockText, saidParts } from './dockText'
 import { subscribeTableReads, tableReadOf } from '../../engine/tableReads.js'
 import { countFires, signalKeys, firedWords, lastWords } from './fireCount'
 import { ruleChips, formulaLines } from './ruleChips'
+import { partsShown, messageAbout } from './programParts'
 import { readingsOf } from '../authoring/readings'
 import { editorBox } from '../../smallChartPlaces'
 import { sparkPath } from '../authoring/assumptionFlips'
@@ -845,6 +846,8 @@ function StudioBody({
     setMessage(step.words || (step.action === 'describe' ? 'Show me when ' : ''))
     inputRef.current?.focus()
   }, [submit, onOpenLibrary, onOpenBuilder, openDoor])
+  /** A part of the program, tapped: the message box starts a message about it. */
+  const aboutPart = useCallback((name) => { setMessage((m) => messageAbout(name, m)); inputRef.current?.focus() }, [])
 
   // ─── LEAVING, SAVING ───
   const close = useCallback(() => { clearPreview(); onClose?.() }, [clearPreview, onClose])
@@ -1231,6 +1234,7 @@ function StudioBody({
         <div className={styles.reply} data-testid="create-indicator-standin" data-runs={js.runs ? 'true' : 'false'}>
           {lead && <p className={styles.replyText}>{lead}</p>}{more}
           {d.changed && <p className={styles.replyNote} data-testid="create-indicator-what-changed">{d.changed}</p>}
+          {live && <PartsList def={js.definition} disabled={busy || saving} onPick={laneClosedNote ? null : aboutPart} />}
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           {/* (2026-12-29) the live card's "drawn" line is said by the asker of the chart, which knows whether it is true */}
           {live && typeof js.source === 'string'
@@ -1769,6 +1773,30 @@ export default function IndicatorStudio(props) {
 function lastMemberWords(transcript) {
   for (let j = transcript.length - 1; j >= 0; j -= 1) if (transcript[j] && transcript[j].role === 'member') return transcript[j].text
   return ''
+}
+
+/** What the program on the chart holds, by name; a tap starts a message about that part (`programParts.js`). With no
+ *  `onPick` (asking cannot change a program on this account) the names are only read. */
+function PartsList({ def, disabled, onPick }) {
+  const parts = useMemo(() => partsShown(def), [def])
+  if (!parts) return null
+  return (
+    <div className={styles.parts} data-testid="create-indicator-parts">
+      <span className={styles.doesNotLabel}>In this indicator:</span>
+      <ul>
+        {parts.shown.map((name) => (
+          <li key={name}>
+            {onPick
+              ? <button type="button" className={styles.part} disabled={disabled} title={`Change ${name}`}
+                  data-testid="create-indicator-part" onClick={() => onPick(name)}>{name}</button>
+              : <span className={`${styles.part} ${styles.partRead}`} data-testid="create-indicator-part">{name}</span>}
+          </li>
+        ))}
+        {parts.more > 0 && <li className={styles.partsMore}>and {parts.more} more</li>}
+      </ul>
+      {onPick && <span className={styles.support}>Tap one to change it.</span>}
+    </div>
+  )
 }
 
 function DoesNot({ items }) {

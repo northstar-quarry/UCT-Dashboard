@@ -175,8 +175,7 @@ ADDED = ("base_pivot_dist_pct", "pct_vs_10wk", "pct_vs_30wk", "pct_vs_40wk", "rs
 
 def added(bars: list) -> dict:
     """What a stored row lacks, for the last of `bars` (its builder window): the weekly chart's columns as the builder makes
-    them (`snapshot_builder.build_row`'s `bars_weekly_chart`), and the ratio the ratings rank, which no file keeps."""
-    from api.services.research import ratings
+    them (`snapshot_builder.build_row`'s `bars_weekly_chart`), and the `ratio` the ratings rank."""
     from . import technicals, weekly_chart
     out = {}
     try:
@@ -184,13 +183,32 @@ def added(bars: list) -> dict:
         out = {c: v for c, v in weekly_chart.weekly_fields([] if torn else technicals.usable_bars(bars)).items() if v is not None}
     except Exception:                                                  # noqa: BLE001
         log.debug("[asof-columns] weekly columns failed", exc_info=True)
+    return {**out, **ratio(bars)}
+
+
+def ratio(bars: list) -> dict:
+    """``{ACCDIS_RATIO: …}`` for the last of `bars`, what the Acc/Dis grade ranks. No file keeps it: every day that is ranked
+    anew needs it of ALL its names, or the grade of the others is gone."""
+    from api.services.research import ratings
     try:
         r = ratings._accdis_ratio([b["c"] for b in bars[-300:]], [b.get("v") for b in bars[-300:]])
-        if r is not None:
-            out[ACCDIS_RATIO] = float(r)
+        return {} if r is None else {ACCDIS_RATIO: float(r)}
     except Exception:                                                  # noqa: BLE001
-        pass
-    return out
+        return {}
+
+
+def reported(bars: list, reports: list, session: int, coming=None, torn: bool = False) -> dict:
+    """What the table of reports says today on a past `session`, the last of `bars` (`technicals.usable_bars`): the next report, and
+    how the stock took the last one (None: not to be said), as `asof_scan._w_ticker_block` gives it to a row built anew. A stored
+    row has what was known when it was built. `coming`: `earnings_history._expected`. `torn`: the series contradicts itself
+    somewhere (`row_columns.row_fields`: nothing is read across its newest seam)."""
+    from . import earnings_history, row_columns, technicals
+    out, last = earnings_history.columns_at(reports, session, coming)
+    took, reach = row_columns.drift_fields(bars, last)
+    if torn:
+        bad, since = technicals.series_contradicts_itself(bars)
+        took = {} if bad and reach > since else took
+    return {**out, **({c: took.get(c) for c in row_columns.DRIFT_COLUMNS} if last else {})}
 
 
 def pivot_distance(row: dict) -> None:

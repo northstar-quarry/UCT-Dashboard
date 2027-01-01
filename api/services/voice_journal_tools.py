@@ -12,6 +12,25 @@ _date = _date_cls  # alias kept short for narration formatting
 _log = logging.getLogger(__name__)
 
 
+def _today() -> _date_cls:
+    """Today in New York, the day everything in the Journal stands under. (Until 2026-12-31 it was the server's own day, UTC: in the
+    evening "today" was tomorrow, and "this month" on its last evening the next one.)"""
+    from api.services.journal_two.calendar import et_today
+    return _date.fromisoformat(et_today())
+
+
+def _dollars(v: float) -> str:
+    return f"${abs(v):,.2f}".removesuffix(".00")
+
+
+def _went(net: float) -> str:
+    return f"{'up' if net > 0 else 'down'} {_dollars(net)}" if round(net, 2) else "flat"
+
+
+def _count(n: int, one: str, more: str) -> str:
+    return f"{n} {one if n == 1 else more}"
+
+
 _MONTH_ALIASES = {
     "january": 1, "jan": 1,
     "february": 2, "feb": 2,
@@ -30,7 +49,7 @@ _MONTH_ALIASES = {
 
 def _norm_month(month: str | int | None) -> tuple[int, int]:
     """Return (year, month). Accepts 'May', 'May 2026', '2026-05', 5, 'this month'."""
-    today = _date.today()
+    today = _today()
     if month is None or (isinstance(month, str) and not month.strip()):
         return today.year, today.month
     if isinstance(month, int):
@@ -71,7 +90,7 @@ def _norm_month(month: str | int | None) -> tuple[int, int]:
 
 def _norm_date(date: str | None) -> str:
     """Return YYYY-MM-DD. Accepts 'today', 'yesterday', 'YYYY-MM-DD'."""
-    today = _date.today()
+    today = _today()
     if not date or not isinstance(date, str):
         return today.isoformat()
     d = date.strip().lower()
@@ -89,6 +108,13 @@ def _norm_date(date: str | None) -> str:
 
 # ── Calendar ───────────────────────────────────────────────────────────────
 
+def _closed(totals: dict) -> dict:
+    """What a month or a week of the calendar came to, by the names the calendar sends. (Until 2026-12-31 the two answers below asked
+    for "wins", "losses" and "pnlDollar", which it never had, and told everybody 0 wins, 0 losses and $0.)"""
+    return {"wins": totals.get("winners") or 0, "losses": totals.get("losers") or 0,
+            "net_pnl": float(totals.get("netPnlDollar") or 0), "trade_count": totals.get("tradeCount") or 0}
+
+
 def get_my_calendar(*, month: str | int | None = None, user_id: str) -> dict:
     """Monthly trade calendar summary — bucket counts + totals."""
     from api.services.journal_two import calendar as j2_calendar
@@ -98,41 +124,40 @@ def get_my_calendar(*, month: str | int | None = None, user_id: str) -> dict:
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "narration": "Couldn't load calendar.",
                 "error": str(e)}
-    days = data.get("days") or []
-    totals = data.get("totals") or {}
-    active_days = [d for d in days if (d.get("tradeCount") or 0) > 0]
-    wins = sum((d.get("wins") or 0) for d in days)
-    losses = sum((d.get("losses") or 0) for d in days)
-    net = totals.get("pnlDollar") or 0
-    direction = "up" if net >= 0 else "down"
+    active = sum(1 for d in data.get("days") or [] if (d.get("tradeCount") or 0) > 0)
+    said = _closed(data.get("totals") or {})
+    name = _date(year, mo, 1).strftime("%B %Y")
     return {
         "ok": True,
         "narration": (
-            f"{_date(year, mo, 1).strftime('%B %Y')} — {len(active_days)} active days, "
-            f"{wins} winning trades and {losses} losing trades, "
-            f"net {direction} ${abs(round(float(net), 2)):,}."
-        ),
+            f"{name} — {_count(active, 'active day', 'active days')}, "
+            f"{_count(said['wins'], 'winning trade', 'winning trades')} and {_count(said['losses'], 'losing trade', 'losing trades')}, "
+            f"net {_went(said['net_pnl'])}."
+        ) if said["trade_count"] else f"No closed trades in {name}.",
         "year": year,
         "month": mo,
-        "active_days": len(active_days),
-        "wins": wins,
-        "losses": losses,
-        "net_pnl": float(net),
-        "trade_count": totals.get("tradeCount") or 0,
+        "active_days": active,
+        **said,
     }
 
 
 def get_my_daily_note(*, date: str | None = None, user_id: str) -> dict:
-    """Read back a structured day-notes bundle (prep / midday / recap)."""
-    from api.services.journal_two import calendar as j2_calendar
+    """Read back what the day's page in the calendar holds (prep / midday / recap).
+
+    The Notebook keeps a note of its own for each day. Its words are not read out here: no voice tool hands Notebook text on. That
+    there is one is said, so nobody who wrote there hears that nothing is saved."""
+    from api.services.journal_two import calendar as j2_calendar, note_daily
     d = _norm_date(date)
     try:
         bundle = j2_calendar.get_day_notes(user_id, d)
+        in_notebook = note_daily.daily_note_exists(user_id, d)
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "narration": f"Couldn't load notes for {d}.",
                 "error": str(e)}
+    elsewhere = {"date": d, "empty": True, "in_notebook": True, "ok": True,
+                 "narration": f"Your note for {d} is in your Notebook. Open it there to read it."}
     if not bundle:
-        return {"ok": True,
+        return elsewhere if in_notebook else {"ok": True,
                 "narration": f"No daily note saved for {d}.",
                 "date": d, "empty": True}
     fields = {
@@ -143,7 +168,7 @@ def get_my_daily_note(*, date: str | None = None, user_id: str) -> dict:
     }
     populated = [(k, v) for k, v in fields.items() if v and str(v).strip()]
     if not populated:
-        return {"ok": True, "narration": f"Your {d} note is empty.",
+        return elsewhere if in_notebook else {"ok": True, "narration": f"Your {d} note is empty.",
                 "date": d, "empty": True}
     sections = []
     for label, text in populated:
@@ -161,8 +186,7 @@ def get_my_daily_note(*, date: str | None = None, user_id: str) -> dict:
 def get_my_weekly_review(*, user_id: str) -> dict:
     """Quick weekly bucket summary — trades, wins, losses, net for current ISO week."""
     from api.services.journal_two import calendar as j2_calendar
-    today = _date.today()
-    iso_year, iso_week, _ = today.isocalendar()
+    iso_year, iso_week, _ = _today().isocalendar()
     try:
         data = j2_calendar.get_calendar(
             user_id, view="week", year=iso_year, week=iso_week,
@@ -170,32 +194,25 @@ def get_my_weekly_review(*, user_id: str) -> dict:
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "narration": "Couldn't load this week's review.",
                 "error": str(e)}
-    days = data.get("days") or []
-    totals = data.get("totals") or {}
-    wins = sum((d.get("wins") or 0) for d in days)
-    losses = sum((d.get("losses") or 0) for d in days)
-    net = totals.get("pnlDollar") or 0
-    direction = "up" if net >= 0 else "down"
+    said = _closed(data.get("totals") or {})
     return {
         "ok": True,
         "narration": (
-            f"This week — {wins} wins, {losses} losses, "
-            f"net {direction} ${abs(round(float(net), 2)):,}."
-        ),
+            f"This week — {_count(said['wins'], 'win', 'wins')}, {_count(said['losses'], 'loss', 'losses')}, net {_went(said['net_pnl'])}."
+        ) if said["trade_count"] else "No closed trades this week yet.",
         "iso_year": iso_year,
         "iso_week": iso_week,
-        "wins": wins,
-        "losses": losses,
-        "net_pnl": float(net),
-        "trade_count": totals.get("tradeCount") or 0,
+        **said,
     }
 
 
 # ── Accounts ───────────────────────────────────────────────────────────────
 
 def get_my_account_balance(*, account_name: str | None = None, user_id: str) -> dict:
-    """Read back the closed-trade equity balance for an account (or default)."""
+    """Read back an account's balance as the Accounts page shows it: what the broker says it is worth, or the size the member gave it
+    with its closed trades. An account that was never given a size has none: the 100,000 it was made with are nobody's money."""
     from api.services.journal_two import accounts as j2_accounts
+    from api.services.voice_position_sizing import UNSET_ACCOUNT_SIZE
     accounts = j2_accounts.list_accounts(user_id) or []
     if not accounts:
         return {"ok": True, "narration": "You have no journal accounts.",
@@ -213,29 +230,26 @@ def get_my_account_balance(*, account_name: str | None = None, user_id: str) -> 
         if chosen is None:
             chosen = j2_accounts.get_or_migrate_default_account(user_id)
     name = chosen.get("displayName") or chosen.get("name") or "Default"
-    # Pull closed-trade equity from comparison() / metrics
-    balance = None
+    # `currentBalance` is the comparison's name for it. (Until 2026-12-31 "balance" was asked for, which it never had, and every account
+    # was said to hold its starting size, or $0.)
     try:
-        cmp_data = j2_accounts.comparison(user_id) or {}
-        for row in cmp_data.get("accounts") or []:
-            if row.get("id") == chosen.get("id"):
-                balance = row.get("balance") or row.get("totalEquity")
-                break
-    except Exception:
+        row = next(r for r in j2_accounts.comparison(user_id)["accounts"] if r["id"] == chosen["id"])
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "narration": f"Couldn't load the balance of {name}.", "error": str(e)}
+    balance = row["currentBalance"]
+    if row["balanceSource"] != "broker" and chosen.get("accountSizeIsDefault") and chosen["startingBalance"] == UNSET_ACCOUNT_SIZE:
         balance = None
-    if balance is None:
-        # Fallback: the member's own size + zero P&L (accounts.own_account_size: a placeholder is
-        # not a balance, so it narrates 0 rather than the migrated 100,000).
-        settings = chosen.get("settings") or {}
-        balance = j2_accounts.own_account_size(settings) or 0
+        words = f"{name} has no account size yet, so it has no balance. Its closed trades are {_went(row['totalPnl'])}."
+    elif balance is None:
+        words = f"{name} is waiting for its first balance from the broker."
+    else:
+        words = f"{name} balance is {'minus ' if balance < 0 else ''}{_dollars(balance)}."
     return {
         "ok": True,
-        "narration": (
-            f"{name} balance is ${abs(round(float(balance), 2)):,}."
-        ),
+        "narration": words,
         "account_id": chosen.get("id"),
         "account_name": name,
-        "balance": float(balance),
+        "balance": balance,
     }
 
 
@@ -290,8 +304,9 @@ def list_my_accounts(*, user_id: str) -> dict:
 
 def get_my_option_strategies(*, status: str | None = None, count: int = 5,
                              user_id: str) -> dict:
-    """Recent option strategies, optionally filtered by status (open/closed)."""
+    """Recent option strategies, optionally filtered by status (open/closed). Expired, assigned and rolled ones are closed too."""
     from api.services.journal_two import options as j2_options
+    from api.services.journal_two.option_names import STRATEGY_LABELS
     from api.services.journal_two import accounts as j2_accounts
     s = (status or "").strip().lower()
     if s not in ("open", "closed", ""):
@@ -305,30 +320,25 @@ def get_my_option_strategies(*, status: str | None = None, count: int = 5,
         pass
     try:
         strategies = j2_options.list_strategies(
-            user_id, account_id=account_id, status=s or None,
+            user_id, account_id=account_id, status="open" if s == "open" else None,
         )
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "narration": "Couldn't load option strategies.",
                 "error": str(e)}
+    if s == "closed":
+        strategies = [x for x in strategies if x["status"] != "open"]
     if not strategies:
-        return {"ok": True, "narration": "No option strategies logged.",
+        return {"ok": True, "narration": f"No {s + ' ' if s else ''}option strategies logged.",
                 "strategies": []}
     strategies = strategies[:n]
-    parts = []
-    for s_ in strategies:
-        sym = s_.get("symbol") or "?"
-        st = s_.get("strategyType") or s_.get("strategy_type") or "?"
-        parts.append(f"{sym} {st}")
+    kinds = [STRATEGY_LABELS.get(x["strategyType"], "Option trade") for x in strategies]
     return {
         "ok": True,
-        "narration": "Option strategies — " + ", ".join(parts) + ".",
+        # The stock stands under "underlying". (Until 2026-12-31 "symbol" was asked for, and each one was "? long_call".)
+        "narration": "Option strategies — " + ", ".join(f"{x['underlying']} {k.lower()}" for x, k in zip(strategies, kinds)) + ".",
         "strategies": [
-            {"id": s_.get("id"),
-             "symbol": s_.get("symbol"),
-             "strategy_type": s_.get("strategyType") or s_.get("strategy_type"),
-             "status": s_.get("status"),
-             "pnl": s_.get("pnlDollar") or s_.get("pnl_dollar")}
-            for s_ in strategies
+            {"id": x["id"], "symbol": x["underlying"], "strategy_type": k, "status": x["status"], "pnl": x["pnlDollar"]}
+            for x, k in zip(strategies, kinds)
         ],
         "count": len(strategies),
     }

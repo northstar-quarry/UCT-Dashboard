@@ -168,6 +168,7 @@ def _contract_values() -> Dict[str, str]:
             # ⭐⭐ (2026-12-01) the daily and intraday codes among them, each under the formula lane's own rule
             "SCRIPT_DAILY_CODES": " or ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfBelowADayCodes"]),
             "SCRIPT_INTRADAY_CODES": ", ".join(f"`'{t}'`" for t in cc["scriptTimeframes"] if t in cc["tfIntradayCodes"]),
+            "SCRIPT_INNER_CODES": ", ".join(f"`'{t}'`" for t in cc["scriptIntrabarMinutes"]),   # (2026-12-31)
             "MAX_DRAWINGS": str(caps["maxDrawings"]), "MAX_TABLE_CELLS": str(caps["maxTableCells"]),
             "MAX_TEXT_CHARS": str(caps["maxTextChars"]), "MAX_FUTURE_BARS": str(caps["maxFutureBars"]),
             "HELPER_TABLE": helper_table()}
@@ -723,9 +724,34 @@ def _probe_data_columns(ids: Any, n: int) -> Dict[str, List[Optional[float]]]:
         for k, i in enumerate(list(ids or [])):
             out[str(i)] = [None if j < PROBE_DATA_BLANK else round(100.0 + 10.0 * math.sin((j // 5) / 3.0 + k), 4)
                            for j in range(n)]
+        out.update(_probe_options(n) if OPTIONS_READ in out else {})
+        out.update(_probe_pictures(list(out), n))
         return out
     except Exception:                              # noqa: BLE001
         return {}
+
+
+OPTIONS_READ = "EV-FOS-D0"                      # ``script_server_lane.OPTIONS_READ``: what ``bar.options()`` reads
+
+
+def _probe_pictures(ids: List[str], n: int) -> Dict[str, Any]:
+    """⭐⭐ (2026-12-31) Made congress trades, segments and calls for a program that reads them: never a company's own words."""
+    from datetime import datetime, timezone
+
+    from api.services import chart_pictures
+    from api.services import script_server_lane as ssl
+    newest = datetime.fromtimestamp(1_700_000_000 + (n - 1) * 86400, tz=timezone.utc).date()
+    return {ssl.now_key(i): chart_pictures.probe(chart_pictures.READS[i][0], newest) for i in ids if i in chart_pictures.READS}
+
+
+def _probe_options(n: int) -> Dict[str, List[Optional[float]]]:
+    """A made options picture around the probe's price, as ``bar.options()`` is handed it: 21 strikes, a wall either side."""
+    from api.services import script_server_lane as ssl
+    rows = [[float(PROBE_PRICE * (0.9 + 0.01 * k)), 1000.0 + 300 * (k % 5), 900.0 + 250 * (k % 4), 2e6 + 1e5 * k, -2e6 + 5e4 * k]
+            for k in range(21)]
+    return {ssl.OPTIONS_NOW_KEY: ssl.options_now_column({
+        "asOf": 1_700_000_000, "spot": PROBE_PRICE, "callWall": rows[15][0], "putWall": rows[5][0], "zeroGamma": rows[9][0],
+        "strikes": rows}, n)}
 
 
 #: ⭐⭐ (2026-12-10, picture round 5) the sandbox's refusals of an OUTPUT's value or declaration (`prelude.js`
@@ -1390,16 +1416,23 @@ def code_claim_problems(reply: str, source: str) -> List[Dict[str, Any]]:
     return out
 
 
+#: (2026-12-30, canary multi_part-008) the writer's own offer of a separate pane: "I can move it to its own pane"
+_PANE_OFFERED = re.compile(r"(?=.*\b(?:own|separate) pane\b)(?=.*\b(?:can|could|would you|want|like me to|if you)\b)", re.I | re.S)
+
+
 def without_repeated_advice(said: str, advice: Optional[str], turns: Any) -> str:
     """⭐ (2026-12-15, failure map class 7 REPLY_NOISE: "every turn repeats a boilerplate axis-format 'choice for you' line")
     the look offer (`door_self_verify.advice_line`) is made ONCE: on a follow-up whose earlier assistant turn already said it,
-    word for word, it is taken out of this reply. Never raises."""
+    word for word, it is taken out of this reply. (2026-12-30) So is a pane offer the writer already makes in its own words.
+    Never raises."""
     try:
         if not advice or advice not in said:
             return said
         earlier = [t.get("text") for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "assistant"
                    and isinstance(t.get("text"), str)]
-        if not any(advice in e for e in earlier):
+        own = "pane of its own if you ask" in advice and any(
+            _PANE_OFFERED.search(s) for _a, _b, s in sentences_of(said.replace(advice, "")))
+        if not own and not any(advice in e for e in earlier):
             return said
         return re.sub(r"\s{2,}", " ", said.replace(advice, "")).strip()
     except Exception:                                   # noqa: BLE001
@@ -1419,7 +1452,7 @@ def drawn_line(source: Any) -> str:
         parts.append(f"{label} ({kinds.get(o['type'], o['type'])}{at})")
     src = source if isinstance(source, str) else ""
     calls = [w for w, rx in (("lines", r"\bbar\s*\.\s*line\s*\("), ("labels", r"\bbar\s*\.\s*label\s*\("),
-                             ("boxes", r"\bbar\s*\.\s*box\s*\("), ("a table", r"\bbar\s*\.\s*table\s*\("))
+                             ("boxes", r"\bbar\s*\.\s*box\s*\("), ("a table", r"\bbar\s*\.\s*(?:table|rows)\s*\("))
              if re.search(rx, src)]
     if calls:
         parts.append(door_reply_facts.drawing_words(calls, bool(parts)))   # (2026-12-22) "a table", never "drawn a table"
@@ -1473,7 +1506,7 @@ def reads_problem(source: str) -> Optional[str]:
         named = " ".join(data_registry.index_sentence(t) for t in symbols if data_registry.index_row(t))
         return (f"symbols lists {', '.join(symbols)}: each must be a US ticker (1 to 5 letters, or a class share such as "
                 "BRK.B) that is not an index's letters (use SPY, not SPX or VIX)" + (f". {named}" if named else ""))
-    bad = [t for t in declared_timeframes(source) if t not in cc["scriptTimeframes"]]
+    bad = [t for t in declared_timeframes(source) if t not in cc["scriptTimeframes"] and not _read_inside(source, t)]
     if bad:
         return f"timeframes lists {', '.join(bad)}; a script reads {' or '.join(cc['scriptTimeframes'])} only"
     used = {s.strip().upper() for s in _SYMBOL_CALL_RX.findall(source or "")}
@@ -1842,6 +1875,16 @@ _PERIOD_BACK_RX = re.compile(r"""\bperiodReturn\s*\([^,()]+,""")
 _INTRABARS_D = re.compile(r"""\bbar\s*\.\s*intrabars\s*\(\s*['"]D['"]|""" + _PERIOD_BACK_RX.pattern + r"""|\bseasonality\s*\(""")
 
 
+def _read_inside(source: str, code: str) -> bool:
+    """⭐⭐ (2026-12-31) Does the program read ``code`` (minutes) INSIDE each bar (`bar.intrabars('5', ...)`), and never as a higher
+    timeframe (`bar.tf('5')`)? A code it does not write out (`bar.intrabars(bar.input.tf, ...)`) counts as read inside."""
+    if code not in dconv.cross_context()["scriptIntrabarMinutes"]:
+        return False
+    code_q = r"['\"]" + re.escape(code) + r"['\"]"
+    above = re.search(r"\bbar\s*\.\s*tf(?:Ta)?\s*\(\s*" + code_q, source)
+    return not above and bool(re.search(r"\bbar\s*\.\s*intrabars\s*\(\s*(?:" + code_q + r"|(?!['\"]))", source))
+
+
 def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
     """⭐⭐ (2026-12-10, picture round 4) A TIMEFRAME READ MUST BE ABOVE THE CHART'S OWN. A picture of an hourly dashboard
     rebuilt on a daily chart declared '60' and '240'; the sandbox serves only higher timeframes, so every read was empty
@@ -1857,7 +1900,7 @@ def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
         # ⭐⭐ (2026-12-19) the chart's OWN timeframe is read on its own bars (`script_server_lane.own_timeframe_read`):
         # only a LOWER one is sent back
         low = [t for t in declared_timeframes(source) if (_tf_minutes(t) or 0) < own
-               and not (inside and str(t).strip().upper() == "D")]
+               and not (inside and str(t).strip().upper() == "D") and not _read_inside(source, str(t).strip().upper())]
         if not low:
             return None
         cc = dconv.cross_context()
@@ -1870,12 +1913,28 @@ def timeframe_problem(source: Any, chart: Any) -> Optional[str]:
         return None
 
 
+#: a read of anything but UCT's data by id: the bar's own prices, a helper, another symbol or timeframe, the calendar
+_OTHER_READ = re.compile(r"\bbar\s*\.\s*(?:open|high|low|close|volume|hl2|hlc3|ohlc4|past|ta|tf|tfTa|symbol|set|day|calendar|"
+                         r"options|intrabars|inSession)\b")
+#: `return { v: bar.close }`, the output a program that only draws a table returns: it shows nothing
+_PRICE_ALONE = re.compile(r"\{\s*[A-Za-z_$][\w$]*\s*:\s*bar\s*\.\s*close\s*,?\s*\}")
+
+
+def _reads_beside(source: str, ids: Sequence[str]) -> bool:
+    """Does the program read anything beside the data reads ``ids``: another data id, the bar, a helper, the calendar?"""
+    if any(d not in ids for d in declared_data(source)):
+        return True
+    return bool(_OTHER_READ.search(_PRICE_ALONE.sub(" ", _code_views(source)[1])))
+
+
 def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
-    """⭐⭐ (2026-12-08 maint1, 6) A COMPANY-FIGURE READ ON A FUND IS REFUSED AT BUILD TIME, BY NAME. Measured: a JS
+    """⭐⭐ (2026-12-08 maint1, 6) A PROGRAM OF COMPANY FIGURES ALONE ON A FUND IS REFUSED AT BUILD TIME, BY NAME. Measured: a JS
     program read a rate through the financial family (`EV-F..`, the chart's own symbol) on a fund; the door's checks saw
     a legal read, the chart ran it and stopped with `other-symbol:financial-none` (the fund has no filings), and the
     member was told nothing. On a chart whose symbol is a fund (`ticker_search_index.is_fund`), any own-symbol financial
-    read is sent back with this sentence (an economic series is read by its own id, e.g. FRED's). Never raises."""
+    read is sent back with this sentence (an economic series is read by its own id, e.g. FRED's). ⭐ (2026-12-31) One that
+    reads something else too is let through: the chart leaves that figure blank there, says so, and draws the rest
+    (`scriptColumns.js::hasNoData`), and the program is for every chart. Never raises."""
     try:
         sym = (str(chart.get("sym") or chart.get("symbol") or "").strip().upper()
                if isinstance(chart, Mapping) else "")
@@ -1886,6 +1945,8 @@ def fund_financial_problem(source: Any, chart: Any) -> Optional[str]:
             return None
         from api.services import ticker_search_index
         if not ticker_search_index.is_fund(sym):
+            return None
+        if _reads_beside(source, ids):
             return None
         return (FUND_FINANCIAL_WHY.format(sym=sym, ids=", ".join(ids[:5]))
                 + ". Read an economic series by its own data id instead, or say in the reply that it cannot be read here.")
@@ -2249,6 +2310,8 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
     if not prior and code_paste.kind_of(message) not in (code_paste.PINE, code_paste.DEEPVUE) and not tools:
         out[0]["content"] += js_examples.facts(message)
     out[0]["content"] += tools
+    if not prior:                          # (2026-12-30) their own usual colours, risk, average, where the ask leaves one open
+        out[0]["content"] += "".join(f" {line}" for line in door_saved_uses.style_lines(message))
     from api.services import long_spec      # ⭐⭐ (2026-12-22, X068 / X069) a long, exact spec is built whole
     out[0]["content"] += long_spec.budget_text(message, prior, turns=turns, handoff=handoff, core_only=core_only,
                                                picture=bool(picture))   # (diag fc76b4b A, 262168a) else `output_budget`'s

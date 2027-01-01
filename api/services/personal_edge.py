@@ -107,11 +107,14 @@ def _default_setup_perf_fn(user_id, account_id):
 
 
 def edge_for_setups(user_id, account_id=None, *, setup_perf_fn=None, firm_fn=None) -> dict:
-    """{canonical_setup: {n, avg_r, total_r, win_rate, verdict, muted, note}}.
+    """{canonical_setup: {n, r_n, avg_r, total_r, win_rate, verdict, muted, note}}.
 
-    SOFT: muted ONLY when n >= _MUTE_MIN_N AND avg_r < 0; a thin sample
-    (1 <= n < 25) is annotated with its uncertainty but NEVER muted/dropped;
-    n == 0 falls back to the firm win-rate note. Never raises."""
+    SOFT: muted ONLY when r_n >= _MUTE_MIN_N AND avg_r < 0; a thin sample
+    (1 <= r_n < 25) is annotated with its uncertainty but NEVER muted/dropped;
+    n == 0 falls back to the firm win-rate note. Never raises.
+
+    `r_n` is how many of the `n` trades have an R. The verdict is about the average R, so it rests on those: 40 trades, 38 of them
+    option trades a broker imported without an R, were "net-positive here (n=40)" on the two others (2026-12-30)."""
     setup_perf_fn = setup_perf_fn or _default_setup_perf_fn
     try:
         rows = setup_perf_fn(user_id, account_id) or []
@@ -160,26 +163,30 @@ def edge_for_setups(user_id, account_id=None, *, setup_perf_fn=None, firm_fn=Non
             m["wr_n"] += n
     edge: dict[str, dict] = {}
     for key, m in merged.items():
-        n = m["n"]
+        n, r_n = m["n"], m["r_n"]
+        sample = f"n={n}" if r_n == n else f"{r_n} of {n} trades have an R"
         avg_r = (m["r_sum"] / m["r_n"]) if m["r_n"] else None
         if m["counted"]:
             decisive = m["wins"] + m["losses"]
             win_rate = (m["wins"] / decisive) if decisive else None
         else:
             win_rate = (m["wr_sum"] / m["wr_n"]) if m["wr_n"] else None
-        if n == 0 or avg_r is None:
+        if n == 0:
             verdict, muted = "unknown", False
             note = "no personal history — using the firm's win-rate"
-        elif n < _MUTE_MIN_N:
+        elif avg_r is None:
+            verdict, muted = "unknown", False
+            note = f"{'your one trade here has no R' if n == 1 else f'none of your {n} trades here has an R'} — using the firm's win-rate"
+        elif r_n < _MUTE_MIN_N:
             verdict, muted = "thin", False
-            note = f"small sample (n={n}, avg {avg_r:+.2f}R) — not conclusive"
+            note = f"small sample ({sample}, avg {avg_r:+.2f}R) — not conclusive"
         elif avg_r < 0:
             verdict, muted = "weak", True
-            note = f"you're net-negative here (n={n}, avg {avg_r:+.2f}R)"
+            note = f"you're net-negative here ({sample}, avg {avg_r:+.2f}R)"
         else:
             verdict, muted = "edge", False
-            note = f"you're net-positive here (n={n}, avg {avg_r:+.2f}R)"
-        edge[key] = {"n": n, "avg_r": avg_r, "total_r": m["total_r"],
+            note = f"you're net-positive here ({sample}, avg {avg_r:+.2f}R)"
+        edge[key] = {"n": n, "r_n": r_n, "avg_r": avg_r, "total_r": m["total_r"],
                      "win_rate": win_rate, "verdict": verdict,
                      "muted": muted, "note": note}
     return edge

@@ -2312,15 +2312,18 @@ function __readAt(sym, tf, src, back) {
   return op === null ? null : (op + hi + lo + cl) / 4;
 }
 var __INTRABAR_FIELDS = ["open", "high", "low", "close", "volume", "time"];
-var __INTRABAR_CODES = ["D"];
-function __intrabars(code, src) {
+var __INTRABAR_CODES = ["D", "1", "5", "15", "30", "60"];   // crossContext.json::scriptIntrabarMinutes (held equal by jsLaneMinuteIntrabars.test.js)
+function __intrabars(code, src, opts) {
   var f = __tfOf(code, "bar.intrabars");
   src = src === undefined ? "close" : src;
   var who = "bar.intrabars(" + JSON.stringify(code) + ", " + JSON.stringify(src) + ")";
-  if (__INTRABAR_CODES.indexOf(f) < 0) throw new Error(who + ": the lower timeframe is one of " + __INTRABAR_CODES.join(", ") + " (the days inside a week or a month)");
-  if (__INTRABAR_FIELDS.indexOf(src) < 0 && src !== "hl2" && src !== "hlc3" && src !== "ohlc4") throw new Error(who + ": the source is one of " + __INTRABAR_FIELDS.join(", ") + ", hl2, hlc3 or ohlc4");
+  if (__INTRABAR_CODES.indexOf(f) < 0) throw new Error(who + ": the lower timeframe is one of " + __INTRABAR_CODES.join(", ") + " (the days inside a week or a month, or the bars of that many minutes inside a bar)");
+  // (2026-12-31) of the minutes alone: "minute", the New York time each starts at, and { extended: true }, the hours before and after
+  var mins = f !== "D", ext = !!(opts && opts.extended === true);
+  if (!mins && (ext || src === "minute")) throw new Error(who + ": extended hours and minute are read of bars in minutes, such as bar.intrabars('5', ...), not of days");
+  if (__INTRABAR_FIELDS.indexOf(src) < 0 && !(mins && src === "minute") && src !== "hl2" && src !== "hlc3" && src !== "ohlc4") throw new Error(who + ": the source is one of " + __INTRABAR_FIELDS.join(", ") + (mins ? ", minute" : "") + ", hl2, hlc3 or ohlc4");
   if (__readsSupplied === null) return [];
-  var one = function (name) { var a = __readCol("", f, name + "[]", 0)[__i]; return Array.isArray(a) ? a : []; };
+  var one = function (name) { var a = __readCol("", f, name + (ext ? "[x]" : "[]"), 0)[__i]; return Array.isArray(a) ? a : []; };
   var pick = function (name) { return one(name).map(function (x) { return __num(x); }); };
   if (src !== "hl2" && src !== "hlc3" && src !== "ohlc4") return pick(src);
   var hi = pick("high"), lo = pick("low"), cl = pick("close"), op = src === "ohlc4" ? pick("open") : null;
@@ -2640,6 +2643,164 @@ var __parts = (function () {
       : (d === 3 && wd >= 1 && wd <= 4 && day !== "2002-07-03") || day === "2002-07-05";
     return half ? 780 : 960;
   }
+  // ── (2026-12-30) the days the exchange is closed on a weekday, by their rule, and the ten closures no rule gives since 2000.
+  // Held to the same calendar day for day by 'jsLaneSessionCalendar.test.js'. "Nobody knew the day before" of those ten, so
+  // 'beforeHoliday' reads the rule alone and never says one was coming
+  var ONCE = ["2001-09-11", "2001-09-12", "2001-09-13", "2001-09-14", "2004-06-11", "2007-01-02", "2012-10-29", "2012-10-30", "2018-12-05", "2025-01-09"];
+  function goodFriday(y) {
+    var a = y % 19, b = Math.floor(y / 100), c = y % 100, e = Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3);
+    var h = (19 * a + b - Math.floor(b / 4) - e + 15) % 30, l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - c % 4) % 7;
+    var n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
+    return Date.UTC(y, Math.floor(n / 31) - 1, n % 31 + 1) - 2 * DAY;
+  }
+  function holiday(ms) {
+    var t = new Date(ms), y = t.getUTCFullYear(), m = t.getUTCMonth() + 1, d = t.getUTCDate(), wd = t.getUTCDay();
+    if (wd === 0 || wd === 6) return false;
+    // a fixed date that falls on a Saturday is kept the Friday before, on a Sunday the Monday after (New Year's Day: the Monday only)
+    function kept(day) { return d === day || (d === day - 1 && wd === 5) || (d === day + 1 && wd === 1); }
+    if (m === 1) return d === 1 || (d === 2 && wd === 1) || (wd === 1 && d >= 15 && d <= 21);
+    if (m === 2) return wd === 1 && d >= 15 && d <= 21;
+    if (m === 3 || m === 4) return ms === goodFriday(y);
+    if (m === 5) return wd === 1 && d >= 25;
+    if (m === 6) return y >= 2022 && kept(19);
+    if (m === 7) return kept(4);
+    if (m === 9) return wd === 1 && d <= 7;
+    if (m === 11) return wd === 4 && d >= 22 && d <= 28;
+    return m === 12 && kept(25);
+  }
+  // what 'bar.session' says of its day: { halfDay, beforeHoliday, afterHoliday }, null before 2000 (the calendar held starts there)
+  function dayKind(day) {
+    var ms = Date.parse(day + "T00:00:00Z"), wd = new Date(ms).getUTCDay();
+    if (day < "2000-01-03") return { halfDay: null, beforeHoliday: null, afterHoliday: null };
+    if (wd === 0 || wd === 6) return { halfDay: false, beforeHoliday: false, afterHoliday: false };
+    var next = ms + (wd === 5 ? 3 : 1) * DAY, prev = ms - (wd === 1 ? 3 : 1) * DAY;
+    return { halfDay: closeMinute(day) < 960, beforeHoliday: holiday(next),
+             afterHoliday: holiday(prev) || ONCE.indexOf(new Date(prev).toISOString().slice(0, 10)) >= 0 };
+  }
+  // ── (2026-12-30: "how many days until the next fed meeting": the program held a list of meetings typed from memory, and three of its
+  // 2027 days were of a schedule the Fed had since revised) THE DAYS THE MARKET WAITS FOR, by kind. Held day for day to
+  // 'marketDays.json' (its sources are there) by 'jsLaneCalendar.test.js'. "2010 0127 0316": the year, then month and day.
+  // ⛔ Scheduled days only: an unscheduled Fed move is never said, before or after. Past the last year held it says null, never a guess
+  var DAYS = {
+    fed: "2010 0127 0316 0428 0623 0810 0921 1103 1214; 2011 0126 0315 0427 0622 0809 0921 1102 1213; 2012 0125 0313 0425 0620 0801 0913 1024 1212" + "; " +
+      "2013 0130 0320 0501 0619 0731 0918 1030 1218; 2014 0129 0319 0430 0618 0730 0917 1029 1217; 2015 0128 0318 0429 0617 0729 0917 1028 1216" + "; " +
+      "2016 0127 0316 0427 0615 0727 0921 1102 1214; 2017 0201 0315 0503 0614 0726 0920 1101 1213; 2018 0131 0321 0502 0613 0801 0926 1108 1219" + "; " +
+      "2019 0130 0320 0501 0619 0731 0918 1030 1211; 2020 0129 0429 0610 0729 0916 1105 1216; 2021 0127 0317 0428 0616 0728 0922 1103 1215" + "; " +
+      "2022 0126 0316 0504 0615 0727 0921 1102 1214; 2023 0201 0322 0503 0614 0726 0920 1101 1213; 2024 0131 0320 0501 0612 0731 0918 1107 1218" + "; " +
+      "2025 0129 0319 0507 0618 0730 0917 1029 1210; 2026 0128 0318 0429 0617 0729 0916 1028 1209; 2027 0127 0317 0428 0609 0728 0915 1117",
+    cpi: "2010 0115 0219 0318 0414 0519 0617 0716 0813 0917 1015 1117 1215; 2011 0114 0217 0317 0415 0513 0615 0715 0818 0915 1019 1116 1216" + "; " +
+      "2012 0119 0217 0316 0413 0515 0614 0717 0815 0914 1016 1115 1214; 2013 0116 0221 0315 0416 0516 0618 0716 0815 0917 1030 1120 1217" + "; " +
+      "2014 0116 0220 0318 0415 0515 0617 0722 0819 0917 1022 1120 1217; 2015 0116 0226 0324 0417 0522 0618 0717 0819 0916 1015 1117 1215" + "; " +
+      "2016 0120 0219 0316 0414 0517 0616 0715 0816 0916 1018 1117 1215; 2017 0118 0215 0315 0414 0512 0614 0714 0811 0914 1013 1115 1213" + "; " +
+      "2018 0112 0214 0313 0411 0510 0612 0712 0810 0913 1011 1114 1212; 2019 0111 0213 0312 0410 0510 0612 0711 0813 0912 1010 1113 1211" + "; " +
+      "2020 0114 0213 0311 0410 0512 0610 0714 0812 0911 1013 1112 1210; 2021 0113 0210 0310 0413 0512 0610 0713 0811 0914 1013 1110 1210" + "; " +
+      "2022 0112 0210 0310 0412 0511 0610 0713 0810 0913 1013 1110 1213; 2023 0112 0214 0314 0412 0510 0613 0712 0810 0913 1012 1114 1212" + "; " +
+      "2024 0111 0213 0312 0410 0515 0612 0711 0814 0911 1010 1113 1211; 2025 0115 0212 0312 0410 0513 0611 0715 0812 0911 1024 1218" + "; " +
+      "2026 0113 0213 0311 0410 0512 0610 0714 0812 0911 1014 1110 1210; 2027 0113 0211 0310 0413 0512 0610 0714 0811 0914 1014 1110 1210",
+    jobs: "2010 0108 0205 0305 0402 0507 0604 0702 0806 0903 1008 1105 1203; 2011 0107 0204 0304 0401 0506 0603 0708 0805 0902 1007 1104 1202" + "; " +
+      "2012 0106 0203 0309 0406 0504 0601 0706 0803 0907 1005 1102 1207; 2013 0104 0201 0308 0405 0503 0607 0705 0802 0906 1022 1108 1206" + "; " +
+      "2014 0110 0207 0307 0404 0502 0606 0703 0801 0905 1003 1107 1205; 2015 0109 0206 0306 0403 0508 0605 0702 0807 0904 1002 1106 1204" + "; " +
+      "2016 0108 0205 0304 0401 0506 0603 0708 0805 0902 1007 1104 1202; 2017 0106 0203 0310 0407 0505 0602 0707 0804 0901 1006 1103 1208" + "; " +
+      "2018 0105 0202 0309 0406 0504 0601 0706 0803 0907 1005 1102 1207; 2019 0104 0201 0308 0405 0503 0607 0705 0802 0906 1004 1101 1206" + "; " +
+      "2020 0110 0207 0306 0403 0508 0605 0702 0807 0904 1002 1106 1204; 2021 0108 0205 0305 0402 0507 0604 0702 0806 0903 1008 1105 1203" + "; " +
+      "2022 0107 0204 0304 0401 0506 0603 0708 0805 0902 1007 1104 1202; 2023 0106 0203 0310 0407 0505 0602 0707 0804 0901 1006 1103 1208" + "; " +
+      "2024 0105 0202 0308 0405 0503 0607 0705 0802 0906 1004 1101 1206; 2025 0110 0207 0307 0404 0502 0606 0703 0801 0905 1120 1216" + "; " +
+      "2026 0109 0211 0306 0403 0508 0605 0702 0807 0904 1002 1106 1204; 2027 0108 0205 0305 0402 0507 0604 0702 0806 0903 1008 1105 1203",
+    ppi: "2010 0120 0218 0317 0422 0518 0616 0715 0817 0916 1014 1116 1214; 2011 0113 0216 0316 0414 0512 0614 0714 0817 0914 1018 1115 1215" + "; " +
+      "2012 0118 0216 0315 0412 0511 0613 0713 0814 0913 1012 1114 1213; 2013 0115 0220 0314 0412 0515 0614 0712 0814 0913 1029 1121 1213" + "; " +
+      "2014 0115 0219 0314 0411 0514 0613 0716 0815 0916 1015 1118 1212; 2015 0115 0218 0313 0414 0514 0612 0715 0814 0911 1014 1113 1211" + "; " +
+      "2016 0115 0217 0315 0413 0513 0615 0714 0812 0915 1014 1116 1214; 2017 0113 0214 0314 0413 0511 0613 0713 0810 0913 1012 1114 1212" + "; " +
+      "2018 0111 0215 0314 0410 0509 0613 0711 0809 0912 1010 1109 1211; 2019 0115 0214 0313 0411 0509 0611 0712 0809 0911 1008 1114 1212" + "; " +
+      "2020 0115 0219 0312 0409 0513 0611 0710 0811 0910 1014 1113 1211; 2021 0115 0217 0312 0409 0513 0615 0714 0812 0910 1014 1109 1214" + "; " +
+      "2022 0113 0215 0315 0413 0512 0614 0714 0811 0914 1012 1115 1209; 2023 0118 0216 0315 0413 0511 0614 0713 0811 0914 1011 1115 1213" + "; " +
+      "2024 0112 0216 0314 0411 0514 0613 0712 0813 0912 1011 1114 1212; 2025 0114 0213 0313 0411 0515 0612 0716 0814 0910 1125" + "; " +
+      "2026 0114 0130 0227 0318 0414 0513 0611 0715 0813 0910 1015 1113 1215; 2027 0114 0212 0312 0414 0513 0611 0715 0810 0910 1015 1112 1215"
+  }, DAYS_FROM = "2010-01-01", DAYS_TO = "2027-12-31", RULE_FROM = "2000-01-03";
+  // the names people write for them
+  var KINDS = ["fed", "cpi", "jobs", "ppi", "expiration", "quadWitching", "holiday", "halfDay"];
+  var ALSO = { fomc: "fed", fedmeeting: "fed", nfp: "jobs", payrolls: "jobs", inflation: "cpi", opex: "expiration", optionsexpiration: "expiration",
+    quadwitching: "quadWitching", triplewitching: "quadWitching", halfday: "halfDay" };
+  var dayLists = Object.create(null);
+  function isoOf(ms) { return new Date(ms).toISOString().slice(0, 10); }
+  function msOf(day) { return Date.parse(day + "T00:00:00Z"); }
+  // the days of one kind that a rule gives, for one year
+  function ruleDays(kind, y) {
+    var out = [], m, t;
+    if (kind === "expiration" || kind === "quadWitching") {
+      for (m = kind === "expiration" ? 0 : 2; m < 12; m += kind === "expiration" ? 1 : 3) {
+        t = Date.UTC(y, m, 15 + (5 - new Date(Date.UTC(y, m, 15)).getUTCDay() + 7) % 7);     // the third Friday; the day before when the market is shut
+        out.push(isoOf(holiday(t) ? t - DAY : t));
+      }
+      return out;
+    }
+    for (t = Date.UTC(y, 0, 1); t < Date.UTC(y + 1, 0, 1); t += DAY) {
+      var wd = new Date(t).getUTCDay();
+      if (wd === 0 || wd === 6) continue;
+      if (kind === "holiday" ? holiday(t) : closeMinute(isoOf(t)) < 960) out.push(isoOf(t));
+    }
+    return out;
+  }
+  // every day of the kind from the year before 'day' to the year after it, oldest first
+  function daysNear(kind, day) {
+    var list = dayLists[kind];
+    if (DAYS[kind]) {
+      if (!list) {
+        list = dayLists[kind] = [];
+        DAYS[kind].split("; ").forEach(function (part) {
+          var w = part.split(" ");
+          for (var q = 1; q < w.length; q++) list.push(w[0] + "-" + w[q].slice(0, 2) + "-" + w[q].slice(2));
+        });
+      }
+      return list;
+    }
+    var y = +day.slice(0, 4);
+    if (!list) list = dayLists[kind] = { years: Object.create(null), near: Object.create(null) };
+    function year(n) { return list.years[n] || (list.years[n] = ruleDays(kind, n)); }
+    return list.near[y] || (list.near[y] = year(y - 1).concat(year(y), year(y + 1)));
+  }
+  // how many sessions a year has had by the end of each of its days
+  var openDays = Object.create(null);
+  function yearDay(day) { return Math.round((msOf(day) - Date.UTC(+day.slice(0, 4), 0, 1)) / DAY); }
+  function opensOf(y) {
+    var list = openDays[y];
+    if (list) return list;
+    list = openDays[y] = [];
+    for (var t = Date.UTC(y, 0, 1), n = 0; t < Date.UTC(y + 1, 0, 1); t += DAY) {
+      var wd = new Date(t).getUTCDay();
+      if (wd !== 0 && wd !== 6 && !holiday(t)) n++;
+      list.push(n);
+    }
+    return list;
+  }
+  // what 'bar.calendar(kind)' answers for one New York day; null (no answer, so no day of it is counted as an ordinary one)
+  // on a bar of a week or longer and outside the days held
+  function calendarOf(kind, day) {
+    var held = !!DAYS[kind];
+    if (!day || day < (held ? DAYS_FROM : RULE_FROM) || (held && day > DAYS_TO)) return null;
+    var list = daysNear(kind, day), lo = 0, hi = list.length;
+    while (lo < hi) { var mid = (lo + hi) >> 1; if (list[mid] < day) lo = mid + 1; else hi = mid; }
+    var next = lo < list.length ? list[lo] : null, today = next === day, last = today ? day : lo > 0 ? list[lo - 1] : null, t0 = msOf(day);
+    var out = { today: today, next: next, days: next === null ? null : Math.round((msOf(next) - t0) / DAY), sessions: null,
+      last: last, since: last === null ? null : Math.round((t0 - msOf(last)) / DAY) };
+    if (next !== null) {                 // the sessions after this day, that day's own included
+      var y = +day.slice(0, 4), y2 = +next.slice(0, 4), a = opensOf(y);
+      out.sessions = y2 === y ? a[yearDay(next)] - a[yearDay(day)] : a[a.length - 1] - a[yearDay(day)] + opensOf(y2)[yearDay(next)];
+    }
+    return out;
+  }
+  function calendar(sessionAt, weekly) {
+    var seen = Object.create(null);
+    return function (kind) {
+      var k = typeof kind === "string" ? kind.trim() : "", low = k.toLowerCase().replace(/[^a-z]/g, "");
+      if (KINDS.indexOf(k) < 0) k = KINDS.indexOf(low) >= 0 ? low : ALSO[low] || "";
+      if (!k) throw new Error("bar.calendar(kind) takes one of '" + KINDS.join("', '") + "', not " + JSON.stringify(kind));
+      var s = sessionAt(__i), day = weekly || !s ? "" : s.day, was = seen[k];
+      if (!was || was.day !== day) was = seen[k] = { day: day, is: calendarOf(k, day) };
+      var c = was.is;
+      if (c === null) return null;       // a fresh object each time: a program may write on the one it was handed
+      return { today: c.today, next: c.next, days: c.days, sessions: c.sessions, last: c.last, since: c.since };
+    };
+  }
   // ── the session the bar shows and the one before it, filled oldest to newest (a script may first ask on the last bar)
   function sessions(sessionAt, gap, kind) {
     var seen = [], cur = null, last = null, cut = null, gapMin = gap / 60000;
@@ -2825,11 +2986,49 @@ var __parts = (function () {
   // of such a bar against the close before is a week's or a month's move, not the report's gap, so 'gap' has no value there
   // and the indicator says so ('gapBlank'). A read with no value on any bar there is one the chart cannot place: 'reported'
   // has no value either, never "no report".
-  var EARN = "EV-FRD-D0", earnMemo = null, barDays = 0, gapAsked = false;
+  // ⭐⭐ (2026-12-31) BELOW A DAY the read is the last FINISHED day's, so its fall is seen a session late, on the first bar of the
+  // day after the reaction (a premarket one, where those are shown), and that bar's open against the bar before is no report's
+  // gap: a program anchored on the reaction began a day late or, asking for a regular bar, never. The host hands the sessions
+  // the reports became known in ('<read>|reports': {known, on}, two lists of dates), and the report is placed on the FIRST
+  // REGULAR BAR of that session, its gap that bar's open against the last regular close before it. Point in time: a session
+  // on or before the bar's own is all a bar reads. Handed none, it is as before.
+  var EARN = "EV-FRD-D0", earnMemo = null, barDays = 0, gapAsked = false, belowADay = false, sessionOn = null;
+  /** The reports the host handed beside the read on a chart below a day, or null. */
+  function reportsHeld() {
+    var held = belowADay ? __dvData[EARN + "|reports"] : null;
+    return held && Array.isArray(held.known) && Array.isArray(held.on) ? held : null;
+  }
+  function dayNumber(iso) { return Math.round(Date.parse(iso + "T00:00:00Z") / DAY); }
+  function reportsBelowADay(held, n) {
+    var rep = [], since = [], gap = [], days = [], last = -1, lastGap = null, lastDay = null, lastRegular = -1, next = 0, on = null;
+    for (var q = 0; q < n; q++) {
+      var s = sessionOn(q), day = __tradeRegular(s) ? s.day : null, r = false;
+      if (day !== null && day !== lastDay) {
+        for (; next < held.known.length && held.known[next] <= day; next++) {
+          on = held.on[next];
+          r = lastDay !== null || held.known[next] === day;          // one from before the chart's first session is no event here
+        }
+        if (r) {
+          var op = __at("open", q), pc = lastRegular >= 0 ? __at("close", lastRegular) : null;
+          last = q; lastGap = op !== null && pc !== null && pc > 0 ? (op / pc - 1) * 100 : null;
+        }
+        lastDay = day;
+      }
+      if (day !== null) lastRegular = q;
+      rep[q] = r; since[q] = last < 0 ? null : q - last; gap[q] = last < 0 ? null : lastGap;
+      days[q] = on && s ? dayNumber(s.day) - dayNumber(on) : null;
+    }
+    return { rep: rep, since: since, gap: gap, days: days, blank: held.known.length === 0 };
+  }
   /** Is bar t one a report is known from ('bar.earnings().reported')? False where the read is not listed or not supplied. */
   function reportedAt(t) { var d = __dataSeries && __dataSeries[EARN]; return !!d && !!reportsOf(d).rep[t]; }
   function reportsOf(d) {
     if (!earnMemo || earnMemo.col !== d) {
+      var held = reportsHeld();
+      if (held) {
+        earnMemo = reportsBelowADay(held, d.length); earnMemo.col = d;
+        return earnMemo;
+      }
       var rep = [], since = [], gap = [], last = -1, lastGap = null;
       for (var q = 0; q < d.length; q++) {
         var x = d[q], p = q > 0 ? d[q - 1] : null;
@@ -2856,24 +3055,204 @@ var __parts = (function () {
     if (barDays > 2) return { reported: m.blank ? null : !!m.rep[__i], barsSince: m.since[__i] === undefined ? null : m.since[__i],
       daysSince: d[__i] === undefined ? null : d[__i], get gap() { gapAsked = true; return null; } };
     return { reported: !!m.rep[__i], barsSince: m.since[__i] === undefined ? null : m.since[__i],
-             daysSince: d[__i] === undefined ? null : d[__i], gap: m.gap[__i] === undefined ? null : m.gap[__i] };
+             daysSince: m.days ? m.days[__i] : d[__i] === undefined ? null : d[__i], gap: m.gap[__i] === undefined ? null : m.gap[__i] };
+  }
+  // ── ⭐⭐ (2026-12-30) THE OPTIONS PICTURE AS IT STANDS NOW, on the newest bar of any chart: the walls, zero gamma and every strike
+  // UCT read. The host hands it at the end of a column as long as the bars ('<id>|now', 'optionsNow.js'), newest bar first:
+  // asOf, spot, call wall, put wall, zero gamma, how many strikes, then five numbers a strike. It is a reading of NOW: null on
+  // every earlier bar, and null where UCT holds none. (No read of where the chart ends, '__liveRead': the reading is said to be
+  // of now, so an alert may be set on it; the bar it was read on moves with the chart by its nature.)
+  var OPTIONS = "EV-FOS-D0";
+  function options() {
+    if (__declaredData.indexOf(OPTIONS) < 0) throw new Error("bar.options() reads '" + OPTIONS + "': list it in the indicator's data, data: ['" + OPTIONS + "']");
+    if (__i !== __n - 1) return null;
+    var col = __dvData[OPTIONS + "|now"], at = Array.isArray(col) ? col.length - 1 : -1;
+    function read(k) { return at - k >= 0 ? __num(col[at - k]) : null; }
+    var count = read(5), out = [];
+    if (!count) return null;
+    for (var q = 0; q < count; q++) {
+      var b = 6 + 5 * q, co = read(b + 1) || 0, po = read(b + 2) || 0, cg = read(b + 3) || 0, pg = read(b + 4) || 0;
+      out.push({ strike: read(b), callOI: co, putOI: po, totalOI: co + po, callGex: cg, putGex: pg, netGex: cg + pg });
+    }
+    return { asOf: read(0), spot: read(1), callWall: read(2), putWall: read(3), zeroGamma: read(4), strikes: out };
+  }
+  // ── ⭐⭐ (2026-12-31) THREE LISTS AS THEY STAND NOW, on the newest bar of any chart ('pictures.js'; the server's 'chart_pictures'):
+  // the trades members of Congress disclosed, revenue by product and region, and the last earnings calls. Each is one object
+  // under '<read>|now'; null on every earlier bar and where UCT holds none. An answer is made of new objects each time (a program
+  // may write on what it is handed), and a day in it comes with the bar of this chart that day falls on, null off the chart.
+  var CONGRESS = "EV-FCX-D0", SEGMENTS = "EV-FSG-D0", CALLS = "EV-FCL-D0";
+  // and five more ('chart_lists'): news headlines, dark-pool blocks, options-flow prints, 13F holders, the options chain
+  var HEADLINES = "EV-FHL-D0", BLOCKS = "EV-FDB-D0", PRINTS = "EV-FPR-D0", HOLDERS = "EV-FTH-D0", CHAIN = "EV-FCH-D0";
+  function pictures(sessionAt, times, daily) {
+    var days = null, lows = null;
+    function held(id, who) {
+      if (__declaredData.indexOf(id) < 0) throw new Error("bar." + who + "() reads '" + id + "': list it in the indicator's data, data: ['" + id + "']");
+      if (__i !== __n - 1) return null;
+      var p = __dvData[id + "|now"];
+      return p && typeof p === "object" && !Array.isArray(p) ? p : null;
+    }
+    // a day below a week is on the first bar of that day or, a weekend or a holiday, of the next one; on a chart of weeks or
+    // months it is on the bar it is inside
+    function barOn(day) {
+      if (!days) { days = []; for (var q = 0; q < __n; q++) { var s = sessionAt(q); days.push(s ? s.day : ""); } }
+      if (!day || !__n || day < days[0]) return null;
+      var lo = 0, hi = __n;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (days[mid] < day) lo = mid + 1; else hi = mid; }
+      if (barDays > 2) return lo < __n && days[lo] === day ? lo : lo - 1;
+      return lo < __n ? lo : null;
+    }
+    /** The bar a moment is inside, below a day; the bar of its day where that day holds no bar at or before it. */
+    function barAt(at, day) {
+      if (daily || __num(at) === null || !__n) return barOn(day);
+      var lo = 0, hi = __n;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (times[mid] <= at * 1000) lo = mid + 1; else hi = mid; }
+      var s = lo > 0 ? sessionAt(lo - 1) : null;
+      return s && s.day === day ? lo - 1 : barOn(day);
+    }
+    /** What a program asked to find, in small letters, each once. */
+    function wordsOf(words) {
+      var asked = words === undefined || words === null ? [] : Array.isArray(words) ? words : [words];
+      return asked.map(function (w) { return String(w).toLowerCase().trim(); }).filter(function (w, k, all) { return w && all.indexOf(w) === k; });
+    }
+    function copyOf(o, more) { var out = {}, k; for (k in o) out[k] = o[k]; for (k in more) out[k] = more[k]; return out; }
+    function headlines(words) {
+      var asked = wordsOf(words), p = held(HEADLINES, "headlines");
+      if (!p) return null;
+      return p.items.filter(function (h) {
+        var low = h.title.toLowerCase();
+        return !asked.length || asked.some(function (w) { return said(low, w)[1] > 0; });
+      }).map(function (h) {
+        return { title: h.title, source: h.source, day: h.day, time: h.time, mood: h.mood, kind: h.kind, bar: barAt(h.at, h.day),
+          knownBar: h.known ? barAt(h.at, h.known) : null };
+      });
+    }
+    function timed(x) { var o = copyOf(x, { bar: barAt(x.at, x.day) }); delete o.at; return o; }
+    function blocks() {
+      var p = held(BLOCKS, "blocks");
+      return p ? { blocks: p.items.map(timed), of: p.of, since: p.since, total: p.total } : null;
+    }
+    function prints() {
+      var p = held(PRINTS, "prints");
+      return p ? { prints: p.items.map(timed), of: p.of, since: p.since, contracts: p.contracts.map(function (c) { return copyOf(c); }) } : null;
+    }
+    function holders() {
+      var p = held(HOLDERS, "holders");
+      return p ? { quarter: p.quarter, holders: p.items.map(function (h) { return copyOf(h); }) } : null;
+    }
+    function chain(o) {
+      var want = o && o.days !== undefined ? __num(o.days) : 0, p = held(CHAIN, "chain");
+      if (want === null) throw new Error("bar.chain({ days }) takes a number of days, not " + JSON.stringify(o.days));
+      if (!p) return null;
+      var leg = p.items.reduce(function (a, b) { return Math.abs(b.days - want) < Math.abs(a.days - want) ? b : a; });
+      return { expiry: leg.expiry, days: leg.days, spot: leg.spot, move: leg.move, contracts: leg.contracts.map(function (c) { return copyOf(c); }),
+        expiries: p.items.map(function (x) { return { expiry: x.expiry, days: x.days, move: x.move }; }) };
+    }
+    function congress() {
+      var p = held(CONGRESS, "congress");
+      if (!p) return null;
+      var buys = 0, sells = 0, list = p.trades.map(function (t) {
+        if (t.disclosed && p.asOf * 1000 - msOf(t.disclosed) <= 90 * DAY) { if (t.side === "buy") buys++; else if (t.side === "sell") sells++; }
+        return { member: t.member, chamber: t.chamber, owner: t.owner, side: t.side, amount: t.amount, low: __num(t.low), high: __num(t.high),
+          asset: t.asset, traded: t.traded, disclosed: t.disclosed, lag: __num(t.lag), tradedBar: barOn(t.traded), disclosedBar: barOn(t.disclosed) };
+      });
+      return { trades: list, buys: buys, sells: sells, missing: p.missing.slice() };
+    }
+    function segments(o) {
+      var by = (o && o.by) || "product", period = (o && o.period) || "year";
+      if (by !== "product" && by !== "region") throw new Error("bar.segments({ by }) takes 'product' or 'region', not " + JSON.stringify(by));
+      if (period !== "year" && period !== "quarter") throw new Error("bar.segments({ period }) takes 'year' or 'quarter', not " + JSON.stringify(period));
+      var p = held(SEGMENTS, "segments"), list = p ? p[by][period] : [];
+      if (!list.length) return null;
+      return list.map(function (x) {
+        // the same period a year before it: its fiscal period ended about a year earlier
+        var was = list.filter(function (w) { var d = (msOf(x.end) - msOf(w.end)) / DAY; return d >= 350 && d <= 380; })[0];
+        return { label: x.label, end: x.end, bar: barOn(x.end), currency: x.currency, total: __num(x.total), segments: x.segments.map(function (s) {
+          var old = was ? was.segments.filter(function (w) { return w[0] === s[0]; })[0] : null;
+          return { name: s[0], revenue: __num(s[1]), share: __num(s[2]), growth: old && old[1] > 0 && __num(s[1]) !== null ? (s[1] / old[1] - 1) * 100 : null };
+        }) };
+      });
+    }
+    function wordish(ch) { return (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9"); }
+    /** Where the whole word (or phrase) stands in the text, its plural and its 's counted with it: [first place, how many]. */
+    function said(low, word) {
+      var first = -1, count = 0;
+      for (var at = low.indexOf(word); at >= 0; at = low.indexOf(word, at + word.length)) {
+        if (at > 0 && wordish(low.charAt(at - 1))) continue;
+        var after = low.substr(at + word.length, 3);
+        if (wordish(after.charAt(0)) && !(after.charAt(0) === "s" && !wordish(after.charAt(1))) && !(after.slice(0, 2) === "es" && !wordish(after.charAt(2)))) continue;
+        if (first < 0) first = at;
+        count++;
+      }
+      return [first, count];
+    }
+    /** The sentence around a place in the text, 240 characters of it at most. */
+    function sentenceAt(text, at) {
+      var from = 0, to = text.length;
+      [". ", "? ", "! "].forEach(function (stop) {
+        var a = at > 0 ? text.lastIndexOf(stop, at - 1) : -1, b = text.indexOf(stop, at);
+        if (a >= 0) from = Math.max(from, a + 2);
+        if (b >= 0) to = Math.min(to, b + 1);
+      });
+      if (to - from <= 240) return text.slice(from, to);
+      var start = Math.max(from, Math.min(at - 100, to - 240));
+      return (start > from ? "..." : "") + text.slice(start, start + 240) + (start + 240 < to ? "..." : "");
+    }
+    function calls(words) {
+      var asked = wordsOf(words), p = held(CALLS, "calls");
+      if (!p || !p.calls.length) return null;
+      if (!lows) lows = p.calls.map(function (c) { return c.turns.map(function (t) { return t[1].toLowerCase(); }); });
+      return p.calls.map(function (c, k) {
+        var count = 0, quote = null, speaker = null;
+        for (var t = 0; t < c.turns.length; t++) for (var w = 0; w < asked.length; w++) {
+          var r = said(lows[k][t], asked[w]);
+          count += r[1];
+          if (r[1] && quote === null) { quote = sentenceAt(c.turns[t][1], r[0]); speaker = c.turns[t][0] || null; }
+        }
+        return { quarter: c.quarter, date: c.date, bar: barOn(c.date), words: c.words, count: asked.length ? count : null,
+          per1000: asked.length && c.words > 0 ? count / c.words * 1000 : null, quote: quote, speaker: speaker };
+      });
+    }
+    // (2026-12-31) a build written with the lists' names guessed (s.annual, chain.expirations) read nothing and drew an empty table
+    // under a reply that described a full one. The door's check hands made entries marked 'check': there, a name an answer does not
+    // have stops the run and says the ones it has. A member's chart is handed its own list, with no mark, and nothing is wrapped.
+    function named(v, who) {
+      if (!v || typeof v !== "object") return v;
+      var list = Array.isArray(v), k;
+      for (k in v) v[k] = named(v[k], list ? who + "[" + k + "]" : who + "." + k);
+      var has = Object.keys(list ? v[0] || {} : v).join(", ");
+      return new Proxy(v, { get: function (t, key) {
+        if (typeof key !== "string" || key in t || key === "toJSON" || (list && String(Number(key)) === key)) return t[key];
+        throw new Error(who + (list ? " is a list, with no '" + key + "'" + (has ? "; each entry has " + has : "") : " has no '" + key + "'; it has " + has));
+      } });
+    }
+    function checked(id, who, read) {
+      return function (o) {
+        var v = read(o), p = v ? __dvData[id + "|now"] : null;
+        return p && p.check === true ? named(v, "bar." + who + "()") : v;
+      };
+    }
+    return { congress: checked(CONGRESS, "congress", congress), segments: checked(SEGMENTS, "segments", segments), calls: checked(CALLS, "calls", calls),
+      headlines: checked(HEADLINES, "headlines", headlines), blocks: checked(BLOCKS, "blocks", blocks), prints: checked(PRINTS, "prints", prints),
+      holders: checked(HOLDERS, "holders", holders), chain: checked(CHAIN, "chain", chain) };
   }
   /** The new names, on this run's 'bar' and on 'bar.ta'. */
   function add(bar, sessionAt, daily, times) {
     // how long a bar is (its length, never a value of one): the shortest step between two. A chart of weeks holds no one session
     var gap = Infinity;
     for (var q = 1; q < times.length; q++) if (times[q] - times[q - 1] > 0) gap = Math.min(gap, times[q] - times[q - 1]);
-    barDays = daily && gap !== Infinity ? gap / DAY : 0; gapAsked = false;
+    barDays = daily && gap !== Infinity ? gap / DAY : 0; gapAsked = false; belowADay = !daily; sessionOn = sessionAt;
     var kind = !daily ? "intraday" : gap !== Infinity && gap > 2 * DAY ? null : "daily";
     var at = kind ? sessions(sessionAt, gap, kind) : null;
     function name(on, k, v) { if (!(k in on)) Object.defineProperty(on, k, { value: v, writable: true, configurable: true, enumerable: false }); }
     Object.defineProperty(bar, "day", { configurable: true, enumerable: false,
       get: function () { return dayOf(at, __i); },
       set: function (v) { Object.defineProperty(bar, "day", { value: v, writable: true, configurable: true, enumerable: true }); } });
-    name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows); name(bar, "earnings", earnings);
+    name(bar, "pct", pct); name(bar, "size", size); name(bar, "rows", rows); name(bar, "earnings", earnings); name(bar, "options", options);
     // (2026-12-13) is this bar inside a session window ("0930-1600", "1800-0200:23456"), in New York or a UTC zone
     name(bar, "inSession", function (spec, tz) { return __inSession(times[__i], sessionAt(__i), daily, spec, tz); });
-    name(bar, "fmt", fmt);
+    name(bar, "fmt", fmt); name(bar, "calendar", calendar(sessionAt, !kind));
+    var lists = pictures(sessionAt, times, daily);
+    Object.keys(lists).forEach(function (k) { name(bar, k, lists[k]); });
     // (2026-12-15) bar.gradient / bar.alpha were taken back out: bisect H measured them -- builds that reached for them washed
     // colours out (aesthetics -1.29 across set d; -4.9 on the ideas that used alpha). Colours stay '#RRGGBB(AA)' literals.
     name(bar.ta, "support", function (n) { return level(n, false); });
@@ -2881,7 +3260,7 @@ var __parts = (function () {
     name(bar.ta, "pivothigh", function (l, r, src) { return typeof l === "string" ? pivot(r, src, l, true) : pivot(l, r, src, true); });
     name(bar.ta, "pivotlow", function (l, r, src) { return typeof l === "string" ? pivot(r, src, l, false) : pivot(l, r, src, false); });
   }
-  return { add: add, closeMinute: closeMinute, flush: flush, forget: forget, reportedAt: reportedAt, gapBlank: function () { return gapAsked; } };
+  return { add: add, closeMinute: closeMinute, dayKind: dayKind, flush: flush, forget: forget, reportedAt: reportedAt, onItsSession: function () { return !!reportsHeld(); }, gapBlank: function () { return gapAsked; } };
 })();
 // ⭐⭐⭐ (2026-12-12, change B of the plan to beat Deepvue) THE LIBRARY: the helpers a member's program used to write by hand
 // (session and anchored VWAP with bands, supertrend, DMI / ADX, percent rank and percentiles, linear regression, running
@@ -4089,7 +4468,8 @@ var __lib = (function () {
   // is the last close that did not know. BELOW A DAY the read is the last finished day's, so 'reported' is true a session
   // late, on the first bar of the session AFTER the reaction, and the bar before that one is the reaction's own last bar:
   // there the base is the last regular close before the reaction session (a report after the close trades that same evening,
-  // so an after-hours bar would know it).
+  // so an after-hours bar would know it). (2026-12-31) Handed the reports' own sessions, 'reported' is already on the first
+  // regular bar of the reaction, and the base is the last regular close before that session.
   function eventBase(e) {
     if (!__dvResolution().isintraday || !__parts.reportedAt(e)) return e - 1;
     var day = function (q) { var s = __sessionAt ? __sessionAt(q) : null; return __tradeRegular(s) ? s.day : null; };
@@ -4097,6 +4477,7 @@ var __lib = (function () {
     for (var q = e - 1; own && q >= 0; q--) {
       var d = day(q);
       if (d === null || d === own.day) continue;
+      if (__parts.onItsSession()) return q;
       if (react === null) react = d; else if (d !== react) return q;
     }
     return -1;                     // the chart does not hold that session: the report is not counted
@@ -4999,7 +5380,12 @@ function __run(IN) {
     if (i < 0) return null;
     for (var q = __sess.length; q <= i; q++) {
       var s0 = __sessionOf(t[q], __daily, __gap / 60000), prev = q > 0 ? __sess[q - 1] : null;
-      if (s0) s0.isNew = !prev || prev.day !== s0.day;
+      if (s0) {
+        s0.isNew = !prev || prev.day !== s0.day;
+        // (2026-12-30) the exchange's calendar, worked out once a day; a bar of a week or longer is no one day's
+        var kind = __gap > 345600000 ? null : s0.isNew ? __parts.dayKind(s0.day) : prev;
+        s0.halfDay = kind && kind.halfDay; s0.beforeHoliday = kind && kind.beforeHoliday; s0.afterHoliday = kind && kind.afterHoliday;
+      }
       __sess[q] = s0;
     }
     return __sess[i];
@@ -5078,7 +5464,7 @@ function __run(IN) {
     // LOWER timeframe's bars INSIDE this bar, oldest first: the days of this week on a weekly chart (of this month on a
     // monthly one), the day itself on a daily chart. Pine's request.security_lower_tf. The bar still forming holds the days
     // so far. [] where they are not held (and on a check run, which reads nothing).
-    intrabars: function (code, src) { return __intrabars(code, src); },
+    intrabars: function (code, src, opts) { return __intrabars(code, src, opts); },
     tf: function (code, src, k) {
       var f = __tfOf(code, "bar.tf");
       if (!f) throw new Error("bar.tf needs a timeframe from the indicator's timeframes list");
@@ -5372,7 +5758,10 @@ function __run(IN) {
     else if (od.decimals === undefined && (t3 === "line" || t3 === "histogram" || t3 === "step")
         && (od.pane === undefined ? meta.pane === "own" : String(od.pane).indexOf("own") === 0) && __wholeColumn(out[keys[k3]])) m3.decimals = 0;
     // (2026-12-17) a value the member READS in the legend and the chart does not draw: a rate, a count, a state's number
-    if (t3 === "value" && od.legend === true) m3.legend = true;
+    if (t3 === "value" && (od.legend === true || od.header === true)) m3.legend = true;
+    // ⭐⭐ (2026-12-30, "as a number in the chart header": the reply said it was there, and it was in the legend) the output's
+    // latest value goes in the chart's header bar when the indicator is saved (conversationSave.headerPlots)
+    if (od.header === true && (t3 === "value" || t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area")) m3.header = true;
     // ⭐⭐ (2026-12-19, dev asks M035, M037: "the legend shows the stage as a number instead of its name") the NAMES of its
     // values (names: { 1: "Accumulation", 2: "Advance" }): the legend prints the name for that value, the column keeps the
     // number. At most 12, whole-number keys, a name of 1 to 24 characters; one that is not all of that is ignored whole

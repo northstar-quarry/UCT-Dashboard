@@ -142,6 +142,19 @@ def test_member_a_never_sees_member_b(two, source, mode):
     assert sc_a.account_id == acc_a and digest(res_a) == digest(res_all)
 
 
+def test_with_option_trades_of_their_own_neither_member_reads_the_others(two):
+    c, acc_a, acc_b = two
+    mine = add_strategy(c, A, day="2026-10-22", pnl=11.0, account=acc_a)
+    sc, res = run(c, raw_plan(measures=("net_pnl", "trades"), range=RANGE), uid=A)
+    assert [r["_tid"] for r in sc.rows if r["is_option"]] == [mine]
+    assert [x.value for x in res.total.cells] == [pytest.approx(314.0), 4]
+    for account, want in ((acc_a, 314.0), (acc_b, 314.0)):              # B's account id reads as all of A's own
+        _sc, one = run(c, raw_plan(measures=("net_pnl",), range=RANGE, accounts={"id": account}), uid=A)
+        assert one.total.cells[0].value == pytest.approx(want)
+    sc, _res = run(c, raw_plan(measures=("net_pnl",), range=RANGE), uid=B)
+    assert mine not in [r["_tid"] for r in sc.rows] and sum(1 for r in sc.rows if r["is_option"]) == 2
+
+
 def test_filtering_on_b_account_id_gives_a_nothing(two):
     c, _acc_a, acc_b = two
     sc, res = run(c, raw_plan(measures=("trades",), range=RANGE, filters=[
@@ -182,8 +195,9 @@ def test_a_plans_batch_never_reads_b(two, monkeypatch):
 def test_b_sees_only_b(two):
     c, _acc_a, _acc_b = two
     _sc, res = run(c, raw_plan(measures=("net_pnl",), range=RANGE, split={"by": "setup"}), uid=B)
-    assert {g.label for g in res.groups} == {"Shared", "B only"}
-    assert res.total.cells[0].value == pytest.approx(7777 * 3 + 3 + 8888 * 3)
+    # B's two option trades carry no setup; A has none, so the same rows in A's answer would be B's.
+    assert {g.label for g in res.groups} == {"Shared", "B only", "No setup"}
+    assert res.total.cells[0].value == pytest.approx(7777 * 3 + 3 + 8888 * 3 + 7000 * 2)
 
 
 @pytest.mark.parametrize("source", ["closed_trades", "open_positions"])
@@ -480,7 +494,7 @@ def test_two_members_with_one_formula_plan_hash_never_share_a_cache_entry(two, m
     a = _w10_run(monkeypatch, A, raw)
     b = _w10_run(monkeypatch, B, raw)
     assert a["value"]["v1"] == 2 * (100 + 101 + 102)
-    assert b["value"]["v1"] == 2 * (7777 + 7778 + 7779 + 3 * 8888)
+    assert b["value"]["v1"] == 2 * (7777 + 7778 + 7779 + 3 * 8888 + 2 * 7000)      # B's option trades are B's
     assert _w10_run(monkeypatch, A, raw)["value"]["v1"] == a["value"]["v1"]
     wrun._reset_state()
 

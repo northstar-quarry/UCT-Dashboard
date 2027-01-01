@@ -227,7 +227,7 @@ export default function LabModule({ head, open, onChart, canAddChart = true }) {
   const actions = (
     <span className={styles.actions} data-snapshot-skip="">
       <CardCapture label="Breadth Lab" fit open={shot} onOpenChange={setShot}
-                   footer="UCT Intelligence · Breadth · Breadth Lab" filename="uct-breadth-lab.png" />
+                   filename="uct-breadth-lab.png" />
       <span className={cardStyles.railMenuWrap}>
         <LabMenu onNew={() => setBuilding(true)} onCapture={() => setShot(true)} />
       </span>

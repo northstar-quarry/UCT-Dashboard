@@ -15,7 +15,7 @@ import { useId, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { money, moneySigned, dateWord, shares as fmtShares } from '../../../../lib/journal-2-0'
 import { isFractional } from '../../lib/positionColumns'
-import { netOf, tradeDays } from '../../lib/tradeLog'
+import { closedLast, netOf, tradeDays } from '../../lib/tradeLog'
 import RowMenu from '../RowMenu'
 import { Signed } from '../pageParts'
 import p from '../pageParts.module.css'
@@ -27,7 +27,7 @@ export default function HistorySection({ sym, trades, positions, choicesFor = nu
   const titleId = useId()
   const [all, setAll] = useState(false)
   const open = positions || []
-  const closed = [...(trades || [])].sort((a, b) => String(b.exitDate || '').localeCompare(String(a.exitDate || '')))
+  const closed = [...(trades || [])].sort(closedLast)
   if (!open.length && !closed.length) return null
   const room = Math.max(1, FIRST - open.length)
   const shown = all ? closed : closed.slice(0, room)
@@ -38,9 +38,9 @@ export default function HistorySection({ sym, trades, positions, choicesFor = nu
         {open.map((o) => (
           <li key={`open-${o.id}`} data-book-row="">
             <div className={styles.trade} data-open="">
-              <span className={styles.tradeWhat}>{o.side} <span data-private>{fmtShares(o.shares, isFractional(o))}</span> · {/* privacy: price; the share count is marked */ money(o.entryPrice)}</span>
+              <span className={styles.tradeWhat}>{o.side} <span data-private="short">{fmtShares(o.shares, isFractional(o))}</span> · {/* privacy: price; the share count is marked */ money(o.entryPrice)}</span>
               <span className={styles.tradeWhen}>{o.entryEstimated ? 'Day not known' : dateWord(o.entryDate)}</span>
-              <span className={styles.open}>Open{choicesFor && <RowMenu name={`${o.side} ${sym} from ${dateWord(o.entryDate)}`} items={choicesFor(o)} rowKey={String(o.id)} />}</span>
+              <span className={styles.open}>Open{choicesFor && <RowMenu name={`${o.side} ${sym}${o.entryEstimated ? '' : ` from ${dateWord(o.entryDate)}`}`} items={choicesFor(o)} rowKey={String(o.id)} />}</span>
             </div>
           </li>
         ))}
@@ -48,7 +48,7 @@ export default function HistorySection({ sym, trades, positions, choicesFor = nu
           const net = netOf(t)      // the figure the trade's own page and the trade log show
           const row = (
             <>
-              <span className={styles.tradeWhat}>{t.isOption ? t.symbol : t.side} <span data-private>{t.isOption ? `×${t.shares ?? 1}` : fmtShares(t.shares, isFractional(t))}</span> · {/* privacy: price; the count is marked */ money(t.entryPrice)} → {money(t.exitPrice)}</span>
+              <span className={styles.tradeWhat}>{t.isOption ? t.symbol : t.side} <span data-private="short">{t.isOption ? `×${t.shares ?? 1}` : fmtShares(t.shares, isFractional(t))}</span> · {/* privacy: price; the count is marked */ money(t.entryPrice)} → {money(t.exitPrice)}</span>
               <span className={styles.tradeWhen}>{[tradeDays(t), t.setup].filter(Boolean).join(' · ')}</span>
               <span className={styles.tradeEnd} data-private><Signed n={net}>{moneySigned(net)}</Signed></span>
             </>

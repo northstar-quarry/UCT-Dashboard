@@ -16,6 +16,8 @@ Ownership. `user_id` is always the caller's (the session member's). Every child 
 account id only narrows, and one that is not the member's reads as "all my accounts".
 
 The facts each field follows (Global Constraints):
+* `closed_trades` holds share trades and finished option trades (2026-12-30). An option trade is read in the columns of a
+  share trade (`option_trades.as_trade`); what it does not have is None, never a 0 and never "No stop set";
 * net P&L is `pnl_dollar - fees`; the ET day is `filters._DAY`; the ET hour is the stored
   `hour_et`, NULL for a date-only trade (never derived from the UTC `exit_date`);
 * effective R is `r_multiple`, else the excursion's `true_r` (`analytics._effective_r_map`);
@@ -28,21 +30,22 @@ The facts each field follows (Global Constraints):
 """
 from __future__ import annotations
 
+import heapq
 import json
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Any, Callable, Iterable
 
 from api.services import placeholder_stop
 from api.services.journal_two import accounts as j2_accounts
 from api.services.journal_two import note_kinds as j2_note_kinds
-from api.services.journal_two import note_properties
+from api.services.journal_two import note_properties, option_trades
 from api.services.journal_two import routine_days, sample_marker, timeutil, tracker_days, trading_days
 from api.services.journal_two import routines as j2_routines
 from api.services.journal_two import trackers as j2_trackers
 from api.services.journal_two import calendar as j2_calendar
-from api.services.journal_two.filters import _DAY, analytics_included_sql
+from api.services.journal_two.filters import _DAY, OPTION_SIDE_SQL, analytics_included_sql, close_order
 from api.services.journal_two.notebook_widgets import _num
 from api.services.journal_two.option_names import STRATEGY_LABELS
 from api.services.journal_two.trade_refs import trade_ref_for_row
@@ -121,7 +124,7 @@ class Field:
     #: the group order: a tuple, or a callable returning one (read at call time, M-3)
     bucket: tuple | Callable[[], tuple] | None = None
     needs_times: bool = False
-    #: case-insensitive text (`UPPER(...)` in SQL, ASCII-only like SQLite's UPPER, in Python)
+    #: a ticker: compared without its case (`UPPER(...)` in SQL, ASCII-only like SQLite's UPPER, in Python), a dot as a hyphen
     ci: bool = False
     #: value -> the label a group shows (else `str(value)`)
     fmt: Callable[[Any], str] | None = None
@@ -155,6 +158,9 @@ class Field:
     #: `public_note_payload.RELABEL_WORDS` reads; None: the labels are not private (a setup, a symbol and
     #: a mistake tag are shown on a shared widget, the phase 1 rule).
     public_kind: str | None = None
+    #: what an option trade lacks here ("no stop"): a stop, a mistake, a feeling is never stored on one. Its rows are no "No stop set"
+    #: and no "No mistake tagged"; they leave a split by this field, and the footnote says so. None: an option trade has the field.
+    option_lacks: str | None = None
     #: the review's I-2: this field is routine or tracker DAY STATE without naming one (`ref_kind`): a check-in's mood
     #: or focus, the two built-in trackers (spec section 7). A plan reading it is never shown on a public page.
     day_state: bool = False
@@ -258,12 +264,8 @@ def _weekday(day: Any) -> str | None:
         return None
 
 
-def _instant(iso: Any) -> float:
-    """A stamp's true instant for ordering (F-SORT-1): `_sort_key`'s parse, so any offset reads
-    as the moment it names. A missing or unreadable stamp is -inf: last under a descending sort,
-    as SQL's `julianday` NULL is."""
-    dt = timeutil._parse(iso) if iso else None
-    return dt.timestamp() if dt is not None else float("-inf")
+#: A stamp's true instant for ordering (F-SORT-1): `timeutil.instant`, the one reading (`option_trades` orders by it too).
+_instant = timeutil.instant
 
 
 def _sort_key(iso: Any, seq: int) -> str:
@@ -328,22 +330,26 @@ def _r_bucket(r: Any) -> str | None:
 
 
 QUARTILES = ("Q1 (smallest)", "Q2", "Q3", "Q4 (largest)")
-#: The Journal workspace (2026-12-08): where a trade sits in the run of trades the widget read.
-#: All three are worked out over the rows of ONE scan, in exit order, so a range or a filter
-#: changes what "the trade before" is: it is the trade before it among the trades shown.
+SIZE_FIELD = "size_quartile"
+#: The Journal workspace (2026-12-08): where a trade stands among the member's trades. Since 2026-12-30 these three are facts of the
+#: trade, read off ALL the trades the statistics count in the account the card reads (`place_in_run`), whatever the card filters and
+#: whatever range it shows. Read off one scan, a card and the list behind it could disagree: "4 or more trades" said 2 under "Long only"
+#: and opened an empty list, because the board reads every trade and the list only the long ones.
+RUN_FIELDS = ("prior_result", "day_order", "day_load")
 PRIOR_RESULTS = ("After a win", "After a loss", "After a breakeven")
 DAY_ORDERS = ("First trade of the day", "Later trades")
 DAY_LOADS = ("1 trade that day", "2 to 3 trades", "4 or more trades")
 
 
-def _sequence(rows: list[dict]) -> None:
-    """Set `prior_result`, `day_order` and `day_load` on each row, in place."""
+def _sequence(rows: list[dict], before: str | None = None) -> None:
+    """Set `prior_result`, `day_order` and `day_load` on each row, in place. `before`: how the trade before them all ended."""
     per_day: dict = {}
     for r in rows:
         per_day[r.get("day")] = per_day.get(r.get("day"), 0) + 1
     seen: set = set()
-    prev = None
-    for r in sorted(rows, key=lambda x: x["id"]):
+    prev = before
+    # As the streaks go (`measures._ordered`): by day, then by moment. One whose day is not known comes last.
+    for r in sorted(rows, key=lambda x: (x.get("day") is None, x.get("day") or "", x["id"])):
         r["prior_result"] = (None if prev is None else
                              {"Win": PRIOR_RESULTS[0], "Loss": PRIOR_RESULTS[1]}.get(prev, PRIOR_RESULTS[2]))
         prev = r.get("result")
@@ -379,8 +385,8 @@ def _yes_no(yes: str, no: str) -> Callable[[Any], str]:
 
 
 _RESULT_LABELS = {"Win": "Win", "Loss": "Loss", "BE": "Breakeven"}
-#: A row's `source` column -> its origin key (anything else was entered by hand).
-_ROW_ORIGIN = {"broker": "broker", "csv": "csv"}
+#: A row's `source` column -> its origin key (anything else was entered by hand). 'moved': trade_refs.FROM_A_BROKER.
+_ROW_ORIGIN = {"broker": "broker", "moved": "broker", "csv": "csv"}
 _ORIGIN_LABELS = {"manual": "Manual", "csv": "CSV import", "broker": "Broker"}
 
 
@@ -401,7 +407,7 @@ def _bounded_range(rng: ResolvedRange, lo: date | None) -> ResolvedRange:
 _T_WEEKDAY = ("CASE strftime('%w', " + _DAY + ") WHEN '1' THEN 'Monday' WHEN '2' THEN 'Tuesday'"
               " WHEN '3' THEN 'Wednesday' WHEN '4' THEN 'Thursday' WHEN '5' THEN 'Friday'"
               " WHEN '6' THEN 'Saturday' WHEN '0' THEN 'Sunday' END")
-_T_ORIGIN = ("CASE WHEN t.source = 'broker' THEN 'broker' WHEN t.source = 'csv' THEN 'csv'"
+_T_ORIGIN = ("CASE WHEN t.source IN ('broker', 'moved') THEN 'broker' WHEN t.source = 'csv' THEN 'csv'"
              " ELSE 'manual' END")
 
 #: What `j2_trades.side` / `j2_positions.side` hold (csv_import refuses anything else).
@@ -446,25 +452,26 @@ CLOSED_FIELDS: dict[str, Field] = {f.key: f for f in [
     _f("hold_bucket", "Hold time", "enum", split=True, bucket=HOLD_BUCKETS),
     _f("hold_minutes", "Hold minutes", "number", needs_times=True),
     _f("shares", "Shares", "number", sql="t.shares"),
-    _f("size_quartile", "Size quartile", "enum", split=True, bucket=QUARTILES),
+    _f("size_quartile", "Size quartile", "enum", split=True, bucket=QUARTILES, option_lacks="no share size"),
     _f("regime", "Regime at entry", "enum", sql="t.regime", split=True,
-       none_label="No regime", choices=_regime_choices, fmt=_regime_label),
+       none_label="No regime", choices=_regime_choices, fmt=_regime_label, option_lacks="no regime stored"),
     _f("mistake", "Mistake", "tag", sql="t.mistake_tags", py=lambda r: r.get("mistake"),
-       split=True, none_label="No mistake tagged"),
-    _f("emotion", "Emotion", "tag", sql="t.emotion_tags", py=lambda r: r.get("emotion"),
-       split=True, none_label="No emotion tagged"),
+       split=True, none_label="No mistake tagged", option_lacks="no mistake tags"),
+    # A "feeling" wherever a member reads it (the page says so too); the key is stored in their widgets and keeps its name.
+    _f("emotion", "Feeling", "tag", sql="t.emotion_tags", py=lambda r: r.get("emotion"),
+       split=True, none_label="No feeling tagged", option_lacks="no feeling tags"),
     _f("origin", "How it was logged", "enum", sql=_T_ORIGIN, split=True,
        fmt=lambda v: _ORIGIN_LABELS.get(v, str(v)), bucket=("manual", "csv", "broker")),
     _f("account", "Account", "enum", sql="t.account_id", split=True, label_from="account_name",
        public_kind="account",
        none_label="No account"),
-    _f("had_stop", "Had a stop", "bool", split=True, fmt=_yes_no("Had a stop", "No stop set")),
+    _f("had_stop", "Had a stop", "bool", split=True, fmt=_yes_no("Had a stop", "No stop set"), option_lacks="no stop"),
     _f("mfe_r", "MFE R", "number"),
     _f("mae_r", "MAE R", "number"),
     _f("exit_efficiency", "Exit efficiency", "number"),
     _f("adherence_pct", "Followed my trading plan %", "number"),
     _f("plan_linked", "Linked to a trading plan note", "bool", split=True,
-       fmt=_yes_no("Linked to a trading plan", "No trading plan linked")),
+       fmt=_yes_no("Linked to a trading plan", "No trading plan linked"), option_lacks="no trading plan link"),
     _f("r_bucket", "R bucket", "enum", split=True, bucket=R_BUCKETS, missing="no R"),
     _f("prior_result", "The trade before", "enum", split=True, bucket=PRIOR_RESULTS,
        missing="no earlier trade"),
@@ -472,22 +479,34 @@ CLOSED_FIELDS: dict[str, Field] = {f.key: f for f in [
     _f("day_load", "Trades that day", "enum", split=True, bucket=DAY_LOADS),
 ]}
 
+#: The SQL of the closed-trades fields an option trade has a column for (j2_option_strategies, alias `o`). A filter on any other field
+#: is applied to the rows read (`_closed_options`): the days and the hours are read in Python, by the one rule that stamps them.
+_OPTION_SQL = {
+    "symbol": "o.underlying", "side": OPTION_SIDE_SQL.format(t="o."), "setup": "o.setup", "result": "o.result", "account": "o.account_id",
+    "net": "o.pnl_dollar", "gross": "(o.pnl_dollar + COALESCE(o.fees, 0) + COALESCE(o.exit_fees, 0))",
+    "fees": "(COALESCE(o.fees, 0) + COALESCE(o.exit_fees, 0))", "origin": _T_ORIGIN.replace("t.source", "o.source"),
+}
+
 
 def _closed_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict]) -> list[dict]:
-    refs = [trade_ref_for_row(r) for r in raw]
+    """One row per trade, shares and option trades alike (an option trade comes from `option_trades.as_trade`, with its `strategy_id`).
+    What a trade's place among the others decides (`id`, `size_quartile`, `prior_result`...) is `_placed`'s."""
+    refs = [None if r.get("strategy_id") else trade_ref_for_row(r) for r in raw]
     exc = {r["trade_ref"]: r for r in _in_chunks(
         conn, "SELECT trade_ref, true_r, mfe_r, mae_r, exit_efficiency FROM j2_trade_excursions"
-              " WHERE user_id = ? AND trade_ref IN", user_id, refs)}
+              " WHERE user_id = ? AND trade_ref IN", user_id, filter(None, refs))}
     adh = {r["trade_ref"]: r for r in _in_chunks(
         conn, "SELECT trade_ref, adherence_pct, total_rules FROM j2_trade_adherence"
-              " WHERE user_id = ? AND trade_ref IN", user_id, refs)}
+              " WHERE user_id = ? AND trade_ref IN", user_id, filter(None, refs))}
     linked = {r["trade_ref"] for r in _in_chunks(
-        conn, "SELECT trade_ref FROM j2_trade_plan_links WHERE user_id = ? AND trade_ref IN",
-        user_id, refs)}
+        conn, "SELECT trade_ref FROM j2_trade_plan_links WHERE source_kind != 'none' AND user_id = ? AND trade_ref IN",
+        user_id, filter(None, refs))}
     names = _account_names(conn, user_id)
-    n = len(raw)
     out: list[dict] = []
     for i, (r, ref) in enumerate(zip(raw, refs)):
+        if i % _CHECK_EVERY == 0:
+            wcompile.check_deadline()
+        option = bool(r.get("strategy_id"))
         gross = _num(r.get("pnl_dollar"))
         fees = _num(r.get("fees")) or 0.0
         e = exc.get(ref) or {}
@@ -498,9 +517,12 @@ def _closed_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict]) -> lis
         adherence = _num(a.get("adherence_pct")) if (a.get("total_rules") or 0) > 0 else None
         pct = _num(r.get("pnl_percent"))
         base = {
-            "_tid": r["id"],
-            # the streak order: exit instant, then newest-first scan position reversed
-            "id": _sort_key(r.get("exit_date"), n - i),
+            "_tid": r["strategy_id"] if option else r["id"],     # its own table's id: the two tables can hold the same one
+            "is_option": option,
+            "strategy": _strategy_label(r.get("strategy_type")) if option else None,
+            "_exit": r.get("exit_date"),
+            "_entry": r.get("first_seen") or r.get("entry_date"),
+            "_ref": ref or trade_ref_for_row(r),
             "day": r.get("day"),
             "hour_et": _num(r.get("hour_et")),
             "entry_hour_et": timeutil.compute_hour_et(r.get("entry_date")),
@@ -515,7 +537,7 @@ def _closed_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict]) -> lis
             "risk_dollars": _risk(r.get("entry_price"), r.get("original_stop"), r.get("shares")),
             "pct_return": None if pct is None else pct * 100.0,
             "hold_days": _num(r.get("hold_days")),
-            "hold_minutes": _minutes_held(r.get("entry_date"), r.get("exit_date")),
+            "hold_minutes": None if option and not r.get("timed") else _minutes_held(r.get("entry_date"), r.get("exit_date")),
             "shares": _num(r.get("shares")),
             "regime": r.get("regime") or None,
             "mistake": _tags(r.get("mistake_tags")),
@@ -523,13 +545,13 @@ def _closed_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict]) -> lis
             "origin": _ROW_ORIGIN.get(r.get("source"), "manual"),
             "account": r.get("account_id") or None,
             "account_name": names.get(r.get("account_id")),
-            "had_stop": not placeholder_stop.is_placeholder_stop(
+            "had_stop": None if option else not placeholder_stop.is_placeholder_stop(
                 r.get("original_stop"), r.get("entry_price")),
             "mfe_r": _num(e.get("mfe_r")),
             "mae_r": _num(e.get("mae_r")),
             "exit_efficiency": _num(e.get("exit_efficiency")),
             "adherence_pct": None if adherence is None else adherence * 100.0,
-            "plan_linked": ref in linked,
+            "plan_linked": None if option else ref in linked,
             "flagged": bool(r.get("analytics_excluded")),
             "_size": (None if _num(r.get("shares")) is None or _num(r.get("entry_price")) is None
                       else abs(_num(r["shares"]) * _num(r["entry_price"]))),
@@ -541,48 +563,149 @@ def _closed_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict]) -> lis
         base["hold_bucket"] = _hold_bucket(base["hold_days"])
         base["r_bucket"] = _r_bucket(r_eff)
         out.append(base)
-    for row, q in zip(out, _quartiles([r.pop("_size") for r in out])):
-        row["size_quartile"] = q
-    _sequence(out)
     return out
 
 
-def options_closed(conn: sqlite3.Connection, user_id: str, account_id: str | None, rng: ResolvedRange) -> bool:
-    """Has the member finished an option trade in these days? `closed_trades` reads share trades only; the list behind one
-    of its figures says so to a member whose Calendar and trade log count both. The day is the filters' own (`filters.DAY_SQL`)."""
-    day = "COALESCE(trading_day_et, substr(closed_at, 1, 10))"
-    sql = f"SELECT 1 FROM j2_option_strategies WHERE user_id = ? AND status != 'open' AND {day} <= ?"
-    params: list[Any] = [user_id, rng.to_day]
-    if rng.from_day is not None:
-        sql, params = f"{sql} AND {day} >= ?", [*params, rng.from_day]
-    if account_id:
-        sql, params = f"{sql} AND account_id = ?", [*params, account_id]
-    return conn.execute(sql + " LIMIT 1", params).fetchone() is not None
+def _placed(rows: list[dict]) -> list[dict]:
+    """The streak order of shares and option trades together, in place: the exit instant, then the newest-first position reversed. Where
+    a trade stands among the others is worked out only for a card that reads it (`place_in_run`, `shown`)."""
+    n = len(rows)
+    for i, r in enumerate(rows):
+        r["id"] = _sort_key(r.pop("_exit"), n - i)
+        del r["_entry"], r["_ref"]
+        r.update(dict.fromkeys((SIZE_FIELD, *RUN_FIELDS)))
+    return rows
+
+
+def reads_run(plan: dict) -> bool:
+    """Does the plan ask where a trade stands in the member's run of trades?"""
+    return any(_reads(plan, k) for k in RUN_FIELDS)
+
+
+def place_in_run(conn: sqlite3.Connection, user_id: str, acc: str | None, rows: list[dict]) -> None:
+    """Set the `RUN_FIELDS` of each row, in place: the trade before it, first or later that day, how busy that day was, among all the
+    trades the statistics count in `acc` (None: every account), shares and option trades in the one order. A trade left out of the
+    statistics stands nowhere: it has none.
+
+    What decides it are the whole days the rows fall on, and the last trade before them: no more is read."""
+    first = min((r["day"] for r in rows if r["day"]), default=None)
+    if first is None:
+        return
+    mine, params = (" AND t.account_id = ?", (user_id, first, acc)) if acc else ("", (user_id, first))
+    shares = _dicts(conn.execute(
+        f"SELECT t.id, t.source, t.external_id, t.entry_date, t.exit_date, t.result, {_DAY} AS trading_day_et FROM j2_trades t"
+        f" WHERE t.user_id = ? {analytics_included_sql('t')} AND {_DAY} >= ?{mine} ORDER BY {close_order('t.')}", params))
+    wcompile.check_deadline()
+    run = [{"id": i, "of": (True, t["strategy_id"]) if option_trades.is_option(t) else (False, t["id"]), "day": t["trading_day_et"],
+            "result": t["result"]}
+           for i, t in enumerate(option_trades.with_options(shares, option_trades.closed(conn, user_id, account_id=acc, since=first)))]
+    wcompile.check_deadline()
+    earlier = ResolvedRange(None, wcompile._shift(first, -1), 1, "", "")
+    last = scan_closed(conn, {"filters": []}, {"accountId": acc}, earlier, user_id).rows
+    _sequence(run, last[0]["result"] if last else None)
+    by_trade = {r["of"]: r for r in run}
+    for r in rows:
+        stands = by_trade.get((r["is_option"], r["_tid"])) or {}
+        r.update({k: stands.get(k) for k in RUN_FIELDS})
+
+
+def _rank_sizes(rows: list[dict], plan: dict, check: Callable[[], None] | None) -> None:
+    """Set each row's size quartile, in place: its quarter among the trades that pass every other filter of the plan."""
+    from api.services.journal_two.widget_engine import aggregate
+    others = {**plan, "filters": [f for f in plan.get("filters") or [] if not _filter_reads(plan, f, SIZE_FIELD)]}
+    ranked = [r for r in aggregate.apply_filters(rows, others, CLOSED, check=check) if not r.get("flagged")]
+    for r in rows:
+        r[SIZE_FIELD] = None
+    for r, q in zip(ranked, _quartiles([r["_size"] for r in ranked])):
+        r[SIZE_FIELD] = q
+
+
+def shown(rows: list[dict], plan: dict, last_n: int | None, *, check: Callable[[], None] | None = None) -> tuple[list[dict], bool]:
+    """The trades of ONE card out of `rows` (its range, newest first), and whether `last_n` were found.
+
+    `last_n`: the newest N that pass every filter; a flagged row (list view) is shown but does not use up one of the N. A card that asks
+    for the size quartile gets it over its own trades: a quarter of the trades it shows, not of the days another card made the board read.
+    Every card and every list behind a number comes through here, so the two hold the same trades."""
+    from api.services.journal_two.widget_engine import aggregate
+    sized = _reads(plan, SIZE_FIELD)
+    asked_first = sized and any(_filter_reads(plan, f, SIZE_FIELD) for f in plan.get("filters") or [])
+    if sized:
+        rows = [dict(r) for r in rows]                      # its own copies: the board's other cards rank other trades
+    if sized and (asked_first or last_n is None):
+        _rank_sizes(rows, plan, check)
+    if last_n is None:
+        return rows, True
+    out, n = [], 0
+    for r in aggregate.apply_filters(rows, plan, CLOSED, check=check):
+        if n >= last_n:
+            break
+        out.append(r)
+        if not r.get("flagged"):
+            n += 1
+    if sized and not asked_first:
+        _rank_sizes(out, plan, check)
+    return out, n >= last_n
+
+
+def _closed_options(conn: sqlite3.Connection, plan: dict, settings: dict | None, rng: ResolvedRange,
+                    user_id: str) -> tuple[list[dict], str | None]:
+    """The member's finished option trades in the range, newest first, shaped like the share trades beside them; and, when there are more
+    than a scan holds, the day down to which they are all here (None: they all are).
+
+    They pass every filter the share scan asks its SQL for: the ones an option trade has a column for in SQL, the others here, by the
+    same twins `aggregate` uses. (So a widget about "Broke my stop", or about more than 500 shares, reads none.)"""
+    from api.services.journal_two.widget_engine import aggregate
+    sql, params = wcompile.compile_closed_options(CLOSED_OPTIONS, plan, settings, rng, user_id)
+    raw = _dicts(conn.execute(sql, params))
+    if not raw:
+        return [], None
+    floor = _sql_day(raw[-1]) if len(raw) > wcompile.SCAN_ROWS else None
+    trades = []
+    for i, s in enumerate(raw):
+        if i % _CHECK_EVERY == 0:
+            wcompile.check_deadline()
+        day = strategy_close_day(s)
+        if day is None or day > rng.to_day or (rng.from_day is not None and day < rng.from_day):
+            continue
+        trades.append({**option_trades.as_trade(s), "day": day})
+    rows = _closed_rows(conn, user_id, trades)
+    rest = [f for f in plan.get("filters") or [] if wcompile.sql_filterable(CLOSED.fields.get(f.get("field")))
+            and f["field"] not in _OPTION_SQL]
+    if rest:
+        rows = [r for r in rows if all(
+            aggregate.matches(CLOSED.fields[f["field"]], f["op"], f.get("values") or [], r.get(f["field"])) for f in rest)]
+    rows.sort(key=_newest, reverse=True)
+    return rows, floor if floor and (rng.from_day is None or floor >= rng.from_day) else None
+
+
+def _newest(r: dict) -> tuple:
+    """Where a closed trade stands in a scan (`compile.CLOSED_ORDER`), shares and option trades by the one order of every page."""
+    return option_trades.place(r["day"], r["_exit"], r["_entry"], option=r["is_option"], ref=r["_ref"], own_id=r["_tid"])
 
 
 def scan_closed(conn: sqlite3.Connection, plan: dict, settings: dict | None,
                 rng: ResolvedRange, user_id: str, *, today: date | None = None) -> Scan:
+    """The member's closed trades, shares and option trades in one list, newest first, at most `SCAN_ROWS`. A member without option
+    trades reads exactly what the share scan alone gives."""
     acc = owned_account_id(conn, user_id, wcompile.account_param(plan, settings))
     sql, params = wcompile.compile_scan(CLOSED, plan, settings, rng, user_id)
     raw = _dicts(conn.execute(sql, params))
     over = len(raw) > wcompile.SCAN_ROWS
     raw = raw[:wcompile.SCAN_ROWS]
     rows = _closed_rows(conn, user_id, raw)
-    capped = rng.last_n is None and over
-    if wcompile.last_n_after_filters(CLOSED, plan, rng):
-        # Keep the newest N rows that pass every filter; a flagged row (list view) is shown
-        # but does not use up one of the N.
-        from api.services.journal_two.widget_engine import aggregate
-        kept = aggregate.apply_filters(rows, plan, CLOSED, check=wcompile.check_deadline)
-        out, n = [], 0
-        for r in kept:
-            if n >= int(rng.last_n):
-                break
-            out.append(r)
-            if not r.get("flagged"):
-                n += 1
-        rows = out
-        capped = over and n < int(rng.last_n)
+    options, floor = _closed_options(conn, plan, settings, rng, user_id)
+    if options:
+        rows = list(heapq.merge(rows, options, key=_newest, reverse=True))
+    if floor is not None:                       # older option trades were not read: no older share trade stands without them
+        rows = [r for r in rows if r["day"] and r["day"] >= floor]
+    over = over or floor is not None or len(rows) > wcompile.SCAN_ROWS
+    after = wcompile.last_n_after_filters(CLOSED, plan, rng)
+    # "the last N trades" are the newest N of both kinds: the share scan stopped at its own N
+    rows = _placed(rows[:wcompile.scan_limit(rng) if rng.last_n is not None and not after else wcompile.SCAN_ROWS])
+    if reads_run(plan):
+        place_in_run(conn, user_id, acc, rows)
+    rows, found = shown(rows, plan, int(rng.last_n) if after else None, check=wcompile.check_deadline)
+    capped = over and not found if after else over and rng.last_n is None
     return Scan("closed_trades", rows, capped, rows[-1]["day"] if rows else None, len(rows), acc)
 
 
@@ -637,12 +760,12 @@ def _position_rows(conn: sqlite3.Connection, user_id: str, raw: list[dict],
         unreal = None
         if mark is not None and entry is not None and shares is not None:
             unreal = round((mark - entry) * shares * (1 if r.get("side") == "Long" else -1), 2)
-        risk = _risk(r.get("entry_price"), r.get("stop_price"), r.get("shares"))
-        if risk is not None and entry is not None:
-            stop = _num(r.get("stop_price"))
-            # Risk is only the LOSS-side distance: a stop on the profit side risks nothing.
-            if stop is not None and (stop >= entry if r.get("side") == "Long" else stop <= entry):
-                risk = 0.0
+        # (2026-12-31: the stop it has today, not the first one of a position whose stop was raised.)
+        now, moved = placeholder_stop.stop_now(r.get("stop_price"), r.get("raise_to_breakeven"), r.get("breakeven_stop"))
+        risk, stop = _risk(r.get("entry_price"), now, r.get("shares")), _num(now)
+        if entry is not None and stop is not None and (moved or risk is not None):
+            # Risk is only the LOSS-side distance: a stop at the entry or on the profit side risks nothing.
+            risk = 0.0 if (stop >= entry if r.get("side") == "Long" else stop <= entry) else risk or 0.0
         price = mark if mark is not None else entry
         value = None if price is None or shares is None else abs(price * shares)
         out.append({
@@ -682,6 +805,17 @@ def scan_positions(conn: sqlite3.Connection, plan: dict, settings: dict | None,
     # The estimated-entry footnote is the aggregator's: it counts only the positions that
     # survive every filter (fix round 1, Minor 1).
     return Scan("open_positions", rows, capped, None, len(rows), acc)
+
+
+def _filter_reads(plan: dict, f: dict, key: str) -> bool:
+    """Does this filter of the plan ask for `key`, itself or through a formula that names it?"""
+    return f.get("field") == key or any(f.get("field") == FORMULA_PREFIX + str(x.get("id")) and key in str(x.get("expr"))
+                                        for x in plan.get("formulas") or [] if isinstance(x, dict))
+
+
+def _reads(plan: dict, key: str) -> bool:
+    """`_uses`, or a formula that names `key`."""
+    return _uses(plan, key) or any(key in str(x.get("expr")) for x in plan.get("formulas") or [] if isinstance(x, dict))
 
 
 def _uses(plan: dict, key: str) -> bool:
@@ -751,14 +885,18 @@ def _first_day(conn: sqlite3.Connection, user_id: str, acc: str | None) -> date 
 
 def _nth_newest_trade_day(conn: sqlite3.Connection, user_id: str, acc: str | None,
                           n: int) -> date | None:
+    """The day of the member's Nth newest closed trade, shares and option trades together (as `run._narrow` counts them)."""
+    n = max(1, min(int(n), wcompile.LAST_N_MAX))
     sql = f"SELECT {_DAY} FROM j2_trades t WHERE t.user_id = ? " + analytics_included_sql("t")
+    osql = "SELECT o.trading_day_et, o.closed_at FROM j2_option_strategies o WHERE o.user_id = ? AND o.status != 'open'"
     params: list = [user_id]
     if acc:
         sql += " AND t.account_id = ?"
+        osql += " AND o.account_id = ?"
         params.append(acc)
-    sql += (f" ORDER BY {wcompile.CLOSED_ORDER}"
-            f" LIMIT {max(1, min(int(n), wcompile.LAST_N_MAX))}")
-    days = [r[0] for r in conn.execute(sql, params).fetchall() if r[0]]
+    days = [r[0] for r in conn.execute(f"{sql} ORDER BY {wcompile.CLOSED_ORDER} LIMIT {n}", params).fetchall() if r[0]]
+    closes = _dicts(conn.execute(f"{osql} ORDER BY {wcompile.OPTION_ORDER} LIMIT {wcompile.SCAN_LIMIT}", params))
+    days = sorted([*days, *(d for d in map(strategy_close_day, closes) if d)], reverse=True)[:n]
     if not days:
         return None
     try:
@@ -1358,24 +1496,13 @@ OPTION_FIELDS: dict[str, Field] = {f.key: f for f in [
 ]}
 
 
-def _get(r: Any, key: str) -> Any:
-    """A column of a dict or a `sqlite3.Row` (absent: None)."""
-    try:
-        return r[key]
-    except (KeyError, IndexError):
-        return None
-
-
 def strategy_close_day(r: Any) -> str | None:
     """Ruling W10-R52: the ET day a CLOSED strategy belongs to -- its stamped `trading_day_et`,
     else `timeutil.compute_trading_day_et(closed_at)`, the one ET-day authority (the close path
     stamps with it). Both widget sources read it: the options source and the trading-days fold.
-    Never `calendar.to_et_date`, which moves a UTC-midnight or bare-date close a day back."""
-    stamped = _get(r, "trading_day_et")
-    if stamped:
-        return str(stamped)[:10]
-    closed = _get(r, "closed_at")
-    return timeutil.compute_trading_day_et(closed) if closed else None
+    Never `calendar.to_et_date`, which moves a UTC-midnight or bare-date close a day back. The rule itself is
+    `option_trades.close_day`: every statistic that counts option trades reads it (2026-12-30)."""
+    return option_trades.close_day(r)
 
 
 def _option_day(r: dict) -> str | None:
@@ -1478,8 +1605,7 @@ def scan_options(conn: sqlite3.Connection, plan: dict, settings: dict | None,
             "direction": r.get("direction"),
             "status": r.get("status"),
             "open": is_open,
-            "dte_entry": _dte(expiry.get(r["id"]),
-                              timeutil.compute_trading_day_et(r.get("entry_date"))),
+            "dte_entry": _dte(expiry.get(r["id"]), timeutil.compute_trading_day_et(option_trades.opened(r))),
             "net": None if is_open else _num(r.get("pnl_dollar")),
             "r": None if is_open else _num(r.get("r_multiple")),
             "result": r.get("result") or None,
@@ -1821,8 +1947,10 @@ def scan_notes(conn: sqlite3.Connection, plan: dict, settings: dict | None,
 
 # ── the sources and the catalog ────────────────────────────────────────────────────────────────
 
-CLOSED = Source("closed_trades", "Closed trades", "Every share trade you have closed.", "trades",
+CLOSED = Source("closed_trades", "Closed trades", "Every trade you have closed, shares and options.", "trades",
                 CLOSED_FIELDS, scan_closed)
+#: The same fields asked of j2_option_strategies (`_closed_options`): the option half of the source above, not a source of its own.
+CLOSED_OPTIONS = replace(CLOSED, fields={k: replace(f, sql=_OPTION_SQL.get(k)) for k, f in CLOSED_FIELDS.items()})
 POSITIONS = Source("open_positions", "Open positions", "What you hold right now.", "positions",
                    POSITION_FIELDS, scan_positions)
 DAYS = Source("trading_days", "Trading days",

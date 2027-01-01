@@ -343,6 +343,7 @@ export const GUIDE_FEATURES = [
       GEAR,
       { target: 'chartSettings.templates', name: 'Chart templates', text: 'Chart templates lists your saved looks: click one to apply it, or its × to delete it.' },
       { target: 'chartSettings.saveTemplate', name: 'Save as chart template', text: 'Save as chart template keeps this chart’s look under a name.' },
+      { target: 'chartSettings.fromPicture', name: 'Create from picture', text: 'Create from picture makes a chart template from a screenshot of a chart on any platform.' },
     ],
     doIt: { say: 'Tell me the name — for example “save this as Swing” or “apply my Swing template”.' },
   },

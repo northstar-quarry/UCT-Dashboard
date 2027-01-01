@@ -7,6 +7,10 @@ let selected
 vi.mock('../../hooks/useJ2SelectedAccount', () => ({ default: () => selected }))
 let positions = []
 vi.mock('../../hooks/useJ2Positions', () => ({ default: () => ({ positions }) }))
+let strategies = []
+const asked = vi.hoisted(() => [])
+vi.mock('../../hooks/useJ2OptionStrategies', () => ({ default: (opts) => { asked.push(opts); return { strategies: opts.enabled ? strategies : [] } } }))
+vi.mock('../../hooks/useJ2OptionMarks', () => ({ default: ({ enabled }) => ({ marks: enabled ? { o1: { currentValue: 650 } } : null }) }))
 vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: (symbols) => ({ prices: Object.fromEntries(symbols.map((x) => [x, { price: 110 }])) }) }))
 let spy = { closes: null, isError: false }
 vi.mock('../../hooks/useSpyBenchmark', async (importOriginal) => ({ ...(await importOriginal()), default: (on) => (on ? spy : { closes: null, isError: false }) }))
@@ -37,6 +41,8 @@ const legend = () => [...document.querySelectorAll('ul:not([role]) li')].map((li
 beforeEach(() => {
   localStorage.clear()
   positions = []
+  strategies = []
+  asked.length = 0
   spy = { closes: null, isError: false }
   selected = { accountId: 'm', account: MANUAL, accounts: [MANUAL] }
   broker = { data: { points: [{ date: '2026-08-03', equity: 100, cash: 40, marketValue: 60 }, { date: '2026-08-04', equity: 120, cash: 40, marketValue: 80 }] }, error: null, isLoading: false, mutate: vi.fn() }
@@ -46,7 +52,7 @@ describe('EquityChart: one chart', () => {
   it('draws the closed trades with their figures, blurred in privacy mode', () => {
     open()
     expect(screen.getAllByTestId('echart')).toHaveLength(1)
-    expect(figures()).toEqual({ Result: '+$100.00', 'Peak P&L': '+$1,500.00', 'Max drawdown': '-$400.00', 'Drawdown now': '$0', 'Longest drawdown': '9 days' })
+    expect(figures()).toEqual({ 'Net P&L': '+$100.00', 'Peak P&L': '+$1,500.00', 'Max drawdown': '-$400.00', 'Drawdown now': '$0', 'Longest drawdown': '9 days' })
     for (const words of ['+$100.00', '+$1,500.00', '-$400.00']) expect(screen.getByText(words)).toHaveAttribute('data-private')
     expect(screen.getByRole('img', { name: 'Balance after each closed trade' })).toHaveAttribute('data-private-chart')
     expect(drawn.option.series.map((x) => x.name)).toEqual(['Balance'])
@@ -95,7 +101,7 @@ describe('EquityChart: one chart', () => {
   it('one day only: the figures, and no chart of a single point', () => {
     open({ ...EQUITY, curve: EQUITY.curve.slice(0, 1) })
     expect(screen.queryByTestId('echart')).toBeNull()
-    expect(figures().Result).toBe('+$100.00')
+    expect(figures()['Net P&L']).toBe('+$100.00')
   })
 })
 
@@ -146,6 +152,30 @@ describe('EquityChart: what can be laid over the line', () => {
     expect(drawn.option.series[1].data).toEqual([null, 9600, 9660])
   })
 
+  // The line holds option trades (2026-12-30), so what is open now does too: at the live price, else at the broker's last one.
+  it('open option trades are in it, and are asked for only when it is switched on', () => {
+    const option = (id, brokerCurrentValue) => ({ id, underlying: 'SPY', status: 'open', strategyType: 'long_call', netEntry: 500, brokerCurrentValue, legs: [{ legIndex: 0, side: 'buy', contractType: 'call', expiration: '2027-01-15', strike: 600, qty: 1, entryPrice: 5 }] })
+    positions = [{ symbol: 'AAA', side: 'Long', entryPrice: 100, shares: 10 }]
+    strategies = [option('o1', 400), option('o2', 470), option('o3', null)]
+    open()
+    expect(asked.every((o) => o.status === 'open' && o.enabled === false)).toBe(true)
+    flip('Open positions now')
+    expect(figures()['Open positions']).toBe('+$220.00')            // +100 in shares, +150 at the live price, -30 at the broker's, the third unknown
+    expect(screen.getByText('4 positions, 1 without a price')).toBeInTheDocument()
+    expect(drawn.option.series[1].data).toEqual([null, 9600, 9820])
+  })
+
+  // An option logged by hand has no price of its own. It was counted as $0.
+  it('when none of them has a price there is no figure, and no point for today', () => {
+    strategies = [{ id: 'no-price', underlying: 'XYZ', status: 'open', strategyType: 'long_call', netEntry: 500, brokerCurrentValue: null, legs: [] }]
+    positions = []
+    open()
+    flip('Open positions now')
+    expect(figures()['Open positions']).toBe('—')
+    expect(screen.getByText('1 position without a price')).toBeInTheDocument()
+    expect(drawn.option.xAxis.data.at(-1)).not.toBe('2026-08-05')
+  })
+
   it('over all accounts the open positions cannot be added, and the menu says why', () => {
     selected = { accountId: null, account: null, accounts: [MANUAL] }
     open()
@@ -173,6 +203,6 @@ describe('EquityChart: the account value', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(broker.mutate).toHaveBeenCalledTimes(1)
     pick('Closed trades')
-    expect(figures().Result).toBe('+$100.00')
+    expect(figures()['Net P&L']).toBe('+$100.00')
   })
 })

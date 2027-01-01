@@ -17,7 +17,7 @@ const across = (a, b) => a.x0 < b.x1 && a.x1 > b.x0
 
 /**
  * @param boxes   `{x0, x1, y0, y1, dir, other?}` in the order drawn (oldest first); `dir` -1 a label above its bar, 1 below;
- *                `other` the `{y0, y1}` it would have on the bar's other side
+ *                `other` the `{y0, y1}` it would have on the bar's other side; `at` its point's own height
  * @param blocks  `(box) => [{x0, x1, y0, y1}]`, the candles a box would stand over
  * @param top, height  where the labels' pane starts and ends: a label is not pushed out of it
  * @returns {{dy: number, flip: boolean}[]} how far each body moves down the screen (negative: up), and whether it changed side
@@ -56,10 +56,14 @@ export function spreadLabels(boxes, { top = 0, height, blocks = () => [] }) {
     const there = !here && oneSided && b.other ? free(b.other, -b.dir) : null
     const flip = !!there
     const took = here || there
+    // ⭐⭐ (2026-12-30: a bell curve's "Today -2.46%, percentile 17", three lines at the top of its pane, showed its last line only)
+    // NO PLACE FREE, AND THE PANE'S EDGE CUTS IT: it moves in by the least that shows all of it, over its point if it must
+    const inward = took ? 0 : paneEdgeShift({ y0: b.y0, y1: b.y1, anchorY: b.at, top, bottom: height })
     if (took) out[i] = { dy: took.dy, flip }
+    else if (inward) out[i] = { dy: inward, flip: false }
     if (placed.length % RUN === 0) runs.push({ x0: b.x0, x1: b.x1 })
     else { const run = runs[runs.length - 1]; run.x0 = Math.min(run.x0, b.x0); run.x1 = Math.max(run.x1, b.x1) }
-    placed.push(took ? took.now : { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1 })
+    placed.push(took ? took.now : { x0: b.x0, x1: b.x1, y0: b.y0 + inward, y1: b.y1 + inward })
   }
   return out
 }

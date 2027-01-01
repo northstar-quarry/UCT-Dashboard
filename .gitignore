@@ -320,3 +320,7 @@ tools/ui_space_audit_out/
 # (2026-12-30) the days between a merger's closing and the filing that says the new number of shares (screener/asof_money.py's
 # MERGERS; without it a past day with a market value cannot be answered, railed by tests/test_screener_past_money.py)
 !/api/data/screener_mergers.json
+!/api/data/screener_covers.json
+# (2026-12-31) the tickers companies had before, for the price of a past day (screener/asof_traded.py's FORMER_TICKERS; without it no
+# past day can be built, railed by tests/test_screener_past_prices.py)
+!/api/data/screener_former_tickers.json

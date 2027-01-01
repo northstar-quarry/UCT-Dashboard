@@ -1280,6 +1280,11 @@ body {
   color: var(--text-muted);
   letter-spacing: 0.06em;
 }
+/* A short figure in running text ("1 contract", "40 shares"): the four dots are wider than it and lay on the next word until 2026-12-31. */
+:root[data-privacy="on"] [data-private="short"] {
+  display: inline-block;
+  min-width: 1.6em;
+}
 /* a chart whose axis is the member's money (an equity curve in dollars): blurred, not removed */
 :root[data-privacy="on"] [data-private-chart] {
   filter: blur(10px);

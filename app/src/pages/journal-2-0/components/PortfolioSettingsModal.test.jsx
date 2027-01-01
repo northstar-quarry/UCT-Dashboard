@@ -239,6 +239,15 @@ describe('PortfolioSettingsModal', () => {
     show({ ...baseSettings, breakevenRange: { enabled: true, unit: '$', value: 20 } })
     expect(screen.getByText('Within $20 either way: neither a win nor a loss.')).toBeInTheDocument()
   })
+  it('a breakeven range that was changed says that it changes no trade already closed', async () => {
+    const { user } = show({ ...baseSettings, breakevenRange: { enabled: true, unit: '$', value: 20 } })
+    await put(user, 'Counts as breakeven', '50')
+    expect(screen.getByText('Within $50 either way: neither a win nor a loss. Trades already closed keep their result.')).toBeInTheDocument()
+    await put(user, 'Counts as breakeven', '0')
+    expect(screen.getByText('Off: every trade is a win or a loss. Trades already closed keep their result.')).toBeInTheDocument()
+    await put(user, 'Counts as breakeven', '20')
+    expect(screen.getByText('Within $20 either way: neither a win nor a loss.')).toBeInTheDocument()
+  })
 
   it('Esc closes the window', () => {
     const { onClose } = show()
@@ -356,9 +365,9 @@ describe('PortfolioSettingsModal', () => {
   it('a tag is added with Enter and taken away with its cross', async () => {
     const { user, onSave } = show({ ...baseSettings, emotionTags: ['calm'] })
     await go(user, 'Setups and tags')
-    await user.type(screen.getByLabelText('New emotion'), 'Tired{Enter}')
+    await user.type(screen.getByLabelText('New feeling'), 'Tired{Enter}')
     await user.click(screen.getByRole('button', { name: 'Remove Calm' }))
-    expect(within(screen.getByRole('list', { name: 'Emotions' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Tired'])
+    expect(within(screen.getByRole('list', { name: 'Feelings' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Tired'])
     await save(user)
     expect(onSave.mock.calls[0][0].emotionTags).toEqual(['Tired'])
   })
@@ -395,7 +404,7 @@ describe('PortfolioSettingsModal', () => {
     await user.type(screen.getByLabelText('New item for the Breakout checklist'), 'Volume')
     await user.type(screen.getByLabelText('New setup'), 'Pullback')
     await user.type(screen.getByLabelText('New mistake'), 'Too early')
-    await user.type(screen.getByLabelText('New emotion'), 'Tired')
+    await user.type(screen.getByLabelText('New feeling'), 'Tired')
     await save(user)
     const payload = onSave.mock.calls[0][0]
     expect(payload).toMatchObject({ setups: ['Breakout', 'Pullback'], mistakeTags: ['Too early'], emotionTags: ['Tired'] })

@@ -68,6 +68,18 @@ describe('<NoteMoreMenu> keeps its panel on screen', () => {
     expect(panel().style.transform).toBe('')
   })
 
+  it('drawn again while open it stays on screen, also with "reduce motion"', () => {
+    // Every change of style is a very short transition then: read in the same breath, the panel is still where it was before.
+    viewport(390)
+    let shown = false
+    measurePanelAs(() => (shown && document.querySelector('[role="group"]').style.transition !== 'none' ? [16, 276] : [-75, 185]))
+    const { rerender } = render(<NoteMoreMenu>{() => <button type="button">Lock</button>}</NoteMoreMenu>)
+    fireEvent.click(screen.getByRole('button', { name: MORE_NOTE_ACTIONS }))
+    shown = true
+    rerender(<NoteMoreMenu>{() => <button type="button">Unlock</button>}</NoteMoreMenu>)
+    expect(panel().style.transform).toBe('translateX(91px)')
+  })
+
   it('a window resize while open re-places it', () => {
     viewport(820)
     let span = [397, 657]

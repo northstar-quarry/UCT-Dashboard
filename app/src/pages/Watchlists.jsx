@@ -37,6 +37,7 @@ import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useRowPress } from '../components/chart/useRowPress'
+import { rowsBeside } from '../components/chart/useRowAsk'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 
 // Above this many rows a watchlist renders through the virtualizer. Chosen to sit
@@ -191,9 +192,9 @@ import { USER_LISTS_URL, userListRows } from '../hooks/useUserTickerSet'
 import UIcon from '../components/ui/UIcon'
 import { formatCompact } from '../lib/presentation/presentationPrimitives'
 import { priceInput, quoteChange, quotePercent, quotePrice, quoteTone, textTone } from '../lib/presentation/quoteFormat'
-import { COINGECKO_CREDIT, lastTradedText, pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
+import { COINGECKO_CREDIT, isPairShaped, lastTradedText, pairPriceDigits as pxDigits } from '../lib/cryptoPairs'
 import CoinGeckoCredit, { isCoinGeckoSource, listCreditSource } from '../components/attribution/CoinGeckoCredit'
-import { quoteDollarVolume } from '../lib/pairShape'
+import { quoteDollarVolume, quoteUnitVolume } from '../lib/pairShape'
 import { isRatioSymbol, parseRatio } from '../lib/ratioSymbol'
 import CompanyLogo from '../components/CompanyLogo'
 import RowSpark from '../components/mobile/RowSpark'
@@ -212,6 +213,7 @@ import { isLinkedList } from './watchlist/watchlistOrigin'
 import { entityDisplay } from './watchlist/entityDisplay'
 import useRealtimePrices from '../hooks/useRealtimePrices'
 import useBulkQuotes from '../hooks/useBulkQuotes'
+import useKeepOnScreen from '../hooks/useKeepOnScreen'
 import useThemeIndexQuotes, { themeIndexLabel, themeIndexKey } from '../hooks/useThemeIndexQuotes'
 import useWatchlistPerformance from '../hooks/useWatchlistPerformance'
 // Wave 13 lane 13G-2 (ruling P2) -- held for the charts-workspace owner's announcement
@@ -255,6 +257,8 @@ import { useIsTouch } from '../hooks/useBreakpoint'
 import Sheet from '../components/mobile/Sheet'
 import ArtifactHistory, { useArtifactVersionsAvailable } from '../components/artifactHistory/ArtifactHistory'
 import RecentlyDeleted from '../components/artifactHistory/RecentlyDeleted'
+import { FooterShotButton } from './charts/share/WidgetShotButton'
+import { useWidgetShotSource } from './charts/share/widgetShotContext'
 import styles from './Watchlists.module.css'
 import { useChartsSym } from './charts/ChartsSymContext'
 import { warmVariantsFor } from '../components/chart/groupViewDate'
@@ -297,6 +301,7 @@ export const nextWatchColSort = (prev, key) => nextSort(prev, key, firstSortDir)
 export const WATCHLIST_DEFAULT_SORT = Object.freeze({ key: 'chg', dir: 'desc' })
 // The sort a member picks on a PREBUILT list (whose columns reset on every open) — kept here.
 const EPHEMERAL_SORT_LS = 'uct.charts.watchlist.prebuiltSort.v1'
+const STOCK_ROWS = '[data-watch-sym]:not([data-group-line])'   // (a group's line, a theme or a sector, is a WatchRow too)
 
 // S2 CP4 — resolved ONCE at module scope: a lookup inside the handler would
 // re-scan the table on every keystroke, and a miss would silently disable
@@ -885,6 +890,7 @@ const WatchRow = React.memo(function WatchRow({
   return (
     <div
       data-watch-sym={sym}
+      data-group-line={isGroup || undefined}
       className={`${styles.listRow} ${styles.wlRow}${isSelected ? ' ' + styles.listRowSelected : ''}`}
       style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
       data-swipe={swipe.pending || undefined}
@@ -897,7 +903,7 @@ const WatchRow = React.memo(function WatchRow({
       // (2026-12-03, the owner's board: every row click was a full redraw, 'shadow-other-row') the press names its row the
       // charts' next symbol, so the hidden layer is on it by the release (the click is what switches)
       onPointerDown={(e) => { if (!isGroup && e.button === 0 && e.pointerType === 'mouse') onPress?.(sym) }}
-      onPointerEnter={(e) => { if (isGroup) return; onIntent(sym); if (e.pointerType === 'mouse') onHoverRest?.(sym, e.clientX, e.clientY) }}
+      onPointerEnter={(e) => { if (isGroup) return; onIntent(sym); if (e.pointerType === 'mouse') onHoverRest?.(sym, e.clientX, e.clientY, e.currentTarget) }}
       onPointerMove={(e) => { if (isGroup) return; onIntent(sym, e.clientX, e.clientY); if (e.pointerType === 'mouse') onHoverMove?.(sym, e.clientX, e.clientY) }}
       onPointerLeave={() => { if (isGroup) return; onIntent(null); onHoverRest?.(null) }}
       onFocus={() => (isGroup ? undefined : onIntent(sym))}
@@ -1270,7 +1276,11 @@ const SCAN_DWELL_MS = 600
 /** The rows ahead a list's hold keeps resident (barStore prefetch NEIGHBOR_KEEP_AHEAD caps it). */
 const SCAN_KEEP_AHEAD = 30
 
-export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCountText = null, scanCriteria = null, scanActions = null, scanColumns: scanColumnsProp = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
+// The share picture: at most this many rows, and the columns that read as words (left-aligned there).
+const SHARE_MAX_ROWS = 100
+const SHARE_TEXT_COLS = new Set(['name', 'sector', 'industry', 'theme', 'rsexit'])
+
+export default function Watchlists({ embedded = false, pickList = null, pickName = null, onExitPick = null, activeRef = null, widgetKey = null, listView = null, settingsOverride = null, onSettingsPersist = null, scanSymbols = null, backLabel = null, colStorageKey = null, scanEmptyText = null, defaultColCfg = null, metaOverride = null, perfOverride = null, scanFooter = null, scanCountText = null, scanCriteria = null, scanActions = null, scanColumns: scanColumnsProp = null, scanCatalog = null, ephemeralCols = false, scanGroups = null, onScanVisibleSyms = null, groupExpand = 'accordion', quoteOverride = null, pickTitleSlot = null, pickTitleBefore = null, pickTitleAfter = null, pickSubHeader = null, renderGroupRow = null, groupAccent = null, openFirstGroup = false, stableGutter = false,
   // RTH · EXT switch (owner 11-14, /charts board Watchlist widget): 'ext' shows pre-market /
   // after-hours numbers in Price + % Chg (and sorts by them); onSessionMode draws the switch.
   sessionMode = 'rth', onSessionMode = null }) {
@@ -1368,6 +1378,11 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     return () => clearTimeout(t)
   }, [copiedNote])
   const footerMenuBtnRef = useRef(null)
+  const [shareRows, setShareRows] = useState(null)   // the share picture's own rows, only while it is being made
+  const shareHostRef = useRef(null)
+  const shareSourceRef = useRef(null)
+  const shareItemsRef = useRef(null)
+  useWidgetShotSource(() => shareSourceRef.current?.(), !!pickList)
   // UCT frame (/charts board, owner 11-13): a single-list widget's header row (‹ Lists · name ·
   // actions) rides in the widget's title row when it fits, and its ⚙ joins the window controls.
   // Same elements and handlers, drawn there through a portal; null slots → drawn in place.
@@ -1383,8 +1398,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   //    trade (rth_close / rth_volume; before the open that is the previous day's session).
   // sessionQuote(q) is the quote the row AND the sort read (q itself when nothing changes).
   const extMode = sessionMode === 'ext'
-  const sessionQuote = (q) => {
-    if (!onSessionMode || !q) return q
+  // (owner 12-30) A coin trades around the clock: it has no session, so both modes read its plain day change.
+  const sessionQuote = (q, sym) => {
+    if (!onSessionMode || !q || q.asset_class === 'crypto' || isPairShaped(sym)) return q
     const ms = q.market_session
     const extended = ms === 'pre_market' || ms === 'post_market'
     const num = (v) => (Number.isFinite(v) ? v : null)
@@ -1586,6 +1602,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // element focus returns to when the menu closes, and the menu's own box (its first item takes focus as it opens)
   const titleMenuBtnRef = useRef(null)
   const ctxMenuRef = useRef(null)
+  // Whole on the screen by its own measured size, wherever the pointer was (owner 12-31: a row menu low on the
+  // screen lost its foot; the old clamp assumed every menu was 300 tall, and the row menu had no clamp at all).
+  useKeepOnScreen(ctxMenuRef, !!ctxMenu)
   // FT-041: the metered server export (Excel). Null while the server door is
   // dark or the plan is free -- then the menu offers only the in-browser CSV.
   const [serverExport, setServerExport] = useState(null)
@@ -1828,9 +1847,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   function handleContextMenu(e, id, isOwner, symbols) {
     e.preventDefault()
     e.stopPropagation()
-    const x = Math.min(e.clientX, window.innerWidth - 220)
-    const y = Math.min(e.clientY, window.innerHeight - 300)
-    setCtxMenu({ x, y, id, isOwner, symbols })
+    setCtxMenu({ x: e.clientX, y: e.clientY, id, isOwner, symbols })
   }
 
   // Touch long-press → open the same context menu (mouse uses native right-click).
@@ -1969,6 +1986,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const [alertRefused, setAlertRefused] = useState(null) // { sym, text }: the server's reason
   const [attnPopover, setAttnPopover] = useState(null) // { sym, x, y, facts }
   const [comparePopover, setComparePopover] = useState(null) // { sym, x, y }
+  // these three open where the row menu stood, so they are kept on the screen the same way
+  const alertPopRef = useRef(null)
+  const attnPopRef = useRef(null)
+  const comparePopRef = useRef(null)
+  useKeepOnScreen(alertPopRef, !!alertPopover)
+  useKeepOnScreen(attnPopRef, !!attnPopover)
+  useKeepOnScreen(comparePopRef, !!comparePopover)
   const [alertPrice, setAlertPrice] = useState('')
   const [alertDir, setAlertDir] = useState('above')
 
@@ -3033,7 +3057,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const pickTitle = (pickList === 'flagged' ? (flaggedName || pickName || 'Flagged') : pickName) || 'Watchlist'
   const openTitleMenu = (x, y) => {
     if (!titleMenuList) return
-    setCtxMenu({ x: Math.min(x, window.innerWidth - 220), y: Math.min(y, window.innerHeight - 300), ...titleMenuList, fromTitle: true })
+    setCtxMenu({ x, y, ...titleMenuList, fromTitle: true })
   }
   const openTitleMenuFrom = (el) => { const r = el?.getBoundingClientRect?.(); openTitleMenu(r ? r.left : 0, r ? r.bottom + 4 : 0) }
   const closeTitleMenu = () => { setCtxMenu(null); titleMenuBtnRef.current?.focus?.() }
@@ -3324,16 +3348,16 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // right-click COLUMNS menu. Checking one APPENDS it to the RIGHT of the column order
   // (the grid below shrinks the others to fit); unchecking removes it.
   const toggleExtraCol = useCallback((key) => {
-    const curOrder = (Array.isArray(colCfg.order) && colCfg.order.length ? colCfg.order : DEFAULT_COL_ORDER).filter(k => COL_META[k] || isIndicatorColumnKey(k))
+    const curOrder = (Array.isArray(colCfg.order) && colCfg.order.length ? colCfg.order : DEFAULT_COL_ORDER).filter(k => COL_META[k] || isIndicatorColumnKey(k) || scanColumns?.[k])   // a list's own columns stay
     if (curOrder.includes(key)) saveColCfg({ ...colCfg, order: curOrder.filter(k => k !== key) })
     else saveColCfg(withColumn({ ...colCfg, order: curOrder }, key))
-  }, [colCfg, saveColCfg])
+  }, [colCfg, saveColCfg, scanColumns])
 
   // Drag a header column onto another to reorder the columns; drag a gridline to resize. The rules are pure
   // (watchlist/watchlistColumns.js), shared with UCT Agent's watchlist.arrangeColumns through the listView below.
   // (an indicator column has no COL_META row; it moves like any other, at the default width)
   const movedColCfg = (cfg, fromKey, toKey) => movedColumnCfg(cfg, fromKey, toKey,
-    indicatorKeys.length ? { ...COL_META, ...Object.fromEntries(indicatorKeys.map(k => [k, { def: 88, min: 44 }])) } : COL_META)
+    indicatorKeys.length || scanColumns ? { ...COL_META, ...Object.fromEntries(Object.keys(scanColumns || {}).map(k => [k, { def: scanColumns[k].width || 80, min: 44 }])), ...Object.fromEntries(indicatorKeys.map(k => [k, { def: 88, min: 44 }])) } : COL_META)
   const moveColumn = (fromKey, toKey) => { const next = movedColCfg(colCfg, fromKey, toKey); if (next) saveColCfg(next) }
   const colMinWidth = (key) => columnMinWidth(key, COL_META)
   const resizedColCfg = (cfg, key, w) => resizedColumnCfg(cfg, key, w, COL_META)
@@ -3372,7 +3396,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const pickerMove = (fromKey, toKey) => saveColCfg(movedColCfg(colCfg, fromKey, toKey))
   // A preset: exactly these columns, in this order (Symbol always first); widths and sort kept.
   const pickerApply = (cols) => {
-    const keep = cols.filter(k => COL_META[k] && k !== 'flag' && k !== 'sym')
+    const keep = cols.filter(k => (COL_META[k] || scanColumns?.[k]) && k !== 'flag' && k !== 'sym')
     const hidden = Object.fromEntries(OPTIONAL_COLS.map(c => [c.key, !keep.includes(c.key)]))
     saveColCfg({ ...colCfg, order: ['flag', 'sym', ...keep], hidden })
   }
@@ -3381,7 +3405,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const selectedSym = selection.get()
     const sym = (selectedSym && visibleSymsFlat.includes(selectedSym)) ? selectedSym : visibleSymsFlat[0]
     if (!sym) return null
-    const q = sessionQuote(prices[sym])
+    const q = sessionQuote(prices[sym], sym)
     if (LIVE_COLUMNS[key] || FACT_COLUMNS[key]) {
       const live = LIVE_COLUMNS[key]
       const v = live ? live.value(q, metaData?.[sym]) : factValue(key, factsData?.[sym], q)
@@ -3391,7 +3415,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     }
     if (key === 'price' && Number.isFinite(q?.price)) return { sym, text: quotePrice(q.price, { decimals: pxDigits(sym, q.price) }) }
     if (key === 'chg' && Number.isFinite(q?.change_pct)) return { sym, text: quotePercent(q.change_pct), sign: Math.sign(q.change_pct) }
-    if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(q.volume) }
+    if (key === 'vol' && Number.isFinite(q?.volume)) return { sym, text: fmtVol(quoteUnitVolume(q, sym)) }
     if (colDerived[key]) { const v = colDerived[key](q); if (Number.isFinite(v)) return { sym, text: key === 'dolvol' ? fmtDolVol(v) : key === 'dcr' ? `${v.toFixed(0)}%` : key === 'dchg' ? `${v >= 0 ? '+' : ''}${v.toFixed(pxDigits(sym, q.price))}` : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`, sign: key === 'dcr' || key === 'dolvol' ? 0 : Math.sign(v) } }
     return null
   }
@@ -3413,9 +3437,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     // until the next explicit re-sort.
     const basis = (key === 'sym') ? null : (sortBasis || prices)
     const num = (s) => {
-      const q = sessionQuote(basis?.[s])
+      const q = sessionQuote(basis?.[s], s)
       if (key === 'price') return q?.price ?? null
-      if (key === 'vol') return q?.volume ?? null
+      if (key === 'vol') return quoteUnitVolume(q, s)
       if (key === 'chg') return q?.change_pct ?? null
       // Intraday quote-derived columns sort off the same helper the cells render from.
       if (colDerived[key]) return colDerived[key](q)
@@ -3780,6 +3804,10 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const { onRowIntent, onRowPress, onRowHoverRest, onRowHoverMove, clickCame, dropRowName } = useRowPress({
     center: () => hub.get(), tfs: () => warmTfsRef.current,
   })
+  // (the rows beside the one the mouse has come to, for their live prices: as they lie on the page, where a list is sorted; a group's
+  // line is no ticker)
+  const onRowRest = useCallback((sym, x, y, el) => onRowHoverRest(sym, x, y,
+    el && (() => rowsBeside(pageRef.current, STOCK_ROWS, el).map((r) => r.dataset.watchSym))), [onRowHoverRest])
   /* ⭐ WHERE A REVIEW IS BORN. Picking a row publishes the ordered set ALONGSIDE
    * the symbol, so the chart inherits the context instead of receiving one
    * ticker and losing the list. `visibleSymsFlat` is passed as-is — it is
@@ -3844,13 +3872,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           flagged={isFlagged(sym)} selected={seenSym === sym} orderedKeys={orderedKeys}
           showLogos={wlSettings.showLogos} tintEnabled={wlSettings.tintEnabled} logoSize={rowLogoSize} deferLogo={deferLogo}
           isOwner={isOwner} wlId={wlId} isMember={isMember}
-          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowHoverRest} onHoverMove={onRowHoverMove} onCtx={onRowCtx}
+          onSelect={onRowSelect} onToggleFlag={onRowFlag} onIntent={onRowIntent} onPress={onRowPress} onHoverRest={onRowRest} onHoverMove={onRowHoverMove} onCtx={onRowCtx}
           onSwipeRemove={isTouch && isOwner && wlId ? onRowSwipeRemove : null} onSwipeAlert={isTouch ? onRowSwipeAlert : null}
           chgMode={isTouch ? chgMode : 'pct'} onCycleChg={isTouch ? onCycleChg : null}
         />
       )
     }
-    const q = sessionQuote(prices[sym])
+    const q = sessionQuote(prices[sym], sym)
     // N-day % change, computed LIVE from the current price vs the reference close N
     // trading days ago (backend `refs`), so these columns tick/flash/tint with every
     // quote update just like % Change. Falls back to the backend's static % when the
@@ -3885,7 +3913,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         lastTraded={q?.old ? lastTradedText(q.observed_at) : null}
         priceCredit={isCoinGeckoSource(q?.source) ? COINGECKO_CREDIT : undefined}
         libCells={libKeys.length ? libCellsFor(sym, q) : null}
-        volume={q?.volume ?? null}
+        volume={quoteUnitVolume(q, sym)}
         dchg={colDerived.dchg(q)}
         fromOpen={colDerived.fromopen(q)}
         fromHigh={colDerived.fromhigh(q)}
@@ -3933,7 +3961,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         onToggleFlag={onRowFlag}
         onIntent={onRowIntent}
         onPress={onRowPress}
-        onHoverRest={onRowHoverRest}
+        onHoverRest={onRowRest}
         onHoverMove={onRowHoverMove}
         onCtx={onRowCtx}
         onAttention={onRowAttention}
@@ -3943,6 +3971,34 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         onCycleChg={isTouch ? onCycleChg : null}
       />
     )
+  }
+
+  // ── The list's share picture (owner 2026-12-30, charts/share) ──
+  // The picture is laid out from real rows of its own, drawn off-screen only while it is made: every name in the order on
+  // screen (a long list draws a window of itself), each value formatted by the one row this list has. Columns squeezed or
+  // cut on the board come out whole.
+  shareItemsRef.current = () => (scanMode ? scanSortedItems
+      : pickList === 'flagged' ? applyColSort(flagged).map(sym => ({ sym }))
+        : pickList?.startsWith('tag:') ? applyColSort(Object.entries(tags).filter(([, c]) => c === pickList.slice(4)).map(([s]) => s)).map(sym => ({ sym }))
+          : Object.values(sortedItemsByList).flat())
+  shareSourceRef.current = async () => {
+    // a live-column sort holds its order between presses: ranked again here, so the picture is in the order it says
+    if (isLiveSortKey(colSort?.key) && Object.keys(pricesRef.current || {}).length) flushSync(() => setSortBasis({ ...pricesRef.current }))
+    const all = shareItemsRef.current()
+    if (!all.length) return null
+    flushSync(() => setShareRows(all.slice(0, SHARE_MAX_ROWS)))
+    const host = shareHostRef.current
+    const { imagesReady } = await import('./charts/share/widgetPicture')
+    await imagesReady(host)
+    return {
+      kind: 'table', host, rows: [...host.children], title: pickTitle,
+      note: all.length > SHARE_MAX_ROWS ? `First ${SHARE_MAX_ROWS} of ${all.length}` : null,
+      columns: orderedKeys.map((key, index) => ({
+        key, index, label: labelFor(key), sort: colSort?.key === key ? colSort.dir : null,
+        kind: key === 'sym' ? 'sym' : SHARE_TEXT_COLS.has(key) || FACT_COLUMNS[key]?.text || scanColumns?.[key]?.text ? 'text' : 'num',
+      })).filter(c => c.key !== 'flag' && c.key !== 'attention' && !scanColumns?.[c.key]?.shareHidden),   // the member's own dollars stay out of a picture
+      cleanup: () => setShareRows(null),
+    }
   }
 
   // ── Render a watchlist accordion group ──
@@ -3986,7 +4042,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
             <span
               className={styles.wlName}
               onContextMenu={e => handleContextMenu(e, wl.id, isOwner, items.map(i => i.sym))}
-              {...longPressMenu(e => ({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 300), id: wl.id, isOwner, symbols: items.map(i => i.sym) }))}
+              {...longPressMenu(e => ({ x: e.clientX, y: e.clientY, id: wl.id, isOwner, symbols: items.map(i => i.sym) }))}
             >{wl.name}</span>
           )}
           <span className={styles.wlCount}>{items.length}</span>
@@ -4060,7 +4116,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           <div className={styles.wlItems}>
             <ReorderList
               items={items.map(i => (i.name || !metaData[i.sym]?.name ? i : { ...i, name: metaData[i.sym].name }))}
-              quoteFor={(sym) => sessionQuote(prices[sym])}
+              quoteFor={(sym) => sessionQuote(prices[sym], sym)}
               onCommit={(ids) => commitReorder(wl.id, ids)}
               onRemove={(sym) => onRowSwipeRemove(sym, wl.id)}   // the same remove-with-Undo a swipe right does
               onDone={() => setReorderingId(null)}
@@ -4220,7 +4276,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
             <span
               className={styles.wlName}
               onContextMenu={e => handleContextMenu(e, 'flagged', true, [...flagged])}
-              {...longPressMenu(e => ({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 300), id: 'flagged', isOwner: true, symbols: [...flagged] }))}
+              {...longPressMenu(e => ({ x: e.clientX, y: e.clientY, id: 'flagged', isOwner: true, symbols: [...flagged] }))}
             >{flaggedName || 'Flagged'}</span>
           )}
           <span className={styles.wlCount}>{flagged.length}</span>
@@ -4292,7 +4348,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               // Lane R1 #5: Edit order on Flagged (the rows in the list's own order, with handles).
               <ReorderList
                 items={flagged.map(sym => ({ id: sym, sym, name: metaData[sym]?.name || null }))}
-                quoteFor={(sym) => sessionQuote(prices[sym])}
+                quoteFor={(sym) => sessionQuote(prices[sym], sym)}
                 onCommit={commitFlaggedReorder}
                 onRemove={(sym) => onRowSwipeRemove(sym, 'flagged')}
                 onDone={() => setReorderingId(null)}
@@ -4388,7 +4444,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                   className={styles.pickTitleHit}
                   data-guide="watchlist.title"
                   onContextMenu={titleMenuList ? (e => { e.preventDefault(); e.stopPropagation(); openTitleMenu(e.clientX, e.clientY) }) : undefined}
-                  {...(titleMenuList ? longPressMenu(e => ({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 300), ...titleMenuList, fromTitle: true })) : {})}
+                  {...(titleMenuList ? longPressMenu(e => ({ x: e.clientX, y: e.clientY, ...titleMenuList, fromTitle: true })) : {})}
                 >{pickTitle}</span>
               </span>
             )}
@@ -4707,6 +4763,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
             </>
           )}
         </div>
+        {shareRows && (
+          <div ref={shareHostRef} className={styles.shareRows} aria-hidden="true" inert>
+            {shareRows.map(item => (item.isGroup && renderGroupRow
+              ? <div key={item.id ?? item.sym}>{renderGroupRow({ sym: item.sym, expanded: expandedGroups.has(item.sym), onToggle: () => {} })}</div>
+              : <React.Fragment key={item.id ?? item.sym}>{renderTickerRowInner({ sym: item.sym, name: item.name, entity: scanMode || !item.id ? null : item, isGroup: !!item.isGroup, isMember: !!item.isMember, expanded: item.isGroup ? expandedGroups.has(item.sym) : false })}</React.Fragment>))}
+          </div>
+        )}
         {/* CoinGecko's credit, pinned under the scrolling list (a flex sibling of .listBody, so it is never scrolled
             away) while a row on screen shows its price. Not a `data-chrome="footer"`: a board set to hide its
             footers must not hide a credit. */}
@@ -4716,7 +4779,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         {scanMode && scanFooter}
         {/* A scan whose footer is only its count: the Watchlist widget's own footer line. */}
         {scanMode && scanCountText && (
-          <div className={styles.wlCountFooter} data-chrome="footer"><span className={styles.wlCountText}>{scanCountText}</span></div>
+          <div className={styles.wlCountFooter} data-chrome="footer"><span className={styles.wlCountText}>{scanCountText}</span><FooterShotButton /></div>
         )}
         {/* Watchlist widget footer — just the stock count (no refresh / last-updated). */}
         {pickList && !scanMode && (
@@ -4725,6 +4788,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
             {copiedNote && <span className={styles.wlCopied} role="status">{copiedNote}</span>}
             {/* List options (UCT frame): the list's own menu — the one on its name — from the
                 footer; a list with no menu of its own (a prebuilt list) still gets Copy. */}
+            <FooterShotButton />
             <button
               ref={footerMenuBtnRef}
               type="button"
@@ -4891,7 +4955,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           onReset={() => saveColCfg({})}
           onClose={() => setColMenu(null)}
           sampleFor={pickerSample}
-          extraColumns={indicatorCatalog}
+          extraColumns={scanCatalog ? [...scanCatalog, ...(indicatorCatalog || [])] : indicatorCatalog}
         />
       )}
 
@@ -4912,7 +4976,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // QA pass 3 follow-up (O4): Escape closes the form (its price box holds focus: autoFocus); element-scoped
         <div className={styles.ctxBackdrop} onClick={() => setAlertPopover(null)}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAlertPopover(null) } }}>
-          <div className={styles.alertPopover} style={{ top: alertPopover.y, left: alertPopover.x }} onClick={e => e.stopPropagation()}>
+          <div ref={alertPopRef} className={styles.alertPopover} style={{ top: alertPopover.y, left: alertPopover.x }} onClick={e => e.stopPropagation()}>
             <div className={styles.alertPopTitle}>Alert for {alertPopover.sym}</div>
             <div className={styles.alertForm}>
               <select aria-label="Alert direction" className={styles.alertSelect} value={alertDir} onChange={e => setAlertDir(e.target.value)}>
@@ -4967,7 +5031,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           </Sheet>
         ) : (
           <div className={styles.ctxBackdrop} onClick={() => setAttnPopover(null)}>
-            <div className={styles.attnPopover} style={{ top: attnPopover.y, left: attnPopover.x }} onClick={e => e.stopPropagation()}>
+            <div ref={attnPopRef} className={styles.attnPopover} style={{ top: attnPopover.y, left: attnPopover.x }} onClick={e => e.stopPropagation()}>
               <div className={styles.alertPopTitle}>{attnPopover.sym} — why it's active</div>
               <AttentionFacts facts={attnPopover.facts} />
             </div>
@@ -4988,7 +5052,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           </Sheet>
         ) : (
           <div className={styles.ctxBackdrop} onClick={() => setComparePopover(null)}>
-            <div className={styles.attnPopover} style={{ top: comparePopover.y, left: comparePopover.x }} onClick={e => e.stopPropagation()}>
+            <div ref={comparePopRef} className={styles.attnPopover} style={{ top: comparePopover.y, left: comparePopover.x }} onClick={e => e.stopPropagation()}>
               <div className={styles.alertPopTitle}>Compare {comparePopover.sym} with…</div>
               <CompareSearch
                 baseSym={comparePopover.sym}

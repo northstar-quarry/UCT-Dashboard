@@ -7673,6 +7673,7 @@ _DATA_WORD = re.compile(r"[a-z0-9]+(?:/[a-z0-9]+)?")
 #: `_DATA_PHRASE_READS` is the same table for the market series; the two merge into one when both have landed.)
 _ECON_PHRASE_READS: Tuple[Tuple["re.Pattern[str]", Tuple[str, ...]], ...] = tuple(
     (re.compile(rx, re.I), tickers) for rx, tickers in (
+        (r"\bsahm\b", ("FRED:SAHMREALTIME", "FRED:UNRATE")),
         (r"\bgdp\b|\bgross\s+domestic\s+product\b", ("FRED:GDP", "FRED:GDPC1")),
         (r"\bnfp\b|\bnon[\s-]?farm\b|\bpayrolls?\b|\bjobs\s+report\b", ("FRED:PAYEMS",)),
         (r"\bcore\s+pce\b", ("FRED:PCEPILFE",)),
@@ -7861,9 +7862,9 @@ DATA_GAPS: Tuple[Dict[str, Any], ...] = (
     # ⭐⭐ E108 (2026-11-30) open interest, analyst ratings / price targets / upgrades / downgrades, 13F institutional
     # ownership and the news SENTIMENT left this table: `pine_financial_more` (and the news store's sentiment) serve them
     # to a formula, and the rail below would catch a row still calling them missing. What the headlines or posts SAY
-    # (their text) is still no read.
-    {"id": "news_text", "label": "news headlines and social posts (what the headlines or posts say)", "econ": False,
-     "asked": ("headlines", "tweets", "twitter", "social media", "reddit", "stocktwits")},
+    # (their text) was still no read; (2026-12-31) headlines are one (`chart_lists`), social posts are not.
+    {"id": "news_text", "label": "social posts (tweets, Reddit or Stocktwits)", "econ": False,
+     "asked": ("tweets", "twitter", "social media", "reddit", "stocktwits")},
     # ⭐⭐ (2026-11-30, gaps #5 + #8) what the sector / industry / theme reads do NOT hold (`universe_pit.READS` serves
     # a stock's own sector fund, its group's rank and its group's breadth, point in time)
     # ⭐⭐ (2026-12-01, lane D1) the label was false: UCT DOES build a theme price index (`/api/theme-index/<theme>`,
@@ -7875,11 +7876,11 @@ DATA_GAPS: Tuple[Dict[str, Any], ...] = (
                                     "fund, its industry group's rank and its sector's, industry's or theme's breadth)"),
      "econ": False,
      "asked": ("industry index", "theme index", "group index", "peer group", "peer list", "peers", "peer stocks")},
-    {"id": "exchange_volume_breadth", "label": ("an exchange's own up and down volume, TICK or TRIN (NYSE's or "
-                                                "Nasdaq's official figures; UCT reads its own over its breadth "
-                                                "universe)"), "econ": False,
-     "asked": ("nyse up volume", "nyse down volume", "nasdaq up volume", "nasdaq down volume", "nyse tick",
-               "tick index", "nyse trin", "official up volume")},
+    # (2026-12-31) up and down volume of the NYSE and of Nasdaq are read (UCT's own count, `NYSE:UVOL` ...): TICK is not
+    {"id": "exchange_volume_breadth", "label": ("an exchange's own TICK or TRIN, or the official up and down volume it "
+                                                "publishes (UCT counts the up and down volume of the NYSE's and Nasdaq's "
+                                                "stocks itself, once a day)"), "econ": False,
+     "asked": ("nyse tick", "tick index", "nyse trin", "official up volume")},
 )
 DATA_GAP_IDS = frozenset(g["id"] for g in DATA_GAPS)
 DATA_GAP_SOURCES_MAX = 3
@@ -10595,7 +10596,7 @@ def usual_sentence(question_id: str, definitions: Any) -> Optional[str]:
         said = f"{habit['labels'][0]}, in {top['indicators']} of {top['of']} that use an average"
     else:
         said = ", ".join(f"{r['value']} (in {r['indicators']})" for r in habit["counts"])
-    return (f"From your saved indicators: {said}. Offered first when it asks, never used without you choosing; "
+    return (f"From your saved indicators: {said}. Used when you name none, and said each time; "
             "nothing is stored.")
 
 
@@ -10622,7 +10623,9 @@ def memory_view(memory: Any, definitions: Any = None) -> Dict[str, Any]:
         })
     # ⭐⭐ G6 -- the house definitions a member can make their own (their number, kept in this same row)
     terms = house_terms.settings_rows(memory)
-    return {"questions": rows, "terms": terms,
+    # (2026-12-30) and their own usual colours, risk and higher timeframe, read from what they saved (`member_style`)
+    from api.services import member_style
+    return {"questions": rows, "terms": terms, "style": member_style.settings_rows(definitions, memory) if definitions else [],
             "remembers": sum(1 for r in rows if r["remembered"]) + sum(1 for t in terms if t["mine"])}
 
 
@@ -10632,6 +10635,9 @@ def set_memory(memory: Any, question_id: Any, value: Any) -> bool:
     number for a house term (`house_terms.set_override`, a whole number in that term's range)."""
     if house_terms.term_of_memory_id(question_id) is not None:
         return house_terms.set_override(memory, question_id, value)
+    from api.services import member_style
+    if member_style.part_of(question_id) is not None:
+        return member_style.set_used(memory, question_id, value)
     question = clarify_registry().get(question_id) if isinstance(question_id, str) else None
     if question is None or isinstance(value, bool):
         return False
@@ -10642,6 +10648,12 @@ def set_memory(memory: Any, question_id: Any, value: Any) -> bool:
         return memory.remember(question_id, int(value), _number_label(question, int(value)), source="settings")
     label = next((c["label"] for c in memory_choices(question_id) if c["value"] == value), None)
     return label is not None and memory.remember(question_id, value, label, source="settings")
+
+
+def forget_memory(memory: Any, question_id: Optional[str] = None) -> bool:
+    """Forget one remembered choice, or everything. A part of their style they switched OFF stays off (`member_style`)."""
+    from api.services import member_style
+    return memory.forget(question_id) if question_id is not None else member_style.forget_everything(memory)
 
 
 def standard_defaults(message: str, understood: Dict[str, Any], view: Any,
@@ -16880,7 +16892,7 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
     if as_new is True:
         script, trace["as_new"] = None, True
     from api.services import door_saved_uses
-    door_saved_uses.open_turn(saved, user_id)      # (2026-12-30) their saved indicators, read only when a turn needs them
+    door_saved_uses.open_turn(saved, user_id, memory)   # (2026-12-30) their saved indicators, read only when a turn needs them
     spec_handle = None                             # ⭐⭐ (2026-12-10) the turn's intent spec (`door_spec`), when switched on
     # ⭐ 2026-11-30 -- "what does my <saved indicator> say on <TICKER>": the door hands it to the browser's
     # `definition.valueOn` answer (`saved_value_turn`), with no model call; any other turn goes on as before.
@@ -20025,6 +20037,10 @@ def with_read_caveats_said(result: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
+#: `bar.intrabars('5', 'high', { extended: true })`
+_READS_EXTENDED_INSIDE = re.compile(r"\bbar\s*\.\s*intrabars\s*\([^)]*\bextended\s*:\s*true")
+
+
 def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
     """⭐⭐ (2026-12-03, frontier F046) A BUILT answer to a request for data UCT serves only on some charts (pre-market and
     after-hours bars: ``data_catalogue.CONDITIONAL_DATA``) always says where it does not draw, whichever lane built it:
@@ -20039,7 +20055,8 @@ def with_served_where_said(result: Mapping[str, Any], message: Any) -> Dict[str,
         if out.get("turn") == "patch" and out.get("disposition") != "change":
             return out
         kinds = data_catalogue.served_where_asked(message)
-        if not kinds:
+        # ⭐⭐ (2026-12-31) a program that reads those hours INSIDE its bars draws on a daily chart: the line would deny what it did
+        if not kinds or _READS_EXTENDED_INSIDE.search(str((out.get("script") or {}).get("source") or "")):
             return out
         said = data_catalogue.with_actions_line(out.get("reply"), kinds)
         if said != (out.get("reply") or "").strip():

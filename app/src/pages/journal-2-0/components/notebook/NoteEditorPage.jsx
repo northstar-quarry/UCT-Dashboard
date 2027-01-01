@@ -33,7 +33,6 @@ import HeroImagePicker from './HeroImagePicker'
 import NoteVideoHero, { getNoteVideoTime } from './NoteVideoHero'
 import { NoteRailLeft, NoteRailRight, seekNoteVideo } from './NoteVideoRails'
 import { warmTickerPopup } from './TickerPopupDoor'
-import TranscriptPanel from '../../../../components/video/TranscriptPanel'
 import { useDeskVideoByYoutube } from '../../../../hooks/useDeskVideoByYoutube'
 import { useVideoInsights } from '../../../../hooks/useVideoInsights'
 import linkifyTimestamps from '../../lib/linkifyTimestamps'
@@ -187,6 +186,8 @@ const DETAILS_TAGS_SHOWN = 3
 // sent the first failure straight to the route boundary -- the whole Notebook blanked
 // over an optional control. Railed tree-wide in tabs/NotebookTab.lazyViews.test.js.
 const VoiceInputButton = lazyChunk(() => import('../VoiceInputButton'))
+// The words of a saved video. LAZY: only a note opened on a video of ours shows it.
+const TranscriptPanel = lazyChunk(() => import('../../../../components/video/TranscriptPanel'))
 // Import a tweet's sheet host. LAZY, and mounted only while its flag is on, so a member without
 // the flag never fetches it (`docs/notebook/perf-budgets.json`).
 const TweetInsertHost = lazyChunk(() => import('./TweetDoors'))
@@ -821,18 +822,20 @@ export function NoteLinkedTradeChips({ noteId }) {
           )
         }
         if (res.kind === 'position') {
-          // Still open (never graduated to a closed trade -- see
-          // note_trade_links.py's resolve_trade_ref) -- Open positions is
-          // the one always-reachable destination; TradeDetailPage doesn't
-          // exist for a position that hasn't closed.
-          const label = res.symbol ? `${res.symbol} · open position` : 'Linked position'
+          // Never graduated to ONE closed trade -- see note_trade_links.py's
+          // resolve_trade_ref. Still open: Open positions is the one
+          // always-reachable destination. Closed, in several goes (or into a
+          // trade that was deleted since): the symbol's own page, which lists
+          // every trade in it.
+          const over = res.closed && res.symbol
+          const label = res.symbol ? `${res.symbol} · ${over ? 'closed' : 'open'} position` : 'Linked position'
           return (
             <button
               key={key}
               type="button"
               className={styles.chip}
-              onClick={() => navigate('/journal?j2tab=positions')}
-              title="Open your positions. This one hasn't been closed yet."
+              onClick={() => navigate(over ? `/journal-2-0/position/${encodeURIComponent(res.symbol)}` : '/journal?j2tab=positions')}
+              title={over ? `Open your trades in ${res.symbol}.` : "Open your positions. This one hasn't been closed yet."}
             >
               <UIcon name="link" size={16} gold={false} />
               {label}
@@ -1751,7 +1754,7 @@ export default function NoteEditorPage({
       }
       let decision
       try {
-        decision = await durableRef.current.recover({ server: note, lsDraft })
+        decision = await durableRef.current.recover({ server: note, lsDraft, view: editLineageRef.current })
       } catch {
         // A store we cannot read is not a reason to lose the draft we can.
         decision = null
@@ -1782,7 +1785,8 @@ export default function NoteEditorPage({
       }
       // Nothing local differs from the server: it saved fine (or was never
       // touched) and surfacing it is pure noise.
-      if (raw) { try { localStorage.removeItem(DRAFT_KEY(note.id)) } catch { /* private mode */ } }
+      // Only the draft that was judged: one written since is of words typed on this page meanwhile.
+      if (raw) { try { if (localStorage.getItem(DRAFT_KEY(note.id)) === raw) localStorage.removeItem(DRAFT_KEY(note.id)) } catch { /* private mode */ } }
       // Lane X13: the other device's row offered nothing new either (its words are in the note): it settles.
       if (offeredRemoteRef.current?.noteId === note.id) settleMirroredDraft(note.id, { offered: true })
       // ⭐ Follow-up D (F2): a dirty record equal to this copy is a save that landed unseen;
@@ -5446,7 +5450,7 @@ export default function NoteEditorPage({
                 only: the mic renders nothing for anyone else, and is not even loaded. */}
             {isPaid === true && (
               <Suspense fallback={null}>
-                <VoiceInputButton ref={micRef} className={styles.toolBtn} onTranscript={insertDictated} disabled={!editor.isEditable} />
+                <VoiceInputButton ref={micRef} inBar className={styles.toolBtn} onTranscript={insertDictated} disabled={!editor.isEditable} />
               </Suspense>
             )}
           </span>
@@ -5519,12 +5523,14 @@ export default function NoteEditorPage({
             <NoteVideoHero youtubeId={ytId} watchUrl={note.heroImageUrl} />
             {deskVideo && (
               <div className={styles.noteTranscript}>
-                <TranscriptPanel
-                  videoId={deskVideo.id}
-                  hasTranscript={insights.hasTranscript}
-                  onSeek={seekNoteVideo}
-                  getTime={getNoteVideoTime}
-                />
+                <Suspense fallback={null}>
+                  <TranscriptPanel
+                    videoId={deskVideo.id}
+                    hasTranscript={insights.hasTranscript}
+                    onSeek={seekNoteVideo}
+                    getTime={getNoteVideoTime}
+                  />
+                </Suspense>
               </div>
             )}
           </>

@@ -9,7 +9,7 @@ import { useLayoutEffect } from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('../components/chart/barStoreSwitch', () => ({ BARSTORE: true }))
-const st = { ready: { '30': true, '60': true, '15': true }, columns: true }
+const st = { ready: { '30': true, '60': true, '15': true }, columns: true, said: [] }
 const resolvers = {}
 vi.mock('../data/barStore/prefetch', () => ({
   peekDisplayable: (sym, tf) => sym === 'AAA' || !!st.ready[tf],
@@ -20,6 +20,7 @@ vi.mock('../data/barStore/prefetch', () => ({
   prepareForDisplay: (sym, tf) => new Promise((r) => { resolvers[tf] = r }),
   prepareDailyForDisplay: () => new Promise(() => {}),
   prefetchBarsToIDB: () => {},
+  switchedTo: (sym) => { st.said.push(sym) },
 }))
 vi.mock('../utils/prefetchBars', () => ({ prefetchBarsToIDB: () => {}, prepareForDisplay: () => new Promise(() => {}), prepareDailyForDisplay: () => new Promise(() => {}) }))
 vi.mock('../utils/barsMemCache', () => ({ memPeek: () => null }))
@@ -38,7 +39,7 @@ let scope
 beforeEach(() => {
   vi.useFakeTimers()
   st.ready = { '30': true, '60': true, '15': true }
-  st.columns = true
+  st.columns = true; st.said = []
   for (const k of Object.keys(resolvers)) delete resolvers[k]
   __resetHandoffGroupsForTests()
   scope = { board: 1 }
@@ -71,6 +72,20 @@ describe('the key handler decides the group switch', () => {
     expect(press(h, 'BBB')).toBe(true)
     expect(commits[0]).toBe('BBB/BBB')          // one commit; today's path commits AAA/AAA first
     expect(commits).toEqual(['BBB/BBB'])
+  })
+
+  // (2026-12-31) WHAT WAS ASKED AHEAD FOR OTHER TICKERS LEAVES THE LIVE STREAM (prefetch switchedTo): a switch decided here asks for no
+  // rows and pins none, and said nothing; the next ticker found no room
+  it('(red first) every path says which ticker was chosen: in the press when it is decided there, else as the switch starts', () => {
+    const { h } = twoCharts()
+    let atPress
+    act(() => { decideGroupShow(scope, G, 'BBB'); atPress = [...st.said]; h.rerender({ s: 'BBB', tf1: '30' }) })
+    expect(atPress, 'by each of its charts').toEqual(['BBB', 'BBB'])
+    expect(st.said, 'once').toEqual(atPress)
+    st.said = []; st.ready['60'] = false
+    act(() => { vi.advanceTimersByTime(QUIET_MS + 1) })
+    expect(press(h, 'CCC'), 'NON-VACUITY: a chart waits for its rows').toBe(false)
+    expect(st.said).toEqual(['CCC', 'CCC'])
   })
 
   // (2026-12-19, the imperative swap) a member that SWAPPED in the press ('applied': its screen already shows the symbol) takes

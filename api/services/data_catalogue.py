@@ -59,7 +59,7 @@ VARIANT_RULE = ("A financial or earnings read ending in -Q0 / -T0 / -Y0 / -D0 is
 
 #: ⭐ THE CLAIMS A REPLY MAY NOT MAKE: (what the member reads, a pattern for the words, the read that holds it). A
 #: sentence is a false claim when it says UCT, the engine or a script does not have / serve / read the thing and the
-#: thing is one of these. ⛔ Only what UCT HOLDS is here: float, a borrow fee, an options chain by strike and analysts'
+#: thing is one of these. ⛔ Only what UCT HOLDS is here: float, a borrow fee and analysts'
 #: forward growth are not held, and a reply saying so is true.
 CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("shares outstanding", r"shares?[\s-]+outstanding|share[\s-]+count|outstanding[\s-]+shares", "EV-FSO-Q0"),
@@ -73,6 +73,16 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("insider buying and selling (Form 4)",
      r"\binsider[\s-]+(?:buying|selling|purchases?|sales|transactions?|trades?|trading|filings?|ownership|activity)|"
      r"\bform[\s-]+4\b|insider[\s,]+(?:and|or)\s+executive", "EV-FIN-D0"),
+    # (2026-12-31) what `chart_pictures` holds
+    ("trades by members of Congress", r"\bcongress(?:ional|m[ae]n|wom[ae]n)?\b[^.]{0,30}\b(?:trad(?:es?|ing)|buy(?:s|ing)?|sell(?:s|ing)?|"
+     r"purchases?|sales|disclosures?|data)\b|\b(?:senators?|politicians?)'?\s+(?:stock\s+)?(?:trad(?:es?|ing)|purchases?|disclosures?)", "EV-FCB-D0"),
+    ("revenue by segment", r"\b(?:revenues?|sales)\s+(?:by|per)\s+(?:product|business|region|geograph\w*|segment)s?\b|"
+     r"\b(?:business|product|geographic|revenue)\s+segments?\b|\bsegment\s+(?:revenues?|data)\b", "EV-FSG-D0"),
+    ("earnings call transcripts", r"\btranscripts?\b", "EV-FCL-D0"),
+    ("news headlines", r"\bheadlines?\b", "EV-FHL-D0"),
+    ("dark-pool blocks", r"\bdark[\s-]*pool\s+(?:prints?|blocks?|trades?)\b", "EV-FDB-D0"),
+    ("options-flow prints", r"\bflow\s+prints?\b|\b(?:options?|call|put)\s+sweeps?\b|\bunusual\s+options\s+activity\b", "EV-FPR-D0"),
+    ("the options chain", r"\boptions?\s+chains?\b", "EV-FCH-D0"),
     ("the next earnings date", r"earnings[\s-]+(?:calendar|dates?|schedule)|(?:next|upcoming|scheduled|forward)[\s-]+"
      r"earnings[\s-]+(?:dates?|reports?|calendar)", "EV-FND-D0"),
     ("the consensus estimate for the next quarter", r"estimates?\b[^.]{0,40}\b(?:next|upcoming|coming|current)\W+"
@@ -108,6 +118,7 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
      r"(?:eps|smr|growth|accumulation[\s/-]+distribution)[\s-]+rating", "SCR:UCT_COMPOSITE"),
     # ⭐⭐ (lane D2, 2026-12-01) the economic series: UCT's own (ECON:, PIT class V/U) and the agencies' figures it holds
     # only as a latest-revised backfill, read from ALFRED's vintages (FRED:)
+    ("the Sahm rule recession indicator", r"\bsahm\b", "FRED:SAHMREALTIME"),
     ("GDP", r"\bgdp\b|gross[\s-]+domestic[\s-]+product", "FRED:GDP"),
     ("nonfarm payrolls", r"non[\s-]?farm[\s-]+payrolls?|\bpayrolls?\b|\bnfp\b|jobs[\s-]+report", "FRED:PAYEMS"),
     ("the PCE price index", r"\bpce\b|personal[\s-]+consumption[\s-]+expenditures?", "FRED:PCEPI"),
@@ -248,7 +259,9 @@ _CHOICE_AFTER = re.compile(
 _CHOICE_BEFORE = re.compile(
     r"\b(?:left\s+out|leav(?:es?|ing)\s+out|omit(?:s|ted|ting)?|skip(?:s|ped|ping)?|exclud(?:es?|ed|ing)|"
     r"(?:does|did|do)\s+not\s+(?:include|add|build)|(?:doesn|didn|don)['’]t\s+(?:include|add|build)|"
-    r"not\s+(?:included|built|added))\b[^.;:!?]{0,40}$", re.I)
+    # ⭐ (2026-12-30, "Pullback signals are now skipped when the stock's next scheduled earnings report is 7 days away or
+    # less") what stands after when / if / unless is the RULE the build goes by, not a part left out of it
+    r"not\s+(?:included|built|added))\b(?:(?!\b(?:when|whenever|if|unless|while|until|where)\b)[^.;:!?]){0,40}$", re.I)
 #: ... or around it ("I left the RS Rating rule out").
 _LEFT_BEFORE = re.compile(r"\b(?:left|leav(?:es?|ing))\b[^.;:!?]{0,30}$", re.I)
 _OUT_AFTER = re.compile(r"^(?:\s+[\w%≥>=-]+){0,4}?\s+out\b", re.I)
@@ -563,7 +576,9 @@ LATEST_REPORT_RULE = (
     "never restarted at every report. A running value read bar by bar 'since the last earnings' (the lowest low, the "
     "highest high, the return or the volume since the report) is, on each bar, since the report latest AS OF THAT BAR: "
     "it restarts at EACH report, read from the every-report days-since read (the session where it is lower than the bar "
-    "before), so its history shows every quarter; 'each / every earnings' always restarts at each report. A report made "
+    "before), so its history shows every quarter; 'each / every earnings' always restarts at each report. The latest report "
+    "WITH A CONDITION ('the last earnings that gapped up', 'the last beat') is the newest one that MEETS it: test every "
+    "report as it comes and move the anchor only on one that does. A report made "
     "before the open is known on its own session; say which session the anchor sits on.")
 
 
@@ -912,11 +927,22 @@ def book_asked(message: Any) -> bool:
             and not re.search(r"\b(?:" + _PRICE_LEVEL_WORDS + r")\b", s, re.I))
 
 
+#: (2026-12-31) The bid and the ask of an OPTION are held, as the chain stands now (`EV-FCH-D0`); the stock's own are not.
+_OPTION_WORD = (r"\b(?:options?|strikes?|straddles?|strangles?|atm|(?:at|in|out\s+of)[\s-]the[\s-]money|calls?\s*(?:and|or|&|/)\s*puts?|"
+                r"puts?\s*(?:and|or|&|/)\s*calls?)\b")
+_BID_ASK = r"\bbid[\s/-]*(?:(?:and|vs\.?|versus|to|or)\s+)?ask\b(?:[\s/-]*spreads?\b)?"
+_OPTION_QUOTE = re.compile(_OPTION_WORD + r"[^.;\n]{0,60}?" + _BID_ASK + "|" + _BID_ASK + r"[^.;\n]{0,60}?" + _OPTION_WORD, re.I)
+
+
+def _mask_option_quotes(text: str) -> str:
+    return _OPTION_QUOTE.sub(" ", text)
+
+
 def presents(family: str, text: Any, asked: bool = False) -> bool:
     """Whether a NAME, a LABEL or a reply sentence presents ``family`` as what is drawn. The order book's bare "level
     2" / "L2" counts only beside a book word or when the turn asked for the book (``asked``); every other family is its
     regex."""
-    s = _mask_l2_index(text)
+    s = _mask_option_quotes(_mask_l2_index(text))
     if family != "order_book":
         rx = next((r for fid, r, _real, _si in IMPOSSIBLE_FAMILIES if fid == family), None)
         return bool(rx and re.search(rx, s, re.I))
@@ -932,7 +958,9 @@ IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
      r"\btime\s*(?:&|and)\s*sales\b|\baggressor\b",
      "real bid and ask, tick-by-tick trades or volume at each price inside a bar (UCT reads each bar's open, high, low, "
      "close and volume)",
-     "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum"),
+     "each bar's volume split by where it closed in its range (the close-location estimate), per bar or as a running sum; a way of "
+     "estimating it that the member names (close against open, up and down bars) is built THEIR way instead; and a footprint, volume "
+     "at each price or a delta from smaller bars is estimated in a script from the minutes inside each bar (`bar.intrabars`)"),
     ("order_book", ORDER_BOOK_BARE + "|" + ORDER_BOOK_STRONG, "the order book (Level 2 depth)", None),
     # ⭐⭐ (2026-12-04, frontier F044, local rig) A SPREAD IS A QUOTE, AND UCT HOLDS NO QUOTES. "bid ask spread in cents"
     # was answered with the order-flow stand-in (volume split by where each bar closed), offered as "the one stand-in"
@@ -950,15 +978,22 @@ IMPOSSIBLE_FAMILIES: Tuple[Tuple[str, str, str, Optional[str]], ...] = (
     ("future",
      r"\bpredict(?:s|ed|ing|ion|ions)?\b|\bforecast(?:s|ing)?\s+(?:the\s+|its\s+|a\s+)?(?:price|close|stock|move)\b|"
      r"\bprice\s+forecast\b|\bwhere\s+(?:the\s+stock|it|the\s+price|price|[A-Z]{1,5})\s+will\s+be\b|"
-     r"\btomorrow(?:'|’)?s\s+(?:close|price|high|low|open)\b",
+     r"\btomorrow(?:'|’)?s\s+(?:close|price|high|low|open)\b|"
+     # (2026-12-31) the same question about an earnings gap, in the other words people use for it
+     r"\b(?:forecast|estimat|guess|project)\w*\b[^.?!\n]{0,40}\b(?:next|upcoming)\s+earnings\s+(?:gap|move|reaction)\b|"
+     r"\b(?:forecast|estimat|guess|project)\w*\b[^.?!\n]{0,30}\bgaps?\b[^.?!\n]{0,20}\b(?:next|upcoming)\s+earnings\b|"
+     r"\bhow\s+(?:big|large|far|much)\s+(?:will|might|could)\b[^.?!\n]{0,40}\b(?:gap|move)\b",
      "a forecast of future prices (no data holds the future)",
-     "an expected range from recent volatility around the last close, named as a range and not a prediction"),
+     "an expected range from recent volatility around the last close, named as a range and not a prediction; for the next earnings "
+     "gap or move, the size of the gaps its past reports made (their average and largest), never ordinary volatility"),
 )
 STAND_IN_RULE = (
     "DATA NOBODY HOLDS HERE (one rule for every lane, per family; `uct_language_notes.impossible_data` names the family "
     "a request asks for): order flow (tick data, bid and ask, delta, a footprint, time and sales) has ONE stand-in, each "
-    "bar's volume split by where it closed in its range; a forecast (predict, tomorrow's close, where the stock will "
-    "be) has ONE stand-in, an expected range from recent volatility around the last close; the order book (Level 2) "
+    "bar's volume split by where it closed in its range, UNLESS the member names how to estimate it (close against open: build it their "
+    "way, exactly) or asks for a footprint, volume at each price or a delta from smaller bars (a script then reads the minutes inside "
+    "each bar, `bar.intrabars`, and says it is an estimate); a forecast (predict, tomorrow's close, where the stock will "
+    "be) has ONE stand-in, an expected range from recent volatility around the last close (of an earnings move: the size of its past earnings gaps); the order book (Level 2) "
     "has none; a bid-ask spread has ONE stand-in, a spread estimate from each bar's high and low (the Abdi-Ranaldo "
     "estimator, written exactly as its note gives it), because UCT holds no quotes, and the close-location split measures neither a quote nor a "
     "spread: never offer it, name it or label it as one. Where the family has a stand-in, build THAT one only, name it and every line as an estimate or a range "
@@ -968,7 +1003,7 @@ STAND_IN_RULE = (
 
 def impossible_asked(text: Any) -> List[Dict[str, Any]]:
     """``[{id, real, stand_in}]``: each family of data nobody holds here that the request asks for."""
-    s = _mask_l2_index(text)
+    s = _mask_option_quotes(_mask_l2_index(text))
     # (#3784 review, 2) the book by the member's words is ONE rule, `book_asked`: "fib at 0.618, mark level 2" asks for a
     # price level, so no lane is told the book is missing and no reply says "This does not: the order book"
     # (F044) words that ask for a SPREAD are the quote family's alone: order flow is read in what is left
@@ -1030,7 +1065,8 @@ CONDITIONAL_DATA: Tuple[Tuple[str, str, str, str], ...] = (
      "chart shows Extended Hours; a chart on Regular Hours only, and every daily or longer chart, holds no such bar. "
      "When the request asks for those bars, they are the bar times before 09:30 or from 16:00 New York: build "
      "from them, and never put regular-session values under a pre-market or after-hours name (UCT adds where it "
-     "does not draw to the reply)",
+     "does not draw to the reply). A JavaScript program reads them INSIDE a daily or longer bar all the same, whatever hours the "
+     "chart shows: `bar.intrabars('5', src, { extended: true })`",
      # ⭐⭐ (2026-12-19, dev asks M029, L012: "reads like an instruction rather than a limit", "a clipped capability
      # label rather than a plain sentence") was "draw pre-market or after-hours levels on a daily or longer chart, or
      # while the chart shows Regular Hours only (UCT's intraday bars carry ...)": it names the limit, in a sentence

@@ -1,5 +1,6 @@
 // The seven formerly-Soon Chart Settings rows: settings → lightweight-charts options, defaults = today's look,
 // old blobs still parse, and the merged blob is untouched for a chart that never set one.
+import { WHOLE_NUMBER_FORMAT } from './engine/wholeNumberFormat.js'
 import { describe, it, expect } from 'vitest'
 import { mergeChartSettings, CHART_DEFAULTS } from './chartDefaults'
 import {
@@ -54,15 +55,17 @@ describe('defaults reproduce today\'s chart', () => {
     expect(sessionBreaksOf(null)).toBe(false)
   })
   it('the grid options are exactly the old shape: the colour on both lines, transparent when hidden', () => {
-    expect(gridOptionsFor(D, '#abc')).toEqual({ vertLines: { color: '#abc' }, horzLines: { color: '#abc' } })
-    expect(gridOptionsFor({ grid: { visible: false } }, '#abc')).toEqual({ vertLines: { color: 'transparent' }, horzLines: { color: 'transparent' } })
+    expect(gridOptionsFor(D, '#abc')).toEqual({ vertLines: { color: '#abc', style: 0 }, horzLines: { color: '#abc', style: 0 } })
+    expect(gridOptionsFor({ grid: { style: 'dashed' } }, '#abc').vertLines.style).toBe(2)
+    expect(gridOptionsFor({ grid: { style: 'wavy' } }, '#abc').vertLines.style).toBe(0)
+    expect(gridOptionsFor({ grid: { visible: false } }, '#abc')).toEqual({ vertLines: { color: 'transparent', style: 0 }, horzLines: { color: 'transparent', style: 0 } })
   })
 })
 
 describe('settings → lightweight-charts options', () => {
   it('grid lines', () => {
-    expect(gridOptionsFor({ grid: { visible: true, lines: 'horizontal' } }, '#abc')).toEqual({ vertLines: { color: 'transparent' }, horzLines: { color: '#abc' } })
-    expect(gridOptionsFor({ grid: { visible: true, lines: 'vertical' } }, '#abc')).toEqual({ vertLines: { color: '#abc' }, horzLines: { color: 'transparent' } })
+    expect(gridOptionsFor({ grid: { visible: true, lines: 'horizontal' } }, '#abc')).toEqual({ vertLines: { color: 'transparent', style: 0 }, horzLines: { color: '#abc', style: 0 } })
+    expect(gridOptionsFor({ grid: { visible: true, lines: 'vertical' } }, '#abc')).toEqual({ vertLines: { color: '#abc', style: 0 }, horzLines: { color: 'transparent', style: 0 } })
     // visible:false is the master — Off whatever `lines` holds
     expect(gridLinesOf({ grid: { visible: false, lines: 'vertical' } })).toBe('off')
     expect(gridLinesOf({ grid: { visible: true, lines: 'nonsense' } })).toBe('both')
@@ -77,7 +80,7 @@ describe('settings → lightweight-charts options', () => {
     expect(candlePartsOf({ candles: { showBody: false, showWick: false } })).toEqual({ body: false, borders: true, wick: false })
   })
   it('price decimals → priceFormat', () => {
-    expect(priceFormatForDecimals(0)).toEqual({ type: 'price', precision: 0, minMove: 1 })
+    expect(priceFormatForDecimals(0)).toBe(WHOLE_NUMBER_FORMAT)
     expect(priceFormatForDecimals(2)).toEqual({ type: 'price', precision: 2, minMove: 0.01 })
     expect(priceFormatForDecimals(4)).toEqual({ type: 'price', precision: 4, minMove: 0.0001 })
     expect(priceDecimalsOf({ scaleTime: { priceDecimals: 3 } })).toBe(3)

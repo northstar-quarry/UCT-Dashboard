@@ -2,7 +2,7 @@
 // sentence where every figure would only say "too few".
 import { describe, it, expect } from 'vitest'
 import { boardFormats, boardNotes, boardSentence, setThinAside, WHY_NONE } from './boardPayload'
-import { floatPosition, FLOAT_MAX_H } from '../components/notebook/widgets/builtViews/drillFloat'
+import { floatPosition, floatWidth, FLOAT_MAX_H } from '../components/notebook/widgets/builtViews/drillFloat'
 import { fmtValue } from '../components/notebook/widgets/builtViews/builtModel'
 import { fmtSignedDollar } from '../lib/calendar'
 
@@ -103,6 +103,12 @@ describe('where the trades behind a figure open', () => {
     expect(floatPosition(mark(1400, 100), 1440, 900).left).toBe(1440 - 8 - 400)
     const small = floatPosition(mark(300, 100), 360, 640)
     expect([small.left, small.width]).toEqual([8, 344])
+  })
+  it('is wider when a row says what an option trade was, so its setup is still read whole', () => {
+    const [long, short, spread] = ['Long', 'Short', 'Call credit spread'].map((tag) => ({ name: 'NVDA', tag }))
+    expect([floatWidth([]), floatWidth([long, short]), floatWidth([{ name: 'Dec 24' }])]).toEqual([400, 400, 400])
+    expect(floatWidth([long, spread])).toBe(500)
+    expect(floatPosition(mark(1400, 100), 1440, 900, floatWidth([spread]))).toMatchObject({ left: 1440 - 8 - 500, width: 500 })
   })
 })
 
