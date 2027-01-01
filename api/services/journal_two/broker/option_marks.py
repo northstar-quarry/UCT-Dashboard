@@ -1,9 +1,11 @@
 """Live option marks for OPEN broker strategies — Massive options data.
 
 Source order: the REAL-TIME v3 options snapshot (NBBO midpoint = the mark
-brokers display; today's session close + its own previous_close — entitlement
-verified live 2026-08-21), falling back to daily aggregates when the snapshot
-is unavailable. 30s/60s server caches; a handful of contracts per user.
+brokers display; today's session close — entitlement verified live 2026-08-21),
+falling back to daily aggregates when the snapshot is unavailable. 30s/60s
+server caches; a handful of contracts per user. The close BEFORE is the one of
+the session before the one the pages show (`_close_before`), not the snapshot's
+`previous_close`: after the close the vendor starts the contract's next day.
 
 `broker_current_value` refreshes only at sync (daily cadence), so between syncs
 the account hero's net-liq and "Today" were blind to option day moves — the
@@ -31,11 +33,11 @@ no bars for is omitted; the frontend falls back to the sync-time
 from __future__ import annotations
 
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from api.services import massive
+from api.services import massive, session_calendar
 from api.services.auth_db import get_connection
 from api.services.journal_two import timeutil
 from api.services.journal_two.broker.historical_equity import occ_symbol
@@ -85,6 +87,53 @@ def _bars_for(occ: str, *, today_et: date) -> list[dict]:
     _agg_cache.setdefault  # keep linters quiet about unused attr style
     _agg_cache[occ] = (now, bars or [])
     return _agg_cache[occ][1]
+
+
+def _now_et() -> datetime:
+    return datetime.now(_ET)
+
+
+def _session_shown(now: datetime) -> date:
+    """The session the pages show (`shownSessionET`, app/src/utils/marketSession.js): today from 4:00 New York on
+    a trading day, otherwise the last one."""
+    return _trading_day_until(now.date() if now.hour >= 4 else now.date() - timedelta(days=1))
+
+
+def _trading_day_until(day: date) -> date:
+    while not session_calendar.is_trading_day(day):
+        day -= timedelta(days=1)
+    return day
+
+
+# {(occ, session): its close}. A settled close stays; the sessions before are let go.
+_close_cache: dict[tuple[str, date], float] = {}
+# {occ: when it was last asked for in vain}: "no trade that day" and "no answer" look the same.
+_close_missed: dict[str, float] = {}
+
+
+def _close_before(occ: str, shown: date) -> float | None:
+    """The contract's close in the session before the one shown, or None when it did not trade then.
+
+    ⚰️ 2027-01-01, a holiday, 12:42 New York: a NVDA call had closed at 7.00 on Dec 30 and at 5.70 on Dec 31, and
+    its snapshot said close 5.70, previous_close 5.70. So from some hour after the close until the next session,
+    all weekend and on a holiday, "Today" had nothing of what the options had made in the session it was about.
+    (The riddle of 2026-08-29 in `compare_prior_marks` is this too: our −$10 was Friday's last quote against
+    Friday's own close.)"""
+    day = _trading_day_until(shown - timedelta(days=1))
+    if (occ, day) in _close_cache:
+        return _close_cache[(occ, day)]
+    now = time.time()
+    if now - _close_missed.get(occ, 0.0) < _AGG_TTL_SECONDS:
+        return None
+    bars = massive.get_daily_agg(occ, day.isoformat(), day.isoformat(), adjusted=False, map_symbol=False) or []
+    close = next((_f(b.get("c")) for b in bars if _bar_date(b) == day), None)
+    if not close or close <= 0:
+        _close_missed[occ] = now
+        return None
+    for old in [k for k in _close_cache if k[1] < day]:
+        del _close_cache[old]
+    _close_cache[(occ, day)] = close
+    return close
 
 
 def _bar_date(bar: dict) -> date:
@@ -158,7 +207,8 @@ def get_option_marks(user_id: str, account_id: str | None = None,
         if owned:
             conn.close()
 
-    today_et = datetime.now(_ET).date()
+    now_et = _now_et()
+    today_et, shown = now_et.date(), _session_shown(now_et)
     # Broker-imported strategies are single-leg by construction
     # (option_reconstruct's v1 non-goal). If a multi-leg row ever reaches
     # this query, the per-leg loop below would let the LAST leg silently
@@ -181,11 +231,14 @@ def get_option_marks(user_id: str, account_id: str | None = None,
                              r["contract_type"], r["strike"])
         except Exception:
             continue
-        # Real-time snapshot first (live NBBO midpoint / today's tape +
-        # the session's own previous_close), daily aggregates as fallback.
+        # Real-time snapshot first (live NBBO midpoint / today's tape), daily
+        # aggregates as fallback. Did the contract not trade in the session
+        # before, the vendor's own previous_close stands.
         source = "snapshot"
         mark, prev = _mark_from_snapshot(_snapshot_for(r["underlying"], occ))
-        if mark is None:
+        if mark is not None:
+            prev = _close_before(occ, shown) or prev
+        else:
             source = "aggs"
             bars = _bars_for(occ, today_et=today_et)
             if not bars:
@@ -194,10 +247,10 @@ def get_option_marks(user_id: str, account_id: str | None = None,
             mark = last.get("c")
             if mark is None:
                 continue
-            if _bar_date(last) >= today_et and len(bars) >= 2:
+            if _bar_date(last) >= shown and len(bars) >= 2:
                 prev = bars[-2].get("c")
             else:
-                # No trade today yet → last session close is both mark and
+                # No trade in the session shown → the last close is both mark and
                 # baseline (day move 0). Honest, never fabricated.
                 prev = mark
         if prev is None:
@@ -225,6 +278,8 @@ def get_option_marks(user_id: str, account_id: str | None = None,
 def _reset_cache_for_tests() -> None:
     _agg_cache.clear()
     _snap_cache.clear()
+    _close_cache.clear()
+    _close_missed.clear()
 
 def compare_prior_marks(user_id: str | None = None, conn=None) -> dict[str, Any]:
     """Our feed's implied option day-move vs THE BROKER'S, side by side.

@@ -28,6 +28,7 @@ def env(tmp_path, monkeypatch):
     om._reset_cache_for_tests()
     # No network in tests: the snapshot path is OFF unless a test opts in.
     monkeypatch.setattr(om.massive, "get_option_snapshot", lambda u, o: None)
+    monkeypatch.setattr(om.massive, "get_daily_agg", lambda *a, **k: [])
     acct = accounts_service.create_account(
         "u1", {"name": "Broker", "color": "blue", "startingBalance": 1.0}
     )
@@ -208,6 +209,68 @@ def test_snapshot_failure_falls_back_to_daily_aggs(env, monkeypatch):
     marks = om.get_option_marks("u1")
     assert marks[sid]["currentValue"] == 2100.00
     assert marks[sid]["source"] == "aggs"
+
+
+# ── the close before: of the session before the one the pages show ─────────
+
+# As the vendor sent it on 2027-01-01, a holiday, at 12:42 New York: the contract's next day has begun there.
+TURNED = dict(bid=5.65, ask=5.75, mid=5.70, day_close=5.70, prev_close=5.70)
+CLOSES = {"2026-12-29": 8.99, "2026-12-30": 7.00, "2026-12-31": 5.70}
+
+
+def _nvda(env, monkeypatch, *when, closes=CLOSES, snap=TURNED):
+    """One NVDA call at that New York time: (its row, what was asked for)."""
+    asked = []
+
+    def daily(occ, start, end, **_k):
+        asked.append((start, end))
+        return [_bar(d, c) for d, c in closes.items() if start <= d <= end]
+
+    monkeypatch.setattr(om, "_now_et", lambda: datetime(*when, tzinfo=om._ET))
+    monkeypatch.setattr(om.massive, "get_daily_agg", daily)
+    monkeypatch.setattr(om.massive, "get_option_snapshot", lambda u, o: _snap(**snap) if snap else None)
+    sid = _insert_strategy(env, ext="bkopt:nv", qty=1, entry_price=3.0, entry_date="2026-12-01T16:00:00Z",
+                           underlying="NVDA", strike=135.0)
+    return om.get_option_marks("u1")[sid], asked
+
+
+@pytest.mark.parametrize("snap", [TURNED, None], ids=["snapshot", "daily bars only"])
+@pytest.mark.parametrize("when", [
+    (2026, 12, 31, 18, 0), (2026, 12, 31, 23, 30), (2027, 1, 1, 3, 59), (2027, 1, 1, 12, 42),
+    (2027, 1, 2, 12, 0), (2027, 1, 3, 21, 0), (2027, 1, 4, 3, 59)])
+def test_the_last_sessions_move_stays_until_the_next_one_begins(env, monkeypatch, when, snap):
+    """7.00 on Wednesday, 5.70 on Thursday: −$130 all evening, on New Year's Day, at the weekend and until Monday 4:00."""
+    row, _ = _nvda(env, monkeypatch, *when, snap=snap)
+    assert (row["prevCloseValue"], row["currentValue"]) == (700.0, 570.0)
+
+
+@pytest.mark.parametrize("when", [(2027, 1, 4, 4, 0), (2027, 1, 4, 9, 30), (2027, 1, 4, 15, 59), (2027, 1, 4, 20, 0)])
+def test_from_four_on_the_new_day_starts_at_the_last_close(env, monkeypatch, when):
+    row, _ = _nvda(env, monkeypatch, *when, closes={**CLOSES, "2027-01-04": 6.20}, snap={**TURNED, "bid": 6.1, "ask": 6.3, "mid": 6.2})
+    assert (row["prevCloseValue"], row["currentValue"]) == (570.0, 620.0)
+
+
+def test_did_it_not_trade_in_the_session_before_the_vendors_own_close_before_stands(env, monkeypatch):
+    row, _ = _nvda(env, monkeypatch, 2026, 12, 31, 15, 0, closes={"2026-12-29": 8.99}, snap={**TURNED, "prev_close": 8.99})
+    assert row["prevCloseValue"] == 899.0
+
+
+def test_a_settled_close_is_asked_for_once_and_a_missing_one_once_a_minute(env, monkeypatch):
+    clock = [1_000_000.0]
+    monkeypatch.setattr(om.time, "time", lambda: clock[0])
+    _, asked = _nvda(env, monkeypatch, 2027, 1, 1, 12, 42)
+    for _ in range(3):
+        clock[0] += 3600
+        om.get_option_marks("u1")
+    assert asked == [("2026-12-30", "2026-12-30")]
+
+    om._reset_cache_for_tests()
+    empty = []
+    monkeypatch.setattr(om.massive, "get_daily_agg", lambda occ, start, end, **_k: empty.append(start) or [])
+    for seconds in (0, 30, 29, 2):
+        clock[0] += seconds
+        om.get_option_marks("u1")
+    assert empty == ["2026-12-30", "2026-12-30"]
 
 
 def test_a_multi_leg_strategy_is_omitted_never_last_leg_priced(tmp_path, monkeypatch):
