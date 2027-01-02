@@ -20014,7 +20014,11 @@ function StockChartBody({
               // is in logical BARS, so a daily 232-bar window must NOT be applied
               // on a weekly chart. The framing branch only applies horizontal when
               // this tf matches the current one.
-              tf: (doH && m.anchorFrac != null) ? resolvedTf : (prev.tf ?? null),
+              // ⛔ (2027-01-02, picture run of `uct.press.handScale`) THE TIMEFRAME OF THE BARS JUST MEASURED (`prevBarsRef`'s own), never this effect's
+              // `resolvedTf`: the effect runs once per chart, so that one is the timeframe the chart was CREATED at. A chart created hidden at 1M,
+              // swapped in at 1h and dragged, kept the member's 1h view as a 1M one, and the next ticker opened without the place they had given
+              // the newest candle. Rail: StockChart.handScale.test.jsx "the view is kept under the timeframe on screen".
+              tf: (doH && m.anchorFrac != null) ? (prevBarsTfRef.current ?? resolvedTf) : (prev.tf ?? null),
               top: (doV && m.top != null) ? m.top : (prev.top ?? null),
               bottom: (doV && m.bottom != null) ? m.bottom : (prev.bottom ?? null),
             }

@@ -401,6 +401,23 @@ describe('a dragged price scale: the prepared chart stands as the normal switch 
     expect(said[0]).not.toBe(null)
   }, 20000)
 
+  // The picture run of this change (VIEWS0102, 2027-01-02): 27 of 240 charts stood 1.4% off. The double buffer's two charts are CREATED at whatever timeframe
+  // the page prepared then, and the gesture's writer runs once per chart: after a swap it kept the member's view under that first timeframe.
+  it.each([['5', '60'], ['60', '5'], ['D', '5']])('the view is kept under the timeframe on screen (the chart was created at %s, dragged at %s)', async (born, now) => {
+    next({ ...ZOOM, tf: now })
+    const c = await mount('SYN', born)
+    await c.press('SYN', now)
+    await drag(c)
+    const kept = JSON.parse(localStorage.getItem(KEY))
+    expect(kept.top, 'NON-VACUITY: the drag wrote the view').not.toBe(null)
+    expect(kept.width).toBeGreaterThan(0)
+    expect(kept.tf).toBe(now)
+    // ...so the next ticker opens where the member had the newest candle
+    await c.press('BBB', now)
+    const f = c.meta().frame
+    expect(r3(f.fromRight / (f.fromRight - f.toRight))).toBe(r3(kept.anchorFrac))
+  }, 20000)
+
   it('UCT Agent puts a view back without a word on the scale: the dragged range stays', async () => {
     next(null)
     const c = await mount('SYN', '5')
