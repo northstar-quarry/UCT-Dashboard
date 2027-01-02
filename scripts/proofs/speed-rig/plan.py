@@ -167,7 +167,8 @@ def live_passes() -> list[dict]:
     # (2027-01-01) THE NEW DAY'S CANDLE on charts that stood open since before 9:30 (day_watch.mjs): Monday 2027-01-04, and three minutes of it as a trial
     for what, when, first in (("day", "--until=2027-01-04T14:52:00Z", "--first=2027-01-04T14:31:30Z"), ("daytry", "--minutes=3", ""),
                               ("holiday", "--until=2027-01-01T14:38:00Z", "")):          # (a day off: no candle may come)
-        for show, ls in (("stand", ""), ("grid", ""), ("away", ""), ("away-on", "--ls=uct.dayLive=1")):
+        on = "--ls=uct.dayLive=1"      # (the running day's own switch: off for everyone until an open market has shown it right)
+        for show, ls in (("stand", ""), ("stand-on", on), ("grid", ""), ("grid-on", on), ("away", ""), ("away-on", on)):
             out.append({"name": f"LIVE-stay-{what}-{show}", "args": [x for x in (f"--show={show.split('-')[0]}", when, first if show.startswith("away") else "", ls) if x],
                         "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": [], "tool": "day_watch.mjs"})
     # (2027-01-02) A PAGE LEFT ALONE WHILE A RELEASE GOES LIVE (stay_reload.mjs): does it load the new version by itself? Two hours open before it at
