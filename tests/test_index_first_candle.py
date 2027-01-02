@@ -373,7 +373,7 @@ def years(v, monkeypatch):
         v.asked.append((sym, interval))
         tf = {"5m": "5", "15m": "15", "30m": "30", "60m": "60"}[interval]
         has = [d for d in days if first[d] < v.clock.now and (d < days[-1] or v.clock.now >= v.has)][-3:]
-        return [candle(t, STEP[tf], int(at("13:00:00", HALF)) if d == dt.date(*HALF) else t + STEP[tf])
+        return [candle(t, STEP[tf], int(index_bars._session_close_ts(t)))       # (the day's last hour is a short one)
                 for d in has for t in index_bars._expected(tf, d) if t < v.clock.now]
 
     monkeypatch.setattr(index_bars, "_fetch_full_series", WHOLE_READ)
