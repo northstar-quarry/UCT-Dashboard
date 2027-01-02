@@ -78,12 +78,14 @@ describe('useDoubleBuffer: a pressed timeframe button prepares its timeframe', (
 
   it('I1 with a list: the press moves the hidden layer to the front symbol at that timeframe at once, and the click flips', async () => {
     const h = await listed()
+    expect(h.result.current.handles[1].symAim, '(2027-01-02) the row ahead: a symbol press at the front timeframe').toBe(true)
     act(() => { h.result.current.prepareTf('60') })
     // I7: never inside the press's own task: its own task, right after
     expect(h.result.current.tfs, 'not in the press task').toEqual(['D', 'D'])
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(h.result.current.syms).toEqual(['AAA', 'AAA'])
     expect(h.result.current.tfs).toEqual(['D', '60'])
+    expect(h.result.current.handles[1].symAim, 'no symbol press: the chart pins it as a timeframe press').toBe(false)
     report(h, 1, 'AAA', '60')
     press(h, { tf: '60' })
     expect(h.result.current.front).toBe(1)

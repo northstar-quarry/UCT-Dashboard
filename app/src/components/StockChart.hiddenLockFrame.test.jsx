@@ -25,6 +25,8 @@
 //   T12 the hidden chart held another timeframe (the member went to it and back, or the page drew it ahead), and a typed name or a named
 //      row aims it at the front's: the press it prepares is a symbol press, which the lock frames. Until then it was pinned at the width of
 //      the other timeframe's view, as a timeframe press is, and only the mirror's next quiet task put it right: behind Enter for a typed name.
+//   T13 ...and one the re-target only says to prepare a symbol press (`symAim`: MS, GOOG, a name aimed by a pause in the typing), its pass split.
+//      CONTROL prepared for a timeframe press it is pinned as before
 // Synthetic prices only.
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
@@ -329,6 +331,23 @@ describe('a hidden chart says the frame it was given before the library has draw
       act(() => { view.rerender(el('BBBB', '5', rowsOf(300, 780, 2))) })
       await draw(); await draw()
       expectLockFrame('after the answer')
+      view.unmount()
+    }, 30000)
+  }
+
+  for (const symAim of [true, false]) {
+    it(`T13 ${symAim ? 're-targeted to another symbol at the front\'s timeframe with no aim mark (its pass is split)' : 'CONTROL prepared for a timeframe press'}: ${symAim ? 'the lock frame' : 'the pin'} after the draw`, async () => {
+      localStorage.setItem(KEY, JSON.stringify(LOCK))
+      const vis = createBoardVisibility({ layer: true }); vis.state = 'hidden'
+      const el = (sym, tf, rows) => <Pane vis={vis} sym={sym} tf={tf} bars={rows} keepPresent />
+      const view = render(el('AAAA', '15', A.filter((_, i) => i % 3 === 0)))
+      await wait(600)
+      vis.symAim = symAim   // (useDoubleBuffer, at the re-target)
+      act(() => { view.rerender(el('BBBB', '5', FEWER)) })
+      await wait(600)
+      expect(candles().data().length, 'NON-VACUITY: the candles of the pass are on the chart').toBe(FEWER.length)
+      if (symAim) expectLockFrame('after the draw')
+      else expect(Math.abs(frameOf().toRight - WANT.toRight), 'CONTROL: as a timeframe press is framed').toBeGreaterThan(1)
       view.unmount()
     }, 30000)
   }
