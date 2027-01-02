@@ -37,6 +37,7 @@ import { noteIsLocked } from '../../journal-2-0/lib/lockedNote'
 import { declaredNotebookSchema } from '../../journal-2-0/lib/notebookSchema'
 import { conflictedCopyTitle } from '../../journal-2-0/lib/offline/noteCopy'
 import UnreadableNoteNotice from '../../journal-2-0/lib/UnreadableNoteNotice'
+import LoadFailed from '../../journal-2-0/components/LoadFailed'
 import {
   mergeNotebookWidgetSettings, notebookWidgetStyleVars, notebookDefaultsForTheme,
 } from './notebookWidgetSettings'
@@ -94,8 +95,14 @@ class EditorBoundary extends Component {
 // live editor once it's loaded (so the title/body init synchronously — no state-sync
 // effect). Keyed on noteId by the caller, so switching notes remounts cleanly.
 function NoteEditor({ noteId, journalUrl, onBack, board = false, meta = null }) {
-  const { note, update, refresh } = useJ2Note(noteId)
-  if (!note) return <div className={styles.empty}>Loading…</div>
+  const { note, error, update, refresh } = useJ2Note(noteId)
+  // (2027-01-02) One read that failed left "Loading…" standing for good: nothing asks again by itself (shouldRetryOnError is off).
+  if (!note) return !error ? <div className={styles.empty}>Loading…</div> : (
+    <div className={styles.notRead}>
+      <LoadFailed what="this note" error={error} onRetry={refresh} />
+      {!board && <button type="button" className={styles.footBack} onClick={onBack}>‹ Notes</button>}
+    </div>
+  )
   return <NoteEditorInner note={note} update={update} refresh={refresh} journalUrl={journalUrl} onBack={onBack} board={board} meta={meta} />
 }
 

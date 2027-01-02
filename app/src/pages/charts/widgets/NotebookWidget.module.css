@@ -310,6 +310,16 @@
   font-style: italic;
 }
 
+/* (2027-01-02) In the board's own ink: the Journal's names follow the app's theme, and in a light one the board can be black. */
+.notRead {
+  padding: 12px 18px;
+  --set-text: var(--u-text, var(--nb-text, var(--text)));
+  --set-bright: var(--set-text);
+  --set-dim: var(--u-muted, var(--nb-chrome, var(--text-muted)));
+  --set-soft: color-mix(in srgb, var(--set-text) 9%, transparent);
+  --set-soft-hi: color-mix(in srgb, var(--set-text) 16%, transparent);
+}
+
 /* ── Inline editor ── */
 .editorPane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .changedElsewhere {

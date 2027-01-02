@@ -9,7 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useState } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const at = vi.hoisted(() => ({ note: null, show: null, update: null, refresh: null }))
+const at = vi.hoisted(() => ({ note: null, show: null, update: null, refresh: null, error: null }))
 vi.mock('../../journal-2-0/hooks/useJ2Notes', async () => {
   const { useState: state } = await import('react')
   return {
@@ -17,7 +17,7 @@ vi.mock('../../journal-2-0/hooks/useJ2Notes', async () => {
     useJ2Note: () => {
       const [note, show] = state(at.note)
       at.show = show
-      return { note, update: at.update, refresh: at.refresh }
+      return { note, error: note ? null : at.error, update: at.update, refresh: at.refresh }
     },
   }
 })
@@ -39,6 +39,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   server = { note: { id: 'n1', title: '2027-01-04 · Monday', folderId: 'f1', bodyJson: body('Plan'), updatedAt: when(0) }, made: [], puts: [], line: 'up', n: 0, hold: null }
   at.note = server.note
+  at.error = null
   at.refresh = vi.fn(async () => { act(() => at.show(server.note)) })
   at.update = vi.fn(async (patch) => {
     server.puts.push(patch)
@@ -441,6 +442,25 @@ describe('⛔ a note its member locked', () => {
     expect(server.made.map((m) => words(m.bodyJson))).toEqual([['Plan', 'from the board']])
     expect(page.textContent).toBe('Planfrom the calendar')
     expect(closed(page)).toEqual([false, true])
+  })
+})
+
+describe('a note that could not be read', () => {
+  it('says so, and "Try again" opens it. It stood at "Loading…" for good', async () => {
+    at.note = null; at.error = new TypeError('Failed to fetch')
+    const view = render(<Widget />)
+    expect(screen.getByText("Couldn't reach the server to load this note.")).toBeTruthy()
+    expect(screen.queryByText('Loading…')).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })) })
+    await waitFor(() => expect(view.container.querySelector('.ProseMirror')?.textContent).toBe('Plan'))
+  })
+
+  it('and there is a way back to the list', async () => {
+    at.note = null; at.error = Object.assign(new Error('not found'), { status: 404 })
+    render(<Widget />)
+    expect(screen.getByText("Couldn't load this note.")).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '‹ Notes' }))
+    expect(screen.getByLabelText('Search notes')).toBeTruthy()
   })
 })
 
