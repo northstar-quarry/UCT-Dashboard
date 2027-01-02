@@ -57,6 +57,8 @@ const CHANGED_ELSEWHERE = 'This note was changed somewhere else. Your version is
 const sameWords = (a, b) => (a.title || '').trim() === (b.title || '').trim()   // the server trims a title
   && JSON.stringify(a.bodyJson || EMPTY_BODY) === JSON.stringify(b.bodyJson || EMPTY_BODY)
 
+const newerOf = (a, b) => (b.updatedAt > a.updatedAt ? b : a)
+
 async function askNotes(path, init) {
   const res = await fetch(`/api/j2/notes${path}`, { credentials: 'include', ...init })
   if (!res.ok) throw Object.assign(new Error(`${res.status}`), { status: res.status })
@@ -95,11 +97,13 @@ class EditorBoundary extends Component {
 // live editor once it's loaded (so the title/body init synchronously — no state-sync
 // effect). Keyed on noteId by the caller, so switching notes remounts cleanly.
 function NoteEditor({ noteId, journalUrl, onBack, board = false, meta = null }) {
-  const { note, error, update, refresh } = useJ2Note(noteId)
-  // (2027-01-02) One read that failed left "Loading…" standing for good: nothing asks again by itself (shouldRetryOnError is off).
-  if (!note) return !error ? <div className={styles.empty}>Loading…</div> : (
+  const { note, error, isLoading, update, refresh } = useJ2Note(noteId)
+  const [again, setAgain] = useState(false)      // "Try again" says "Trying…" itself, and keeps the keyboard
+  // (2027-01-02) One read that failed left "Loading…" standing for good: nothing asks again by itself (shouldRetryOnError is off). And what failed on
+  // an earlier visit is no answer while the note is being read anew.
+  if (!note) return !error || (isLoading && !again) ? <div className={styles.empty}>Loading…</div> : (
     <div className={styles.notRead}>
-      <LoadFailed what="this note" error={error} onRetry={refresh} />
+      <LoadFailed what="this note" error={error} onRetry={() => { setAgain(true); return refresh() }} />
       {!board && <button type="button" className={styles.footBack} onClick={onBack}>‹ Notes</button>}
     </div>
   )
@@ -141,10 +145,13 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
   }, [])
   const unreadable = useUnreadableNote(editor)
   // ⛔ (2027-01-02) The member's own lock. The server takes the words all the same and leaves it to the editor (lib/lockedNote.js), and this one
-  // did not look: a locked note could be written in from the board.
-  const locked = noteIsLocked(note)
-  const lockedNow = useRef(false)            // for a copy that is being made when the lock comes or goes
-  useEffect(() => { lockedNow.current = locked; if (editor && !isUnreadable(editor)) editor.setEditable(!locked, false) }, [editor, locked])
+  // did not look: a locked note could be written in from the board. A save that was refused can know of the lock before the page does.
+  const [readBySave, setReadBySave] = useState(note)
+  const locked = noteIsLocked(newerOf(note, readBySave))
+  const noteNow = useRef(note)
+  useEffect(() => { noteNow.current = note }, [note])
+  // While a copy is being made the text stays closed, also when the note is unlocked meanwhile: a letter typed then would be in no note.
+  useEffect(() => { if (editor && !copying && !isUnreadable(editor)) editor.setEditable(!locked, false) }, [editor, locked, copying])
 
   // Ref-latched (updated in an effect, not during render) so the frozen onUpdate
   // closure + the setTimeout always run against the LATEST editor/update.
@@ -189,6 +196,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
       // a page that is older than the note's form is refused every time: then the words become a copy too.
       const changed = async (more = 3) => {
         const { note: newest } = await askNotes(`/${note.id}`)
+        setReadBySave(newest)
         if (sameWords(newest, mine)) { baseRef.current = newest; return }
         if (more && [baseRef.current, ...unanswered.current].some((v) => sameWords(newest, v))) {
           baseRef.current = newest
@@ -214,7 +222,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
           refresh?.()
         } finally {
           if (open) setCopying(false)
-          if (open && !isUnreadable(editor)) editor.setEditable(!lockedNow.current, false)
+          if (open && !isUnreadable(editor)) editor.setEditable(!noteIsLocked(newerOf(noteNow.current, newest)), false)
         }
       }
       queue.current = queue.current.then(async () => {
@@ -266,9 +274,12 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
 
   // ⛔ (2027-01-02) A press into the empty space under the text goes on at its end. The caret went where it had stood last, and in a note that was
   // just opened that is before the first letter. A selection that was drawn in the text and let go down there still has the keyboard: it stays.
+  // The lists and windows of the text ("@", "/") hang on <body>, but React brings their presses here too: those are none of ours, and the caret at
+  // the end would close the list. (What is gone from the page by now was pressed in the text or not, nobody can tell: it gets the keyboard, no more.)
   const goOn = (e) => {
-    if (!editor) return
-    const below = editor.isEditable && !editor.view.hasFocus() && e.clientY > editor.view.dom.getBoundingClientRect().bottom
+    const here = e.currentTarget.contains(e.target)
+    if (!editor || (!here && e.target.isConnected)) return
+    const below = here && editor.isEditable && !editor.view.hasFocus() && e.clientY > editor.view.dom.getBoundingClientRect().bottom
     if (below) editor.view.dispatch(editor.state.tr)   // TipTap's TrailingNode: an empty line after a chart that stands last, or the next letter would replace the chart
     editor.chain().focus(below ? 'end' : null).run()
   }

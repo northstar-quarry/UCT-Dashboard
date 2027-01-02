@@ -500,6 +500,24 @@ describe('a lock, or one more change, that comes in the very moment', () => {
     expect([server.made.length, closed(page)]).toEqual([1, [false, true]])
   })
 
+  it('unlocked while the copy is made: the text takes no letter before it is there, it would be in no note', async () => {
+    const { page, type } = await open()
+    type('mine'); elsewhere({ locked: true, bodyJson: body('Plan', 'from the phone') }); learn()
+    let then
+    await whileCopied(() => { elsewhere({ locked: false }); learn(); then = closed(page) })
+    expect([then, closed(page)]).toEqual([[false, true], [true, false]])
+  })
+
+  it('⛔ the refused save was the first to read of the lock, and the page cannot read it: closed all the same', async () => {
+    const { page, type } = await open()
+    at.refresh.mockImplementation(async () => {})                               // that one request was lost
+    type('mine'); elsewhere({ locked: true, bodyJson: body('Plan', 'from the phone') }); await pass(900)
+    expect([server.made.length, closed(page)]).toEqual([1, [false, true]])
+    expect(screen.getByText('Locked')).toBeTruthy()
+    elsewhere({ locked: false }); learn()
+    expect(closed(page)).toEqual([true, false])
+  })
+
   it('changed once more while the copy is made: the newest is shown', async () => {
     const { page, type } = await open()
     type('mine'); elsewhere({ bodyJson: body('Plan', 'from the phone') })
@@ -536,6 +554,21 @@ describe('⛔ a press into the empty space under the text', () => {
     act(() => { page.blur(); page.editor.commands.setTextSelection(3) })
     await press(page, 0)
     expect(page.editor.state.selection.from).toBe(3)
+  })
+
+  it('⛔ is not one in a list that hangs on the page: after "@" a day can be picked from the calendar', async () => {
+    server.note.bodyJson = body('Plan', 'two', 'three')
+    const { page } = await open()
+    act(() => { page.focus(); page.editor.commands.setTextSelection(5) })
+    key(page, ' '); key(page, '@')
+    const row = [...(await screen.findByRole('listbox', { name: 'Insert a date' })).querySelectorAll('button')].at(-1)
+    expect(row.textContent).toBe('Pick a date…')
+    fireEvent.mouseDown(row, { clientY: 500 }); fireEvent.click(row, { clientY: 500 }); await pass(50)
+    const field = screen.getByLabelText('Pick a date')
+    fireEvent.click(field, { clientY: 500 }); await pass(50)
+    expect(document.activeElement).toBe(field)
+    fireEvent.change(field, { target: { value: '2027-02-03' } }); await pass(50)
+    expect(page.editor.getJSON().content[0].content.map((n) => n.type)).toContain('dateMention')
   })
 })
 

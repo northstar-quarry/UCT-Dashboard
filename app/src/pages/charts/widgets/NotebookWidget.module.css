@@ -318,6 +318,7 @@
   --set-dim: var(--u-muted, var(--nb-chrome, var(--text-muted)));
   --set-soft: color-mix(in srgb, var(--set-text) 9%, transparent);
   --set-soft-hi: color-mix(in srgb, var(--set-text) 16%, transparent);
+  --set-ring: color-mix(in srgb, var(--set-text) 45%, transparent);
 }
 
 /* ── Inline editor ── */
