@@ -13508,9 +13508,15 @@ function StockChartBody({
     // Invalidation: overwritten on every pass that finds a painted series; a black frame
     // (series emptied, prevPaintBarsRef null) leaves the last painted frame's geometry, which
     // is still the view the member last saw; a chart recreate resets lastBarCountRef → no read.
+    // ⛔ (2027-01-02) BEFORE THIS CHART'S FIRST DRAW: THE VIEW IT ASKED FOR (`askedView`, chart/windowedChart.js); null ever after. A pass
+    // that runs before that draw (the server's answer a few ms after the saved copy, on a busy page) must not take the library's report
+    // for the member's view: it is the library's own start view, and the chart kept it, zoomed in, through every later ticker. Everywhere
+    // below "the view before this pass" is this one while there is one.
+    let _undrawn = null
+    try { _undrawn = chartRef.current?.window?.askedView?.() || null } catch { /* a double */ }
     if (prevPaintBarsRef.current && lastBarCountRef.current > 0) {
       try {
-        const _r = carriedView(chartRef.current, chartRef.current?.timeScale().getVisibleLogicalRange())   // (a view Chart IQ set is not carried)
+        const _r = carriedView(chartRef.current, _undrawn || chartRef.current?.timeScale().getVisibleLogicalRange())   // (a view Chart IQ set is not carried)
         if (_r && _r.to > _r.from) {
           // `_r` is a LOGICAL range → measure against the newest candle's LOGICAL index.
           const _ni = newestLogicalIndex(chartRef.current, candleSeriesRef.current, lastBarCountRef.current)
@@ -13925,7 +13931,8 @@ function StockChartBody({
     // (much larger) extent during setData, so reading it afterward is unreliable and
     // was letting the view snap back to default when deep history loaded.
     let _preUpdateRange = null
-    try { _preUpdateRange = chart?.timeScale().getVisibleLogicalRange() } catch { /* no chart yet */ }
+    let _reportedRange = null   // (what the library reported then, drawn or not: the restate at the end of this pass compares with it)
+    try { _reportedRange = chart?.timeScale().getVisibleLogicalRange(); _preUpdateRange = _undrawn || _reportedRange } catch { /* no chart yet */ }
 
     // ── WHOSE NUMBERS ARE THE CANDLES' `scaleMargins` RIGHT NOW? ──────────────
     //
@@ -16528,7 +16535,7 @@ function StockChartBody({
     // range NUMERICALLY, so this reflects where the user was — on the previous
     // ticker (sym switch) or right now (same-ticker data-phase swap / backfill).
     let oldRange = null
-    try { oldRange = chart.timeScale().getVisibleLogicalRange() } catch {}
+    try { oldRange = (!_freshChart && _undrawn) || chart.timeScale().getVisibleLogicalRange() } catch {}
     const oldBarCount = lastBarCountRef.current
     // ⭐ (owner 12-08) A REPLAY STEP: the same chart (load day, symbol, timeframe: one zoomKey) whose shown day the step
     // bar moved. Its bars are the same series cut one candle longer or shorter, so every bar keeps its index: the view is
@@ -16908,7 +16915,7 @@ function StockChartBody({
         // change and on an explicit "Reset view" (see userViewMovedRef).
         if (wasViewingLatest && !userViewMovedRef.current && !hLockFrames()) {
           let fr = null
-          try { fr = chart.timeScale().getVisibleLogicalRange() } catch { /* mid-load */ }
+          try { fr = (_undrawn && (_framedRange || _undrawn)) || chart.timeScale().getVisibleLogicalRange() } catch { /* mid-load */ }
           if (fr) {
             const w = fr.to - fr.from
             const lastIdx = __heavy.committed.filteredBars.length - 1
@@ -17048,10 +17055,12 @@ function StockChartBody({
     // is the offset LWC already holds, so it changes nothing.
     try {
       const _ts = chart?.timeScale()
-      const _r = _framedRange || _ts?.getVisibleLogicalRange()
+      const _r = _framedRange || _undrawn || _ts?.getVisibleLogicalRange()
       // Against the range BEFORE this pass's setData: on a switch LWC already reports the
       // re-based range after setData, so comparing with that would miss the very frame at fault.
-      const _base = _preUpdateRange || oldRange
+      // (a frame this pass set is compared with the library's own report, as ever: a second pass that frames the same row numbers before
+      // the first one is drawn is restated too, for an axis that gained points in between)
+      const _base = (_framedRange ? _reportedRange : _preUpdateRange) || oldRange
       if (_r && _base && (_r.from !== _base.from || _r.to !== _base.to)) {
         const _off = _framedRange ? _logicalOffsetOf(_ts, _framedRange) : null
         if (_off != null) _ts.scrollToPosition(_off, false)

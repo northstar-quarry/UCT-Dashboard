@@ -179,7 +179,7 @@ function passThrough(chart) {
   const inert = {
     setWindow() {}, windowStart: () => 0, windowStartTime: () => null, windowEnd: () => null, windowEndTime: () => null,
     ensureFrom() {}, placeFor: () => false, raw: () => chart,
-    onChange: () => () => {}, onTarget: () => () => {}, setPrimary() {},
+    onChange: () => () => {}, onTarget: () => () => {}, askedView: () => null, setPrimary() {},
   }
   try { Object.defineProperty(chart, 'window', { value: inert, configurable: true }) } catch { /* frozen double */ }
   return chart
@@ -390,7 +390,42 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
       for (const cb of [...targetSubs]) { try { cb(t) } catch { /* a listener */ } }
     })
   }
-  function dropTarget() { targetPending = null }
+  function dropTarget() { targetPending = null; asked = null }
+  // ⛔ (2027-01-02, a chart that opened zoomed in) control.askedView: UNTIL THIS CHART'S FIRST DRAW, THE VIEW THE APP ASKED FOR, in
+  // full-history indices (null: none, or not known). The library queues `setVisibleLogicalRange` and `scrollToPosition` for its next draw
+  // and reports the view before them until then; on a chart that has drawn nothing yet that is the library's own start view (6 px a candle
+  // over the whole box), which nobody asked for. A second pass before that draw (the server's answer a few ms after the saved copy, on a
+  // busy page) took it for the view the member has and kept it. Measured: a 15m and a 1m chart of a board of eight opened with 52 candles
+  // instead of 78 and 390, on 7 of 672 openings.
+  // ⛔ NEVER AFTER THAT DRAW: from then on the library's report is what the member sees, and every pass reads it, as before (the first
+  // build kept an asked view at any time: a frame asked on the outgoing board then survived into the switch, StockChart.metaSettle 3, 4).
+  // A range alone is a pair of row numbers: known while the rows still begin at the same bar. After a position (StockChart asks a range and
+  // then a position) the library counts the right edge from the axis' newest point AT THE DRAW, so it is counted here when it is read:
+  // newer candles that join in between move it along, older rows joined in front change nothing. (Not under a right cut, whose end the
+  // facade itself may move before the draw.) The library asked for its frame inside the call, before this one does: its draw has run when
+  // `done` does. A view move whose result is not known here (a fit, a reset, a time range, an animated return, a right offset) takes it
+  // back: the library's report decides, as before.
+  let asked = null, firstDrawn = false, watching = false
+  const firstRowTime = () => { const f = primary ? series.get(primary)?.full : null; return f && f.length ? f[0].time : null }
+  function keepAsked(from, to, pos = null) {
+    const first = firstDrawn ? null : firstRowTime()
+    asked = first != null && to > from ? { from, to, first, pos } : null
+    if (first == null || watching) return
+    watching = true
+    const done = () => { firstDrawn = true; asked = null }
+    try { requestAnimationFrame(done) } catch { done() }
+  }
+  function askedView() {
+    if (!asked) return null
+    if (asked.pos != null && st.we == null) {
+      try {
+        const raw = ts(), to = plus(raw.getVisibleLogicalRange()).to - raw.scrollPosition() + asked.pos
+        if (Number.isFinite(to)) return { from: to - (asked.to - asked.from), to }
+      } catch { /* as for a range */ }
+    }
+    const first = firstRowTime()
+    return first != null && cmpTime(first, asked.first) === 0 ? { from: asked.from, to: asked.to } : null
+  }
   /** Move the window start left to `newWs` (full index): every series re-set, primary first. */
   function extendTo(newWs) {
     if (st.extending || !(newWs < st.ws)) return false
@@ -527,6 +562,16 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     return cmpTime(full[k].time, t) === 0 ? k : null
   }
 
+  /** The library's own `scrollToPosition`; `was` = the view asked before it and not drawn yet (`askedView`): that one's width, its right
+   *  edge now counted from the axis' newest point, is the view the library draws. Without one (or animated) it is not known. */
+  function scrollRaw(raw, pos, rest, was) {
+    let end = NaN
+    if (was && rest[0] !== true) { try { end = plus(raw.getVisibleLogicalRange()).to - raw.scrollPosition() } catch { end = NaN } }
+    const out = raw.scrollToPosition(pos, ...rest)
+    if (Number.isFinite(end)) keepAsked(end + pos - (was.to - was.from), end + pos, pos)
+    return out
+  }
+
   const tsOwn = Object.create(null)
   const timeScaleFacade = new Proxy({}, {
     set(_t, prop, value) { tsOwn[prop] = value; return true },
@@ -551,6 +596,8 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
           // `const out = raw[prop](...); <tell>(r); return out`. Rail: chartLibraryPrepareConflation N3, on the patched build)
           const out = raw[prop](r ? { ...r, from: r.from - st.ws, to: r.to - st.ws } : r)
           askTarget(r, prop === 'setVisibleLogicalRangeNow' ? () => { const v = raw.getVisibleLogicalRange(); return v ? plus(v) : null } : null)
+          if (r) keepAsked(r.from, r.to)
+          if (!r || prop === 'setVisibleLogicalRangeNow') asked = null   // (applied in the call: the library reports that view at once)
           return out
         }
         // a position counts from the NEWEST bar, and the library's newest is the cut's: the cut goes first
@@ -559,12 +606,13 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
         // at Origin, or at a date, that older rows join is put back by a position: dropping its cut there handed the library the
         // whole history (50,141 rows, 350 ms on a slow machine), which until its next draw reported a view on other months.
         case 'scrollToPosition': return (pos, ...rest) => {
+          const was = askedView()
           dropTarget()
           const full = primary ? series.get(primary)?.full : null
           const right = st.we != null && full && Number.isFinite(pos) ? full.length - 1 + pos : NaN   // (the view's right edge, a full index)
-          if (right > st.ws && Math.ceil(right) + marginFor(st.span) < st.we) return raw.scrollToPosition(pos + (full.length - st.we), ...rest)
+          if (right > st.ws && Math.ceil(right) + marginFor(st.span) < st.we) return scrollRaw(raw, pos + (full.length - st.we), rest, was)
           dropEnd()
-          return raw.scrollToPosition(pos, ...rest)
+          return scrollRaw(raw, pos, rest, was)
         }
         // (animated over the library's 400 ms: the newest bar comes in mid-way, so no target is told for it)
         case 'scrollToRealTime': return (...a) => { dropTarget(); dropEnd(); return raw.scrollToRealTime(...a) }
@@ -912,6 +960,8 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
      * after the moved view is drawn. Returns the unsubscribe.
      */
     onTarget(cb) { targetSubs.add(cb); return () => targetSubs.delete(cb) },
+    /** Until this chart's first draw: the view the app asked for (full indices), or null. See `keepAsked`. */
+    askedView,
   }
 
   const chartOwn = Object.create(null)
