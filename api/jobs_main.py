@@ -75,6 +75,26 @@ def _private_tmp() -> str:
     return base
 
 
+#: What only ever runs here: it does nothing a request path waits for and has no copy on the leader, so there is nothing to hand
+#: over and no line in `jobs_split.MOVABLE`. WEB_JOBS_KEEP=<name> switches one off.
+KEEPERS = {"screener_in_memory": "api.services.screener.kept_in_memory"}
+
+
+def _keepers(kept) -> list[str]:
+    """Start each (its module's `start()`); the names of those that started."""
+    import importlib
+    started = []
+    for name, module in KEEPERS.items():
+        if name in kept:
+            continue
+        try:
+            importlib.import_module(module).start()
+            started.append(name)
+        except Exception as e:  # noqa: BLE001 - one failure never stops the others
+            print(f"[web-jobs] {name} failed to start: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    return started
+
+
 def run(stop: threading.Event | None = None) -> int:
     from api.services import jobs_split
     stop = stop or threading.Event()
@@ -106,6 +126,7 @@ def run(stop: threading.Event | None = None) -> int:
             started.append(name)
         except Exception as e:  # noqa: BLE001 - one task's failure never stops the others
             print(f"[web-jobs] {name} failed to start: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    started += _keepers(jobs_split.kept())
     print(f"[web-jobs] pid={os.getpid()} running {started}", file=sys.stderr, flush=True)
     stop.wait()
     print("[web-jobs] stopping", file=sys.stderr, flush=True)
