@@ -58,23 +58,25 @@ export function holdingsOfTheDay({ positions, sold = [], barsOf, prices, session
   // did not. A stock: the evening that is said beside "Today", and without one only what it made until its sale then (madeAfter). A coin: nothing, all
   // of its day is in "Today"; but where no evening is said, what it made when London's day had turned and it was sold. Bought after the bell: all.
   // And when a coin's day has turned, its "Today" starts at the price of London's midnight. Measured from there, every bar before it was a step that no
-  // price had made: until then it stands at its start.
-  const ofTheDay = (symbol, bars, boughtAt, soldAt, turns) => {
+  // price had made: until then it stands at its start. (`filled`: not so what was bought in this session. That counts from its fill.)
+  const ofTheDay = (symbol, bars, { filled, boughtAt = null, soldAt = null }, turns) => {
     const coin = prices?.[symbol]?.asset_class === 'crypto', its = coin ? (soldAt ? londonDay(soldAt) : coinDay) : session, turned = its > session
-    const own = turned && turns ? bars.filter((b) => londonDay(b.t) >= its) : bars
+    const own = turned && turns && !filled ? bars.filter((b) => londonDay(b.t) >= its) : bars
     return boughtAt >= bell || (coin ? soldAt && turned && !evening : evening || soldAt >= bell) ? own : own.filter((b) => b.t < bell)
   }
   const pieces = (turns) => [
     ...positions.flatMap((p) => partsOfToday(p, prices?.[p.symbol], session).map((part) => {
       const bars = barsOf[p.symbol] || [], held = part.price === null
-      return { shares: way({ ...p, shares: part.shares }), start: held ? closeBeforeFor(p, prices?.[p.symbol], session) : part.price, bars: ofTheDay(p.symbol, held ? bars : since(bars, part.at, part.price), held ? null : part.at, null, turns) }
+      return { shares: way({ ...p, shares: part.shares }), start: held ? closeBeforeFor(p, prices?.[p.symbol], session) : part.price, bars: ofTheDay(p.symbol, held ? bars : since(bars, part.at, part.price), { filled: !held, boughtAt: held ? null : part.at }, turns) }
     })),
-    ...sold.map((c) => ({ c, start: soldFrom(c, prices?.[c.symbol], session), bars: barsOf[c.symbol] || [] })).filter((x) => x.start != null)
-      .map(({ c, start, bars }) => ({ shares: way(c), start, bars: ofTheDay(c.symbol, until(start === c.from ? since(bars, c.fromAt, c.from) : bars, c, session, dawn), start === c.from ? c.fromAt : null, c.at, turns) })),
+    ...sold.map((c) => ({ c, start: soldFrom(c, prices?.[c.symbol], session), bars: barsOf[c.symbol] || [] })).filter((x) => x.start != null).map(({ c, start, bars }) => {
+      const filled = start === c.from
+      return { shares: way(c), start, bars: ofTheDay(c.symbol, until(filled ? since(bars, c.fromAt, c.from) : bars, c, session, dawn), { filled, boughtAt: filled ? c.fromAt : null, soldAt: c.at }, turns) }
+    }),
   ]
-  // (Coins alone: from London's midnight on nothing would be left of the day, and there was no line. Then it goes as its bars say.)
-  const own = pieces(true)
-  return own.some((h) => h.bars.length) ? own : pieces(false)
+  // (Coins alone: from London's midnight on nothing by day would be left, and there was no line, or only its last minutes. Then it goes as its bars say.)
+  const own = pieces(true), stock = [...positions, ...sold].some((x) => prices?.[x.symbol]?.asset_class !== 'crypto')
+  return own.some((h) => h.bars.some((b) => stock || b.t < bell)) ? own : pieces(false)
 }
 
 /**
@@ -151,8 +153,20 @@ export function dayNotes() {
       upTo = now
       if (now - since >= 120) at.set(slotOf(now), [slotOf(now), made, options, now, evening])
     },
-    /** [five-minute slot, what the day had made when it was last seen in it, the options' part of it, that moment, the evening's part or null] */
-    seen: (key) => (of === key ? [...at.values()] : []),
+    /** [five-minute slot, what the day had made when it was last seen in it, the options' part of it, that moment, the evening's part or null]
+     *  `said`: is an evening said beside "Today" now? `from`: since when it can be, epoch seconds (16:00, on a half day too). ⛔ (2027-01-02) When none is, a
+     *  note of one speaks of another "Today" and is left out: on Saturday the evening of what is still held stood in the line, which "Today" has not.
+     *  And where a price was missing for a minute, the evening stands at what it was. */
+    seen: (key, said = false, from = Infinity) => {
+      const all = of === key ? [...at.values()] : []
+      if (!said) return all.filter(([, , , , evening]) => evening == null)
+      let stood = 0
+      return all.map(([slot, had, options, t, evening]) => {
+        if (evening == null && slot * SLOT >= from) return [slot, had + stood, options, t, stood]
+        stood = evening ?? stood
+        return [slot, had, options, t, evening]
+      })
+    },
   }
 }
 
@@ -233,8 +247,10 @@ export function lineOfTheDay(points, { value, made = null, options = 0, optionsF
     line.push(...along(day, by, whole ? atClose ?? all : began ? null : (noteOf(day.at(-1)) || later[0])?.had ?? all))
   }
   if (night.length) {
-    const bell = day.length ? day.at(-1).value : from, had = day.length ? atClose : 0
-    line.push(...along(night, night.map((p) => had + p.value - bell), began || day.length ? null : all))
+    // ⛔ (2027-01-02) The evening begins at what "Today" says, also without a bar by day (options or a coin all day, the first stock bought after the bell):
+    // there it began at nothing, and all of the day stood as one step at the end of the line.
+    const bell = day.length ? day.at(-1).value : from
+    line.push(...along(night, night.map((p) => atClose + p.value - bell), began || day.length ? null : all))
   }
   line.push(...later.map((p) => ({ t: p.t, value: start + hadIn(p) })))
 

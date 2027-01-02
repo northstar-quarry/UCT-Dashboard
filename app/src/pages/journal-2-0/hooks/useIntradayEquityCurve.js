@@ -81,7 +81,8 @@ export default function useIntradayEquityCurve({
   // itself. A new session is read anyway, below.
   const slot = Math.floor(serverNow() / 300_000), coinDay = londonDay(serverNow() / 1000)
   const away = document.hidden
-  const last = useRef({ slot, session, heldKey, optionsKey })
+  const coins = symbols.some((s) => prices?.[s]?.asset_class === 'crypto')
+  const last = useRef({ slot, session, heldKey, optionsKey, coinDay })
   const readIn = useRef(slot)                           // the five minutes the bars were read in
   const again = useRef(null)                            // 'failed', 'empty' or null
   useEffect(() => {
@@ -92,9 +93,11 @@ export default function useIntradayEquityCurve({
     const traded = heldKey === was.heldKey && optionsKey !== was.optionsKey && slot !== readIn.current
     // ⛔ (2027-01-02) Not while nothing has traded: a page left open from 4:00 on asked for the bars of ten stocks every five minutes until 9:30.
     const missing = again.current === 'failed' || (again.current === 'empty' && begun)
-    if (enabled && was.session === session && (slot - was.slot > 2 || traded || (missing && slot !== was.slot))) setAsked((n) => n + 1)
-    last.current = { slot, session, heldKey, optionsKey }
-  }, [enabled, slot, session, away, heldKey, optionsKey, begun])
+    // ⛔ (2027-01-02) At London's midnight a coin's "Today" starts anew, and what was noted by day is of the one before. Bars that go to the bell take its place.
+    const turned = coins && was.coinDay !== coinDay && readIn.current * 300 < bell
+    if (enabled && was.session === session && (slot - was.slot > 2 || traded || turned || (missing && slot !== was.slot))) setAsked((n) => n + 1)
+    last.current = { slot, session, heldKey, optionsKey, coinDay }
+  }, [enabled, slot, session, away, heldKey, optionsKey, begun, coins, coinDay, bell])
 
   useEffect(() => {
     if (!enabled || !symbols.length) {
@@ -132,7 +135,7 @@ export default function useIntradayEquityCurve({
       // own here put a stock without a trade yet at the close of two days ago, and one whose close is missing (the feed says 0) at nothing.
       const points = buildIntradayEquitySeries(holdingsOfTheDay({ positions: held, sold: gone, barsOf, prices: pricesRef.current, session }, { bell, evening, coinDay }))
       drawn.current = points && of
-      again.current = points ? null : 'empty'
+      again.current = points || symbols.some((sym) => barsOf[sym]?.length) ? null : 'empty'      // (there are bars, but none of them counts: later ones will not either)
       setLine({ account, points, at })
     })
 

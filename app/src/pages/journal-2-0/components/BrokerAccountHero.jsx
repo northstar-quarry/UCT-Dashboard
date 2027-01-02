@@ -133,7 +133,7 @@ export default function BrokerAccountHero({
   const known = !document.hidden && (shares.length
     ? shares.some((p) => Number.isFinite(prices?.[p.symbol]?.price) && Number.isFinite(todayReferenceFor(p, prices[p.symbol], todayIso)))
     : Boolean(sold?.some((c) => soldFrom(c, prices?.[c.symbol], todayIso) != null)))
-  const [notes] = useState(dayNotes), ofEvening = evening ? Number(evening.dollar) : null
+  const [notes] = useState(dayNotes), ofEvening = evening ? Number(evening.dollar) : null, said = evening != null
   const notedOf = `${account?.id}|${todayIso}|${bookOf(shares, contracts, sold)}`
   useEffect(() => {
     if (isIntraday && trading && made != null && known) notes.put(notedOf, clock, { made, options: ofOptions, evening: ofEvening })
@@ -141,11 +141,12 @@ export default function BrokerAccountHero({
   const series = useMemo(() => {
     if (!isIntraday) return data?.equitySeries || []
     if (!dayKnown) return []          // where it ends nobody knows
-    const open = close - (isHalfDay(todayIso) ? 3.5 : 6.5) * 3600
+    const short = isHalfDay(todayIso), open = close - (short ? 3.5 : 6.5) * 3600
     return lineOfTheDay(intradaySeries, {
-      value: worth, made, options: ofOptions, optionsFrom: Math.max(open, firstFill), atClose, close: bell, now: going ? clock : null, readAt, seen: notes.seen(notedOf),
+      value: worth, made, options: ofOptions, optionsFrom: Math.max(open, firstFill), atClose, close: bell, now: going ? clock : null, readAt,
+      seen: notes.seen(notedOf, said, close + (short ? 3 * 3600 : 0)),
     })
-  }, [isIntraday, dayKnown, data, intradaySeries, readAt, worth, made, ofOptions, firstFill, atClose, close, bell, todayIso, going, clock, notes, notedOf])
+  }, [isIntraday, dayKnown, data, intradaySeries, readAt, worth, made, ofOptions, firstFill, atClose, close, bell, todayIso, going, clock, notes, notedOf, said])
 
   const model = useMemo(() => {
     if (series.length < 2) return null

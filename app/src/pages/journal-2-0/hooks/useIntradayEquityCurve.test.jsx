@@ -73,6 +73,29 @@ it('the evening begins, a coin’s own day turns: the line is drawn anew from th
   expect(reads()).toEqual(['AAA', 'BTCUSD'])
 })
 
+// Opened by day and left open until 19:20, every five minutes.
+it.each([
+  ['opened by day, with a coin', '15:57', true, 4], ['opened in the evening: its bars go to the bell already', '16:12', true, 2], ['without a coin', '15:57', false, 2],
+])('at London’s midnight the bars are read once more only where they end by day: %s', async (_, from, coin, asked) => {
+  const at = (clock) => Date.parse(`2026-12-16T${clock}:00-05:00`), row = { price: 1100, day_close: 1100, prev_close: 1000 }
+  vi.setSystemTime(at(from))
+  globalThis.fetch.mockImplementation(async () => ({ ok: true, json: async () => ({ bars: ['09:30', '12:00'].map((clock, i) => ({ t: at(clock) / 1000, c: 1000 + 100 * i })) }) }))
+  const props = { positions: [{ symbol: 'BTCUSD', shares: 1 }, { symbol: 'AAA', shares: 10 }], prices: { AAA: row, BTCUSD: coin ? { ...row, asset_class: 'crypto' } : row }, bell: at('16:00') / 1000, enabled: true }
+  const { rerender } = renderHook(() => useIntradayEquityCurve(props))
+  await waitFor(() => expect(reads()).toHaveLength(2))
+  for (let t = at(from); t <= at('19:20'); t += 300_000) { vi.setSystemTime(t); rerender(); await act(async () => {}) }
+  expect(reads()).toHaveLength(asked)
+})
+
+it('a stock that traded only after the bell: without an evening beside "Today" there is no line, and nothing is asked for again', async () => {
+  vi.setSystemTime(new Date('2026-12-19T17:00:00Z'))       // Saturday
+  globalThis.fetch.mockImplementation(async () => ({ ok: true, json: async () => ({ bars: [bar('2026-12-18T22:00:00Z', 101)] }) }))
+  const { result, rerender } = renderHook(() => useIntradayEquityCurve({ positions: POSITIONS, prices: PRICES, enabled: true }))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  for (const m of ['05', '10', '15', '20']) { vi.setSystemTime(new Date(`2026-12-19T17:${m}:10Z`)); rerender(); await act(async () => {}) }
+  expect([result.current.series, reads().length]).toEqual([null, 2])
+})
+
 it('back from another period it reads the day as it is now', async () => {
   const { result, rerender } = renderHook(({ enabled }) => useIntradayEquityCurve({ positions: POSITIONS, prices: PRICES, enabled }), { initialProps: { enabled: true } })
   await waitFor(() => expect(result.current.series).not.toBeNull())
