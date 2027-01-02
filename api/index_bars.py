@@ -1711,6 +1711,15 @@ def _series_text(sym: str, tf: str, series: list) -> str:
     return f"{kept[1]},{json.dumps(series[n:], separators=(',', ':'))[1:]}"
 
 
+def _mark_of(path: str) -> Optional[tuple]:
+    """Tells the copy stored at `path` from every one stored there before it, without reading it. None: there is none."""
+    try:
+        of = os.stat(path)
+        return path, of.st_mtime_ns, of.st_ino
+    except OSError:
+        return None
+
+
 def _load_disk(sym: str, tf: str) -> Optional[dict]:
     try:
         entry = _read_copy(_disk_path(sym, tf))   # {saved_at, series}
@@ -2342,12 +2351,18 @@ def _follower_fresh_or_none(mem: Optional[dict], tf: str, ttl: float, now: float
     disk copy, so one that is no longer fresh is dropped and the disk is read again (the leader's refresh / warm
     loop has usually replaced it). Anywhere else: `mem` unchanged. ⛔ In session a D copy is asked for on disk again
     once it is `DAILY_REREAD_S` old, or the leader's newer one and this one would answer in turns; but a copy just read
-    from disk is the leader's newest, so never twice in `DISK_AGAIN_S`."""
+    from disk is the leader's newest, so never twice in `DISK_AGAIN_S`.
+    ⛔ AND ONCE THE LEADER HAS STORED ANOTHER, THIS ONE GOES (2027-01-02). The 15 and 30 minute copies are stored by two hands: a chart's
+    own read a second after a candle began, which Yahoo has nothing of yet, and `_sum_up` some minutes later. The processes that had kept the
+    first would answer in turns with those that read the second: the newest candle with its volume, without it, with it."""
     if not mem or not mem.get("series"):
         return mem
     from api.services import bars_api_roles as _roles
     if not _roles.is_follower():
         return mem
+    mark = mem.get("mark")
+    if mark and _mark_of(mark[0]) not in (mark, None):
+        return None
     if 0 <= now - float(mem.get("loaded_at") or 0) < DISK_AGAIN_S and tf in ("D", "W", "M"):
         return mem
     fresh = (now - float(mem.get("saved_at") or 0) <= ttl
@@ -2421,12 +2436,13 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         _kick_bg_refresh(sym, tf)          # stale but usable → serve + revalidate
         return mem["series"], "index-mem-stale"
 
+    mark = _mark_of(_disk_path(sym, tf))       # (before it is read: one stored meanwhile is read the next time)
     disk = _load_disk(sym, tf)
     if disk and disk.get("series"):
         info["saved_at"] = disk.get("saved_at")
         info["repair"] = disk.get("repair")
         info["proxy"] = disk.get("proxy")
-        cache.set(mkey, dict(disk, loaded_at=now), ttl=max(ttl, 60))
+        cache.set(mkey, dict(disk, loaded_at=now, mark=mark), ttl=max(ttl, 60))
         ended = _copy_behind_since_saved(disk["series"], tf, disk.get("saved_at"), now)
         cold = _cold_stale(tf, disk.get("saved_at"), now)
         opened = [] if ended or cold else _first_candle(sym, tf, disk, now)
@@ -2598,11 +2614,12 @@ def _peek_entry(sym: str, tf: str, now: float) -> Optional[dict]:
     mkey = f"idxbars_{sym}_{tf}"
     entry = _follower_fresh_or_none(cache.get(mkey), tf, ttl, now)
     if not (entry and entry.get("series")):
+        mark = _mark_of(_disk_path(sym, tf))   # (before it is read)
         entry = _load_disk(sym, tf)
         if not (entry and entry.get("series")):
             _kick_bg_refresh(sym, tf)
             return None
-        entry = dict(entry, loaded_at=now)
+        entry = dict(entry, loaded_at=now, mark=mark)
         cache.set(mkey, entry, ttl=max(ttl, 60))
     if now - float(entry.get("saved_at") or 0) > ttl:
         _kick_bg_refresh(sym, tf)
