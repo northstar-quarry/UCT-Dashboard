@@ -10,7 +10,7 @@ import UIcon from '../../../../components/ui/UIcon'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { money } from '../../../../lib/journal-2-0'
 import useAccountNote from '../../hooks/useAccountNote'
-import { todayET } from '../../lib/calendar'
+import { lastTradeDay, todayET } from '../../lib/calendar'
 import { computeMaxRisk, computeNetEntry } from '../../lib/optionCalcs'
 import { legWords, newTicket, ownDays, ticketProblem, wholeLegs, withEachLeg, withStrategy } from '../../lib/optionLegs'
 import { STRATEGY_TEMPLATES, STRATEGY_TEMPLATE_LIST } from '../../lib/strategyTemplates'
@@ -54,7 +54,7 @@ export default function AddOptionStrategyModal({ defaultFeePerContract = 0, setu
   const save = async () => {
     const no = !symbol.trim() ? { field: 'symbol', words: 'Enter a symbol.' }
       : symbol.trim().length > 16 ? { field: 'symbol', words: 'This symbol is too long.' }
-        : ticketProblem(ticket, entryDate) || (!entryDate ? { field: 'entryDate', words: 'Enter the entry date.' } : null)
+        : ticketProblem(ticket, entryDate) || (!entryDate ? { field: 'entryDate', words: 'Enter the entry date.' } : entryDate > lastTradeDay() ? { field: 'entryDate', words: 'The entry can’t be after today.' } : null)
     setWrong(no)
     if (no) return
     setSaving(true)
@@ -158,7 +158,7 @@ export default function AddOptionStrategyModal({ defaultFeePerContract = 0, setu
       </div>
 
       <FormRow three>
-        <TextField label="Entry date" needed type="date" max={todayET()} value={entryDate} onChange={setEntryDate} wrong={bad('entryDate')} />
+        <TextField label="Entry date" needed type="date" max={lastTradeDay()} value={entryDate} onChange={setEntryDate} wrong={bad('entryDate')} />
         <NumberField label="Fees" money value={feesNow} onChange={setFees} hint={fees == null && usualFees !== '' && 'From your fee per contract.'} />
         <ChoiceField label="Direction" value={ticket.direction} options={DIRECTIONS} onChange={(direction) => change({ direction })} />
       </FormRow>

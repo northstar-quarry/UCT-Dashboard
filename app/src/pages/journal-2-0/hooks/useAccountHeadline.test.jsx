@@ -44,6 +44,11 @@ describe('the account\'s value', () => {
     h.account = h.accounts[1]
     expect(headline({ held: [], prices: {} }).headline.value).toBeCloseTo(50_000, 2)
   })
+  it('while the holdings are on their way it is the broker’s last number without a day, and never the cash alone', () => {
+    h.account = h.accounts[0]
+    expect(headline({ held: [], prices: {}, waiting: true }).headline).toMatchObject({ value: 10_000, today: null, after: null })
+    expect(headline({ held: [], prices: {} }).headline).toMatchObject({ value: 9_000, today: 0 })      // and this one holds nothing
+  })
   // The value leaves out what was typed in there or moved there from another broker. After the close "today" and "after hours" counted it.
   it('after the close the day counts only what this broker sent, as the value does', () => {
     h.account = h.accounts[0]

@@ -9,6 +9,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import useSWR, { SWRConfig } from 'swr'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import NoteShareControls from './NoteShareControls'
 import { __resetNotebookFlags, latchNotebookFlags } from '../../lib/offline/notebookFlags'
@@ -217,6 +218,19 @@ describe('share links', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(S.calls.filter((c) => c.method === 'POST')).toEqual([])
+  })
+
+  it("(2027-01-02) once it is closed, the Calendar's day asks again whether others can read its note", async () => {
+    latchNotebookFlags({ j2_share_links_enabled: true })
+    const day = vi.fn(async () => ({ note: { id: NOTE } }))
+    const month = vi.fn(async () => ({}))
+    function Day() { useSWR('/api/j2/notes/daily?date=2027-01-04&full=1', day); useSWR('/api/j2/calendar?month=2027-01', month); return null }
+    render(<SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}><Day /><NoteShareControls noteId={NOTE} noteTitle="NVDA plan" onMessage={() => {}} /></SWRConfig>)
+    const dialog = await openDoor()
+    expect(day).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(day).toHaveBeenCalledTimes(2))
+    expect(month).toHaveBeenCalledTimes(1)
   })
 
   it('Create link and copy sends the chosen expiry and the P&L switch, copies the address and says so', async () => {

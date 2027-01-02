@@ -59,56 +59,6 @@ export function buildReadAloudPlan(contentKey, { sessionId = null } = {}) {
     }
   }
 
-  // Daily note (today)
-  if (key.includes('daily note') || key.includes("today's note") || key === 'my note') {
-    return {
-      trackId: 'voice-daily-note',
-      label: "Today's Daily Note",
-      textProvider: async () => {
-        const today = new Date().toISOString().slice(0, 10)
-        const r = await fetch(`/api/journal/daily/${today}`, { credentials: 'include' })
-        if (!r.ok) return ''
-        const d = await r.json()
-        const fields = [
-          ['Premarket thesis', d.premarket_thesis],
-          ['Focus list', d.focus_list],
-          ['Risk plan', d.risk_plan],
-          ['Emotional state', d.emotional_state],
-          ['Midday notes', d.midday_notes],
-          ['EOD recap', d.eod_recap],
-          ['What I did well', d.did_well],
-          ['What I did poorly', d.did_poorly],
-          ['Learned', d.learned],
-          ['Tomorrow focus', d.tomorrow_focus],
-        ].filter(([, v]) => v && String(v).trim())
-        if (fields.length === 0) return "Your daily note is empty for today."
-        return fields.map(([l, v]) => `${l}: ${v}.`).join(' ')
-      },
-    }
-  }
-
-  // Weekly review
-  if (key.includes('weekly') || key.includes('week recap')) {
-    return {
-      trackId: 'voice-weekly-review',
-      label: 'Weekly Review',
-      textProvider: async () => {
-        const today = new Date()
-        const day = today.getDay()
-        const monday = new Date(today)
-        monday.setDate(today.getDate() - ((day + 6) % 7))
-        const weekStart = monday.toISOString().slice(0, 10)
-        const r = await fetch(`/api/journal/weekly/${weekStart}`, { credentials: 'include' })
-        if (!r.ok) return ''
-        const d = await r.json()
-        const parts = [
-          d.reflection, d.key_lessons, d.next_week_focus,
-        ].filter(v => v && String(v).trim())
-        return parts.length ? parts.join('. ') : "Your weekly review is empty."
-      },
-    }
-  }
-
   // Morning briefing / closing briefing: run the voice briefing tool and narrate
   // its result. These asked `POST /api/voice/oneshot` for it until 2026-10-06,
   // with a JSON `{transcript}` body. That door takes a microphone recording as a

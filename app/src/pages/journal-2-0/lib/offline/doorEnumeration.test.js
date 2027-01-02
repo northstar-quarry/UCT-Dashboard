@@ -439,7 +439,10 @@ const SERVER_LEDGER = {
     + 'since S15 (audit 2026-11-05) ALSO reached from notebook_today.today_note_section (GET /api/j2/notes/today, the Today '
     + 'home): create-if-missing with the member\'s template and a seed applied at creation only; it returns no body, '
     + 'and an existing note is never written, so there is nothing for a client to settle; '
-    + 'since 2026-12-31 ALSO asked by voice_journal_tools (daily_note_exists: whether the day has a note), which writes nothing',
+    + 'since 2026-12-31 ALSO asked by voice_journal_tools (daily_note_exists: whether the day has a note), which writes nothing; '
+    + 'since 2027-01-02 add_calendar_words (POST /api/j2/notes/daily/move) adds the words that wait in the Calendar\'s old boxes '
+    + 'of a day at the end of the day\'s note, or makes the note from them: under BEGIN IMMEDIATE with expected_updated_at, and '
+    + 'the boxes\' own memory of it in the same transaction; its one client, components/calendar/DayNote.jsx, settles the answer',
   // Wave 8 (8C; controller ruling on the whole-branch pass): the sample notebook reaches the
   // notes through `import_confirm` and `delete_note`, which the matcher did not name, so the
   // matcher now names every note writer a module outside journal_two.py can call.
@@ -1805,8 +1808,11 @@ const DOOR_CLASSIFICATION = {
   'api/services/journal_two/note_daily.py': {
     class: FORK,
     why: 'create-if-missing is a new note nobody holds; the personal API\'s append-to-daily appends '
-      + 'paragraphs into a note a tab may hold dirty, which forks (the same D-G1(b) shape).',
-    evidence: ['tests/test_journal_two_daily_note_router.py', 'tests/test_notebook_personal_api.py'],
+      + 'paragraphs into a note a tab may hold dirty, which forks (the same D-G1(b) shape). The words that waited in the '
+      + 'Calendar\'s old boxes (add_calendar_words) are headings and paragraphs at its end: another tab or device with unsent '
+      + 'words forks, never a clobber. This device is asked first (DayNote.jsx, holdsUnsentWork), and while it holds some '
+      + 'the old ones stay where they are.',
+    evidence: ['tests/test_journal_two_daily_note_router.py', 'tests/test_notebook_personal_api.py', 'tests/test_day_note_words.py'],
   },
   'api/services/journal_two/ai_actions.py': {
     class: FORK,

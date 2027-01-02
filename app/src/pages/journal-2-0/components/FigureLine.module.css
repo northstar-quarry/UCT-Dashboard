@@ -3,6 +3,7 @@
 .name { display: flex; align-items: center; gap: 8px; height: 18px; color: var(--set-dim); font-size: 11.5px; white-space: nowrap; }
 .value { color: var(--set-bright); font-size: 15px; font-weight: 600; line-height: 1.35; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .beside { margin-left: 6px; color: var(--set-dim); font-size: 12px; font-weight: 400; }
+.beside.under { display: block; margin-left: 0; }
 
 /* On its own on a board: the figures share the card's width, larger. */
 :global([data-part='open-summary']) .line { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 20px; }

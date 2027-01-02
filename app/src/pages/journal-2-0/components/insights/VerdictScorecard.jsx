@@ -26,7 +26,7 @@ export default function VerdictScorecard({ accountId, apiParams }) {
   const rows = (Array.isArray(data?.byVerdict) ? data.byVerdict : []).map(rowOf)
   const left = rows.find((r) => r.label === 'SKIP')?.obeyed
   return (
-    <Part title="How Compass's verdicts turned out" help="Before you enter a trade you can ask Compass about it, in the trade form. It answers Go, Hold or Skip.">
+    <Part title="How Compass's verdicts turned out" help="Before you log an open position in shares, “Check with Compass” in that form answers Go, Hold or Skip.">
       {allAccounts
         ? <Nothing>Verdicts are kept for each account. Choose one account to see them.</Nothing>
         : error && !data
@@ -34,7 +34,7 @@ export default function VerdictScorecard({ accountId, apiParams }) {
           : !data
             ? (isLoading ? <Waiting kind="table" n={3} /> : <Nothing>No verdicts yet.</Nothing>)
             : !tradesWithVerdict
-              ? <Nothing>None of your trades has a verdict yet. Ask Compass in the trade form before you enter, and this shows how its Go, Hold and Skip turned out.</Nothing>
+              ? <Nothing>None of your trades has a verdict yet. Press “Check with Compass” when you log an open position in shares, and this shows how its Go, Hold and Skip turned out.</Nothing>
               : (
                 <>
                   {against?.n > 0 && (

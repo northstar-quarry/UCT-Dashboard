@@ -38,6 +38,7 @@ from api.services.journal_two.timeutil import (
     UTC,
     compute_trading_day_et,
     compute_hour_et,
+    not_come_yet,
 )
 from api.services.journal_two.trade_refs import FROM_A_BROKER, forget, trade_ref_for_row, with_closing_words
 from api.services.journal_two import excursions_store
@@ -112,6 +113,8 @@ def _validate_close_payload(position: dict[str, Any], payload: dict[str, Any]) -
         too_early = exit_iso < entry_iso
     if too_early:
         raise CloseValidationError("exitDate cannot be before entryDate")
+    if not_come_yet(compute_trading_day_et(exit_iso)):
+        raise CloseValidationError("exitDate cannot be in the future")
 
     fees_raw = payload.get("fees", 0)
     if fees_raw is None or fees_raw == "":
@@ -402,6 +405,8 @@ def _validate_manual_trade_payload(payload: dict[str, Any]) -> dict[str, Any]:
         out_of_order = compute_trading_day_et(exit_iso) < compute_trading_day_et(entry_iso)
     if out_of_order:
         raise ManualTradeValidationError("exitDate cannot be before entryDate")
+    if not_come_yet(compute_trading_day_et(exit_iso)):
+        raise ManualTradeValidationError("exitDate cannot be in the future")
 
     original_stop = payload.get("originalStop")
     if original_stop is None or original_stop == "":

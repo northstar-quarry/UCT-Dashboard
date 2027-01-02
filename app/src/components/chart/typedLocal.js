@@ -33,7 +33,7 @@
 // SHOWN is the flip's own proofs (doubleBuffer flipDecision), untouched.
 import { useEffect, useRef } from 'react'
 import { canonicalTicker } from './symbolSearchModel'
-import { isKnownTicker, rankedCompletions, hasLongerCompletion, tickerRank } from '../../lib/tickerUniverse'
+import { isIndexName, isKnownTicker, rankedCompletions, hasLongerCompletion, tickerRank } from '../../lib/tickerUniverse'
 import { typedCompletion, typedCompletions } from './typedCompletion'
 import { historyScore } from '../../lib/typedHistory'
 import { typedGateMs } from './typedPace'
@@ -94,17 +94,20 @@ export const TYPED_DOMINANT_RATIO = 4
  * than it (lib/typedHistory). GLD on the way to GLDM is then most likely GLD, Enter is the press left, and the text is
  * decided. A member who does type on pays one hidden draw of the shorter name. GOOG / GOOGL, MS / MSFT: not decided.
  * False whenever it cannot say (no list held, a ticker with no rank).
+ * (2027-01-02) AN INDEX TYPED WHOLE IS DECIDED: it has no rank (no stock trades under it), and the longer names it starts (SPXL,
+ * VIXY) are funds on the same index. This member's own history speaks against it as for any other ticker.
  */
 export function typedDominant(text) {
   const t = String(text || '').trim().toUpperCase()
   if (t.length < 2) return false
   try {
     if (isKnownTicker(t) !== true || hasLongerCompletion(t) !== true) return false
-    const mine = tickerRank(t)
-    if (mine == null) return false
+    const mine = tickerRank(t), index = isIndexName(t)
+    if (mine == null && !index) return false
     const next = rankedCompletions(t, 2, { score: historyScore }).find((s) => s !== t)
     if (!next) return false
     if (historyScore(next) > historyScore(t)) return false
+    if (index) return true
     const theirs = tickerRank(next)
     return theirs == null || theirs >= TYPED_DOMINANT_RATIO * mine
   } catch { return false }

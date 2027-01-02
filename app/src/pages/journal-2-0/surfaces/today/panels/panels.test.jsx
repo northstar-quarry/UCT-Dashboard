@@ -385,41 +385,30 @@ describe('TodayNotePanel on a board', () => {
     expect(screen.queryByText('Nothing written today yet.')).toBeNull()
   })
   // Until 2026-12-31 a member who had written on the day's page in the calendar read "Nothing written today yet." here.
+  const old = [
+    { key: 'recapNotes', name: 'Post-market recap', lines: ['Sold half at $1,240', 'Sized small'] },
+    { key: 'notes', name: 'General notes', lines: ['Patient'] },
+  ]
   it.each([
-    ['nothing in the note', { note: null }, "Start today's note"],
-    ['words in both', { note: { id: 'n1', lines: [{ text: 'NVDA over 140', kind: 'text' }] } }, "Open today's note"],
-  ])('words on the day\'s page are one line that opens it: %s', async (_what, note, button) => {
-    stubFetch([[DAILY, json(note)], [(u) => u.startsWith(DAY_URL), json(DAY)]])
+    ['nothing in the note', null, "Start today's note"],
+    ['words in both', { id: 'n1', lines: [{ text: 'NVDA over 140', kind: 'text' }] }, "Open today's note"],
+  ])('words that wait on the day\'s page are one line that opens it, the first of them: %s', async (_what, note, button) => {
+    stubFetch([[DAILY, json({ note, old })]])
     const Where = () => { const at = useLocation(); return <output>{at.pathname} {at.state?.from}</output> }
     mount(<><BoardPartContext.Provider value><TodayNotePanel /></BoardPartContext.Provider><Where /></>)
-    const link = await screen.findByRole('link', { name: 'In the calendar: Watch the open for a reclaim of yesterday\'s high.' })
+    const link = await screen.findByRole('link', { name: 'In the calendar: Sold half at $1,240' })
     expect(await screen.findByRole('button', { name: button })).toBeInTheDocument()
-    expect(screen.queryByText('NVDA over 140') !== null).toBe(note.note !== null)
+    expect(screen.queryByText('NVDA over 140') !== null).toBe(note !== null)
     expect(screen.queryByText('Nothing written today yet.')).toBeNull()
+    expect(calls.map((c) => c.url)).toEqual([`/api/j2/notes/daily?date=${TODAY}`])      // the day's page is not read for it
     fireEvent.click(link)
     expect(screen.getByRole('status')).toHaveTextContent(`/journal-2-0/calendar/${TODAY} /`)      // and the way back to the board
   })
-  it('takes the first box with words in it, by its first line', async () => {
-    const notes = { prepNotes: ' \n', midDayNotes: '', recapNotes: '\nWent well\nSized small', notes: 'Patient' }
-    stubFetch([[DAILY, json({ note: null })], [(u) => u.startsWith(DAY_URL), json({ ...DAY, notes })]])
-    onBoard()
-    expect(await screen.findByRole('link', { name: 'In the calendar: Went well' })).toBeInTheDocument()
-  })
-  it.each([
-    ['is on its way', () => new Promise(() => {})],
-    ['could not be read', () => json({}, 500)],
-  ])('while the day\'s page %s it does not say that nothing was written', async (_what, answer) => {
-    stubFetch([[DAILY, json({ note: null })], [(u) => u.startsWith(DAY_URL), answer]])
-    onBoard()
-    expect(await screen.findByRole('button', { name: "Start today's note" })).toBeInTheDocument()
-    await waitFor(() => expect(calls.some((c) => c.url.startsWith(DAY_URL))).toBe(true))
-    expect(screen.queryByText('Nothing written today yet.')).toBeNull()
-  })
-  it('a checklist and pictures alone are no words', async () => {
-    stubFetch([[DAILY, json({ note: null })], [(u) => u.startsWith(DAY_URL), json({ ...DAY, notes: { ...DAY.notes, notes: '', prepNotes: '', midDayNotes: '', recapNotes: '' } })]])
-    onBoard()
-    expect(await screen.findByText('Nothing written today yet.')).toBeInTheDocument()
-    expect(screen.queryByRole('link')).toBeNull()
+  it('marks the amounts in the note and in that line for privacy mode, and no other word', async () => {
+    stubFetch([[DAILY, json({ note: { id: 'n1', lines: [{ text: 'Risk $250 on NVDA', kind: 'task', done: false }] }, old })]])
+    const { container } = onBoard()
+    expect(await screen.findByText('$250')).toHaveAttribute('data-private')
+    expect([...container.querySelectorAll('[data-private]')].map((el) => el.textContent)).toEqual(['$250', '$1,240'])
   })
   it('CONTROL: off a board it asks for nothing', () => {
     stubFetch([])

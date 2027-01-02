@@ -405,6 +405,7 @@ GATE_READ_PATHS = (
     "api/services/journal_two/test_notes_trash.py",
     "docs/notebook/evidence/wave10-10c/burst-probe-raw.json",
     "docs/notebook/wave-q1-f5-append-merge-finding.md",
+    "tests/test_day_note_words.py",
     "tests/test_journal_two_daily_note_router.py",
     "tests/test_journal_two_notes_batch_router.py",
     "tests/test_journal_two_notes_lock_router.py",

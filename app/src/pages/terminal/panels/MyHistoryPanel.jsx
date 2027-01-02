@@ -41,9 +41,9 @@ import {
 } from '../../../components/terminal'
 import Select from '../../../components/ui/Select'
 import useLivePrices from '../../../hooks/useLivePrices'
-import { useMarkPreferenceContext } from '../../../hooks/useBrokerMarkPreference'
+import useBrokerMarkPreference from '../../../hooks/useBrokerMarkPreference'
 import {
-  dateShort, holdDaysDisplay, percent as journalPercent, preferBrokerMarks, rMultiple as journalR, shares as journalShares,
+  dateShort, holdDaysDisplay, percent as journalPercent, rMultiple as journalR, shares as journalShares,
 } from '../../../lib/journal-2-0'
 import { formatCurrency, formatNumber, formatTimeEt } from '../../../lib/presentation/presentationPrimitives'
 import { canRetry, failureKind, failureText, useMarketRead } from './marketRead'
@@ -258,7 +258,7 @@ function ClosedTrades({ sym: s, list, stats, optionsRead: optionsOk }) {
   )
 }
 
-function HistoryBody({ sym: s, code, pick, rawAccount, several, accountNames }) {
+function HistoryBody({ sym: s, code, pick, rawAccount, accounts, several, accountNames }) {
   const accountId = pick.mode === 'one' ? pick.account.id : null
   const where = pick.mode === 'one' ? pick.account.name : 'all your accounts'
   const tQ = useMarketRead(tradesUrl({ sym: s, accountId }))
@@ -278,9 +278,8 @@ function HistoryBody({ sym: s, code, pick, rawAccount, several, accountNames }) 
 
   // The price an open stock position is marked at: the Journal's own order (the live price while
   // the market trades, the broker's mark once the session has closed and its sync covers it). In
-  // "all accounts" the Journal's own table never prefers the broker's mark, so neither does this.
-  const { sessionClosed, lastClosedSessionET } = useMarkPreferenceContext()
-  const preferBroker = pick.mode === 'one' ? preferBrokerMarks(rawAccount, sessionClosed, lastClosedSessionET) : false
+  // "all accounts" since 2027-01-02 too, once every linked one was read after that close.
+  const preferBroker = useBrokerMarkPreference(rawAccount, { accounts, positions: pState === 'ok' ? p.positions : undefined })
   const stockHeld = pState === 'ok' && p.positions.length > 0
   const { prices } = useLivePrices(stockHeld ? [s] : [])
 
@@ -530,7 +529,7 @@ function MyHistoryForTicker({ sym: s, code, account: accountProp }) {
         </p>
       ) : null}
       {/* Keyed by account: a new account is new reads, so one account's trades are never drawn under another's name. */}
-      <HistoryBody key={pick.mode === 'all' ? 'all' : pick.account.id} sym={s} code={code} pick={pick} rawAccount={rawAccount}
+      <HistoryBody key={pick.mode === 'all' ? 'all' : pick.account.id} sym={s} code={code} pick={pick} rawAccount={rawAccount} accounts={accountsQ.body.accounts}
         several={several} accountNames={accountNames} />
     </>,
     { 'data-account': pick.mode === 'all' ? 'all' : String(pick.ordinal) },

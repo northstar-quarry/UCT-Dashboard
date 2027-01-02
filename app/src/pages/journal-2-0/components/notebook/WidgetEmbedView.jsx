@@ -154,10 +154,11 @@ class EmbedErrorBoundary extends Component {
 // fallback from out here. Same question — "are these pixels the artifact?" —
 // so the same attribute and one selector, never a second string to keep in sync.
 
-/** A card's caption with every date in words, in its two parts: its name, and the day it was kept. */
+/** A card's caption with every date in words, in its two parts: its name, and the day it was kept where the name does not say it already. */
 function cardWords(attrs) {
   const [name, day] = embedAutoCaption(attrs).split(' · captured ')
-  return { name: name.replace(' — ', ': ').replace(/\b\d{4}-\d{2}-\d{2}\b/g, isoDayText) || 'A card', day: day ? `as of ${day}` : null }
+  const words = name.replace(' — ', ': ').replace(/\b\d{4}-\d{2}-\d{2}\b/g, isoDayText) || 'A card'
+  return { name: words, day: day && !words.includes(day) ? `as of ${day}` : null }
 }
 
 function ArchivedImage({ attrs }) {

@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { renderHook, waitFor } from '@testing-library/react'
+import useSWR from 'swr'
 
 vi.mock('./captureTargets', () => ({ freshLastNote: vi.fn(), forgetLastNote: vi.fn() }))
 
@@ -89,6 +91,18 @@ describe('captureConsensusToNotebook — ruling 149: a locked note takes no capt
     const msg = await captureConsensusToNotebook('NVDA')
     expect(msg).toBe('NVDA analyst consensus not saved — that note is locked. Unlock it in the Notebook first.')
     expect(msg).not.toMatch(/captured to Notebook/)
+  })
+})
+
+describe('(2027-01-02) the note stands open on the page', () => {
+  it.each([['price', capturePriceToNotebook], ['consensus', captureConsensusToNotebook]])('it is read again after its %s was saved', async (name, capture) => {
+    freshLastNote.mockReturnValue({ id: name, title: '' })
+    globalThis.fetch.mockImplementation(async () => ({ ok: true, status: 200, json: async () => ({ fact: { id: 'f1' } }) }))
+    const read = vi.fn(async () => globalThis.fetch.mock.calls.length)
+    const { result } = renderHook(() => useSWR(`/api/j2/notes/${name}`, read))
+    await waitFor(() => expect(result.current.data).toBe(0))
+    await capture('NVDA')
+    await waitFor(() => expect(result.current.data).toBe(2))
   })
 })
 

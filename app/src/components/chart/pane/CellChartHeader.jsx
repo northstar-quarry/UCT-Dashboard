@@ -44,7 +44,7 @@ const lastFits = new Map()
  */
 export default function CellChartHeader({
   sym, tf, headerCs, effectiveCs, canvasTheme = null, companyName = null, metaItems = NO_ITEMS, isEcon = false,
-  onTf, onTfIntent = null, onTfsNear = null, onTfChosen = null, persist, session = null, dateNavRef,
+  onTf, onTfIntent = null, onTfsNear = null, persist, session = null, dateNavRef,
   note = null, tail = null, tailSig = '', identity = null, rightSlot = null,
   className = '', fitKey = null, rootProps = null, keepChange = false,
 }) {
@@ -173,7 +173,7 @@ export default function CellChartHeader({
         session={rowHideSession ? null : session}
         showClock={rowFull && !pair}
         middleSlot={(
-          <ChartTfBar rootRef={tfBarRef} tf={tf} visibleTfs={shownTfs} onTf={onTf} onTfIntent={onTfIntent} onTfsNear={onTfsNear} onChosen={onTfChosen} menu={tfMenu} styles={wsStyles}>
+          <ChartTfBar rootRef={tfBarRef} tf={tf} visibleTfs={shownTfs} onTf={onTf} onTfIntent={onTfIntent} onTfsNear={onTfsNear} menu={tfMenu} styles={wsStyles}>
             {sym && !rowHideChartType && (
               <ChartTypeMenu value={effectiveCs.chartType || 'candles'}
                 onPick={(t) => persist({ ...headerCsRef.current, chartType: t, preset: 'custom' })} />

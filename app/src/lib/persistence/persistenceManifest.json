@@ -4035,6 +4035,19 @@
       ]
     },
     {
+      "key": "uct.j2.dayWords.*.*",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Journal",
+      "kind": "work",
+      "label": "Words typed on a day's page, until they are sent",
+      "pattern": true,
+      "files": [
+        "app/src/lib/persistence/safeStorage.js",
+        "app/src/pages/journal-2-0/lib/dayWords.js"
+      ]
+    },
+    {
       "key": "uct.j2.feature.*",
       "store": "localStorage",
       "scope": "device-local",
@@ -4985,6 +4998,17 @@
     },
     {
       "key": "uct.press.refusedCopy",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressSwitch.js"
+      ]
+    },
+    {
+      "key": "uct.press.replayDay",
       "store": "localStorage",
       "scope": "device-local",
       "surface": "Charts",

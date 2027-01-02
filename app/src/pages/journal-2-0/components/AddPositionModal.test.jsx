@@ -86,6 +86,17 @@ describe('AddPositionModal', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/Enter a symbol/)
   })
 
+  it('an entry on a day that has not come is refused at its field', () => {
+    const onSave = vi.fn()
+    render(<AddPositionModal settings={BASE_SETTINGS} onSave={onSave} onClose={vi.fn()} />)
+    const fill = (el, value) => fireEvent.change(el, { target: { value } })
+    fill(screen.getByPlaceholderText('e.g. NVDA'), 'NVDA'); fill(screen.getByLabelText(/Shares \*/), '10'); fill(screen.getByLabelText(/Entry price \*/), '100')
+    fill(screen.getByLabelText('Entry date *'), '2126-04-09')
+    fireEvent.click(screen.getByRole('button', { name: /^(Save|Log|Add)/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent('The entry can’t be after today.')
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
   it('submits a normalized payload', async () => {
     const user = userEvent.setup()
     const onSave = vi.fn().mockResolvedValue({})

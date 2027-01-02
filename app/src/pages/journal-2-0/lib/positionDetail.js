@@ -31,7 +31,9 @@ export function fmtVolume(v) {
  * entries, else prev close (derived from change_pct when the feed lacks it).
  * Of a position bought in several goes (`lots`) each lot by itself: with the
  * earliest date for all, ten shares bought today counted from yesterday's
- * close, and this page said +$140 where the list said +$70 and +$20.
+ * close, and this page said +$140 where the list said +$70 and +$20. And each
+ * at the price of its own account: in the evening a broker's own is another
+ * than our feed's, and the list counts each row at its own (2027-01-02).
  */
 export function yourPositionModel(position, snap, netLiq, todayIso, preferBroker = false) {
   if (!position) return null
@@ -41,15 +43,18 @@ export function yourPositionModel(position, snap, netLiq, todayIso, preferBroker
   // ONE grammar with brokerLiveSummary + buildEquityRows. Note this now uses
   // openedTodayFill, so a broker import's PLACEHOLDER entry date no longer
   // reads as a same-day fill here (it never should have).
-  const lots = (position.lots || [position]).map((lot) => ({ shares: lot.shares || 0, ref: fin(todayReferenceFor(lot, snap, todayIso, preferBroker)) }))
+  const lots = (position.lots || [position]).map((l) => {
+    const lot = { ...l, symbol: position.symbol, side: position.side }
+    return { lot, shares: lot.shares || 0, price: fin(currentPriceFor(lot, prices, preferBroker)) ?? price, ref: fin(todayReferenceFor(lot, snap, todayIso, preferBroker)) }
+  })
   const livePrice = fin(snap?.price)
   // Today rides the SAME price the row was valued at (see brokerLiveSummary).
   const priced = livePrice != null || preferBroker
   const known = priced && price != null && lots.every((lot) => lot.ref != null)
-  const todayDollar = known ? lots.reduce((sum, lot) => sum + Math.sign(signed) * lot.shares * (price - lot.ref), 0) : null
+  const todayDollar = known ? lots.reduce((sum, lot) => sum + Math.sign(signed) * lot.shares * (lot.price - lot.ref), 0) : null
   const before = known ? lots.reduce((sum, lot) => sum + lot.shares * lot.ref, 0) : null      // what they were worth when their day began
-  const marketValue = price == null ? null : Math.abs(position.shares || 0) * price
-  const totalReturnDollar = price == null ? null : positionPnlDollar(position, price)
+  const marketValue = price == null ? null : lots.reduce((sum, lot) => sum + Math.abs(lot.shares) * lot.price, 0)
+  const totalReturnDollar = price == null ? null : lots.reduce((sum, lot) => sum + positionPnlDollar(lot.lot, lot.price), 0)
   const basis = (position.entryPrice || 0) * (position.shares || 0)
   return {
     shares: position.shares,
@@ -71,9 +76,14 @@ export function yourPositionModel(position, snap, netLiq, todayIso, preferBroker
  * metrics; `dailyBars` = /api/bars tf=D (today = last bar; avg volume =
  * mean over the window). Missing values render as em-dashes.
  */
-export function statsModel(metrics = {}, dailyBars = []) {
+export function statsModel(metrics = {}, dailyBars = [], live = null) {
   const bars = (dailyBars || []).filter((b) => b && Number.isFinite(b.v))
-  const today = bars.length ? bars[bars.length - 1] : null
+  const last = bars.length ? bars[bars.length - 1] : null
+  // The price row knows the session it shows: 0 is "nothing yet" there. The newest bar is the day before's until the day's own has come.
+  const some = (v) => (v > 0 ? v : null)
+  const today = live && Number.isFinite(live.price) && Number.isFinite(live.day_high)
+    ? { o: some(live.day_open), h: some(live.day_high), l: some(live.day_low), v: some(live.volume) }
+    : last
   const avgVol = bars.length
     ? bars.reduce((s, b) => s + b.v, 0) / bars.length
     : null

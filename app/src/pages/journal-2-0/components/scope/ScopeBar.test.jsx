@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes, useNavigate, useSearchParams } from 'react
 let mockAccountId = null
 const mockSetAccount = vi.fn()
 let mockAccounts = []
+let mockAll = false
 
 vi.mock('../../hooks/useJ2SelectedAccount', () => ({
   default: () => ({
@@ -15,8 +16,13 @@ vi.mock('../../hooks/useJ2SelectedAccount', () => ({
     accounts: mockAccounts,
     setAccount: mockSetAccount,
     isLoading: false,
+    isAllAccounts: mockAll,
   }),
 }))
+
+// What was used on the trades of all accounts, by field; asked with null it answers nothing.
+let mockUsed = {}
+vi.mock('../../hooks/useUsedTags', () => ({ default: (field) => ({ data: field ? mockUsed[field] : undefined }) }))
 
 let mockSettings = { setups: [], mistakeTags: [], emotionTags: [] }
 vi.mock('../../hooks/useJ2Settings', () => ({
@@ -52,6 +58,8 @@ const EMOJI_RE =
 
 beforeEach(() => {
   mockAccountId = null
+  mockAll = false
+  mockUsed = { setup: ['Flag', 'VCP'], mistake: ['late'], emotion: ['bored'] }
   mockSetAccount.mockClear()
   mockAccounts = [
     { id: 'acc1', name: 'Robinhood' },
@@ -122,6 +130,19 @@ describe('ScopeBar — facets (desktop)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Setup · Old' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Old' }))
     expect(screen.getByTestId('qs').textContent).not.toContain('sc_setup')
+  })
+
+  // The settings are one account's. Until 2027-01-01 a member with their setups on a second account was told that they had none.
+  it('with all accounts it lists what was used on any of them; with one, that one\'s own', () => {
+    const listed = (name) => { fireEvent.click(screen.getByRole('button', { name })); return within(screen.getByRole('group', { name })).getAllByRole('checkbox').map((c) => c.getAttribute('aria-label') || c.closest('label')?.textContent || c.textContent) }
+    mockSettings = { setups: ['VCP'], mistakeTags: [], emotionTags: [] }
+    const one = renderBar()
+    expect(listed('Setup')).toHaveLength(1)
+    one.unmount()
+    mockAll = true
+    renderBar()
+    expect(listed('Setup')).toHaveLength(2)
+    expect(listed('Tag')).toHaveLength(2)
   })
 
   it('tags stand there as words, and the address keeps the tag itself', () => {

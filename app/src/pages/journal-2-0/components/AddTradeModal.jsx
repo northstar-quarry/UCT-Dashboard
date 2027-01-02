@@ -3,7 +3,7 @@
  * (`positionId` is a `manual-…` it makes up); the foot shows what it comes to while it is typed.
  */
 import { useId, useState } from 'react'
-import { todayET } from '../lib/calendar'
+import { lastTradeDay, todayET } from '../lib/calendar'
 import { tradeResult } from '../lib/tradeResult'
 import useAccountNote from '../hooks/useAccountNote'
 import useEntryGuards from '../hooks/useEntryGuards'
@@ -46,9 +46,11 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
     const entry = Number(entryPrice)
     if (!(entry > 0)) return { field: 'entryPrice', words: 'Enter the entry price.' }
     if (!entryDate) return { field: 'entryDate', words: 'Enter the entry date.' }
+    if (entryDate > lastTradeDay()) return { field: 'entryDate', words: 'The entry can’t be after today.' }
     if (!(Number(exitPrice) > 0)) return { field: 'exitPrice', words: 'Enter the exit price.' }
     if (!exitDate) return { field: 'exitDate', words: 'Enter the exit date.' }
     if (exitDate < entryDate) return { field: 'exitDate', words: 'The exit can’t be before the entry.' }
+    if (exitDate > lastTradeDay()) return { field: 'exitDate', words: 'The exit can’t be after today.' }
     if (exitDate === entryDate && entryTime && exitTime && exitTime < entryTime) return { field: 'exitTime', words: 'The exit can’t be before the entry.' }
     if (Number(stop) < 0) return { field: 'stop', words: 'A stop can’t be below zero.' }
     if (Number(stop) > 0 && side === 'Long' && Number(stop) >= entry) return { field: 'stop', words: 'On a long trade the stop goes below the entry.' }
@@ -124,12 +126,12 @@ export default function AddTradeModal({ settings, onSave, onClose, accountName, 
       </FormRow>
       <FormRow three>
         <NumberField label="Entry price" needed money value={entryPrice} onChange={setEntryPrice} wrong={wrong?.field === 'entryPrice'} />
-        <TextField label="Entry date" needed type="date" value={entryDate} onChange={setEntryDate} max={todayET()} wrong={wrong?.field === 'entryDate'} />
+        <TextField label="Entry date" needed type="date" value={entryDate} onChange={setEntryDate} max={lastTradeDay()} wrong={wrong?.field === 'entryDate'} />
         <TextField label="Entry time (ET)" type="time" value={entryTime} onChange={setEntryTime} />
       </FormRow>
       <FormRow three>
         <NumberField label="Exit price" needed money value={exitPrice} onChange={setExitPrice} wrong={wrong?.field === 'exitPrice'} />
-        <TextField label="Exit date" needed type="date" value={exitDate} onChange={setExitDate} max={todayET()} wrong={wrong?.field === 'exitDate'} />
+        <TextField label="Exit date" needed type="date" value={exitDate} onChange={setExitDate} max={lastTradeDay()} wrong={wrong?.field === 'exitDate'} />
         <TextField label="Exit time (ET)" type="time" value={exitTime} onChange={setExitTime} wrong={wrong?.field === 'exitTime'} />
       </FormRow>
       <FormRow>

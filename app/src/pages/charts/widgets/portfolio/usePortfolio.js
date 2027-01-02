@@ -13,6 +13,7 @@ import useJ2Accounts from '../../../journal-2-0/hooks/useJ2Accounts'
 import { useMarksOfToday } from '../../../journal-2-0/hooks/useJ2OptionMarks'
 import useJournalDataVersion from '../../../journal-2-0/hooks/useJournalDataVersion'
 import { isBrokerAccount } from '../../../journal-2-0/lib/accountHeadline'
+import { symbolsOfToday } from '../../../../lib/journal-2-0'
 import { invalidateJournal } from '../../../journal-2-0/lib/invalidateJournal'
 import { sendJson } from '../../../journal-2-0/lib/sendJson'
 import { todayET } from '../../../journal-2-0/lib/tradingDay'
@@ -38,7 +39,7 @@ export default function usePortfolio(pickedIds) {
   const positions = positionsRead.data?.positions || NONE
   const options = optionsRead.data?.strategies || NONE
   const trades = tradesRead.data?.trades || NONE
-  const anyOption = options.some((s) => s.status === 'open')
+  const anyOption = options.some((s) => s.status === 'open') || (every || NONE).some((a) => a.optionsClosedInSession > 0)
   const marks = useMarksOfToday(useMobileSWR(anyOption ? '/api/j2/broker/option-marks' : null, read, LIVE).data?.marks)
 
   const accounts = useMemo(() => realAccounts(every, positions, options, trades), [every, positions, options, trades])
@@ -49,7 +50,7 @@ export default function usePortfolio(pickedIds) {
 
   // `today`: the calendar day, for how long something is held and when it reports. `session`: the day the prices are about.
   const today = todayET(), session = useShownSession()
-  const symbols = useMemo(() => [...new Set([...positions.map((p) => p.symbol), ...trades.filter((t) => t.exitDate && String(t.exitDate).slice(0, 10) >= session).map((t) => t.symbol)])].filter(Boolean).sort(), [positions, trades, session])
+  const symbols = useMemo(() => [...new Set([...symbolsOfToday(positions, every, marks), ...trades.filter((t) => t.exitDate && String(t.exitDate).slice(0, 10) >= session).map((t) => t.symbol)])].filter(Boolean).sort(), [positions, every, marks, trades, session])
   const { prices } = useRealtimePrices(symbols)
   const { sessionClosed, lastClosedSessionET } = useMarkPreferenceContext()
 

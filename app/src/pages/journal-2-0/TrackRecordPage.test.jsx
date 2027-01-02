@@ -52,6 +52,31 @@ describe('a public track record', () => {
     expect(await screen.findByText(words)).toBeInTheDocument()
   })
 
+  // The owner's decision of 2027-01-01: a page counts finished option trades too, unless its member shared it as one of share trades.
+  it.each([
+    [{ tradeCount: 248, optionTradeCount: 12 }, 'Track record. 248 closed trades on 198 days, 12 of them option trades. 180 of the 248 came from a connected broker.'],
+    [{ tradeCount: 248, optionTradeCount: 1, brokerTradeCount: 248 }, 'Track record. 248 closed trades on 198 days, 1 of them an option trade. All of them came from a connected broker.'],
+    [{ optionTradeCount: 0 }, 'Track record. 236 closed trades on 198 days. 180 of them came from a connected broker.'],
+    [{ tradeCount: 9, optionTradeCount: 9, brokerTradeCount: 0, tradingDays: 4 }, 'Track record. 9 closed trades on 4 days, all of them option trades.'],
+    [{ tradeCount: 1, optionTradeCount: 1, brokerTradeCount: 1, tradingDays: 1 }, 'Track record. 1 closed trade on 1 day, an option trade. It came from a connected broker.'],
+  ])('a page that counts option trades, %o: %s', async (stats, words) => {
+    answer = { ok: true, status: 200, json: async () => ({ ...RECORD, optionsCounted: true, stats: { ...RECORD.stats, ...stats } }) }
+    open()
+    expect(await screen.findByText(words)).toBeInTheDocument()
+  })
+
+  it('an option trade stands in the list under its own name; one without a result shows a dash', async () => {
+    const recentTrades = [
+      { symbol: 'NVDA Jan 15 $135C', side: 'Long call', date: '2024-06-04', netPnl: 259.35, result: 'Win', rMultiple: 0.43 },
+      { symbol: 'SPY Jun 7 $520P', side: 'Long put', date: '2024-06-03', netPnl: null, result: null, rMultiple: null },
+    ]
+    answer = { ok: true, status: 200, json: async () => ({ ...RECORD, optionsCounted: true, recentTrades }) }
+    open()
+    const rows = within(await screen.findByRole('table', { name: 'Recent trades' })).getAllByRole('row').slice(1).map((r) => r.textContent)
+    expect(rows[0]).toMatch(/^NVDA Jan 15 \$135C\+\$259\.35Long callJun 4, 2024\+0\.4R$/)
+    expect(rows[1]).toMatch(/^SPY Jun 7 \$520P—Long putJun 3, 2024—$/)
+  })
+
   it('the figures under the names the Journal gives them, a missing one as a dash', async () => {
     answer = { ok: true, status: 200, json: async () => ({ ...RECORD, stats: { ...RECORD.stats, sharpe: null } }) }
     open()

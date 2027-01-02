@@ -96,6 +96,20 @@ describe('a broker account', () => {
     expect([...days]).toEqual([['2026-12-28', 100], ['2026-12-29', -100]])
     expect(since).toBe('2026-12-23')
   })
+  it('at night its rows have the broker’s own prices once they are those of that session; an account read before its rows came has the prices of now', () => {
+    const read = { ...broker, brokerBalanceSyncedAt: '2026-12-30T22:10:00Z' }      // 17:10 in New York
+    const px = (session) => book({ accounts: [read], positions: [pos({ accountId: 'b', source: 'broker', brokerPrice: 109, brokerPriceSession: session })], sessionClosed: true, lastClosedSessionET: today }).rows[0].px
+    expect([px(today), px('2026-12-29')]).toEqual([109, 110])
+  })
+  it('without a price for anything that is open nobody knows what today did, and it is not called $0.00', () => {
+    const held = pos({ accountId: 'b', source: 'broker' }), none = (o) => book({ prices: {}, ...o })
+    const b = none({ accounts: [broker], positions: [held] })
+    expect([b.today, periodOf(b, 'day', today).v, periodOf(b, 'day', today).pct]).toEqual([null, null, null])
+    expect(none({ positions: [pos()] }).today).toBe(null)
+    expect(none({ accounts: [typed, broker], positions: [held] }).today).toBe(0)                                   // in the other one nothing is open
+    expect(none({}).today).toBe(0)
+    expect(book({ positions: [pos({ symbol: 'ZZZ' })], trades: [trade({ exitDate: today })] }).today).toBe(20)      // and what was sold is known
+  })
   it('the tiles are the sum of the calendar, and say when the history starts late', () => {
     const b = book({ accounts: [typed, broker], positions: [pos({ accountId: 'b', source: 'broker' })], perf: { b: perf } })
     expect(b.value).toBe(10000 + 18000 + 1100)

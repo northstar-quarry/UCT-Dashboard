@@ -158,6 +158,7 @@ export default function WorkspaceBar({ boards, openId, api, onPick, open, show, 
   const customizing = CUSTOMIZE.includes(open?.kind) && !open.into
   const customize = e => (customizing ? onClose() : show(onBoard ? 'picker' : 'boards', e))
   const moving = onBoard && tablet && boards.edit
+  const pictures = onBoard && !phone && Boolean(getBoard)      // the Notebook's tab shows its page, and until 2027-01-01 the picture of that always failed
   // While the filters are open beside the board their line under the bar is already there: ticking the first one must
   // not push the window down under the pointer (a press on Done after typing a symbol used to land on nothing).
   const narrowing = open?.kind === 'filters' && !phone && !tablet
@@ -195,10 +196,10 @@ export default function WorkspaceBar({ boards, openId, api, onPick, open, show, 
               items={[...(phone ? [{ label: 'Customize', icon: 'sliders', run: el => customize({ currentTarget: el }) }] : []),
                 ...(asks ? [{ label: 'UCT Agent', icon: 'sparkle', run: () => agent.setOpen(!agent.open) }] : []),
                 ...menu.items.slice(0, apart).map((it, i) => (i === 0 && phone ? { ...it, line: true } : it)),
-                ...(onBoard && !phone ? [{ label: 'Picture of this board', icon: 'camera', run: () => shot.current?.() }] : []),
+                ...(pictures ? [{ label: 'Picture of this board', icon: 'camera', run: () => shot.current?.() }] : []),
                 ...menu.items.slice(apart)]} />
             {/* The Charts board's own screenshot: copy or download the board as a picture. Its window opens under this button. */}
-            {onBoard && !phone && <span className={s.shot}><WorkspaceShotButton getBoard={getBoard} layoutName={boards.board.name} runRef={shot} /></span>}
+            {pictures && <span className={s.shot}><WorkspaceShotButton getBoard={getBoard} layoutName={boards.board.name} runRef={shot} /></span>}
           </span>
         </div>
       </div>

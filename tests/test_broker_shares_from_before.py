@@ -92,6 +92,17 @@ def test_linked_on_the_day_of_a_short_sale_and_the_list_is_an_old_one(desk):  # 
     assert (held(desk), trades(desk)) == ([], [("Short", 10, 220.0, 200.0, True)])
 
 
+def test_linked_that_night_and_sold_short_the_same_day(desk):  # noqa: F811
+    """Five from before are sold at 0:47. The first list, made at 2:00, has none, and at 12:09 208 are sold short. What the list cannot have known
+    says nothing about what was there before it: until 2027-01-02 all 213 were taken for shares from before, and no short stood in the account."""
+    night(desk, 5, *SINCE, record("s", "SELL", 5, 59.9, at(5, "00:47")))
+    assert (held(desk), trades(desk)) == ([], [])
+    looks(desk, 5, "12:20", order("o", "SELL", 208, 60.1, at(5, "12:09")))
+    assert held(desk) == [(NVDA, "Short", 208)]
+    night(desk, 4, record("r-o", "SELL", 208, 60.1, at(5, "12:09")), holds=[(NVDA, -208, 60.1)])
+    assert (held(desk), trades(desk), checked(desk)) == ([(NVDA, "Short", 208)], [], (True, []))
+
+
 def test_a_part_of_them_and_more_bought(desk):  # noqa: F811
     """Four of ten sold, ten more bought, twelve sold: first those whose price we know, and of the others four are left."""
     night(desk, 9, *SINCE, holds=[TEN])

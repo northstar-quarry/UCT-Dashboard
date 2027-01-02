@@ -246,6 +246,19 @@ describe('the Journal workspace', () => {
     expect(asked({ side: 'Short' }, [one('net-pnl'), { id: 'b-2', name: 'Insights', widgets: [{ id: 'w-2', type: 'insights-page', x: 0, y: 0, w: 12, h: 12 }] }]), 'that board has the filter already').toBe('')
   })
 
+  it('a picture can be taken of a board; the tab that is the Notebook\'s own page does not offer one that could only fail', () => {
+    const offered = (boards, url) => {
+      prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards }) }
+      draw(url, { page: <p>The Notebook</p>, menu: { items: [{ label: 'All insights', icon: 'chart', run: () => {} }], newAccount: () => {} } })
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      const found = screen.queryByRole('menuitem', { name: 'Picture of this board' }) !== null
+      cleanup()
+      return found
+    }
+    expect(offered([{ id: 'b-1', name: 'One', widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 4, h: 4 }] }], '/journal')).toBe(true)
+    expect(offered([boardFromPreset(PRESETS.find(p => p.id === 'notebook'), 'b-1', TYPES)], '/journal/notebook')).toBe(false)
+  })
+
   it('"Log a trade" of the first steps opens the menu of the bar\'s own button, under the one that was pressed', async () => {
     prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [
       { id: 'b-1', name: 'Today', preset: 'today', changed: true, widgets: [{ id: 'w-1', type: 'net-pnl', x: 0, y: 0, w: 3, h: 3 }] }] }) }
@@ -268,6 +281,21 @@ describe('the Journal workspace', () => {
     fireEvent.click(within(win).getByRole('button', { name: 'Try again' }))
     expect(await within(win).findAllByRole('checkbox', { name: 'VCP' })).toHaveLength(3)
     expect(win.textContent).not.toContain("Couldn't")
+  })
+  it('beside the dates it names what keeps its own: until 2027-01-01 it said that every widget follows them', async () => {
+    const said = async (types) => {
+      prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [{ id: 'b-1', name: 'One', widgets: types.map((w, i) => ({ id: `w-${i + 1}`, x: 0, y: i * 4, w: 4, h: 4, ...(typeof w === 'string' ? { type: w } : w) })) }] }) }
+      draw()
+      fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+      const words = (await screen.findByTestId('board-filters')).querySelector('p').textContent
+      cleanup()
+      return words
+    }
+    const ALL_FOLLOW = 'Every widget on this board that reads trades follows these.'
+    expect(await said(['net-pnl', 'win-rate'])).toBe(ALL_FOLLOW)
+    expect(await said(['net-pnl', 'recent-trades'])).toBe(`${ALL_FOLLOW} Recent trades keeps its own dates.`)
+    expect(await said(['net-pnl', 'recent-trades', { type: 'win-rate', title: 'This year', opts: { range: 'ytd' } }])).toBe(`${ALL_FOLLOW} Recent trades and This year keep their own dates.`)
+    expect(await said(['recent-trades'])).toBe(ALL_FOLLOW)                                 // no dates to choose here at all
   })
   it('a filter window with nothing to tick says so when that is the answer', async () => {
     const answers = globalThis.fetch

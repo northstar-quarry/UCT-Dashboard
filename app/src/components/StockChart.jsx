@@ -4418,6 +4418,7 @@ function StockChartBody({
   replayCutoff = null,        // Replay mode: 'YYYY-MM-DD' — hide every bar after this calendar day + re-frame to default zoom + freeze live. null = normal chart.
   replayViewCutoff = null,    // (owner 12-08) the replay step bar's day ('YYYY-MM-DD'): the bars are cut at it. `replayCutoff` stays the day the bars were LOADED to (the data keys, the framing); a step moves only this one. null = replayCutoff.
   replayControls = null,      // the workspace's replay doors (ChartWidget): {active, playing, driving, speed, step(view, load), play(on), setSpeed(s), exit(), start(iso)}. Renders the step bar while active; null = no bar and no replay door.
+  replaySeat = null,          // (2027-01-02) the widget's one seat for the step bar, shared by its two charts (chart/replaySeat.js); null = this chart's own.
   onOpenReplay = null,        // () => void — the toolbar's Replay button opens the workspace's Replay dialog (Tools → Replay); null hides the button.
   onExitReplay = null,        // () => void — when set + replayCutoff/startMarker/anchorDate active, shows an "Exit Replay Mode" pill (text overridable via exitReplayLabel) centered in the chart's clear top area.
   startMarker = null,         // 'YYYY-MM-DD' — Custom-Period Sort: draw a thin gold vertical line at this date on the chart. null = none.
@@ -10920,6 +10921,7 @@ function StockChartBody({
   // The day the bars are CUT at: the step bar's day under a replay (it may be before the load day, or after it on a
   // full-depth D/W/M key), else the load day itself. Only the bar filter and the step framing read it.
   const replayShown = replayCutoff ? (replayViewCutoff || replayCutoff) : null
+  __heavy.put('shown', replayShown)   // (2027-01-02) reported with the pass (layerPaint): the double buffer shows no chart cut at another candle
   const replayShownRef = useRef(replayShown)
   replayShownRef.current = replayShown
   // updateChart's "was the last pass at another shown day" (a step pass keeps the view; replayStepFrameOf)
@@ -13820,7 +13822,7 @@ function StockChartBody({
       try { series.setData(lwcSafeData(data)); _applied.set(series, data); refusedDataRef.current.delete(series); return true } catch { _applied.delete(series); refusedDataRef.current.add(series); return false }
     }
     const _reportLayer = !layerPaint ? null : (() => {
-      const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null,
+      const report = { sym, tf: resolvedTf, ext: !!showExtended, forced: forceExtendedHours !== null && forceExtendedHours !== undefined, bars: __heavy.committed.bars, cutoff: __heavy.committed.cutoff || null, shown: __heavy.committed.shown || null,
         anchor: reportAnchorRef.current, rowsBack: _rowsBackRef.current, drawingsFrom: typeof __heavy.committed.bars?.[0]?.t === 'string' ? _drawingsFromDate : _drawingsFrom, labelRows: _labelRows, heldRows: _heldRows, panesStand: _panesStand, prevDayStands: _prevDayStands, prevDayLate: _prevDayLate }
       // (N1) the last report, for a date-only re-frame to report again (reReportAtAnchor)
       return () => {
@@ -14565,6 +14567,9 @@ function StockChartBody({
       // net-change wrap so it runs first and the net wrap keeps its colour.
       if (isOhlcType(cs.chartType)) wrapSeriesForBarColours(priceSeries, () => barColoursRef.current)
       prevChartTypeRef.current = _priceStyleKey
+      // (the Pre/Post lines died with the series before this one: put back at once, with the candle's own tag beside them or not. Another ticker's stay
+      // away, its own come with the effect)
+      if (prevBarsSymRef.current === sym) _applySessionTagsRef.current?.(sessionTagsInRef.current)
     }
 
     // ── Live color apply (no recreate) ── Colors are NOT in the price-style key, so
@@ -17359,6 +17364,9 @@ function StockChartBody({
     // check below tears down any existing session price lines.
     // (`lastBarOffRef`, the state's authority: a view the app asks for applies these before the state lands, see `tagsFor`)
     sessionTagsInRef.current = activeSessionTags
+    // (2027-01-02) the candle's own tag makes room for them, or comes back, HERE: a quote places and takes the Pre/Post line between two
+    // renders too (`_onLiveTick`), and two prices stood on the axis until the next render
+    try { const own = candleTagOn(lastBarOffRef.current); if (series.options?.()?.lastValueVisible !== own) series.applyOptions({ lastValueVisible: own }) } catch { /* older LWC */ }
     const tags = (cs.showPriceLabels === false || lastBarOffRef.current) ? [] : (activeSessionTags || [])
     const opts = (t) => ({
       price: (sessionTagsIntraday && showExtended && t._sessionTag === 'ext' ? _tagClose() : null) ?? t.price,
@@ -17590,8 +17598,9 @@ function StockChartBody({
   // exactly one price label. Gated on the tag actually existing (a pre-market
   // session with no prints yet has none) — otherwise the scale would go bare.
   const intradayExtTagActive = !!intradaySessionTagLines?.length
-  // THE candle tag's rule, ONE copy: this effect and the tags effect's asked-view path (`candleTagOnRef`, no render) apply it.
-  const candleTagOn = (off) => !hideLastValue && !sessionTagsActive && !intradayExtTagActive && cs.showPriceLabels !== false && !off
+  // THE candle tag's rule, ONE copy: this effect, the Pre/Post applier above and the tags effect's asked-view path (`candleTagOnRef`, no
+  // render) apply it. `sessionTagsInRef` = the Pre/Post tags now on the axis, whoever placed them.
+  const candleTagOn = (off) => !hideLastValue && !sessionTagsActive && !sessionTagsInRef.current?.length && cs.showPriceLabels !== false && !off
   useLayoutEffect(() => { candleTagOnRef.current = candleTagOn })   // (the committed render's rule: review R4 F4)
   useEffect(() => {
     if (!chartReady || !candleSeriesRef.current) return
@@ -23163,14 +23172,18 @@ function StockChartBody({
       try { axis = ch?.timeScale().height() || 28 } catch { /* no chart yet */ }
       try { scale = ch?.priceScale('right').width() || 0 } catch { /* no chart yet */ }
       const wr = w.getBoundingClientRect(), cr = el.getBoundingClientRect()
-      const next = { bottom: Math.round(wr.bottom - cr.bottom + axis + 10), left: Math.round(cr.left - wr.left + (cr.width - scale) / 2) }
+      const own = { bottom: Math.round(wr.bottom - cr.bottom + axis + 10), left: Math.round(cr.left - wr.left + (cr.width - scale) / 2) }
+      // (2027-01-02) the widget's other chart had the bar until a ticker press showed this one: it stays where it stood (chart/replaySeat.js).
+      // A chart that has not drawn its price scale yet does not know the middle of its plot: it seats the bar for itself alone.
+      const next = replaySeat && scale > 0 ? replaySeat.take(`${resolvedTf}|${Math.round(wr.width)}|${Math.round(wr.height)}|${own.bottom}`, own) : own
       setReplayBarGeom((g) => (g && g.bottom === next.bottom && g.left === next.left ? g : next))
     }
     measure()
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
     try { if (containerRef.current) ro?.observe(containerRef.current) } catch { /* noop */ }
     return () => { try { ro?.disconnect() } catch { /* noop */ } }
-  }, [_replayBarOn, chartReady, resolvedTf])   // the refs are read at measure time; a timeframe switch re-seats it (its axis)
+  }, [_replayBarOn, chartReady, resolvedTf, replaySeat])   // the refs are read at measure time; a timeframe switch re-seats it (its axis)
+  const _replayBarSeat = _replayBarOn ? replaySeat?.geom() ?? replayBarGeom : null
   // the newest shown bar's day (the bar's own label; a W / M bar is labelled by its period; an intraday candle by its time)
   const _replayLastDay = _replayBarOn && filteredBars?.length ? replayBarKey(filteredBars[filteredBars.length - 1]) : null
   const _replayCanBack = _replayBarOn && !!replayStepTarget({ bars: sessionBars, intraday: isIntraday, tf: resolvedTf, cutoff: replayShown, load: replayCutoff, dir: -1 })
@@ -25507,8 +25520,9 @@ function StockChartBody({
           onPlayPause={() => replayControls.play(!replayControls.playing)}
           onSpeed={(s) => replayControls.setSpeed(s)}
           onExit={() => replayControls.exit()}
-          bottom={replayBarGeom?.bottom ?? 38}
-          left={replayBarGeom?.left ?? null}
+          bottom={_replayBarSeat?.bottom ?? 38}
+          left={_replayBarSeat?.left ?? null}
+          seat={replaySeat}
         />
       )}
       {/* Go to date (Alt+G): pick a date, the chart scrolls to that session. */}

@@ -655,6 +655,21 @@ describe('draftDailyReview — refuses while the daily note has unsent work', ()
     expect(puts).toEqual([])
   })
 
+  // (2027-01-02) What the live site answers for a note with waiting words: the guard runs there in its unknown-only mode,
+  // which says `unsent: false` and names the words in `why`. A heading and paragraphs never merge quietly, so this door
+  // has to hear that too.
+  it('waiting words in the live site’s own answer defer too: no PUT, the same sentence', async () => {
+    guard.answer = { unsent: false, why: 'guard-unknown-only' }
+    await expect(draftDailyReview({ day: '2026-10-02' })).rejects.toThrow(STILL_SYNCING_MESSAGE)
+    expect(puts).toEqual([])
+  })
+
+  it('control: the live site’s answer for a note without waiting words lets the recap in', async () => {
+    guard.answer = { unsent: false, why: null }
+    await draftDailyReview({ day: '2026-10-02' })
+    expect(puts).toHaveLength(1)
+  })
+
   it('asks about THE DAILY NOTE by its id string, through the plain store opener', async () => {
     await draftDailyReview({ day: '2026-10-02' })
     expect(guard.calls).toEqual([{ noteId: 'daily1', connect: openNotebookDb }])
