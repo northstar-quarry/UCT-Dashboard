@@ -363,9 +363,9 @@ describe('"Make this a separate indicator instead"', () => {
     // both stand: the old script drawn and addable, the new one addable on its own
     expect(screen.getAllByTestId('create-indicator-standin-add')).toHaveLength(1)
     expect(screen.getByTestId('create-indicator-beside-add').textContent).toBe('Add to chart')
-    // and the next message is about the old one, as it was
+    // and the next message is about the old one, as it was, with its first request (by now older than the recent turns)
     await say('make it dashed')
-    expect(converse.mock.calls[3][0].script).toEqual({ lane: 'js', source: jsSource(1), name: 'Stop line' })
+    expect(converse.mock.calls[3][0].script).toEqual({ lane: 'js', source: jsSource(1), name: 'Stop line', asked: ['draw my stop'] })
   })
   it('on a saved indicator the new one is stored as its own, never as the next version', async () => {
     store.calls.length = 0

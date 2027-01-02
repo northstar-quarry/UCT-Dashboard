@@ -3778,6 +3778,7 @@ class Unheld(set):
         super().__init__(names)
         self._blank: Dict[str, str] = {}
         self._had: set = set()
+        self._short = False
 
     def note(self, key: str, name: str, blank: bool) -> None:
         if not blank:
@@ -3787,7 +3788,13 @@ class Unheld(set):
                 self.discard(name)
         elif key not in self._had:
             self._blank[key] = name
+            self._short = True
             self.add(name)
+
+    def waiting(self) -> bool:
+        """Did a run find a read blank before any run had a value of it (a monthly average on one year of bars)? The facts are
+        then a longer run's, also where an earlier step of the check has filled that read since."""
+        return self._short
 
 
 def watched(given: Mapping[str, Any], empty: set) -> Dict[str, Any]:
@@ -3986,7 +3993,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         probed = (rows, given, carried)                # (2026-12-21) its bars and reads, for `door_run_probe`
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
                              or counted_short(v.facts, meta, cols) or v.facts.get("results")
-                             or alert_uncounted(v.facts, source) or door_in_view.unconfirmed(v.facts)):
+                             or alert_uncounted(v.facts, source) or door_in_view.unconfirmed(v.facts)
+                             or empty.waiting()):      # (2027-01-02) "Monthly n/a" in a table on a chart that holds six years
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = history()
             again = None

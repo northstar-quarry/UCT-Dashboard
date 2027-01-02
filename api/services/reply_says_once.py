@@ -120,14 +120,20 @@ def without_repeated_offer(said: Any, message: Any, turns: Any) -> Any:
 
 
 #: UCT's own notes that stay true from one turn to the next: where a far mark is, and how many drawings are kept
-_FAR_MARK = re.compile(r";\s+(the (?:newest|latest) [^;]*?is further back than the chart first shows: scroll back on the chart to see (?:it|them))")
+_FAR_MARK = re.compile(r"(?:;\s+|(?<![^.!?]\s))(the (?:newest|latest) [^;.]*?(?:is|are) further back than the chart first shows: scroll back on the chart to see (?:it|them))",
+                       re.I)
+#: each mark of such a note, with its date; and a mark said to have never fired
+_FAR_ONE = re.compile(r"the (?:newest|latest) `?([^`,;]+?)`?(?: signal)?, on (\d{1,2} [A-Z][a-z]{2}(?: \d{4})?)", re.I)
+_SILENT = re.compile(r";\s+`?([^`;.:]{1,60}?)`? has not fired(?=[;.])")
+_SAID_SILENT = re.compile(r"`?([^`;.:]{1,60}?)`? (?:has not fired|never fired)\b")
 _KEPT_NEWEST = re.compile(r"It keeps only the newest (\d+) [^.]*?: older ones are removed as new ones are drawn, so history further "
                           r"back is not marked\.")
 
 
 def without_known_notes(said: Any, turns: Any) -> Any:
     """⭐ (2027-01-01, two blind conversations: the same two notes closed every follow-up) ``said`` without a note of UCT's an
-    earlier reply already gave: a far mark at the same date, word for word, or a cap on the drawings whose number an
+    earlier reply already gave: a far mark at the same date (each mark of the note, in any order), a mark that has still never
+    fired (or one named after it: "Turns heat wave"), or a cap on the drawings whose number an
     earlier reply named. A changed date or number is news, and is said."""
     try:
         if not on() or not isinstance(said, str):
@@ -136,7 +142,11 @@ def without_known_notes(said: Any, turns: Any) -> Any:
                    and isinstance(t.get("text"), str)]
         if not earlier:
             return said
-        drop = [(m.start(), m.end()) for m in _FAR_MARK.finditer(said) if any(m.group(1) in e for e in earlier)]
+        far = {(n.lower(), d) for e in earlier for m in _FAR_MARK.finditer(e) for n, d in _FAR_ONE.findall(m.group(1))}
+        silent = {n.strip().lower() for e in earlier for n in _SAID_SILENT.findall(e)}
+        drop = [(m.start(), m.end()) for m in _FAR_MARK.finditer(said) if m.group(0).startswith(";")
+                and (ones := {(n.lower(), d) for n, d in _FAR_ONE.findall(m.group(1))}) and ones <= far]
+        drop = sorted(drop + [(m.start(), m.end()) for m in _SILENT.finditer(said) if any(n and n in m.group(1).lower() for n in silent)])
         out = said
         for a, b in reversed(drop):
             out = out[:a] + out[b:]

@@ -136,7 +136,9 @@ def located(facts: Mapping[str, Any], columns: Mapping[str, Any], window: int) -
             else (None if not drawn else ("older",)),
             "values": [(v.get("label"), v.get("value"), v.get("on")) for v in facts.get("last_values") or []],
             # ⭐⭐ (2027-01-01) a backtest's totals are numbers a reply says: 7 trades on six years is not 58 on the chart's
-            "results": [tuple(str(c) for c in row) for row in facts.get("results") or []]}
+            "results": [tuple(str(c) for c in row) for row in facts.get("results") or []],
+            # ⭐⭐ (2027-01-02) so is every cell of a table: "Monthly n/a" on one year of bars, on a chart that holds six
+            "table": [tuple(str(c) for c in row) for row in facts.get("table_rows") or []]}
 
 
 def differs(short: Mapping[str, Any], deep: Mapping[str, Any]) -> List[str]:
@@ -151,6 +153,8 @@ def differs(short: Mapping[str, Any], deep: Mapping[str, Any]) -> List[str]:
         out.append("drawn")
     if (short.get("results") or []) != (deep.get("results") or []):
         out.append("results")
+    elif (short.get("table") or []) != (deep.get("table") or []):
+        out.append("table")
     mine, theirs = short.get("values") or [], deep.get("values") or []
     if len(mine) != len(theirs):
         out.append("values")

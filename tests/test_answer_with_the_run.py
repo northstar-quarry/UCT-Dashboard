@@ -230,3 +230,22 @@ def test_a_read_is_unheld_only_when_no_run_had_a_value_of_it():
     empty.note("|M|b", "M", False)
     empty.note("|M|a", "M", True)                      # a shorter run made later takes nothing back
     assert empty == set()
+
+
+def test_a_table_cell_that_needs_more_history_is_read_from_the_longer_run(monkeypatch):
+    """(2027-01-02) nothing of the build is silent, so nothing else asked for the longer run: its table said "n/a" for the month."""
+    source = ("indicator({ timeframes: ['M'], outputs: { c: { type: 'value', label: 'Close' } }, compute(bar) { const m = bar.tfTa('M', 'sma', 'close', 20); "
+              "if (bar.isLast) bar.table('t', null, [['Frame', 'Average'], ['Month', m === null ? 'n/a' : m.toFixed(1)]]); return { c: bar.close } } })")
+    deep = _bars(600)
+    monkeypatch.setattr(dsv, "read_bars", lambda *_a: deep[-260:])
+    monkeypatch.setattr(dsv, "read_history", lambda _s, _t, cap: deep[-cap:])
+    monkeypatch.setattr(dsv, "js_supply", _monthly_supply(450))
+    got = dsv.verify_js(source, "add the month to the table", CHART)
+    assert got.facts["bars"] == 600 and not got.facts.get("unread") and "Month | 55.5" in rr.of(got)
+
+
+def test_two_runs_whose_tables_differ_do_not_agree():
+    from api.services import door_chart_depth as dd
+    a, b = ({"events": [], "last_values": [], "table_rows": [["Month", x]]} for x in ("n/a", "55.5"))
+    assert dd.differs(dd.located(a, {}, 260), dd.located(b, {}, 260)) == ["table"]
+    assert dd.differs(dd.located(a, {}, 260), dd.located(dict(a), {}, 260)) == []

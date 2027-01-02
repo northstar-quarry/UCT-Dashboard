@@ -86,8 +86,8 @@
       "id": "BR-10",
       "mutant": "a far mark is sent for on every turn",
       "file": "api/services/reply_says_once.py",
-      "from": "if any(m.group(1) in e for e in earlier)]",
-      "to": "if False]",
+      "from": "if m.group(0).startswith(\";\")",
+      "to": "if False and m.group(0).startswith(\";\")",
       "rail": "python -m pytest -q tests/test_notes_said_once_and_left_out_hours.py",
       "expectRed": "far_mark_is_sent_for_once"
     },
@@ -96,7 +96,7 @@
       "mutant": "the drawing cap is said on every turn",
       "file": "api/services/reply_says_once.py",
       "from": "if any(re.search(rf\"\\bnewest {m.group(1)}\\b\", e) for e in earlier)]",
-      "to": "if False]",
+      "to": "if False and m.group(0).startswith(\";\")",
       "rail": "python -m pytest -q tests/test_notes_said_once_and_left_out_hours.py",
       "expectRed": "said_once_even_in_other_words"
     },
