@@ -407,7 +407,7 @@ def test_H13_a_vendor_that_was_silent_while_both_were_replaced(w, monkeypatch, r
     as covered. At 12:40 the vendor is back with all of it, and a new socket comes up before its first minute: 12:20 and 12:25 lie
     before the candle 12:33 is in, where that repair seemed to have left nothing open."""
     for s in NAMES:
-        w.bars[s].update({B0 + 60 * k: (103 + k / 100, 103.5 + k / 100, 102.5 + k / 100, 103.1 + k / 100, 1000 + k) for k in range(7, 20)})
+        w.bars[s].update({B0 + 60 * k: (*(round(p + k / 100, 2) for p in (103, 103.5, 102.5, 103.1)), 1000 + k) for k in range(7, 20)})
     _an_hour_of_feed(w)                                           # (... to 12:21)
     _the_vendor_is_silent(w, monkeypatch, B0 + 120, B0 + 1200)
     w.save()
