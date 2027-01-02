@@ -35,8 +35,8 @@ import DefaultSizeMarker from '../../../../components/account/DefaultSizeMarker'
 export default function TodayMarketLead({
   account, settings, overview, onLogTrade, onLogPosition,
 }) {
-  const { positions } = useJ2Positions()
-  const { strategies: optionStrategies } = useJ2OptionStrategies({ status: 'open' })
+  const { positions, isLoading: sharesLoading } = useJ2Positions()
+  const { strategies: optionStrategies, isLoading: optionsLoading } = useJ2OptionStrategies({ status: 'open' })
   const { marks: optionMarks } = useJ2OptionMarks({ enabled: optionStrategies.length > 0 })
 
   const symbols = useMemo(() => positions.map((p) => p.symbol), [positions])
@@ -99,6 +99,7 @@ export default function TodayMarketLead({
           options={optionStrategies}
           prices={prices}
           optionMarketValue={optionMarketValue}
+          loading={sharesLoading || optionsLoading}
         />
       </>
     )

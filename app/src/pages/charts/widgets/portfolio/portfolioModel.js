@@ -8,7 +8,7 @@
 import { sortRows as sortGrid } from '../../../../lib/presentation/dataGrid/gridSort'
 import { isPairShaped } from '../../../../lib/pairShape'
 import { serverNow } from '../../../../lib/serverClock'
-import { activeStop, stopInProfit, brokerLiveSummary, countsFromFill, currentPriceFor, dayPctFor, knownCloseBefore, openedTodayFill, preferBrokerMarks, realStop, sessionOf, todayReferenceFor } from '../../../../lib/journal-2-0'
+import { activeStop, stopInProfit, brokerLiveSummary, countsFromFill, currentPriceFor, dayPctAt, knownCloseBefore, openedTodayFill, preferBrokerMarks, realStop, sessionOf, todayReferenceFor } from '../../../../lib/journal-2-0'
 import { isBrokerAccount, resolveHeadlineEquity } from '../../../journal-2-0/lib/accountHeadline'
 import { optionToRow } from '../../../journal-2-0/lib/openBook'
 import { strategyFace } from '../../../journal-2-0/lib/optionCalcs'
@@ -47,7 +47,7 @@ export function shareRow(p, { prices, today, prefer = false }) {
   const stop = realStop(p)
   const first = realStop({ ...p, raiseToBreakeven: false })
   const each = first == null ? null : Math.abs(p.entryPrice - first)      // R stays on the stop it was opened with
-  const has = fin(px), chg = dayPctFor(snap, today)
+  const has = fin(px), chg = dayPctAt(px, p, snap, today, prefer)
   return {
     id: p.id, kind: 'share', raw: p, accountId: p.accountId, broker: p.source === 'broker', sym: p.symbol, name: p.symbol, dir,
     side: dir > 0 ? 'Long' : 'Short', qty: p.shares, avg: p.entryPrice, px, stop,

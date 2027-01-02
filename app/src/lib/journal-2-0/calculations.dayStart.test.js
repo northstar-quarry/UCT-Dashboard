@@ -1,7 +1,7 @@
 // Where "Today" starts: a stock that has not traded yet, and a broker's prior mark that is not the one of the session before.
 import { describe, expect, it } from 'vitest'
 import { mergeLiveQuote } from '../liveQuoteMerge.js'
-import { brokerLiveSummary, closeBeforeFor, dayPctFor, extendedSessionSplit, knownCloseBefore, openedTodayFill, sessionOf, todayReferenceFor, vintageLabel } from './calculations.js'
+import { brokerLiveSummary, closeBeforeFor, currentPriceFor, dayPctAt, dayPctFor, extendedSessionSplit, knownCloseBefore, openedTodayFill, sessionOf, todayReferenceFor, vintageLabel } from './calculations.js'
 
 const CLOSED_FRIDAY = Date.UTC(2026, 11, 18, 21) / 1000          // Friday 2026-12-18, 16:00 New York
 const FRIDAY = '2026-12-18', MONDAY = '2026-12-21'
@@ -37,8 +37,8 @@ describe('a stock without a trade yet', () => {
     const account = { balanceSource: 'broker', brokerCash: 1000 }
     const book = [held(), held({ symbol: 'BBB' })]
     const prices = { AAA: quiet(), BBB: { price: 104, prev_close: 102, day_close: 104, ext_session: 'post_market', ext_price: 105 } }
-    expect(brokerLiveSummary(account, book, [], prices, MONDAY).today).toBe(20)
     expect(extendedSessionSplit(book, prices, { todayIso: MONDAY })).toMatchObject({ regularDollar: 20, extDollar: 10 })
+    expect(brokerLiveSummary(account, book, [], prices, MONDAY).today).toBe(30)          // both parts
   })
 })
 
@@ -97,6 +97,27 @@ describe('before the open, and after the close', () => {
     const got = extendedSessionSplit([held()], { AAA: row }, { cash: 1000, optionMarketValue: 500, optionsToday: 300, todayIso: FRIDAY })
     expect(got).toMatchObject({ regularDollar: 370, extDollar: 10 })
     expect(got.regularPct).toBeCloseTo(370 / (1000 + 1020 + 500 - 370), 10)
+  })
+})
+
+describe('the price and the percent of a holding in the evening', () => {
+  const row = { price: 104, prev_close: 102, day_close: 104, change_pct: 1.9608, ext_price: 101, ext_session: 'post_market' }
+  const beside = (snap, day, p = held(), prefer) => dayPctAt(currentPriceFor(p, { AAA: snap }, prefer), p, snap, day, prefer)
+  it('are its last trade’s, also on a page that has not seen one, and the percent goes the way of the dollars', () => {
+    expect(currentPriceFor(held(), { AAA: row })).toBe(101)
+    expect(beside(row, FRIDAY)).toBeCloseTo(-0.98, 2)
+    expect(brokerLiveSummary({ brokerCash: 0 }, [held()], [], { AAA: row }, FRIDAY).today).toBe(-10)
+    expect(currentPriceFor(held(), { AAA: mergeLiveQuote(row, { price: 100.5 }) })).toBe(100.5)
+  })
+  it('before the open they are the morning’s, and until its first trade a stock stands at its close, whatever the evening left on the page', () => {
+    const morning = { price: 104, prev_close: 104, change_pct: 0, ext_price: 105.04, ext_session: 'pre_market' }
+    expect([currentPriceFor(held(), { AAA: morning }), beside(morning, MONDAY)]).toEqual([105.04, expect.closeTo(1, 6)])
+    const left = quiet({ ext_session: 'post_market', ext_price: 103.5 })
+    expect([currentPriceFor(held(), { AAA: left }), beside(left, MONDAY)]).toEqual([102, 0])
+  })
+  it('in market hours the percent is the feed’s; under the broker’s marks it is that of the marks', () => {
+    expect(beside({ price: 104, prev_close: 102, change_pct: 1.96, ext_session: null }, FRIDAY)).toBe(1.96)
+    expect(beside(row, FRIDAY, held({ brokerPrice: 102.02, brokerPricePrev: 101, brokerPrevSession: '2026-12-17' }), true)).toBeCloseTo(1.01, 2)
   })
 })
 

@@ -342,6 +342,13 @@ export const brokerLiveEquity = (account, positions, prices) => {
 }
 
 /**
+ * What a stock costs now: outside market hours its last trade there. The row's own `price` stays the close until the OPEN PAGE has seen a trade.
+ * ⛔ (2027-01-02) So at 18:00 a stock that trades rarely stood at its 4:00 price in the list and in the account's figure, while the account's
+ * line had its evening. A row of the last session (`market_closed`) has no evening: what it may still carry is the night before's.
+ */
+export const priceNow = (snap) => (snap?.ext_session && snap.market_closed !== true && snap.ext_price > 0 ? snap.ext_price : snap?.price)
+
+/**
  * Resolve the CURRENT price for a position: the live tick when present, else the
  * broker's last-synced mark (`brokerPrice`) so broker-imported equity rows show
  * a real price + P&L after hours / when the live feed is quiet (matching the
@@ -353,7 +360,7 @@ export const brokerLiveEquity = (account, positions, prices) => {
  * @returns {number|undefined}
  */
 export const currentPriceFor = (position, prices, preferBroker = false) => {
-  const live = prices?.[position?.symbol]?.price
+  const live = priceNow(prices?.[position?.symbol])
   const broker = position?.brokerPrice
   // `preferBroker` (see preferBrokerMarks) inverts the order once the session
   // is closed — the broker's own mark is what the member's broker app shows.
@@ -500,6 +507,15 @@ export const closeBeforeFor = (position, snap, todayIso, preferBroker = false) =
     return Number.isFinite(pc) ? pc : undefined
   }
   return undefined
+}
+
+/**
+ * The percent that stands beside a holding's price: outside market hours, and under the broker's marks, from the same two prices as the dollars of its
+ * day. ⛔ (2027-01-02) The feed's percent stays the session's, and a row could say "+1.00%" beside "-$30". Never from the fill: it is the stock's day.
+ */
+export const dayPctAt = (price, position, snap, sessionIso, preferBroker = false) => {
+  const before = preferBroker || snap?.ext_session ? closeBeforeFor(position, snap, sessionIso, preferBroker) : null
+  return Number.isFinite(price) && before > 0 ? ((price - before) / before) * 100 : dayPctFor(snap, sessionIso)
 }
 
 /** The same close, or null where nobody knows it: the feed then says 0 and no move (BRK-B at night), and a close worked out from "no move"

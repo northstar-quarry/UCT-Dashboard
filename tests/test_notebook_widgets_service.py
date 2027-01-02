@@ -133,6 +133,21 @@ def test_watchlist_price_missing_is_null_not_zero(monkeypatch):
     assert rows["NVDA"]["earningsDay"] is None
 
 
+@pytest.mark.parametrize("moment, moved", [
+    ("2026-12-21T12:30:00+00:00", 0.0),        # Monday, 7:30 in New York: not traded yet
+    ("2026-12-21T08:30:00+00:00", 7.37),       # Monday, 3:30: still Friday's night
+    ("2026-12-19T17:00:00+00:00", 7.37),       # Saturday
+    ("2026-12-18T23:00:00+00:00", 7.37),       # Friday evening
+])
+def test_before_its_first_trade_a_stock_has_made_nothing_today(monkeypatch, moment, moved):
+    row = {"price": 102.0, "change_pct": 7.37, "market_closed": True, "session_close_at": datetime(2026, 12, 18, 21, tzinfo=timezone.utc).timestamp()}
+    _patch_sets(monkeypatch, watchlist=["NVDA"])
+    _patch_prices(monkeypatch, {"NVDA": row})
+    _patch_reporting(monkeypatch, [])
+    [got] = nw.build("myWatchlistToday", "u1", {}, now=datetime.fromisoformat(moment))["rows"]
+    assert (got["price"], got["changePct"]) == (102.0, moved)
+
+
 def test_watchlist_defaults_to_flagged_when_watchlist_empty(monkeypatch):
     _patch_sets(monkeypatch, watchlist=[], flagged=["TSLA"])
     _patch_prices(monkeypatch, {"TSLA": {"price": 200.0, "change_pct": 2.0}})
