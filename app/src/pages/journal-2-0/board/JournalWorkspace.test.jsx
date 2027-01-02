@@ -249,7 +249,7 @@ describe('the Journal workspace', () => {
   it('a picture can be taken of a board; the tab that is the Notebook\'s own page does not offer one that could only fail', () => {
     const offered = (boards, url) => {
       prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards }) }
-      draw(url, { page: <p>The Notebook</p>, section: url.includes('notebook') ? 'notebook' : undefined })
+      draw(url, { page: <p>The Notebook</p>, menu: { items: [{ label: 'All insights', icon: 'chart', run: () => {} }], newAccount: () => {} } })
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
       const found = screen.queryByRole('menuitem', { name: 'Picture of this board' }) !== null
       cleanup()

@@ -548,7 +548,7 @@ describe('PositionDetailPage: what is open can be changed, closed and deleted he
   it('options that are over are among your trades, however they ended, and open in their window', () => {
     world.strategies = [ended('e1', 'expired'), ended('e2', 'closed', { underlying: 'NVDA' })]
     renderPage()
-    const row = yourTrades().getByRole('button', { name: /^AAPL/ })
+    const row = yourTrades().getByRole('button', { name: /^Long AAPL/ })
     expect(row).toHaveTextContent('Jun 1 – Jun 20')
     fireEvent.click(row)
     expect(screen.getByRole('dialog', { name: 'option trade' })).toHaveTextContent('AAPL')
@@ -558,7 +558,7 @@ describe('PositionDetailPage: what is open can be changed, closed and deleted he
     world.strategies = [CALL, ended('e1', 'expired')]
     renderPage('AAPL', { tradingMode: 'shares' })
     expect(screen.queryByTestId('your-options')).toBeNull()
-    expect(yourTrades().queryByRole('button', { name: /^AAPL/ })).toBeNull()
+    expect(yourTrades().queryByRole('button', { name: /AAPL/ })).toBeNull()
     expect(inHead().getByRole('button', { name: 'Close position' })).toBeInTheDocument()
   })
 })

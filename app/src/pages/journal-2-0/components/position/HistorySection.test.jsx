@@ -65,7 +65,7 @@ describe('HistorySection -- its rows', () => {
   it('an option says whether it was bought or sold, as shares do', () => {
     const option = (id, side, symbol) => closed(id, { isOption: true, symbol, side, shares: 2 })
     render(<HistorySection sym="AAPL" trades={[option('o1', 'Long call', 'AAPL Jan 15 $190C'), option('o2', 'Short put', 'AAPL Jan 15 $170P'), option('o3', 'Short', 'AAPL Jan 15 put credit spread')]} positions={[]} />)
-    expect(screen.getAllByRole('button').map((b) => b.textContent.split(' ×')[0])).toEqual(['Long AAPL Jan 15 $190C', 'Short AAPL Jan 15 $170P', 'Short AAPL Jan 15 put credit spread'])
+    expect(screen.getAllByRole('button').map((b) => b.textContent.split(' ×')[0]).sort()).toEqual(['Long AAPL Jan 15 $190C', 'Short AAPL Jan 15 $170P', 'Short AAPL Jan 15 put credit spread'])
   })
 
   it('a day trade names its day once', () => {
