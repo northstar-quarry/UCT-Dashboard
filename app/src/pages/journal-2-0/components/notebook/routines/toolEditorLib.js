@@ -27,7 +27,7 @@ export const COPY = Object.freeze({
   archivedRoutine: TOOL_COPY.archivedRoutine,
   archivedTracker: TOOL_COPY.archivedTracker,
   builtin: 'Mood and focus come from your check-ins.',
-  importNone: 'Your day notes have no rules to import yet.',
+  importNone: 'Your day checklists have no rules to import yet.',
   remindLine: 'Through the alert bell only.',
   notInNote: 'Not in any note',
   usedInLoading: 'Loading the notes…',

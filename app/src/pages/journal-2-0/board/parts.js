@@ -39,7 +39,7 @@ export const PARTS = Object.freeze([
   { id: 'my-rules', name: 'My rules', group: PARTS_GROUP, part: 'my-rules', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
     blurb: 'The rules you trade by, in front of you.' },
   { id: 'today-note', name: 'Today\'s note', group: PARTS_GROUP, part: 'today-note', ownRange: true, w: 6, h: 6, minW: 4, minH: 3,
-    blurb: 'Your note for the day: prep, mid-day and recap.' },
+    blurb: 'Your note for the day, the same one as in the Calendar and the Notebook.' },
   { id: 'notices', name: 'Notices', group: PARTS_GROUP, part: 'notices', ownRange: true, w: 6, h: 4, minW: 4, minH: 2,
     blurb: 'Earnings and events on the names you hold or watch.' },
   { id: 'my-metrics', name: 'My metrics', group: PARTS_GROUP, part: 'my-metrics', follows: true, w: 12, h: 10, minW: 6, minH: 5,
