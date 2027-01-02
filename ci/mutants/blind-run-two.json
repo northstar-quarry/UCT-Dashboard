@@ -108,6 +108,33 @@
       "to": "facts.get(\"results\")",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
       "expectRed": "test_a_question_reads_the_members_own_table"
+    },
+    {
+      "id": "BT-13",
+      "mutant": "a true sentence about drawn dots is struck from the reply",
+      "file": "api/services/door_check.py",
+      "from": "\\bbar\\s*\\.\\s*shape\\s*\\(",
+      "to": "\\bbar\\s*\\.\\s*shapes\\s*\\(",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_a_drawn_dot_is_a_dot_to_every_reader_of_the_build"
+    },
+    {
+      "id": "BT-14",
+      "mutant": "a build is sent back for dots it has",
+      "file": "api/services/ask_part_evidence.py",
+      "from": "bar\\.(?:label|shape)\\(",
+      "to": "bar\\.(?:label)\\(",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_a_drawn_dot_is_a_dot_to_every_reader_of_the_build"
+    },
+    {
+      "id": "BT-15",
+      "mutant": "a moving line a warning is measured against is only offered",
+      "file": "api/services/door_build_rules.py",
+      "from": "(\\d|\\b(ema|sma|ma|vwap|average|band)\\b)\")",
+      "to": "(\\d\\d\\d\\d)\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_the_line_a_warning_is_measured_against_is_asked_for"
     }
   ]
 }

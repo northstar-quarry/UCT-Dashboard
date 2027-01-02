@@ -160,7 +160,8 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
   EVERY round or solid thing is one: a dot sized by volume, a bubble, a bulb, a petal, an eye, a wheel, never a typed
   character (`'●'` in a label is a few pixels wide at any size). A candle is about 8 pixels wide, so a mark meant to be seen is 14 or
   more, and a picture's parts 20 or more. Shapes on one point make a picture by their `offsetX` / `offsetY` (a flower: 5 circles of 16
-  around a centre of 14, 13 away); a colour fades by its alpha (`'#22d3ee55'`, never under `'55'` where it must be seen on a dark chart).
+  around a centre of 14, 13 away), and a picture stands within 70 pixels of its point, or it runs off the top of the chart: too close
+  together, they are made smaller or fewer, never lifted higher; a colour fades by its alpha (`'#22d3ee55'`, never under `'55'` where it must be seen on a dark chart).
   A picture the member wants on the chart, or beside the last candle, stands on the price pane (`x` up to {{MAX_FUTURE_BARS}} bars ahead), not in a pane of its own.
 - `bar.box(id, x1, y1, x2, y2, { border, bg, width, style: 'solid'|'dashed'|'dotted', extend: 'none'|'right'|'left'|'both', text, textColor, textSize })`.
 - `bar.line(id, x1, y1, x2, y2, { color, width, style, extend })`: a trendline, a pivot, a support level

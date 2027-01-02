@@ -812,7 +812,8 @@ MISSING_DAY_RULE = (
 #: ALERT LEVEL (alerts-016, lane_specific-020): a pane whose alert fires at 8 drew no line at 8
 ALERT_LEVEL_RULE = (
     "AN ALERT OR A MARK AT A FIXED LEVEL DRAWS THAT LEVEL: in the indicator's own pane, a dashed `hline` at the number it waits "
-    "for, moved by the same setting, so the member sees how near it is.")
+    "for, moved by the same setting, so the member sees how near it is. A MOVING LINE it is measured against (an average, the VWAP, a band) "
+    "is drawn too, as its own output, never left out with an offer to add it.")
 #: ⭐⭐ (2027-01-01, a fresh run's volume-022: two extremes of one year shipped as "at or above 95% of the
 #: year" beside a 20-bar spread, because the strict rule is rare)
 STATED_EXTREME_RULE = (
@@ -946,7 +947,7 @@ JS_GATES = (
     (EDIT_LEAVES_RULE, _EDIT_LEAVES_WORDS),
     (BAR_EVENT_RULE, _BAR_EVENT_WORDS),
     (NICKNAME_RULE, r"\bthe [\w./%-]+ (one|thing)\b|\b[a-z]+ thing\b|\b(made|used|invented) by\b|'s (indicator|setup|tool|system|scan)\b"),
-    (ALERT_LEVEL_RULE, r"\b(alert|notify|tell me|ping|mark|flag|highlight)\w*\b.{0,80}\b(above|below|over|under|past|crosses|hits|reaches)\b.{0,20}\d"),
+    (ALERT_LEVEL_RULE, r"\b(alert|notify|tell me|ping|warn|mark|flag|highlight)\w*\b.{0,80}\b(above|below|over|under|past|crosses|hits|reaches|loses|reclaims?)\b.{0,20}(\d|\b(ema|sma|ma|vwap|average|band)\b)"),
     (MISSING_DAY_RULE, r"breadth|advanc|declin|new (52.?week )?(high|low)s|put.?call|mcclellan|\bnh\b|\bnl\b|% ?(of stocks )?above|"
                        r"percent (of stocks )?above|high.?low index"),
     (SIGNED_COLUMNS_RULE, r"\bnet\b|difference|minus|\bspread\b|histogram|columns?\b|oscillator|\bless\b"),

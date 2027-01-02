@@ -92,3 +92,21 @@ def test_the_assistant_is_told():
     told = sj.contract_text() if hasattr(sj, "contract_text") else open("api/data/script_lane_contract.md", encoding="utf-8").read()
     assert "bar.shape(id, x, y, kind" in told and "EVENING or a pre-market bar" in told
     assert "TRUE ONLY ON THE BAR IT BEGINS" in door_build_rules.FORMULA_ALERT_MARK_RULE
+
+
+DOTS = HEAD + "    if (bar.isLast) for (let k = 0; k < 5; k++) bar.shape('c' + k, bar.index - k, bar.past('close', k), 'circle', { size: 20 })\n    return { v: bar.close }\n  } })"
+
+
+def test_a_drawn_dot_is_a_dot_to_every_reader_of_the_build():
+    """The tail of a build's sized dots was struck from its reply, and the build sent back for a part it had."""
+    from api.services import ask_part_evidence, door_check
+    assert "marker" in door_check.from_js(DOTS).visuals
+    assert ask_part_evidence.absent("heavy days get big dots", DOTS) == []
+    bare = DOTS.replace("bar.shape(", "bar.skip(")
+    assert "marker" not in door_check.from_js(bare).visuals and ask_part_evidence.absent("heavy days get big dots", bare)
+
+
+def test_the_line_a_warning_is_measured_against_is_asked_for():
+    ask = "warn me the first time it closes under the 21 EMA"
+    assert "A MOVING LINE it is measured against" in door_build_rules.js_gated_text(ask)
+    assert "A MOVING LINE it is measured against" not in door_build_rules.js_gated_text("a table of the last six quarters")
