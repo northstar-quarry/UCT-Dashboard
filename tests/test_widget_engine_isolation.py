@@ -60,6 +60,8 @@ def two(monkeypatch, tmp_path):
     add_checkin(c, B, n_b, day="2026-10-22", mood=5, focus=5)
     c.execute("INSERT INTO j2_day_notes (id, user_id, date, created_at, updated_at)"
               " VALUES ('dn-b', ?, '2026-10-23', 'x', 'x')", (B,))
+    for note_id, day in ((n_a, DAYS[1]), (n_b, "2026-10-22")):      # and each wrote about another day in the Notebook
+        c.execute("UPDATE j2_notes SET daily_date = ?, body_plain = 'Words', updated_at = '2026-10-23T10:00:00Z' WHERE id = ?", (day, note_id))
     c.commit()
     try:
         yield c, acc_a, acc_b
@@ -127,7 +129,7 @@ def test_member_a_never_sees_member_b(two, source, mode):
         by_day = {r["day"]: r for r in sc_all.rows}
         assert by_day[DAYS[0]]["mood"] == 2.0 and by_day["2026-10-22"]["mood"] is None
         assert by_day["2026-10-22"]["trade_count"] == 0
-        assert by_day["2026-10-23"]["had_day_note"] is False
+        assert [d for d, r in sorted(by_day.items()) if r["had_day_note"]] == [DAYS[1]]
 
     # B's account id reads as absent: exactly A's "all my accounts" result.
     raw_b = raw_plan(**base, accounts={"id": acc_b})

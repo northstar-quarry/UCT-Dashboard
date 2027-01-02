@@ -451,6 +451,26 @@ def test_words_that_were_moved_keep_their_mark_until_the_member_takes_them_out(m
     assert marked(member) == set()
 
 
+def test_a_board_reads_the_days_again_when_a_days_note_changes(member, conn):
+    from api.services.journal_two.widget_engine import run as boards
+
+    def stamp():
+        return boards.data_stamp(conn, member, "trading_days")
+
+    seen = [stamp()]
+    for step in (
+        lambda: notes.create_note(member, {"title": "Not about a day"}),                    # says nothing about a day
+        lambda: note_with(member, p("Words")),
+        lambda: notes.delete_note(member, notes.find_daily_note_id(member, DAY, conn)),
+        lambda: notes.restore_note(member, conn.execute("SELECT id FROM j2_notes WHERE user_id = ? AND daily_date = ?", (member, DAY)).fetchone()[0]),
+        lambda: box(member, prepNotes="Plan"),
+        lambda: move(member),
+    ):
+        step()
+        seen.append(stamp())
+    assert seen[1] == seen[0] and len(set(seen)) == 6, seen
+
+
 # ── what the day's page is told ──────────────────────────────────────────────
 
 def test_the_whole_note_in_lines(member):
