@@ -19,7 +19,7 @@ describe('view refusal detail (log only)', () => {
     const v = viewDetail(front, shadow, { tf: '1' })
     expect(v.front).toMatchObject({ fromRight: 3983.11, toRight: -35.89, locked: true, lock: { anchorFrac: 0.99, width: 4019, tf: '1' }, rows: 25553, plotWidthPx: 402 })
     expect(v.shadow).toMatchObject({ fromRight: 3100, rows: 19000 })
-    expect(v.lockFrame).toEqual({ fromRight: 3978.81, toRight: -40.19, refuse: null })
+    expect(v.lockFrame).toEqual({ fromRight: 3978.81, toRight: -40.19 })
     expect(v.tf).toBe('1')
     expect(viewDetail(null, null)).toEqual({ front: null, shadow: null, lockFrame: null, tf: null })
   })
