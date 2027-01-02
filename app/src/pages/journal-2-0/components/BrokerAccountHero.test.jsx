@@ -329,6 +329,23 @@ describe('the line of the day', () => {
     expect(under(container, 1)).toMatch(/\$14,632\.18.*\+\$70\.00 .* 3:55 PM/)
     expect(under(container, 0)).toMatch(/\$14,562\.18/)
   })
+  // Ten shares from 95 to 102 at the close, sold at 120 at 17:30: "+$250 today" has both. The line had +$140 at 9:30 and +$250 at 3:55 PM.
+  it('on Saturday what was sold on Friday evening stands in the evening, and the day is what it was', () => {
+    now('2026-12-19T17:00:00Z')
+    mockToday = { series: SHARES, loading: false, failedSymbols: [] }
+    const closedInSession = [{ symbol: 'AAPL', side: 'Long', shares: 10, from: null, fromAt: null, fromDay: null, to: 120, at: Date.parse('2026-12-18T22:30:00Z') / 1000, day: '2026-12-18' }]
+    const prices = { AAPL: { price: 102, day_close: 102, prev_close: 95 } }
+    const { container } = render(hero({ ...live(250), account: { ...brokerAccount, closedInSession }, positions: [], prices }))
+    expect(along(container, 3)).toEqual(['+$50.00 9:30 AM', '+$70.00 3:55 PM', '+$250.00 6:00 PM'])
+  })
+  it('while nothing that is held has a price there is no line, and it says so: where it ends nobody knows', () => {
+    now('2026-12-18T18:00:30Z')
+    mockToday = { series: SHARES.slice(0, 2), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const nothing = { netLiq: 14632.18, today: 0, todayPct: 0, optionsToday: 0, vintage: { basis: 'live', components: { live: 0, broker: 1, cost: 0 } } }
+    const { container } = render(hero({ liveSummary: nothing, prices: {} }))
+    expect(container.querySelector('svg[viewBox="0 0 100 100"]')).toBeNull()
+    expect(screen.getByText('There are no prices for your positions right now.')).toBeInTheDocument()
+  })
   it('on the afternoon of a half day it goes on with what still trades; in its evening the day ends at 1 PM', () => {
     const series = [{ ...bar('2026-12-24T14:29:59Z', 950), baseline: true }, bar('2026-12-24T14:30:00Z', 1000), bar('2026-12-24T17:55:00Z', 1020), bar('2026-12-24T19:00:00Z', 1100)]
     now('2026-12-24T19:30:00Z')

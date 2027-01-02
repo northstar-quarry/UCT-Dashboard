@@ -1217,6 +1217,280 @@
   },
   "before": null
  },
+ "one covered call assigned, and two of it ran out": {
+  "session": "2026-08-19",
+  "clock": "2026-08-19T19:00:00Z",
+  "prices": {
+   "NVDA": {
+    "price": 61.0,
+    "prev_close": 60.0,
+    "day_close": 61.0,
+    "change_pct": 1.6667,
+    "market_session": "regular",
+    "ext_session": null,
+    "ext_price": null
+   }
+  },
+  "today": 570,
+  "after": null,
+  "account": {
+   "id": "a1",
+   "balanceSource": "broker",
+   "brokerCash": 20000.0,
+   "brokerCashLive": 20000.0,
+   "brokerTotalEquity": 20000.0,
+   "closedInSession": [],
+   "optionsClosedInSession": 2
+  },
+  "positions": [
+   {
+    "id": "row-NVDA-Long",
+    "symbol": "NVDA",
+    "side": "Long",
+    "shares": 200.0,
+    "entryPrice": 55.0,
+    "entryDate": "2026-08-03T14:00:00+00:00",
+    "entryEstimated": false,
+    "source": "broker",
+    "openedInSession": [],
+    "accountId": "a1"
+   }
+  ],
+  "marks": {
+   "0": {
+    "ended": true,
+    "accountId": "a1",
+    "day": "2026-08-19",
+    "made": 180.0,
+    "openedAt": null,
+    "symbol": "NVDA",
+    "shares": -100.0,
+    "strike": 61.0
+   },
+   "1": {
+    "ended": true,
+    "accountId": "a1",
+    "day": "2026-08-19",
+    "made": 90.0,
+    "openedAt": null
+   }
+  },
+  "before": null
+ },
+ "two puts ran out, and one of them was assigned the day before": {
+  "session": "2026-08-19",
+  "clock": "2026-08-19T19:00:00Z",
+  "prices": {
+   "NVDA": {
+    "price": 61.0,
+    "prev_close": 60.0,
+    "day_close": 61.0,
+    "change_pct": 1.6667,
+    "market_session": "regular",
+    "ext_session": null,
+    "ext_price": null
+   }
+  },
+  "today": 110,
+  "after": null,
+  "account": {
+   "id": "a1",
+   "balanceSource": "broker",
+   "brokerCash": 20000.0,
+   "brokerCashLive": 20000.0,
+   "brokerTotalEquity": 20000.0,
+   "closedInSession": [],
+   "optionsClosedInSession": 1
+  },
+  "positions": [
+   {
+    "id": "row-NVDA-Long",
+    "symbol": "NVDA",
+    "side": "Long",
+    "shares": 100.0,
+    "entryPrice": 55.0,
+    "entryDate": "2026-08-03T14:00:00+00:00",
+    "entryEstimated": false,
+    "source": "broker",
+    "openedInSession": null,
+    "accountId": "a1"
+   }
+  ],
+  "marks": {
+   "0": {
+    "ended": true,
+    "accountId": "a1",
+    "day": "2026-08-19",
+    "made": 10.0,
+    "openedAt": null
+   }
+  },
+  "before": null
+ },
+ "a call assigned in the night, and its shares bought back": {
+  "session": "2026-08-19",
+  "clock": "2026-08-19T19:00:00Z",
+  "prices": {
+   "NVDA": {
+    "price": 61.0,
+    "prev_close": 60.0,
+    "day_close": 61.0,
+    "change_pct": 1.6667,
+    "market_session": "regular",
+    "ext_session": null,
+    "ext_price": null
+   }
+  },
+  "today": 70,
+  "after": null,
+  "account": {
+   "id": "a1",
+   "balanceSource": "broker",
+   "brokerCash": 20000.0,
+   "brokerCashLive": 13950.0,
+   "brokerTotalEquity": 20000.0,
+   "closedInSession": [
+    {
+     "symbol": "NVDA",
+     "side": "Short",
+     "shares": 100.0,
+     "from": null,
+     "fromAt": null,
+     "fromDay": null,
+     "to": 60.5,
+     "at": 1787146500,
+     "day": "2026-08-19"
+    }
+   ],
+   "optionsClosedInSession": 1
+  },
+  "positions": [],
+  "marks": {
+   "0": {
+    "ended": true,
+    "accountId": "a1",
+    "day": "2026-08-19",
+    "made": 120.0,
+    "openedAt": null,
+    "symbol": "NVDA",
+    "shares": -100.0,
+    "strike": 60.0
+   }
+  },
+  "before": null
+ },
+ "a put exercised with shares bought that morning": {
+  "session": "2026-08-19",
+  "clock": "2026-08-19T19:00:00Z",
+  "prices": {
+   "NVDA": {
+    "price": 61.0,
+    "prev_close": 60.0,
+    "day_close": 61.0,
+    "change_pct": 1.6667,
+    "market_session": "regular",
+    "ext_session": null,
+    "ext_price": null
+   }
+  },
+  "today": -280,
+  "after": null,
+  "account": {
+   "id": "a1",
+   "balanceSource": "broker",
+   "brokerCash": 20000.0,
+   "brokerCashLive": 13920.0,
+   "brokerTotalEquity": 20000.0,
+   "closedInSession": [
+    {
+     "symbol": "NVDA",
+     "side": "Short",
+     "shares": 100.0,
+     "from": null,
+     "fromAt": null,
+     "fromDay": null,
+     "to": 60.8,
+     "at": 1787148000,
+     "day": "2026-08-19"
+    }
+   ],
+   "optionsClosedInSession": 1
+  },
+  "positions": [],
+  "marks": {
+   "0": {
+    "ended": true,
+    "accountId": "a1",
+    "day": "2026-08-19",
+    "made": -200.0,
+    "openedAt": null,
+    "symbol": "NVDA",
+    "shares": -100.0,
+    "strike": 60.0
+   }
+  },
+  "before": null
+ },
+ "exercised, its shares not booked yet, and a hundred bought near its strike": {
+  "session": "2026-08-19",
+  "clock": "2026-08-19T19:00:00Z",
+  "prices": {
+   "NVDA": {
+    "price": 61.0,
+    "prev_close": 60.0,
+    "day_close": 61.0,
+    "change_pct": 1.6667,
+    "market_session": "regular",
+    "ext_session": null,
+    "ext_price": null
+   }
+  },
+  "today": 60,
+  "after": null,
+  "account": {
+   "id": "a1",
+   "balanceSource": "broker",
+   "brokerCash": 20000.0,
+   "brokerCashLive": 13990.0,
+   "brokerTotalEquity": 20000.0,
+   "closedInSession": [],
+   "optionsClosedInSession": 1
+  },
+  "positions": [
+   {
+    "id": "row-NVDA-Long",
+    "symbol": "NVDA",
+    "side": "Long",
+    "shares": 100.0,
+    "entryPrice": 55.0,
+    "entryDate": "2026-08-03T14:00:00+00:00",
+    "entryEstimated": false,
+    "source": "broker",
+    "openedInSession": [
+     {
+      "shares": 100.0,
+      "price": 60.1,
+      "at": 1787148000,
+      "day": "2026-08-19"
+     }
+    ],
+    "accountId": "a1"
+   }
+  ],
+  "marks": {
+   "0": {
+    "ended": true,
+    "accountId": "a1",
+    "day": "2026-08-19",
+    "made": -30.0,
+    "openedAt": null,
+    "symbol": "NVDA",
+    "shares": 100.0,
+    "strike": 60.0
+   }
+  },
+  "before": null
+ },
  "evening, some sold by day": {
   "session": "2026-08-19",
   "clock": "2026-08-19T22:00:00Z",
@@ -1407,6 +1681,47 @@
   "positions": [],
   "marks": {},
   "before": 26000.0
+ },
+ "evening, bought by day and sold after the bell": {
+  "session": "2026-08-19",
+  "clock": "2026-08-19T22:00:00Z",
+  "prices": {
+   "NVDA": {
+    "price": 61.0,
+    "prev_close": 60.0,
+    "day_close": 61.0,
+    "change_pct": 1.6667,
+    "market_session": "post_market",
+    "ext_session": "post_market",
+    "ext_price": 61.4
+   }
+  },
+  "today": 20,
+  "after": 50,
+  "account": {
+   "id": "a1",
+   "balanceSource": "broker",
+   "brokerCash": 20000.0,
+   "brokerCashLive": 20070.0,
+   "brokerTotalEquity": 20000.0,
+   "closedInSession": [
+    {
+     "symbol": "NVDA",
+     "side": "Long",
+     "shares": 100.0,
+     "from": 60.8,
+     "fromAt": 1787148000,
+     "fromDay": "2026-08-19",
+     "to": 61.5,
+     "at": 1787173200,
+     "day": "2026-08-19"
+    }
+   ],
+   "optionsClosedInSession": 0
+  },
+  "positions": [],
+  "marks": {},
+  "before": 20000.0
  },
  "evening, bought and sold after the bell": {
   "session": "2026-08-19",

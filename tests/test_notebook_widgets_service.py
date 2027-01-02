@@ -2596,6 +2596,17 @@ def test_i6_no_live_price_falls_back_to_the_broker_mark_and_mixed_is_named(monke
     assert out["priceBasis"] == "mixed"
 
 
+def test_in_the_evening_a_position_stands_at_the_evenings_price(monkeypatch):
+    """`price` stays the close after 16:00. The note's block took it, beside a book that stood at what the stock costs now (2027-01-02)."""
+    _patch_positions(monkeypatch, [_broker_pos()], [_heat_row()])
+    _patch_accounts(monkeypatch, synced_at=None)
+    row = {"price": 110.0, "ext_price": 112.0, "ext_session": "post_market"}
+    for more, made in (({}, 120.0), ({"market_closed": True}, 100.0), ({"market_session": "regular"}, 100.0), ({"ext_session": None}, 100.0),
+                       ({"ext_price": 0}, 100.0), ({"ext_price": None}, 100.0)):
+        _patch_prices(monkeypatch, {"NVDA": {**row, **more}})
+        assert (more, nw.build("myPositionsRisk", "u1", {}, now=NOW)["rows"][0]["openPnl"]) == (more, made)
+
+
 def test_i6_nothing_priced_has_no_basis_and_options_count_as_broker(monkeypatch):
     _patch_positions(monkeypatch, [_pos()], [_heat_row()])
     _patch_prices(monkeypatch, {})

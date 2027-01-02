@@ -46,7 +46,7 @@ export default function TodayMarketLead({
   const accountSize = resolvedAccountSize(settings)   // the server's answer, never a re-derived one
   const isBroker = account?.balanceSource === 'broker'
   // Closed session + a sync covering that close ⇒ the broker's marks win.
-  const preferBrokerMarks = useBrokerMarkPreference(account)
+  const preferBrokerMarks = useBrokerMarkPreference(account, { positions })
 
   // Current price per position: live tick if present, else the broker's last
   // synced mark — mirrors OpenPositionsTab so after-hours numbers stay real.
@@ -62,10 +62,12 @@ export default function TodayMarketLead({
   )
 
   const etToday = useShownSession()
+  // Until the holdings are there, the cash alone is not what the account is worth (hooks/useAccountHeadline.js).
+  const waiting = sharesLoading || optionsLoading
   const liveSummary = useMemo(
-    () => brokerLiveSummary(account, positions, optionStrategies, prices, etToday,
-                            optionMarks, preferBrokerMarks),
-    [account, positions, optionStrategies, prices, etToday,
+    () => (waiting ? null : brokerLiveSummary(account, positions, optionStrategies, prices, etToday,
+                                              optionMarks, preferBrokerMarks)),
+    [waiting, account, positions, optionStrategies, prices, etToday,
      optionMarks, preferBrokerMarks],
   )
   const optionMarketValue = useMemo(
@@ -100,7 +102,7 @@ export default function TodayMarketLead({
           options={optionStrategies}
           prices={prices}
           optionMarketValue={optionMarketValue}
-          loading={sharesLoading || optionsLoading}
+          loading={waiting}
         />
       </>
     )

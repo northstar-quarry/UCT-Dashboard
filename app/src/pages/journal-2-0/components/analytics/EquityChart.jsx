@@ -8,9 +8,10 @@
  */
 import { useMemo, useState } from 'react'
 import useMobileSWR from '../../../../hooks/useMobileSWR'
+import useBrokerMarkPreference from '../../../../hooks/useBrokerMarkPreference'
 import useRealtimePrices from '../../../../hooks/useRealtimePrices'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
-import { dateWord, money, percent } from '../../../../lib/journal-2-0'
+import { currentPriceFor, dateWord, money, percent } from '../../../../lib/journal-2-0'
 import { withAlpha } from '../../../../lib/theme'
 import MenuButton from '../../board/MenuButton'
 import Waiting from '../../board/Waiting'
@@ -66,8 +67,9 @@ function ClosedTrades({ equity, performance, tradeCount, menu }) {
   const [show, setShow] = useState({ drawdown: false, open: false, spy: false })
   const flip = (k) => setShow((was) => ({ ...was, [k]: !was[k] }))
   const { closes, isError: spyFailed } = useSpyBenchmark(show.spy)
-  const { accountId } = useJ2SelectedAccount()
+  const { accountId, account } = useJ2SelectedAccount()
   const { positions } = useJ2Positions()
+  const ofBroker = useBrokerMarkPreference(account, { positions })
   const openNow = show.open && accountId != null
   const { strategies } = useJ2OptionStrategies({ status: 'open', enabled: openNow })
   const { marks } = useJ2OptionMarks({ enabled: openNow && strategies.length > 0 })
@@ -76,17 +78,17 @@ function ClosedTrades({ equity, performance, tradeCount, menu }) {
 
   const total = useMemo(() => (performance?.byDay || []).reduce((sum, d) => sum + d.pnl, 0), [performance])
 
-  // What the open positions have made so far, at the prices of this moment: those that have a price. An option logged by hand never
-  // has one, and it was added as $0 and counted all the same.
+  // What the open positions have made so far, at the prices of this moment, which are the open book's: those that have a price. An option logged by
+  // hand never has one, and it was added as $0 and counted all the same.
   const book = useMemo(() => {
     if (!openNow) return null
     const made = [
-      ...positions.map((p) => (prices[p.symbol]?.price - p.entryPrice) * p.shares * (p.side === 'Short' ? -1 : 1)),
+      ...positions.map((p) => (currentPriceFor(p, prices, ofBroker) - p.entryPrice) * p.shares * (p.side === 'Short' ? -1 : 1)),
       ...strategies.map((s) => optionToRow(s, marks).optPnlDollar),
     ]
     const known = made.filter(Number.isFinite)
     return { count: made.length, unpriced: made.length - known.length, sum: made.length && !known.length ? null : known.reduce((sum, v) => sum + v, 0) }
-  }, [openNow, positions, prices, strategies, marks])
+  }, [openNow, positions, prices, ofBroker, strategies, marks])
   const unrealized = book?.sum ?? null
 
   const option = useMemo(() => {

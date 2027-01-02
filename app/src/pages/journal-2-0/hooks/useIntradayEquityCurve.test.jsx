@@ -235,6 +235,30 @@ it('a stock without a trade yet stands at its last close, and one without a know
   expect(await line({ price: 110, prev_close: 0, change_pct: 10 })).toBeCloseTo(10 * 103 + 5 * 100, 6)
 })
 
+it.each([
+  ['when the closes before arrive', {}, '2026-12-28T17:00:30Z'], ['five minutes later', PRICES, '2026-12-28T17:05:10Z'],
+])('bars that could not be read are asked for once more by themselves %s', async (_, first, then) => {
+  broken.add('BBB')
+  const { result, rerender } = renderHook(({ prices }) => useIntradayEquityCurve({ positions: POSITIONS, prices, enabled: true }), { initialProps: { prices: first } })
+  await waitFor(() => expect(result.current.failedSymbols).toEqual(['BBB']))
+  broken.clear()
+  vi.setSystemTime(new Date(then))
+  rerender({ prices: PRICES })
+  await waitFor(() => expect(result.current.series?.[0]).toMatchObject({ value: 1500, baseline: true }))
+  expect(result.current.failedSymbols).toEqual([])
+  expect(reads()).toHaveLength(4)
+})
+
+it('back from another period, a day that cannot be read is said: the line of before is no longer there', async () => {
+  const { result, rerender } = renderHook(({ enabled }) => useIntradayEquityCurve({ positions: POSITIONS, prices: PRICES, enabled }), { initialProps: { enabled: true } })
+  await waitFor(() => expect(result.current.series).not.toBeNull())
+  rerender({ enabled: false })
+  broken.add('AAA')
+  rerender({ enabled: true })
+  await waitFor(() => expect(result.current.failedSymbols).toEqual(['AAA']))
+  expect(result.current).toMatchObject({ series: null, loading: false })
+})
+
 it('a holding that could not be read: no curve, its name, and Try again reads the bars once more', async () => {
   broken.add('BBB')
   const { result } = curve()

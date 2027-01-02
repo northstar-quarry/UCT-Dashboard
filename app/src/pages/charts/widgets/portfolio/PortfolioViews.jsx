@@ -82,7 +82,7 @@ export function Overview({ book, view, set, f, today, session, edit, setBalance 
         <div>
           <p>Account value</p>
           <strong>{f.usd(book.value, false, 2)}</strong>
-          <em className={tone(day.v)}><span>{f.usd(day.v, true, 2)}</span> ({f.pct(day.pct)}) today</em>
+          <em className={tone(day.v)}><span>{f.usd(day.v, true, 2)}</span>{day.v != null && ` (${f.pct(day.pct)})`} today</em>
         </div>
         <Unit view={view} set={set} />
       </div>

@@ -14,7 +14,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
-import { money, moneySigned, percent, effectiveBrokerCash, soldFrom, todayReferenceFor } from '../../../lib/journal-2-0'
+import { money, moneySigned, percent, effectiveBrokerCash, soldAndGone, soldFrom, todayReferenceFor } from '../../../lib/journal-2-0'
 import useJ2BrokerPerformance from '../hooks/useJ2BrokerPerformance'
 import useIntradayEquityCurve from '../hooks/useIntradayEquityCurve'
 import useAnimatedNumber from '../../../hooks/useAnimatedNumber'
@@ -24,7 +24,7 @@ import { serverNow } from '../../../lib/serverClock'
 import Waiting from '../board/Waiting'
 import PrivacyToggle from '../../../components/a11y/PrivacyToggle'
 import { accountHeadline, isBrokerAccount } from '../lib/accountHeadline'
-import { bookOf, dayNotes, lineOfTheDay } from '../lib/intradayEquity'
+import { bookOf, dayNotes, lineOfTheDay, madeAfter } from '../lib/intradayEquity'
 import LoadFailed from './LoadFailed'
 import styles from './BrokerAccountHero.module.css'
 
@@ -96,7 +96,7 @@ export default function BrokerAccountHero({
     isBroker ? account.id : null, isIntraday ? '1W' : range.period,
   )
   // The line is made of what the value and "Today" are made of: what the broker sent, not what was typed in beside it.
-  const shares = sentByBroker(positions), contracts = sentByBroker(options), sold = account?.closedInSession
+  const shares = sentByBroker(positions), contracts = sentByBroker(options), sold = soldAndGone(account?.closedInSession, positions)
   const { series: intradaySeries, readAt = null, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
     account: account?.id ?? null, positions: shares, options: contracts, sold, prices, enabled: isIntraday && isBroker,
   })
@@ -112,17 +112,22 @@ export default function BrokerAccountHero({
   // The day's curve is held to the figures above it at both ends, so dragging along it can never say another "today", nor the
   // reconstructed −$17,774 level after the headline was corrected.
   const evening = headline?.after || null
-  const atClose = evening && headline.today != null ? Number(headline.today) : null    // what is not said beside "Today" is not in the line either
-  // ⛔ (2027-01-01) A stock without a trade since the page was opened is valued at its close: the value lacks its evening, the figure beside it does
-  // not. Held to the value, the line drew an evening of +$200 as a fall of $100.
-  const ofValue = headline ? liveSummary?.today ?? null : null, made = atClose == null ? ofValue : atClose + Number(evening.dollar)
-  const worth = made == null || ofValue == null ? headTarget : headTarget + made - ofValue
   const clock = Math.floor(serverNow() / 60_000) * 60            // the minute, in epoch seconds
   const trading = sessionAt(clock * 1000) !== 'closed'
   // In the night before a session stocks trade too, and no bar tells of it: from 8 PM on the line goes on to what the account is worth now.
   const going = trading || (evening != null && sessionAt((clock + 8 * 3600) * 1000) !== 'closed')
   // From 13:00 to 16:00 on a half day nothing is called "after hours" yet and "Today" has those trades in it: the line goes on with them.
   const shortDayGoesOn = isHalfDay(todayIso) && trading && evening == null
+  const close = (closeTime(todayIso)?.getTime() ?? Infinity) / 1000
+  // What the day had made by the close: beside an evening that is "Today" itself. Without one "Today" has in it what was sold or bought after the
+  // bell. ⛔ (2027-01-02) On Saturday the line spread Friday evening's sale over the whole of Friday: +$223 at 9:30 where it was +$40.
+  const late = evening || shortDayGoesOn || !headline || !liveSummary ? 0 : madeAfter(close, { positions: shares, sold, prices, session: todayIso, preferBroker: preferBrokerMarks })
+  const atClose = evening && headline.today != null ? Number(headline.today) : late ? liveSummary.today - late : null
+  // ⛔ (2027-01-01) A stock without a trade since the page was opened is valued at its close: the value lacks its evening, the figure beside it does
+  // not. Held to the value, the line drew an evening of +$200 as a fall of $100.
+  const ofValue = headline ? liveSummary?.today ?? null : null, made = evening && atClose != null ? atClose + Number(evening.dollar) : ofValue
+  const worth = made == null || ofValue == null ? headTarget : headTarget + made - ofValue
+  const dayKnown = headline?.today != null
   const ofOptions = liveSummary?.optionsToday ?? 0, firstFill = liveSummary?.optionsFrom ?? 0
   // Without a price and the close before it "Today" is $0.00, and that is no note of the day. In the background only the stream speaks, which
   // does not say that close.
@@ -136,12 +141,12 @@ export default function BrokerAccountHero({
   }, [notes, isIntraday, trading, made, known, ofOptions, notedOf, clock])
   const series = useMemo(() => {
     if (!isIntraday) return data?.equitySeries || []
-    const close = (closeTime(todayIso)?.getTime() ?? Infinity) / 1000
+    if (!dayKnown) return []          // where it ends nobody knows
     const open = close - (isHalfDay(todayIso) ? 3.5 : 6.5) * 3600
     return lineOfTheDay(intradaySeries, {
       value: worth, made, options: ofOptions, optionsFrom: Math.max(open, firstFill), atClose, close: shortDayGoesOn ? Infinity : close, now: going ? clock : null, readAt, seen: notes.seen(notedOf),
     })
-  }, [isIntraday, data, intradaySeries, readAt, worth, made, ofOptions, firstFill, atClose, todayIso, shortDayGoesOn, going, clock, notes, notedOf])
+  }, [isIntraday, dayKnown, data, intradaySeries, readAt, worth, made, ofOptions, firstFill, atClose, close, todayIso, shortDayGoesOn, going, clock, notes, notedOf])
 
   const model = useMemo(() => {
     if (series.length < 2) return null
@@ -273,7 +278,7 @@ export default function BrokerAccountHero({
         // ⛔ A price that could not be read is said: drawn without it, the curve of today would be made up.
         isIntraday && failedSymbols.length > 0 ? <LoadFailed compact what={`today's prices of ${named(failedSymbols)}`} error onRetry={retryToday} />
           : !isIntraday && perfError ? <LoadFailed compact what="your account value in this period" error={perfError} onRetry={refreshPerf} />
-            : <p className={styles.none}>{isIntraday ? (loading ? 'Loading your positions…' : noLineToday(shares, positions, sold)) : 'No account values in this period yet.'}</p>
+            : <p className={styles.none}>{isIntraday ? (loading ? 'Loading your positions…' : dayKnown ? noLineToday(shares, positions, sold) : 'There are no prices for your positions right now.') : 'No account values in this period yet.'}</p>
       )}
       {!model && isLoading && <div className={styles.toCome}><Waiting kind="chart" /></div>}
 

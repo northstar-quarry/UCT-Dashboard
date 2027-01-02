@@ -354,6 +354,13 @@ def _num(v: Any) -> float | None:
     return f if f == f and f not in (float("inf"), float("-inf")) else None
 
 
+def _price_now(row: dict) -> float | None:
+    """What a stock costs now: outside market hours its last trade there (`priceNow` in app/src/lib/journal-2-0/calculations.js)."""
+    ext = _num(row.get("ext_price"))
+    evening = row.get("ext_session") and row.get("market_closed") is not True and row.get("market_session") != "regular"
+    return ext if evening and ext and ext > 0 else _num(row.get("price"))
+
+
 def _day_pct(row: dict, now: datetime) -> float | None:
     """A stock's change of the day, in percent. From 4:00 New York until its first trade its row is still the session before's, with that day's
     move (until 2027-01-02 a note said it as today's): nothing has moved yet. At night, at a weekend and on a holiday that session IS the one shown."""
@@ -978,7 +985,7 @@ def _my_positions_risk(user_id: str, params: dict, now: datetime) -> dict:
         quote = prices.get(sym) if isinstance(prices.get(sym), dict) else {}
         acc = accounts_by_id.get(p.get("accountId"))
         prefer = bool(acc) and composition.prefer_broker_marks(acc, closed, last_closed)
-        price, basis = _position_price(p, _num(quote.get("price")), prefer)
+        price, basis = _position_price(p, _price_now(quote), prefer)
         bases.append(basis)
         qty, entry = _num(p.get("shares")), _num(p.get("entryPrice"))
         sign = -1.0 if str(p.get("side") or "").lower() == "short" else 1.0

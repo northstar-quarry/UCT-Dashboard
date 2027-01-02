@@ -13,8 +13,8 @@ const trades = [{ id: 't1', accountId: 'm', symbol: 'BBB', side: 'Long', shares:
 const prices = { AAA: { price: 102, prev_close: 95, change_pct: 7.37 }, BBB: { price: 61, prev_close: 58 } }
 const nothing = () => {}
 
-function at(View, today, { session = FRIDAY, sold = trades, range, ...more } = {}) {
-  const book = buildBook({ accounts: [account], positions, trades: sold, options: [], prices, marks: null, perf: {}, today: session, sessionClosed: true, lastClosedSessionET: session })
+function at(View, today, { session = FRIDAY, sold = trades, range, quotes = prices, ...more } = {}) {
+  const book = buildBook({ accounts: [account], positions, trades: sold, options: [], prices: quotes, marks: null, perf: {}, today: session, sessionClosed: true, lastClosedSessionET: session })
   const view = viewOf({ range })
   return render(
     <MemoryRouter>
@@ -30,6 +30,9 @@ describe('on Saturday', () => {
     expect(el.querySelector('em').textContent).toMatch(/^\+\$40\.00 .*today$/)
     expect(screen.getByText('Closed Dec 18')).toBeTruthy()
     expect(screen.queryByText('Closed today')).toBe(null)
+  })
+  it('without a price for what is open the day is a dash, and no percent of nothing stands beside it', () => {
+    expect(at(Overview, '2026-12-19', { quotes: {}, sold: [] }).querySelector('em').textContent).toBe('— today')
   })
   it.each([['the list', Positions], ['its picture', PositionsPicture]])('%s names the day the trades were closed', (_, View) => {
     const el = at(View, '2026-12-19')

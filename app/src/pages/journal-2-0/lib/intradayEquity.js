@@ -9,7 +9,7 @@
  *
  * Pure, without fetching: hooks/useIntradayEquityCurve.js reads the bars, components/BrokerAccountHero.jsx draws the line.
  */
-import { closeBeforeFor, partsOfToday, soldFrom } from '../../../lib/journal-2-0'
+import { closeBeforeFor, currentPriceFor, partsOfToday, soldFrom } from '../../../lib/journal-2-0'
 
 const SLOT = 300      // seconds: a point every five minutes, like the bars
 const slotOf = (t) => Math.floor(t / SLOT)
@@ -56,6 +56,27 @@ export function holdingsOfTheDay({ positions, sold = [], barsOf, prices, session
     ...sold.map((c) => ({ c, start: soldFrom(c, prices?.[c.symbol], session), bars: barsOf[c.symbol] || [] })).filter((x) => x.start != null)
       .map(({ c, start, bars }) => ({ shares: way(c), start, bars: until(start === c.from ? since(bars, c.fromAt, c.from) : bars, c, session, dawn) })),
   ]
+}
+
+/**
+ * How much of "Today" was made after the close (`bell`, epoch seconds) by what was sold since then, from that close or its own fill, and by what was
+ * bought since then. For when the evening is not said beside "Today": under the broker's own marks and at a weekend, where what was held all through
+ * stands at the close.
+ */
+export function madeAfter(bell, { positions, sold = [], prices, session, preferBroker = false }) {
+  const way = (x, shares = x.shares) => (x.side === 'Short' ? -shares : shares)
+  let made = 0
+  for (const c of sold) {
+    const from = c.fromAt >= bell ? c.from : prices?.[c.symbol]?.day_close
+    if (c.day >= session && c.at >= bell && from > 0) made += way(c) * (c.to - from)
+  }
+  for (const p of positions) {
+    const now = currentPriceFor(p, prices, preferBroker)
+    for (const part of partsOfToday(p, prices?.[p.symbol], session)) {
+      if (part.price !== null && part.at >= bell && Number.isFinite(now)) made += way(p, part.shares) * (now - part.price)
+    }
+  }
+  return made
 }
 
 /**

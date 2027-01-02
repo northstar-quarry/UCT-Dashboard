@@ -1,7 +1,7 @@
 // Where "Today" starts: a stock that has not traded yet, and a broker's prior mark that is not the one of the session before.
 import { describe, expect, it } from 'vitest'
 import { mergeLiveQuote } from '../liveQuoteMerge.js'
-import { brokerLiveSummary, closeBeforeFor, currentPriceFor, dayPctAt, dayPctFor, extendedSessionSplit, knownCloseBefore, openedTodayFill, sessionOf, todayReferenceFor, vintageLabel } from './calculations.js'
+import { brokerLiveSummary, closeBeforeFor, currentPriceFor, dayPctAt, dayPctFor, extendedSessionSplit, knownCloseBefore, marksAreOf, openedTodayFill, priceNow, sessionOf, todayReferenceFor, vintageLabel } from './calculations.js'
 
 const CLOSED_FRIDAY = Date.UTC(2026, 11, 18, 21) / 1000          // Friday 2026-12-18, 16:00 New York
 const FRIDAY = '2026-12-18', MONDAY = '2026-12-21'
@@ -57,6 +57,29 @@ describe('bought in the evening, or at night', () => {
   })
 })
 
+describe('accounts and holdings are two answers', () => {
+  const sale = { symbol: 'AAA', side: 'Long', shares: 5, from: null, fromAt: null, fromDay: null, to: 104, at: Date.UTC(2026, 11, 21, 16) / 1000, day: MONDAY }
+  const account = { balanceSource: 'broker', brokerCash: 1000, closedInSession: [sale] }
+  // ten held since December 1, the close before at 102, five sold at 104
+  const before = held(), after = held({ shares: 5, openedInSession: [] })
+  it('a sale counts once: until the holding knows of it, its row has the whole day', () => {
+    const row = { price: 104, prev_close: 102 }, made = (...book) => brokerLiveSummary(account, book, [], { AAA: row }, MONDAY).today
+    expect([made(before), made(after), made(), made(held({ source: 'manual' }))]).toEqual([20, 20, 10, 10])
+  })
+  it('in the evening too', () => {
+    const row = { price: 105, prev_close: 102, day_close: 104, ext_price: 105, ext_session: 'post_market' }
+    const split = (p) => extendedSessionSplit([p], { AAA: row }, { todayIso: MONDAY, sold: account.closedInSession })
+    expect(split(before)).toMatchObject({ regularDollar: 20, extDollar: 10 })
+    expect(split(after)).toMatchObject({ regularDollar: 20, extDollar: 5 })
+  })
+  it('the broker’s prices are taken once every holding has those of that session', () => {
+    const row = (brokerPriceSession, o) => held({ brokerPrice: 102, brokerPriceSession, ...o }), old = '2026-12-17'
+    expect([marksAreOf([row(FRIDAY)], FRIDAY), marksAreOf([row(FRIDAY), row(old)], FRIDAY), marksAreOf(undefined, FRIDAY)]).toEqual([true, false, true])
+    expect(marksAreOf([row(old, { source: 'manual' }), row(old, { brokerPrice: null }), row(null)], FRIDAY)).toBe(true)      // no price of the broker's, or of no known day
+    expect(marksAreOf([row('2026-12-19')], FRIDAY)).toBe(true)      // read on Saturday
+  })
+})
+
 describe('the close before, for what was sold', () => {
   it('is null where nobody knows it: the feed then says 0 and no move', () => {
     const unknown = quiet({ prev_close: 0, change_pct: 0 })
@@ -77,8 +100,14 @@ describe('before the open, and after the close', () => {
     expect(extendedSessionSplit([held()], { AAA: left }, { todayIso: MONDAY })).toBeNull()          // nothing has traded yet
     expect(extendedSessionSplit(book, { AAA: left, BBB: { ...traded, ext_session: null, market_session: 'regular' } }, { todayIso: MONDAY })).toBeNull()
   })
-  it('the same row in its own evening and night is that evening', () => {
-    expect(extendedSessionSplit([held()], { AAA: left }, { todayIso: FRIDAY })).toMatchObject({ session: 'post_market', regularDollar: 70, extDollar: 15 })
+  it('a row in its own evening and night is that evening; what the page kept of it on a row of the last session is none', () => {
+    const own = { ...left, market_closed: false, market_session: 'post_market' }
+    expect(extendedSessionSplit([held()], { AAA: own }, { todayIso: FRIDAY })).toMatchObject({ session: 'post_market', regularDollar: 70, extDollar: 15 })
+    expect([priceNow(own), priceNow(left)]).toEqual([103.5, 102])
+    expect(extendedSessionSplit([held()], { AAA: left }, { todayIso: FRIDAY })).toBeNull()      // its value has none of it either
+  })
+  it('a stock that goes on at exactly its close from 9:30 on is worth that, and not what it was last evening', () => {
+    expect(priceNow({ price: 102, ext_price: 103.5, ext_session: 'post_market', market_session: 'regular' })).toBe(102)
   })
   it('in the evening a stock without a trade since the morning before adds nothing', () => {
     const evening = { price: 105, prev_close: 102, day_close: 104, ext_price: 105, ext_session: 'post_market', market_session: 'post_market' }

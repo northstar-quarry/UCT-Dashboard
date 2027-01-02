@@ -12,7 +12,9 @@ const CLOSE = Date.parse('2026-08-19T20:00:00Z') / 1000, OPEN = CLOSE - 6.5 * 36
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }) })
 afterEach(() => { vi.useRealTimers() })
 
-describe.each(Object.entries(cases))('%s', (_, c) => {
+describe.each(Object.entries(cases))('%s', (_, its) => {
+  // No other prices than those the pages ask for.
+  const c = { ...its, prices: Object.fromEntries(symbolsOfToday(its.positions, [its.account], its.marks).map((s) => [s, its.prices[s]])) }
   const made = c.today + (c.after ?? 0)
   const live = (o) => brokerLiveSummary({ ...c.account, ...o }, c.positions, [], c.prices, c.session, c.marks)
   beforeEach(() => { vi.setSystemTime(new Date(c.clock)) })
@@ -38,7 +40,7 @@ describe.each(Object.entries(cases))('%s', (_, c) => {
     const line = lineOfTheDay(points, { value: 20000, made, options: live().optionsToday, optionsFrom: OPEN, close: CLOSE, atClose: c.after == null ? null : c.today })
     expect(line.at(-1).value - line[0].value).toBeCloseTo(made, 6)
     // The bars by themselves say it too, where no option is in it: nothing has to be spread over the day.
-    if (!live().optionsToday && bars.at(-1).c === c.prices.NVDA.price) expect(points.at(-1).value - points[0].value).toBeCloseTo(made, 6)
+    if (!live().optionsToday && bars.at(-1).c === its.prices.NVDA.price) expect(points.at(-1).value - points[0].value).toBeCloseTo(made, 6)
   })
 })
 
@@ -92,9 +94,9 @@ describe('what was sold', () => {
     const c = cases['an option sold'], [[id, mark]] = Object.entries(c.marks), sum = (o) => brokerLiveSummary(c.account, [], [], c.prices, c.session, { [id]: { ...mark, ...o } }).today
     expect([sum(), sum({ accountId: 'other' }), sum({ day: '2026-08-18' })]).toEqual([80, 0, 0])
   })
-  it('its prices are asked for only where its day began at the close before', () => {
-    const account = { closedInSession: [sold(), sold({ symbol: 'AMD', from: 60.5, fromDay: '2026-08-19' })] }
-    expect(symbolsOfToday([{ symbol: 'TSLA' }], [account, null], { a: { ended: true, symbol: 'SNAP' }, b: { ended: true }, c: { symbol: 'X' } })).toEqual(['NVDA', 'SNAP', 'TSLA'])
+  it('its prices are asked for only where its day began at the close before, or its evening at today’s', () => {
+    const account = { closedInSession: [sold(), sold({ symbol: 'AMD', from: 60.5, fromDay: '2026-08-19' }), sold({ symbol: 'AAPL', from: 60.5, fromDay: '2026-08-19', at: CLOSE + 60 })] }
+    expect(symbolsOfToday([{ symbol: 'TSLA' }], [account, null], { a: { ended: true, symbol: 'SNAP' }, b: { ended: true }, c: { symbol: 'X' } })).toEqual(['AAPL', 'NVDA', 'SNAP', 'TSLA'])
     expect(symbolsOfToday(null, null, null)).toEqual([])
   })
 })

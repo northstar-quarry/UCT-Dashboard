@@ -97,6 +97,7 @@ export default function useIntradayEquityCurve({
   useEffect(() => {
     if (!enabled || !symbols.length) {
       setLine(NOTHING)
+      drawn.current = null                              // none is on the screen any more: a read that fails now has to be said
       setFailedSymbols([])
       setLoading(false)                                 // of an account whose bars were still on their way
       read.current = null                               // back from another period, the day has gone on
@@ -106,7 +107,8 @@ export default function useIntradayEquityCurve({
     const of = `${account}|${heldKey}|${session}`
     // ⛔ (2027-01-02) A close before that arrives after the bars draws the line anew, from the bars that are there or on their way. It read all of
     // them a second time, at every opening of the page.
-    if (read.current?.of !== of || read.current.asked !== asked) {
+    // (Nor is a read that failed kept for them: until then "Couldn't load today's prices" stayed under figures that had come back by themselves.)
+    if (read.current?.of !== of || read.current.asked !== asked || read.current.failed) {
       const at = Math.floor(serverNow() / 1000)
       readIn.current = Math.floor(at / 300)
       read.current = { of, asked, at, bars: readBars(symbols, session) }
@@ -119,8 +121,9 @@ export default function useIntradayEquityCurve({
       setFailedSymbols(failed)
       setLoading(false)
       if (failed.length) {
-        again.current = drawn.current === of ? 'failed' : null
-        if (!again.current) setLine({ ...NOTHING, account })       // a line already drawn from the same holdings' bars of this session stays
+        again.current = 'failed'
+        read.current.failed = true                      // asked once more when the closes before arrive, and five minutes later
+        if (drawn.current !== of) setLine({ ...NOTHING, account })       // a line already drawn from the same holdings' bars of this session stays
         return
       }
       // Each POSITION stands where its own "Today" starts: one bought in this session at its fill, not at the close before. A rule of its
@@ -144,6 +147,6 @@ export default function useIntradayEquityCurve({
     readAt: mine ? line.at : null,                      // epoch seconds
     loading: loading || (enabled && symbols.length > 0 && !mine),
     failedSymbols: mine ? failedSymbols : [],
-    retry: () => setAsked((n) => n + 1),
+    retry: () => { again.current = null; setAsked((n) => n + 1) },
   }
 }

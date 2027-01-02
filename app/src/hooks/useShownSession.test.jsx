@@ -48,4 +48,9 @@ describe('who measures a day in money', () => {
     const own = files.filter(([f, text]) => /^pages\/(journal-2-0|charts\/widgets\/portfolio)\//.test(f) && /\.change_pct\b/.test(text)).map(([f]) => f)
     expect(own).toEqual([])
   })
+  it('takes what a stock costs from priceNow or currentPriceFor: in the evening the row’s own `price` is still the close', () => {
+    const whether = /(?:Number\.isFinite|fin)\([^()]*\.price\)/g      // whether there is one may be asked of the row itself
+    const own = files.filter(([f, text]) => /^pages\/(journal-2-0|charts\/widgets\/portfolio)\//.test(f) && /\b(?:prices|quotes)(?:\?\.)?\[[^\]]+\]\??\.price\b/.test(text.replace(whether, ''))).map(([f]) => f)
+    expect(own).toEqual([])
+  })
 })

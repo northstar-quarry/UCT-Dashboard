@@ -345,9 +345,10 @@ export const brokerLiveEquity = (account, positions, prices) => {
 /**
  * What a stock costs now: outside market hours its last trade there. The row's own `price` stays the close until the OPEN PAGE has seen a trade.
  * ⛔ (2027-01-02) So at 18:00 a stock that trades rarely stood at its 4:00 price in the list and in the account's figure, while the account's
- * line had its evening. A row of the last session (`market_closed`) has no evening: what it may still carry is the night before's.
+ * line had its evening. A row of the last session (`market_closed`) has no evening: what it may still carry is the night before's. Nor has one of the
+ * regular session: a stock that trades at exactly yesterday's close from 9:30 on still carries last evening's (hooks/livePriceStore.js).
  */
-export const priceNow = (snap) => (snap?.ext_session && snap.market_closed !== true && snap.ext_price > 0 ? snap.ext_price : snap?.price)
+export const priceNow = (snap) => (snap?.ext_session && snap.market_closed !== true && snap.market_session !== 'regular' && snap.ext_price > 0 ? snap.ext_price : snap?.price)
 
 /**
  * Resolve the CURRENT price for a position: the live tick when present, else the
@@ -409,6 +410,14 @@ export const preferBrokerMarks = (account, sessionClosed, lastClosedSessionET) =
   // Same ET date ⇒ the sync must land at or after the 16:00 close.
   return day === lastClosedSessionET && et.getHours() >= 16
 }
+
+/**
+ * Are the broker's prices on these holdings the ones of that session, or still those of the reading before?
+ * ⛔ (2027-01-02) Accounts and holdings are two answers. When the broker was read at night while the page was open, the account said "read after the
+ * close" up to a minute before its holdings came, and stood at the prices of the session before.
+ */
+export const marksAreOf = (positions, sessionIso) => !(positions || []).some((p) =>
+  p?.source === 'broker' && Number.isFinite(p.brokerPrice) && p.brokerPriceSession && sessionOf(p.brokerPriceSession) < sessionIso)
 
 /**
  * The broker cash to pair with LIVE position values. `brokerCash` is only as
@@ -534,10 +543,18 @@ const madeByEnded = (mark, prices, todayIso) => {
   return was > 0 ? mark.made + mark.shares * (was - mark.strike) : null
 }
 
+/**
+ * What was sold (an account's `closedInSession`), without what its holdings do not know of yet. Accounts and holdings are two answers, and a holding
+ * that a sale has changed carries `openedInSession` (broker/session_fills.py). Until it does, its row still says the whole day.
+ * ⛔ (2027-01-02) For some seconds after a sale both counted: "+$2,200 today" where it was +$1,200.
+ */
+export const soldAndGone = (sold, positions) => (sold || []).filter((c) =>
+  !(positions || []).some((p) => p?.source === 'broker' && p.symbol === c.symbol && !Array.isArray(p.openedInSession)))
+
 /** The stocks whose prices "Today" needs: what is held, and the close before of what was sold or came and went through an option. */
 export const symbolsOfToday = (positions, accounts, optionMarks) => [...new Set([
   ...(positions || []).map((p) => p?.symbol),
-  ...(accounts || []).flatMap((a) => (a?.closedInSession || []).filter((c) => c.from == null).map((c) => c.symbol)),
+  ...(accounts || []).flatMap((a) => (a?.closedInSession || []).filter((c) => c.from == null || c.at * 1000 >= closeTime(c.fromDay)).map((c) => c.symbol)),
   ...Object.values(optionMarks || {}).map((m) => m?.ended && m.symbol),
 ].filter(Boolean))].sort()
 
@@ -733,7 +750,7 @@ export const brokerLiveSummary = (account, positions, optionStrategies, prices, 
     // Without a live mark, options contribute 0 to Today (sync mark only).
   }
   if (brokerOnly) {
-    for (const c of account.closedInSession || []) {
+    for (const c of soldAndGone(account.closedInSession, positions)) {
       const from = soldFrom(c, prices?.[c.symbol], todayIso)
       if (from != null) today += (c.side === 'Short' ? -c.shares : c.shares) * (c.to - from)
     }
@@ -781,13 +798,15 @@ export const brokerLiveSummary = (account, positions, optionStrategies, prices, 
  */
 export const extendedSessionSplit = (positions, prices, opts = {}) => {
   const { cash = 0, optionMarketValue = 0, optionsToday = 0, todayIso, sold } = opts
-  const gone = (sold || []).map((c) => ({ ...c, snap: prices?.[c.symbol], start: soldFrom(c, prices?.[c.symbol], todayIso) })).filter((c) => c.start != null)
+  const gone = soldAndGone(sold, positions).map((c) => ({ ...c, snap: prices?.[c.symbol], start: soldFrom(c, prices?.[c.symbol], todayIso) })).filter((c) => c.start != null)
   // What has traded says which session it is. ⛔ (2027-01-01) Never simply the first row: on a page left open overnight a stock without
   // a trade yet still carries last evening's price (hooks/livePriceStore.js), and at 8:00 the account said "today $0, after hours +$16".
   const traded = [...(positions || []).map((p) => prices?.[p?.symbol]), ...gone.map((c) => c.snap)].filter((r) => r && r.asset_class !== 'crypto' && !notTradedYet(r, todayIso))
   const says = (s) => traded.some((r) => r.market_closed !== true && (r.market_session ?? r.ext_session) === s)
   if (says('pre_market')) return { session: 'pre_market' }
-  if (says('regular') || !traded.some((r) => r.ext_session === 'post_market')) return null
+  // (A row of the last session has no evening either, as in `priceNow`. On a page left open from Friday it carries Friday's, and at the weekend "after
+  // hours +$150" stood beside a value without it.)
+  if (says('regular') || !traded.some((r) => r.ext_session === 'post_market' && r.market_closed !== true)) return null
   const bell = (closeTime(todayIso)?.getTime() ?? Infinity) / 1000
   if (!positions?.length && !gone.some((c) => c.at >= bell)) return null      // all sold by day: it has no evening
   const session = 'post_market'
@@ -800,7 +819,7 @@ export const extendedSessionSplit = (positions, prices, opts = {}) => {
     if (!Number.isFinite(p?.shares)) continue
     const snap = prices?.[p.symbol]
     if (!Number.isFinite(snap?.day_close)) continue
-    const ext = Number.isFinite(snap?.ext_price) && !notTradedYet(snap, todayIso) ? snap.ext_price : snap?.price
+    const ext = priceNow(snap)
     // Same grammar as everywhere else. `preferBroker` is FALSE by construction
     // here: BrokerAccountHero refuses this split entirely when it is composing
     // from broker marks (the legs come from day_close/ext_price, our vendor's),

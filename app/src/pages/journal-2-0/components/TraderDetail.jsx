@@ -14,7 +14,7 @@ import { averageR, factorWords, heldWords, stopOf, winRateWords, FACTOR_HINT } f
 import { plural, rText } from './analytics/partWords'
 import { BoardPartContext } from '../lib/tabHotkey'
 import { todayET } from '../lib/calendar'
-import { dateWord, money, percent, summaryStats } from '../../../lib/journal-2-0'
+import { dateWord, money, percent, priceNow, summaryStats } from '../../../lib/journal-2-0'
 import p from './pageParts.module.css'
 import s from './Traders.module.css'
 
@@ -63,7 +63,7 @@ function Positions({ list }) {
         <tbody>
           {list.map((x) => {
             const { stop, word } = stopOf(x)
-            const now = prices[x.symbol]?.price
+            const now = priceNow(prices[x.symbol])
             const made = openShare(x, now)
             const held = daysOpen(x.entryDate)
             return (

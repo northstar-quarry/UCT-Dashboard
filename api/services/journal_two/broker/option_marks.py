@@ -50,7 +50,7 @@ _AGG_TTL_SECONDS = 60.0
 _agg_cache: dict[str, tuple[float, list[dict]]] = {}
 
 _OPEN_BROKER_OPT_SQL = """
-    SELECT s.id, s.source, s.external_id, s.underlying, s.net_entry, s.entry_date, s.broker_current_value,
+    SELECT s.id, s.account_id, s.source, s.external_id, s.underlying, s.net_entry, s.entry_date, s.broker_current_value,
            l.strike, l.expiration, l.contract_type,
            l.qty AS leg_qty, l.entry_price AS leg_entry, l.side AS leg_side
     FROM j2_option_strategies s
@@ -275,6 +275,7 @@ def get_option_marks(user_id: str, account_id: str | None = None,
         # Run out, and the broker counts it no more: the trade waits for its end at zero (option_reconstruct). The contract's last close
         # would be found for ten days, beside the shares or the cash that an exercise has made of it. Of a moved one no broker says it.
         if (r["broker_current_value"] == 0 or r["source"] == "moved") and timeutil.is_over(r["expiration"]):
+            out.update(_ran_out(r, shown, today_et))
             continue
         try:
             occ = occ_symbol(r["underlying"], r["expiration"],
@@ -329,6 +330,26 @@ def get_option_marks(user_id: str, account_id: str | None = None,
     return out
 
 
+def _ran_out(r, shown: date, today_et: date) -> dict[str, Any]:
+    """One that ran out worthless in the session shown, while its record is on its way: what that did to it, as `_of_ended` says it. From Saturday's list,
+    which does not name it any more, until its record came, its last day was missing from "Today" (until 2027-01-02). In the money it has become shares or
+    cash, and those are in the book."""
+    from api.services.journal_two.broker import session_fills      # it imports this module
+    if r["source"] != "broker" or str(r["expiration"])[:10] != shown.isoformat():
+        return {}
+    occ, qty = occ_symbol(r["underlying"], r["expiration"], r["contract_type"], r["strike"]), abs(_f(r["leg_qty"]) or 0.0)
+    last = _close_before(occ, shown + timedelta(days=1), today_et)
+    if last is None or last > 0.05:
+        return {}
+    listed, bought = str(r["external_id"] or "").startswith("bkoptpos:"), session_fills.session_of(r["entry_date"])
+    if not listed and bought is not None and bought >= shown:
+        was = _f(r["net_entry"])
+    else:
+        before = _close_before(occ, shown, today_et)
+        was = None if before is None else (1.0 if r["leg_side"] == "buy" else -1.0) * qty * before * _derived_multiplier(r["net_entry"], qty, r["leg_entry"])
+    return {} if was is None else {r["id"]: {"ended": True, "accountId": r["account_id"], "day": shown.isoformat(), "made": round(-was, 2), "openedAt": None}}
+
+
 _ENDED_BROKER_OPT_SQL = """
     SELECT s.id, s.account_id, s.external_id, s.underlying, s.net_entry, s.net_exit, s.exit_fees, s.pnl_dollar, s.entry_date, s.closed_at,
            l.strike, l.expiration, l.contract_type, l.qty AS leg_qty, l.entry_price AS leg_entry, l.side AS leg_side
@@ -369,11 +390,14 @@ def _of_ended(conn, user_id: str, account_id: str | None, shown: date, today_et:
         made, qty = _f(r["pnl_dollar"]), abs(_f(r["leg_qty"]) or 0.0)
         here, shares = r["opened"] is not None and r["opened"] >= shown, 0.0
         if not r["net_exit"]:
-            in_shares = struck.get((r["account_id"], session_fills.contract_of(r["underlying"], r["strike"], r["expiration"], r["contract_type"])))
-            if in_shares is False or cash_settled.unsaid(r):
+            its = r["account_id"], session_fills.contract_of(r["underlying"], r["strike"], r["expiration"], r["contract_type"]), r["ended"]
+            many = struck.get(its, 0.0)
+            if many is None or cash_settled.unsaid(r):
                 continue      # on an index, and nobody says (yet) what cash it brought
-            if in_shares:
-                shares = (1 if r["contract_type"] == "call" else -1) * (1 if r["leg_side"] == "buy" else -1) * qty * _derived_multiplier(
+            if many:      # no more than the records name: the others of it ran out, and brought none
+                many = min(many, qty)
+                struck[its] -= many
+                shares = (1 if r["contract_type"] == "call" else -1) * (1 if r["leg_side"] == "buy" else -1) * many * _derived_multiplier(
                     r["net_entry"], qty, r["leg_entry"])
         if not here:
             try:

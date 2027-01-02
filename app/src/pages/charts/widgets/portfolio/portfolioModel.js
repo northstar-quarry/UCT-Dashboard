@@ -8,7 +8,7 @@
 import { sortRows as sortGrid } from '../../../../lib/presentation/dataGrid/gridSort'
 import { isPairShaped } from '../../../../lib/pairShape'
 import { serverNow } from '../../../../lib/serverClock'
-import { activeStop, stopInProfit, brokerLiveSummary, countsFromFill, currentPriceFor, dayPctAt, knownCloseBefore, openedTodayFill, preferBrokerMarks, realStop, sessionOf, todayReferenceFor } from '../../../../lib/journal-2-0'
+import { activeStop, stopInProfit, brokerLiveSummary, countsFromFill, currentPriceFor, dayPctAt, knownCloseBefore, marksAreOf, openedTodayFill, preferBrokerMarks, realStop, sessionOf, todayReferenceFor } from '../../../../lib/journal-2-0'
 import { isBrokerAccount, resolveHeadlineEquity } from '../../../journal-2-0/lib/accountHeadline'
 import { optionToRow } from '../../../journal-2-0/lib/openBook'
 import { strategyFace } from '../../../journal-2-0/lib/optionCalcs'
@@ -160,13 +160,16 @@ export function brokerDays(perf, today) {
   return { days, since: s[0]?.date || null, points: s }
 }
 
+/** What the day did, or null: something is open, nothing of it has a price of now, and nothing was closed. $0.00 would say that it did nothing. */
+const dayOf = (rows, today) => (rows.length && !today && rows.every((r) => r.day == null) ? null : today)
+
 function accountBook(account, ctx) {
   const mine = (list) => list.filter((x) => x.accountId === account.id)
   const positions = mine(ctx.positions), options = mine(ctx.options).filter((s) => s.status === 'open')
   const broker = isBrokerAccount(account)
   const done = [...mine(ctx.trades).filter((t) => !t.analyticsExcluded).map((t) => doneTrade(t)), ...mine(ctx.options).filter((s) => s.closedAt).map((s) => doneTrade(s, 'option'))].filter((t) => t.closed)
     .map((t) => (broker ? { ...t, day: sessionOf(t.closed) } : t))      // its days are sessions (brokerDays), and so are its sales'
-  const prefer = broker && preferBrokerMarks(account, ctx.sessionClosed, ctx.lastClosedSessionET)
+  const prefer = broker && preferBrokerMarks(account, ctx.sessionClosed, ctx.lastClosedSessionET) && marksAreOf(positions, ctx.lastClosedSessionET)
   const rows = [...positions.map((p) => shareRow(p, { ...ctx, prefer })), ...options.map((s) => optionRow(s, ctx))]
   const closedToday = done.filter((t) => t.closed >= ctx.today)      // put in by hand with the weekend's date: the session before it
   const realized = sum(closedToday, (t) => closedTodayMove(t, ctx.prices, ctx.today, broker, positions, closedToday))
@@ -179,7 +182,7 @@ function accountBook(account, ctx) {
     // and one sentence for both places is what they stand on (2027-01-02). A server from before that says nothing, and then the trades do.
     const today = account.closedInSession ? live.today : live.today + realized
     past.days.set(now, today)
-    return { account, broker, rows, done, closedToday, value, today, cash: account.brokerCashLive ?? account.brokerCash ?? null, days: past.days, since: past.since || now, points: past.points }
+    return { account, broker, rows, done, closedToday, value, today: dayOf(rows, today), cash: account.brokerCashLive ?? account.brokerCash ?? null, days: past.days, since: past.since || now, points: past.points }
   }
   const base = account.startingBalance > 0 ? account.startingBalance : account.accountSize || 0
   const open = sum(rows, (r) => r.pnl)
@@ -189,7 +192,7 @@ function accountBook(account, ctx) {
   for (const t of done) if (t.closed < ctx.today) days.set(t.day, add(days.get(t.day), t.pnl))
   // (a coin sold in this session whose own day has ended is no part of "Today" any more, but this is the day it was sold on)
   days.set(now, add(days.get(now), today + sum(closedToday.filter(coinIsPast), (t) => t.pnl)))
-  return { account, broker, rows, done, closedToday, value, today, cash: value - sum(rows, (r) => r.value == null ? r.cost * r.dir : r.value * r.dir), days, since: null, points: null }
+  return { account, broker, rows, done, closedToday, value, today: dayOf(rows, today), cash: value - sum(rows, (r) => r.value == null ? r.cost * r.dir : r.value * r.dir), days, since: null, points: null }
 }
 
 // ── all of them ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -224,7 +227,7 @@ export function buildBook(input) {
   rows.forEach((r) => { r.account = names.get(r.accountId) || '' })
   return {
     books, rows, days, value, names,
-    today: sum(books, (b) => b.today),
+    today: books.length && books.every((b) => b.today == null) ? null : sum(books, (b) => b.today),
     cash: sum(books, (b) => b.cash),
     done: books.flatMap((b) => b.done).sort((a, b) => (a.closed < b.closed ? 1 : a.closed > b.closed ? -1 : 0)),
     closedToday: books.flatMap((b) => b.closedToday),
@@ -236,13 +239,13 @@ export function buildBook(input) {
   }
 }
 
-/** What a period made: { v, pct, since }. `since` is set when a broker account's history starts inside the period. */
+/** What a period made: { v, pct, since }, `v` null while nobody knows what today did. `since` is set when a broker account's history starts inside the period. */
 export function periodOf(book, key, today) {
   const from = periodStart(key, today)
   let v = key === 'day' ? book.today : 0
   if (key !== 'day') for (const [d, x] of book.days) if (d >= from) v += x
   const start = book.value - v
-  return { v, pct: start > 0 ? v / start * 100 : null, since: key !== 'day' && book.since && book.since > addDays(from, 4) ? book.since : null }
+  return { v, pct: v != null && start > 0 ? v / start * 100 : null, since: key !== 'day' && book.since && book.since > addDays(from, 4) ? book.since : null }
 }
 
 /** One month as weeks of five days, each { day, n, inMonth, v } (v null: nothing known for that day), with the week's sum. */

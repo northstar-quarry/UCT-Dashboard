@@ -11,7 +11,8 @@ let strategies = []
 const asked = vi.hoisted(() => [])
 vi.mock('../../hooks/useJ2OptionStrategies', () => ({ default: (opts) => { asked.push(opts); return { strategies: opts.enabled ? strategies : [] } } }))
 vi.mock('../../hooks/useJ2OptionMarks', () => ({ default: ({ enabled }) => ({ marks: enabled ? { o1: { currentValue: 650 } } : null }) }))
-vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: (symbols) => ({ prices: Object.fromEntries(symbols.map((x) => [x, { price: 110 }])) }) }))
+vi.mock('../../../../hooks/useRealtimePrices', () => ({ default: (symbols) => ({ prices: Object.fromEntries(symbols.map((x) => [x, quote])) }) }))
+let quote = { price: 110 }
 let spy = { closes: null, isError: false }
 vi.mock('../../hooks/useSpyBenchmark', async (importOriginal) => ({ ...(await importOriginal()), default: (on) => (on ? spy : { closes: null, isError: false }) }))
 let broker
@@ -42,6 +43,7 @@ beforeEach(() => {
   localStorage.clear()
   positions = []
   strategies = []
+  quote = { price: 110 }
   asked.length = 0
   spy = { closes: null, isError: false }
   selected = { accountId: 'm', account: MANUAL, accounts: [MANUAL] }
@@ -159,6 +161,23 @@ describe('EquityChart: what can be laid over the line', () => {
     expect(figures()['Open positions']).toBe('+$60.00')            // +100 and -40
     expect(drawn.option.xAxis.data.at(-1)).toBe('2026-08-05')
     expect(drawn.option.series[1].data).toEqual([null, 9600, 9660])
+  })
+
+  // It took the close in the evening, and our own price where its row had the broker's: two sums of one book.
+  it('each stands at the price its row has: the evening’s, and at night the broker’s own once it was read', () => {
+    quote = { price: 110, ext_price: 113, ext_session: 'post_market' }
+    positions = [{ symbol: 'AAA', side: 'Long', entryPrice: 100, shares: 10, source: 'broker', brokerPrice: 111, brokerPriceSession: '2026-12-28' }]
+    const said = (now, account) => {
+      vi.setSystemTime(new Date(now))
+      selected = { accountId: account.id, account, accounts: [account] }
+      const { unmount } = open()
+      flip('Open positions now')
+      const sum = figures()['Open positions']
+      unmount()
+      return sum
+    }
+    const read = { ...BROKER, brokerBalanceSyncedAt: '2026-12-28T22:10:00Z' }
+    expect([said('2026-12-28T23:00:00Z', read), said('2026-12-29T02:00:00Z', read), said('2026-12-29T02:00:00Z', BROKER)]).toEqual(['+$130.00', '+$110.00', '+$130.00'])
   })
 
   // The line holds option trades (2026-12-30), so what is open now does too: at the live price, else at the broker's last one.

@@ -13,7 +13,7 @@
  */
 import { useCallback, useMemo, useState } from 'react'
 import { useSWRConfig } from 'swr'
-import { money, moneySigned, shares as fmtShares } from '../../../lib/journal-2-0'
+import { money, moneySigned, priceNow, shares as fmtShares } from '../../../lib/journal-2-0'
 import { hideIfPrivate } from '../../../lib/privacyMode'
 import { invalidateJournal } from '../lib/invalidateJournal'
 import { firstFocusable, keysInOrder, neighbourFallback, neighbourKeys } from '../lib/focusAfterRemoval'
@@ -82,7 +82,7 @@ export default function usePositionActions({ settings, prices, refreshPositions,
   const forms = (
     <>
       {open?.form === 'edit' && <EditPositionModal position={of} settings={settings} locked={lockBroker && of.source === 'broker'} onSave={(patch) => change(of, patch)} onClose={shut} />}
-      {open?.form === 'close' && <ClosePositionModal position={of} currentPrice={prices?.[of.symbol]?.price} settings={settings} onSave={(payload) => closeIt(of, payload)} onClose={shut} />}
+      {open?.form === 'close' && <ClosePositionModal position={of} currentPrice={priceNow(prices?.[of.symbol])} settings={settings} onSave={(payload) => closeIt(of, payload)} onClose={shut} />}
       {open?.form === 'remove' && (
         <ConfirmModal title={`Delete ${of.symbol}?`} confirmLabel="Delete position" fallbackFocus={open.back} onClose={shut}
           onConfirm={() => drop(`/api/j2/positions/${of.id}`, refreshPositions, of.symbol)}

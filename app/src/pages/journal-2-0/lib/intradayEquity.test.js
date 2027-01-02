@@ -1,6 +1,6 @@
 // The line of a broker account's day: what the shares did, held at both ends to the figures written above it.
 import { describe, it, expect } from 'vitest'
-import { bookOf, buildIntradayEquitySeries, dayNotes, holdingsOfTheDay, lineOfTheDay } from './intradayEquity.js'
+import { bookOf, buildIntradayEquitySeries, dayNotes, holdingsOfTheDay, lineOfTheDay, madeAfter } from './intradayEquity.js'
 
 const bars = (...pairs) => pairs.map(([t, c]) => ({ t, c }))
 
@@ -28,6 +28,21 @@ describe('buildIntradayEquitySeries', () => {
   it('is null without a bar', () => {
     expect(buildIntradayEquitySeries([])).toBeNull()
     expect(buildIntradayEquitySeries([{ shares: 10, start: 100, bars: [] }, { shares: 5, start: undefined, bars: [] }])).toBeNull()
+  })
+})
+
+describe('what "Today" has in it from after the close', () => {
+  const day = '2026-12-18', bell = Date.parse(`${day}T16:00:00-05:00`) / 1000, later = bell + 5400
+  const made = (o) => madeAfter(bell, { positions: [], prices: { AAA: { price: 102, day_close: 102, prev_close: 95 } }, session: day, ...o })
+  const sale = (o) => ({ symbol: 'AAA', side: 'Long', shares: 10, from: null, fromAt: null, fromDay: null, to: 120, at: later, day, ...o })
+  it('sold then: from that close, or from its own fill when it was bought then too', () => {
+    expect([sale(), sale({ side: 'Short' }), sale({ from: 110, fromAt: bell + 60, fromDay: day }), sale({ from: 110, fromAt: bell - 60, fromDay: day })].map((s) => made({ sold: [s] }))).toEqual([180, -180, 100, 180])
+    expect(made({ sold: [sale({ at: bell - 60 }), sale({ at: null }), sale({ day: '2026-12-17' }), sale({ symbol: 'ZZZ' })] })).toBe(0)
+  })
+  it('bought then: from its fill to what it stands at', () => {
+    const p = { symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 80, entryDate: '2026-12-01', source: 'broker', brokerPrice: 102, openedInSession: [{ shares: 4, price: 100, at: later, day }] }
+    const by = (o) => made({ positions: [{ ...p, ...o }], preferBroker: true })
+    expect([by(), by({ side: 'Short' }), by({ openedInSession: [{ shares: 4, price: 100, at: bell - 60, day }] }), by({ openedInSession: undefined })]).toEqual([8, -8, 0, 0])
   })
 })
 

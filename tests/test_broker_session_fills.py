@@ -197,6 +197,14 @@ def test_bought_without_a_row_is_a_short_one_only_where_there_was_one(broker, tr
     assert [p["side"] for p in of(broker)["closed"]] == sides
 
 
+@pytest.mark.parametrize("last_seen, sides", [(at(TUE, "03:40"), ["Short"]), (at("2026-08-10", "03:40"), [])])
+def test_or_the_brokers_list_says_there_was_one(broker, last_seen, sides):  # noqa: F811
+    """Sold short before the records begin: no trade of the journal tells of it, and the broker's list does. One of ten days ago is another matter."""
+    run("UPDATE j2_broker_accounts SET holdings_seen = ?", json.dumps({"first": at("2026-08-03"), "last": at(TUE), "stocks": {"NVDA": [[at("2026-08-03"), last_seen, -30.0]]}}))
+    books(broker, record("r1", "BUY", 30, 59.5, at(WED, "10:00")))
+    assert [(p["side"], p["shares"], p["from"], p["to"]) for p in of(broker)["closed"]] == [(side, 30, None, 59.5) for side in sides]
+
+
 def test_held_long_and_short_at_once_nobody_can_say_which(broker):  # noqa: F811
     hold(broker, "NVDA", 100.0), hold(broker, "NVDA", 40.0, side="Short")
     books(broker, record("r1", "BUY", 30, 99.0, at(WED, "10:00")))
@@ -334,10 +342,11 @@ def test_shares_that_an_option_brought_or_took_are_no_purchase_and_no_sale_of_th
 @pytest.mark.parametrize("day, price, units, left", [
     (TUE, 200.0, 100, []), ("2026-08-23", 200.0, 100, []),                  # dated the day before, or days later when the shares were settled
     (WED, 200.07, 100, []), (WED, 201.0, 100, [100]),                       # a fee in the price; and another purchase near the strike
-    (WED, 200.0, 250, [150])])                                              # one record for these and for some bought at the same price
+    (WED, 200.0, 250, [150]),                                               # one record for these and for some bought at the same price
+    (at(WED), 200.07, 100, [100]), (at(WED), 200.0, 100, [])])              # with a clock it is the member's own, but for one at the strike itself
 def test_which_shares_an_option_brought(broker, wednesday, day, price, units, left):  # noqa: F811
     conn = auth_db.get_connection()
-    fills = [fill(units, price, f"{day}T00:00:00Z")]
+    fills = [fill(units, price, day if "T" in day else f"{day}T00:00:00Z")]
     try:
         books(broker, exercise("x1", 200.0))
         ends = session_fills._records(conn, "u1", broker.ba["id"], datetime.fromisoformat(WED).date())[1]
@@ -398,8 +407,8 @@ def delivered(n, price):
 
 
 def ends(strike, before, *, right="call", side="buy", how="", **more):
-    """One contract of which a share's worth stood at `before` on Tuesday evening. `how`: '' ran out, or 'exercised', 'assigned'."""
-    return {"strike": strike, "before": before, "right": right, "side": side, "how": how, "bought": 3.0, "entered": OLD, "sold": 0.0, **more}
+    """A contract of which a share's worth stood at `before` on Tuesday evening. `how`: '' ran out, or 'exercised', 'assigned'; `many` of them, on `day`."""
+    return {"strike": strike, "before": before, "right": right, "side": side, "how": how, "bought": 3.0, "entered": OLD, "sold": 0.0, "many": 1, "day": WED, **more}
 
 
 #: name: (held now, below 0 short; the day's records; options that ended; what the day made; what came after the bell; the clock; the stock's row)
@@ -429,10 +438,17 @@ DAYS = {
     "a put assigned": (100, [delivered(100, 70)], [ends(70, 10, right="put", side="sell", how="assigned")], 100),
     "a covered call assigned": (0, [delivered(-100, 50)], [ends(50, 10.1, side="sell", how="assigned")], 10),
     "exercised, and the shares are not booked yet": (0, [], [ends(50, 10.1, how="exercised")], -10),
+    "one covered call assigned, and two of it ran out": (200, [delivered(-100, 61)], [ends(61, 0.9, side="sell", many=2), ends(61, 0.9, side="sell", how="assigned")], 570),
+    "two puts ran out, and one of them was assigned the day before": (100, [], [ends(50, 0.05, right="put", side="sell", how="assigned", day=TUE),
+                                                                                ends(50, 0.05, right="put", side="sell", many=2)], 110),
+    "a call assigned in the night, and its shares bought back": (0, [delivered(-100, 60), buy(100, 60.5, "09:35")], [ends(60, 1.2, side="sell", how="assigned")], 70),
+    "a put exercised with shares bought that morning": (0, [buy(100, 60.8), delivered(-100, 60)], [ends(60, 2.0, right="put", how="exercised")], -280),
+    "exercised, its shares not booked yet, and a hundred bought near its strike": (100, [buy(100, 60.1)], [ends(60, 0.3, how="exercised")], 60),
     "evening, some sold by day": (60, [sell(40, 62)], [], 140, 24, "18:00", EVENING),
     "evening, bought by day and after the bell": (180, [buy(50, 60.8), buy(30, 61.2, "17:00")], [], 110, 66, "18:00", EVENING),
     "evening, all sold by day": (0, [sell(100, 62)], [], 200, None, "18:00", EVENING),
     "evening, sold after the bell": (0, [sell(100, 61.5, "17:00")], [], 100, 50, "18:00", EVENING),
+    "evening, bought by day and sold after the bell": (0, [buy(100, 60.8), sell(100, 61.5, "17:00")], [], 20, 50, "18:00", EVENING),
     "evening, bought and sold after the bell": (100, [buy(50, 61.2, "16:30"), sell(50, 61.5, "17:00")], [], 100, 55, "18:00", EVENING),
     "night, sold for the next session": (0, [sell(100, 61.5, "21:00")], [], 100, 50, "21:30", EVENING),
     "the morning after": (180, [buy(50, 60.8, day=TUE), buy(30, 61.2, "21:00", day=TUE)], [], 138, None, "05:00",
@@ -460,12 +476,12 @@ def test_the_day_as_the_page_gets_it(broker, monkeypatch, wednesday, name):  # n
         run("INSERT INTO j2_trades (id, user_id, account_id, position_id, symbol, side, shares, entry_price, entry_date, exit_price, exit_date, original_stop, pnl_dollar, "
             "pnl_percent, hold_days, result, context_at_entry, created_at, source, external_id) VALUES ('t1', 'u1', ?, 'p1', 'NVDA', 'Short', 40, 65, ?, 59.5, ?, 65, 220, "
             "0.05, 1, 'Win', '{}', ?, 'broker', 'bk1')", broker.account, OLD, at(WED, "10:00"), at(WED))
-    for o in options:
-        option(broker, "bkopt:1", qty=1, strike=o["strike"], right=o["right"], side=o["side"], bought=o["bought"], entered=o["entered"], sold=o["sold"],
-               ended=at(WED, "14:00") if o["sold"] else MIDNIGHT, status="assigned" if o["how"] == "assigned" else "closed")
+    for i, o in enumerate(options):
+        option(broker, f"bkopt:{i}", qty=o["many"], strike=o["strike"], right=o["right"], side=o["side"], bought=o["bought"], entered=o["entered"], sold=o["sold"],
+               ended=at(WED, "14:00") if o["sold"] else f"{o['day']}T00:00:00Z", status="assigned" if o["how"] == "assigned" else "closed")
         closes(monkeypatch, tue=o["before"])
     books(broker, *(record(f"r{i}", kind, n, price, when, **more) for i, (kind, n, price, when, more) in enumerate(fills)),
-          *(exercise("x1", o["strike"], right=o["right"], assigned=o["how"] == "assigned") for o in options if o["how"]))
+          *(exercise(f"x{i}", o["strike"], right=o["right"], assigned=o["how"] == "assigned", contracts=o["many"], day=o["day"]) for i, o in enumerate(options) if o["how"]))
     account = next(a for a in router.list_accounts(user={"id": "u1"})["accounts"] if a["id"] == broker.account)
     account["brokerCashLive"] = live_cash.effective_cash("u1", broker.ba["id"], 20000, at(WED, "03:40"), now_iso=at(WED, clock))["cash"]      # at that hour
     marks = {str(i): m | {"accountId": "a1"} for i, m in enumerate(m for m in option_marks.get_option_marks("u1", None).values() if m.get("ended"))}

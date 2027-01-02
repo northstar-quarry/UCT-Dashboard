@@ -7,6 +7,7 @@ implementation of the mini-option rule (this repo's most-repeated defect)."""
 
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import datetime, timezone
 
 import pytest
@@ -389,6 +390,23 @@ def test_the_quotes_are_asked_for_up_to_the_end_of_that_session(monkeypatch):
     until = int(datetime(2026, 12, 30, 16, 20, tzinfo=om._ET).timestamp()) * 10**9
     assert paths == [f"/v3/quotes/O:GME270122C00017000?timestamp.lte={until}&order=desc&sort=timestamp&limit=10"]
     om._reset_cache_for_tests()
+
+
+@pytest.mark.parametrize("bought, last, ext, made", (
+    ("2026-08-10T14:00:05Z", 0.01, "bkopt:ba", -180.0), ("2026-08-21T14:00:05Z", 0.01, "bkopt:ba", -300.0), ("2026-08-21T14:00:05Z", 0.01, "bkoptpos:ba", -180.0),
+    ("2026-08-10T14:00:05Z", 1.40, "bkopt:ba", None)),
+    ids=("held for long", "bought on its last day", "only the list tells of it, and nobody knows since when", "in the money it became shares"))
+def test_one_that_ran_out_counts_until_its_record_comes(env, monkeypatch, bought, last, ext, made):
+    """Two calls that end on Friday, August 21, at 0.90 the day before, bought at 1.50. On Saturday the broker's list does not name them any more, and
+    the record of their end comes on Monday: until 2027-01-02 "Today" left out what Friday did to them, the whole weekend."""
+    sid = _insert_strategy(env, ext=ext, qty=2, entry_price=1.5, entry_date=bought, expiration="2026-08-21")
+    with closing(auth_db.get_connection()) as conn, conn:
+        conn.execute("UPDATE j2_option_strategies SET broker_current_value = 0 WHERE id = ?", (sid,))      # what the sync writes then
+    monkeypatch.setattr(om, "_now_et", lambda: datetime(2026, 8, 22, 12, 0, tzinfo=om._ET))
+    monkeypatch.setattr(om.massive, "get_daily_agg", lambda *a, **k: [_bar("2026-08-20", 0.90), _bar("2026-08-21", last)])
+    said = {"ended": True, "accountId": env["j2"], "day": "2026-08-21", "made": made, "openedAt": None}
+    for _ in range(2):      # and from what was kept of the first answer
+        assert om.get_option_marks("u1") == ({} if made is None else {sid: said})
 
 
 def test_a_multi_leg_strategy_is_omitted_never_last_leg_priced(tmp_path, monkeypatch):

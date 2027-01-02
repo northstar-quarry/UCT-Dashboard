@@ -84,22 +84,26 @@ def contract_of(underlying: str, strike: float, last_day: str, kind: str) -> tup
     return underlying, round(float(strike), 3), str(last_day)[:10], kind
 
 
-def struck(conn: sqlite3.Connection, user_id: str, since: date) -> dict[tuple, bool]:
-    """Which contracts were exercised or assigned in these days, {(journal account, contract): does it end in shares}. One on an index ends in cash."""
-    return {(link["j2_account_id"], contract_of(e["underlying"], e["strike"], e["expiration"], e["contractType"])): not adapter.ends_in_cash(e["underlying"])
-            for link in conn.execute("SELECT id, j2_account_id FROM j2_broker_accounts WHERE user_id = ?", (user_id,)).fetchall()
-            for e in _records(conn, user_id, link["id"], since)[1]}
+def struck(conn: sqlite3.Connection, user_id: str, since: date) -> dict[tuple, float | None]:
+    """How many of which contracts were exercised or assigned in these days, {(journal account, contract, session): how many}. None: one on an index, it
+    ends in cash. The others of a contract may have run out, and have brought no shares."""
+    out: dict[tuple, float | None] = {}
+    for link in conn.execute("SELECT id, j2_account_id FROM j2_broker_accounts WHERE user_id = ?", (user_id,)).fetchall():
+        for e in _records(conn, user_id, link["id"], since)[1]:
+            its = link["j2_account_id"], contract_of(e["underlying"], e["strike"], e["expiration"], e["contractType"]), session_of(e["date"])
+            out[its] = None if adapter.ends_in_cash(e["underlying"]) else (out.get(its) or 0.0) + e["contracts"]
+    return out
 
 
 def _without_deliveries(fills: list[dict], ends: list[dict]) -> list[dict]:
     """The fills without the shares that an option brought or took: a hundred of each contract, at its strike, from the day before its record to four
     days after it. No record ties the two together. Of several that would do, the one nearest to the strike; then one without a clock, for a delivery
-    has none."""
+    has none: with a clock, only one at the strike itself may be it. (Ten cents beside it, the member has bought them, and the delivery is on its way.)"""
     left = [dict(f) for f in fills]
     for e in ends:
         way = (1 if e["contractType"] == "call" else -1) * (1 if e["eventKind"] == "option_exercise" else -1)
         want, strike, day = 0.0 if adapter.ends_in_cash(e["underlying"]) else 100.0 * e["contracts"], float(e["strike"]), session_of(e["date"])
-        near = [f for f in left if f["symbol"] == e["underlying"] and f["units"] * way > 0 and abs(f["price"] - strike) <= _AT_THE_STRIKE
+        near = [f for f in left if f["symbol"] == e["underlying"] and f["units"] * way > 0 and abs(f["price"] - strike) <= (_AT_THE_STRIKE if _moment(f) is None else 0.005)
                 and -1 <= (session_of(f["date"]) - day).days <= _EARLIER]
         for f in sorted(near, key=lambda f: (round(abs(f["price"] - strike), 2), _moment(f) is not None, abs((session_of(f["date"]) - day).days))):
             n = min(want, abs(f["units"]))
@@ -155,6 +159,16 @@ def _day(f: dict) -> str | None:
     return day and day.isoformat()
 
 
+def _was_short(conn: sqlite3.Connection, user_id: str, link: sqlite3.Row, symbol: str, since: date) -> bool:
+    """Did a purchase of these days cover a short sale from before? One the book does not show (yet) looks like it. Where there was one, its trade says so;
+    or the broker's list did, when it was sold short before the records begin."""
+    if conn.execute("SELECT 1 FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' AND side = 'Short' AND symbol = ? AND exit_date >= ?",
+                    (user_id, link["j2_account_id"], symbol, _reach(since))).fetchone():
+        return True
+    lists = conn.execute("SELECT holdings_seen FROM j2_broker_accounts WHERE id = ?", (link["id"],)).fetchone()[0]
+    return any(run[2] < 0 and run[1][:10] >= _reach(since) for run in (json.loads(lists)["stocks"].get(symbol, []) if lists else ()))
+
+
 def of_accounts(conn: sqlite3.Connection, user_id: str) -> dict[str, dict[str, Any]]:
     """{journal account: {"opened": {row id: [piece]}, "closed": [piece]}} of the member's linked accounts, for the session the pages show. A later
     one counts too: filled in the evening for the next session, it belongs to that one and is here already."""
@@ -163,9 +177,13 @@ def of_accounts(conn: sqlite3.Connection, user_id: str) -> dict[str, dict[str, A
     for link in conn.execute("SELECT b.id, b.j2_account_id, a.broker_balance_synced_at AS listed_at FROM j2_broker_accounts b "
                              "JOIN j2_accounts a ON a.id = b.j2_account_id AND a.user_id = b.user_id WHERE b.user_id = ?", (user_id,)).fetchall():
         mine = out.setdefault(link["j2_account_id"], {"opened": {}, "closed": []})
-        fills, ends = _records(conn, user_id, link["id"], since)
-        by_symbol: dict[str, list[dict]] = {f["symbol"]: [] for f in fills if (session_of(f["date"]) or date.min) >= since}
-        for f in _without_deliveries(fills, ends):
+        records, ends = _records(conn, user_id, link["id"], since)
+        by_symbol: dict[str, list[dict]] = {f["symbol"]: [] for f in records if (session_of(f["date"]) or date.min) >= since}
+        taken = Counter()      # shares that an option took: more than were held, and there was a short holding that no trade tells of
+        for f in records:
+            taken[f["symbol"]] -= f["units"]
+        for f in _without_deliveries(records, ends):
+            taken[f["symbol"]] += f["units"]
             if (session_of(f["date"]) or date.min) >= since:
                 by_symbol[f["symbol"]].append(f)
         if not by_symbol:
@@ -174,9 +192,6 @@ def of_accounts(conn: sqlite3.Connection, user_id: str) -> dict[str, dict[str, A
         for r in conn.execute("SELECT id, symbol, side, shares, entry_estimated, updated_at FROM j2_positions WHERE user_id = ? AND account_id = ? "
                               "AND source = 'broker' AND closed_at IS NULL", (user_id, link["j2_account_id"])):
             rows.setdefault(r["symbol"], []).append(dict(r))
-        # A purchase the book does not show (yet) looks like one that covered a short sale from before. Where there was one, its trade says so.
-        shorts = {r["symbol"] for r in conn.execute("SELECT DISTINCT symbol FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' "
-                                                    "AND side = 'Short' AND exit_date >= ?", (user_id, link["j2_account_id"], _reach(since)))}
         for symbol, fills in by_symbol.items():
             its = rows.get(symbol, [])
             if len(its) > 1:
@@ -185,7 +200,8 @@ def of_accounts(conn: sqlite3.Connection, user_id: str) -> dict[str, dict[str, A
             opened, closed = pieces(held, _in_the_row(row, fills, timeutil.instant(link["listed_at"])) if row else fills)
             if row:
                 mine["opened"][row["id"]] = opened      # none as well: a holding that an option brought today is not one bought today
-            mine["closed"] += [c for c in closed if c["side"] == "Long" or c["from"] is not None or symbol in shorts]
+            mine["closed"] += [c for c in closed if c["side"] == "Long" or c["from"] is not None
+                               or taken[symbol] > _EPS or _was_short(conn, user_id, link, symbol, since)]
     return out
 
 

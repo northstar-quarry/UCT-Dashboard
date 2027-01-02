@@ -17,7 +17,7 @@ import { keepShown, leftOutWords } from '../lib/tradingMode'
 export default function useOpenBook(settings) {
   const { positions: held, isLoading, error, failed, refresh: refreshPositions } = useJ2Positions()
   const { strategies: written, isLoading: optionsLoading, error: optionsError, failed: optionsFailed, refresh: refreshOptions } = useJ2OptionStrategies({ status: 'open' })
-  const { account } = useJ2SelectedAccount()
+  const { account, accounts } = useJ2SelectedAccount()
   // On a board: its side, setup and symbol. Positions carry no mistake or feeling, and "now" has no date range.
   const scope = useBoardScope()?.scope || null
   // And of what the member trades (Account settings): with options alone chosen, the figures counted shares that no row showed.
@@ -45,7 +45,7 @@ export default function useOpenBook(settings) {
   // broker's own marks win over our live feed — they are what the member's
   // broker app is showing, and a second vendor's closes can only disagree.
   // The hero and every row below it must share this one flag.
-  const preferBrokerMarks = useBrokerMarkPreference(account)
+  const preferBrokerMarks = useBrokerMarkPreference(account, { accounts, positions: held })
   const priceMap = useMemo(() => {
     const m = {}
     for (const p of positions) m[p.symbol] = currentPriceFor(p, prices, preferBrokerMarks)
