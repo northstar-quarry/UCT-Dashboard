@@ -1,0 +1,153 @@
+[
+ {
+  "name": "01 as it was: only a minute gives a note",
+  "file": "api/services/bars_live_store.py",
+  "old": "    wm = _state[\"watermark_ms\"] or (_state[\"first_full_bucket_ms\"] or 0) - BUCKET_S * 1000\n    if wm > 0 and _covered5:\n",
+  "new": "    wm = _state[\"watermark_ms\"] or 0\n    if wm > 0 and _covered5:\n",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "02 the boundary candle left out",
+  "file": "api/services/bars_live_store.py",
+  "old": "    wm = _state[\"watermark_ms\"] or (_state[\"first_full_bucket_ms\"] or 0) - BUCKET_S * 1000\n    if wm > 0 and _covered5:\n",
+  "new": "    wm = _state[\"watermark_ms\"] or (_state[\"first_full_bucket_ms\"] or 0)\n    if wm > 0 and _covered5:\n",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "03 the boundary bucket before the newest minute",
+  "file": "api/services/bars_live_store.py",
+  "old": "    wm = _state[\"watermark_ms\"] or (_state[\"first_full_bucket_ms\"] or 0) - BUCKET_S * 1000\n    if wm > 0 and _covered5:\n",
+  "new": "    wm = (_state[\"first_full_bucket_ms\"] or 0) - BUCKET_S * 1000\n    if wm > 0 and _covered5:\n",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "04 a note also without any first bucket",
+  "file": "api/services/bars_live_store.py",
+  "old": "    wm = _state[\"watermark_ms\"] or (_state[\"first_full_bucket_ms\"] or 0) - BUCKET_S * 1000\n    if wm > 0 and _covered5:\n",
+  "new": "    wm = _state[\"watermark_ms\"] or (_state[\"first_full_bucket_ms\"] or 0) - BUCKET_S * 1000\n    if _covered5:\n",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "05 no mark when the socket changes",
+  "file": "api/services/bars_live_store.py",
+  "old": "        if not _state[\"watermark_ms\"]:\n            _gap_unseen.update(_covered5)\n",
+  "new": "",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "06 a mark also where a minute is known",
+  "file": "api/services/bars_live_store.py",
+  "old": "        if not _state[\"watermark_ms\"]:\n            _gap_unseen.update(_covered5)\n",
+  "new": "        _gap_unseen.update(_covered5)\n",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "07 no mark after a restart",
+  "file": "api/services/bars_live_store.py",
+  "old": "    if not r.get(\"watermark_ms\"):\n        _gap_unseen.update(r[\"covered\"])\n",
+  "new": "",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "08 the mark is not saved",
+  "file": "api/services/bars_live_store.py",
+  "old": "\"unseen\": sorted(_gap_unseen), ",
+  "new": "",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "09 the mark is not read again",
+  "file": "api/services/bars_live_store.py",
+  "old": "        _gap_unseen.update(s_ for s_ in body.get(\"unseen\") or () if s_ in _gap_from)    # (an older body has none)\n",
+  "new": "",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "10 the mark stays after the repair",
+  "file": "api/services/bars_live_store.py",
+  "old": "        _gap_unseen.discard(sym)\n",
+  "new": "",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "11 the newest candle AT the start counts",
+  "file": "api/services/bars_live_store.py",
+  "old": "AND tf='5' AND ts<?\"",
+  "new": "AND tf='5' AND ts<=?\"",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "12 as far back as the store goes",
+  "file": "api/services/bars_live_store.py",
+  "old": "            gap = min(gap, max(last, (int(_t0) - BACKFILL_DAYS * 86400) // BUCKET_S * BUCKET_S))\n",
+  "new": "            gap = min(gap, last)\n",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "13 later than the note",
+  "file": "api/services/bars_live_store.py",
+  "old": "            gap = min(gap, max(last, (int(_t0) - BACKFILL_DAYS * 86400) // BUCKET_S * BUCKET_S))\n",
+  "new": "            gap = max(last, (int(_t0) - BACKFILL_DAYS * 86400) // BUCKET_S * BUCKET_S)\n",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "14 the newest stored is not asked for",
+  "file": "api/services/bars_live_store.py",
+  "old": "        last = _newest_stored5(sym, gap)\n",
+  "new": "        last = None\n",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ]
+ },
+ {
+  "name": "15 control: the same, written in two lines",
+  "file": "api/services/bars_live_store.py",
+  "old": "    wm = _state[\"watermark_ms\"] or (_state[\"first_full_bucket_ms\"] or 0) - BUCKET_S * 1000\n",
+  "new": "    wm = _state[\"watermark_ms\"]\n    wm = wm or (_state[\"first_full_bucket_ms\"] or 0) - BUCKET_S * 1000\n",
+  "tests": [
+   "tests/test_bars_live_store.py",
+   "tests/test_bars_live_half_candle.py"
+  ],
+  "survives": true
+ }
+]
