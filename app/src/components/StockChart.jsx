@@ -25,7 +25,7 @@ import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, s
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel, etDateOf } from './chart/barTime'
 import { chartReportItem, markersCarryAmounts, pickReportBar, withReportRow } from './chart/barReport'
 import { closeDayOf } from './chart/candleDay'
-import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
+import { lastCandlePos, lockInPast, pinNewestRange } from './chart/rightMargin'
 import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
 import ChartMarginArrows from './chart/ChartMarginArrows'
 import { canvasSampleFor, LIGHT_THEME_BG } from './chart/canvasSample'
@@ -4181,7 +4181,7 @@ function candleFrameOf(ts, lr, candleSeries, n) {
  * candle `a` sits at
  * timeToIndex(its time), not at `a`, and the library keeps its right offset when those points go: a range set as it
  * is would slide by their count (the 12-12 sweep: five weekly views flipped in 8 bars left of their pin).
- * `d`: the candle series' rows, when the caller already read them.
+ * `d`: the candle series' rows, when the caller already read them. Returns the right offset it stated, or null (the range alone).
  */
 function setCandleFrame(ts, r, d) {
   ts.setVisibleLogicalRange(r)
@@ -4191,8 +4191,30 @@ function setCandleFrame(ts, r, d) {
   const now = ts.getVisibleLogicalRange()
   const rightOffset = ts.scrollPosition?.()
   if (a >= 0 && typeof la === 'number' && Number.isFinite(la) && now && typeof rightOffset === 'number' && Number.isFinite(rightOffset)) {
-    ts.scrollToPosition((r.to - a + la) - (now.to - rightOffset), false)
+    const off = (r.to - a + la) - (now.to - rightOffset)
+    ts.scrollToPosition(off, false)
+    return off
   }
+  return null
+}
+
+/**
+ * ⭐ (2026-12-06, 2027-01-02) A FRAME JUST STATED, AND WHAT THE LIBRARY STILL READS BACK. The library applies a range and a right offset at
+ * its next DRAW: until then it reads back the view before. On a symbol switch it keeps the distance to the newest candle by itself, so that
+ * read is right already (also for a name whose newest candle is later). It is NOT for a new bar on a hidden chart (one bar off), for the view
+ * a finished split states (`restoreView`), and for a lock wider than the axis. What a hidden chart was given is kept with that read-back
+ * (StockChart `splitStatedRef`), and getDateMeta reports it while the library reads the same (`_viewNow`): a press in between is decided on
+ * the frame the next draw shows.
+ * `r`: the frame in candle indexes, `off`: the right offset it was stated with (null: `r` is a range of the axis itself), `n`: the rows it
+ * was counted in. Kept in the AXIS's indexes, as the library reads them (they differ while the axis holds points the candles do not), and no
+ * wider than the axis holds: the draw keeps the right edge (a lock made on a wider axis; doubleBuffer.js lockFrameOnAxis).
+ */
+function statedView(ts, r, off, n) {
+  const seen = ts.getVisibleLogicalRange(), pos = ts.scrollPosition?.()
+  if (!seen || !r || !(n > 0) || typeof pos !== 'number' || !Number.isFinite(pos)) return null
+  const k = off == null ? 0 : off + (seen.to - pos) - r.to
+  const w = ts.width?.(), most = w > 0 ? w / MIN_BAR_SPACING - 1 : Infinity
+  return { from: Math.max(r.from, r.to - most) + k, to: r.to + k, n, seen: { from: seen.from, to: seen.to, pos } }
 }
 
 /**
@@ -6606,6 +6628,9 @@ function StockChartBody({
   // Persist / restore the view lock so it survives a page refresh (viewLockKey set).
   const viewLockKeyRef = useRef(viewLockKey); viewLockKeyRef.current = viewLockKey
   const persistViewLock = () => {
+    // (2027-01-02, `uct.press.handScale`) every change of the kept view passes here, and the double buffer is told: it frames its hidden
+    // charts by it in the next quiet moment. A dragged price axis moves no date, so the visible range (onTimeRangeChange) never said it.
+    try { layerPaint?.viewKept?.() } catch { /* a hidden chart's frame is best effort */ }
     try {
       const k = viewLockKeyRef.current; if (!k) return
       if (userViewLockedRef.current && userLockedViewRef.current) localStorage.setItem(k, JSON.stringify(userLockedViewRef.current))
@@ -6624,6 +6649,21 @@ function StockChartBody({
       if (v && (hOK || vOK)) return { anchorFrac: hOK ? v.anchorFrac : null, width: hOK ? v.width : null, tf: hOK ? (typeof v?.tf === 'string' ? v.tf : null) : null, top: vOK ? v.top : null, bottom: vOK ? v.bottom : null }
     } catch { /* */ }
     return null
+  }
+  // The margins the view lock puts on the price scale of the chart a switch draws next, or null: its own default. The rule of updateChart's
+  // "APPLY-ONLY view lock" (none on a surface that carries no placement); the two are held together by StockChart.handScale.test.jsx.
+  const lockedMargins = () => {
+    const l = userLockedViewRef.current
+    return !exactDateRange && carryDragPlacement && userViewLockedRef.current && l && l.top != null ? { top: l.top, bottom: l.bottom } : null
+  }
+  // Does the view lock frame the chart a switch draws next? Only under the timeframe it was made on (`width` is in BARS: a daily 232-bar window means
+  // nothing on a weekly chart; a legacy lock with no tf tag applies on any), and not when it stands in the past on a surface that opens every next
+  // chart at the present: there the pin frames it, as with no lock, and the zoom width stays (rightMargin.js lockInPast; chart/doubleBuffer.js
+  // prepares the hidden chart by the same rule).
+  const hLockFrames = () => {
+    const l = userLockedViewRef.current
+    return !!(userViewLockedRef.current && l && l.anchorFrac != null && l.width > 0 && (l.tf == null || l.tf === resolvedTf)
+      && !(keepPresentOnSymbolChange && lockInPast(l)))
   }
   // Restore a persisted lock on mount so a refresh keeps the user's view.
   if (viewLockKey && !userViewLockedRef.current && userLockedViewRef.current === null) {
@@ -6789,7 +6829,8 @@ function StockChartBody({
   // (2026-12-06) the frame a finished split stated (`restate` in updateChart) and what the library read back at that
   // moment: the library applies it at its next draw, and until then getDateMeta reports THIS frame (`_viewNow`). Dropped
   // the moment the library reads anything else (the draw applied it, or anything moved the view), on any new frame of a
-  // pass, on restoreView, and when the rows are no longer the ones it was counted in.
+  // pass, and when the rows are no longer the ones it was counted in. (2027-01-02) A pass that was not split, a new bar's follow and
+  // restoreView state theirs the same way (`statedView`).
   const splitStatedRef = useRef(null)
   const _viewNow = (ts) => {
     const cur = ts?.getVisibleLogicalRange()
@@ -13790,6 +13831,16 @@ function StockChartBody({
         lastLayerReportRef.current = report; try { layerPaint(report) } catch { /* a proof never costs a paint */ }
       }
     })()
+    const restate = () => {
+      try {
+        if (!_framedRange) return
+        const ts = chart?.timeScale()
+        const want = _logicalOffsetOf(ts, _framedRange)
+        if (want == null) return
+        ts.scrollToPosition(want, false)
+        splitStatedRef.current = statedView(ts, _framedRange, want, filteredBarsRef.current?.length)
+      } catch { /* a pass that returned before it framed anything: nothing to restate */ }
+    }
     if (_splitQ) {
       // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
       // `flush`). A cancel (a newer pass) drops what is left and reports nothing: the newer pass reports its own row.
@@ -13813,19 +13864,7 @@ function StockChartBody({
       // does not move. Only a split (hidden) pass ends here; a show mid-split ends it in the show's own task.
       // ...and until that draw the library still reads back the view before it: `splitStatedRef` holds the frame for
       // getDateMeta (`_viewNow`), so a press that ends the split in its own task decides on the frame the layer reports
-      // with, not on the previous one.
-      const restate = () => {
-        try {
-          if (!_framedRange) return
-          const ts = chart?.timeScale()
-          const want = _logicalOffsetOf(ts, _framedRange)
-          if (want == null) return
-          ts.scrollToPosition(want, false)
-          const seen = ts.getVisibleLogicalRange()
-          const n = filteredBarsRef.current?.length
-          splitStatedRef.current = seen && n > 0 ? { from: _framedRange.from, to: _framedRange.to, n, seen: { from: seen.from, to: seen.to, pos: ts.scrollPosition() } } : null
-        } catch { /* a pass that returned before it framed anything: nothing to restate */ }
-      }
+      // with, not on the previous one (`restate`, above: the end of a hidden pass that was NOT split does the same).
       const done = () => { unpend(); _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; restate(); state.report?.() }
       const step = () => {
         timer = null
@@ -14634,7 +14673,11 @@ function StockChartBody({
       colorByNetChange, userCandleColors, boldCandles, modelBookLook, mbVolUp, mbVolDown,
     }, _paintStoreDev)
     if (_ratioId && !BARSTORE) _paintStoreDev(true)   // (the legacy writers know nothing of a ratio's forming candle)
-    if (_appendFollow) applyFollow(chartRef.current, _appendFollow, _newestNow(__heavy.committed.displayBars))
+    if (_appendFollow) {
+      const _followed = applyFollow(chartRef.current, _appendFollow, _newestNow(__heavy.committed.displayBars))
+      // (read before the next draw, the view before the new bar stands one bar off: `statedView`)
+      if (_followed && _passHidden) { try { splitStatedRef.current = statedView(chartRef.current.timeScale(), _followed, null, filteredBarsRef.current?.length) } catch { /* disposed */ } }
+    }
 
     // ── THE INDICATOR ENGINE (Phase B) — what it owns, decided here ───────────
     //
@@ -16517,12 +16560,13 @@ function StockChartBody({
       // uses the normal default; a plain ticker switch WITHIN replay keeps it locked.
       if (!replayCutoff || tfChanged) { replayViewLockedRef.current = false; replayLockedViewRef.current = null }
       const _replayLocked = replayCutoff && replayViewLockedRef.current
-      // Horizontal view lock is applicable only when its captured timeframe matches
-      // the current one (`width` is in logical BARS — a daily 232-bar window means
-      // nothing on a weekly chart). A legacy lock with no tf tag applies on any tf.
-      const _hLockActive = !!(userViewLockedRef.current && userLockedViewRef.current
-        && userLockedViewRef.current.anchorFrac != null && userLockedViewRef.current.width > 0
-        && (userLockedViewRef.current.tf == null || userLockedViewRef.current.tf === resolvedTf))
+      const _hLockActive = hLockFrames()
+      // ⛔ (2027-01-02) A HIDDEN CHART AIMED BY A TYPED NAME OR A NAMED ROW, or re-targeted to another symbol at the front's timeframe
+      // (useDoubleBuffer `symAim`), PREPARES A SYMBOL PRESS, whatever timeframe it held before: the front
+      // stands on this timeframe already, so its switch is framed by the member's lock. Pinned here at the other timeframe's width with the
+      // newest candle at its usual place (as a timeframe press is), it waited for the mirror's next quiet task, which for a typed name comes
+      // after Enter: 'view-frame', wherever the member had moved the chart. A chart that prepares a timeframe press is not aimed so: the pin.
+      const _tfPin = tfChanged && !(_hLockActive && _passHidden && (typedAimNow(boardVisibilityRef.current) || boardVisibilityRef.current?.symAim === true))
       // New symbol/timeframe = a fresh view, so re-arm the pinned-right safety net that a
       // user pan on the PREVIOUS symbol had latched off — EXCEPT under the replay lock,
       // where keeping it latched is exactly what stops the settling/pinned-right guards
@@ -16534,7 +16578,7 @@ function StockChartBody({
       // tf's bars — no reset to the tf default, no leftward snap ("just flip the
       // timeframe"). Capture the outgoing anchor + width now; the guard below re-asserts
       // it on every settling commit until the bar count stops changing.
-      if (tfChanged) {
+      if (_tfPin) {
         // Preserve the zoom WIDTH from the outgoing view; the newest candle is re-pinned
         // to the fixed right anchor (LAST_CANDLE_POS) below. Do NOT derive the anchor from
         // oldRange + oldBarCount: after setData() with the new tf's bars, getVisibleLogicalRange
@@ -16565,7 +16609,7 @@ function StockChartBody({
           const _w = oldRange ? (oldRange.to - oldRange.from) : null
           pendingTfReframeRef.current = { tf: resolvedTf, width: (_w > 0 ? _w : null) }
         }
-      }
+      } else if (tfChanged) pendingTfReframeRef.current = null   // (that aim: no width of the other timeframe waits for a settling commit)
 
       // Vertical: always auto-fit the new ticker into the current candle band. chartOpts
       // already applied that band's scaleMargins (= the captured proportional placement,
@@ -16577,7 +16621,7 @@ function StockChartBody({
       // pane walks `sym` with anchorDate held constant) must re-anchor on the NEW
       // ticker's bars, not inherit the previous ticker's relative position. Falling
       // through leaves didPreserve false so the anchor branch below gets the frame.
-      if (!anchorOwnsFrame() && !isFirstLoad && !tfChanged && !entryDate && oldRange && oldBarCount > 0) {
+      if (!anchorOwnsFrame() && !isFirstLoad && !_tfPin && !entryDate && oldRange && oldBarCount > 0) {
         const newBarCount = __heavy.committed.filteredBars.length
         const width = oldRange.to - oldRange.from
         // Symbol switch: keep the user's ZOOM LEVEL (width), but choose the anchor.
@@ -16608,7 +16652,8 @@ function StockChartBody({
           // chart "sent back in time on every search" (the 8/19 RTH incident, exposed
           // once instant paint stopped forcing a view-resetting refetch). Only in-range
           // locks (0 ≤ anchorFrac ≤ 1, newest stays visible) are legitimate to carry;
-          // otherwise re-anchor to the latest-bars default.
+          // otherwise re-anchor to the latest-bars default. (Where `keepPresentOnSymbolChange`
+          // is on, such a lock never comes here: hLockFrames, the pin below frames it.)
           if (to < (newBarCount - 1) - 0.5) {
             const _def = computeDefaultLogicalRange(
               newBarCount, resolvedTf,
@@ -16850,12 +16895,7 @@ function StockChartBody({
         // chart snap back to the default window on the very next live commit —
         // i.e. panning left was impossible. The latch clears on symbol/timeframe
         // change and on an explicit "Reset view" (see userViewMovedRef).
-        // Horizontal lock active for THIS tf (see the same-named var in updateChart;
-        // this settling block is a separate closure, so recompute it locally).
-        const _hLockActive = !!(userViewLockedRef.current && userLockedViewRef.current
-          && userLockedViewRef.current.anchorFrac != null && userLockedViewRef.current.width > 0
-          && (userLockedViewRef.current.tf == null || userLockedViewRef.current.tf === resolvedTf))
-        if (wasViewingLatest && !userViewMovedRef.current && !_hLockActive) {
+        if (wasViewingLatest && !userViewMovedRef.current && !hLockFrames()) {
           let fr = null
           try { fr = chart.timeScale().getVisibleLogicalRange() } catch { /* mid-load */ }
           if (fr) {
@@ -17010,6 +17050,10 @@ function StockChartBody({
         }
       }
     } catch { /* mid-load: the frame above stands */ }
+    // ⭐ (2027-01-02) A HIDDEN PASS THAT WAS NOT SPLIT SAYS ITS FRAME AS THE END OF A SPLIT DOES. A typed name's layer and a named row's are
+    // drawn whole (`typedAimNow`, 2026-12-17: the pass lands a few ms before Enter), so no split ends here. What the library reads back is
+    // mostly the same frame already; said like this, a press in the task after the pass does not depend on that.
+    if (_passHidden && !_split && _framedRange) restate()
     // Track current bar count + bars so the next ticker switch can right-anchor the
     // preserved view and measure the outgoing vertical placement.
     lastBarCountRef.current = __heavy.committed.filteredBars.length
@@ -20005,7 +20049,11 @@ function StockChartBody({
               // is in logical BARS, so a daily 232-bar window must NOT be applied
               // on a weekly chart. The framing branch only applies horizontal when
               // this tf matches the current one.
-              tf: (doH && m.anchorFrac != null) ? resolvedTf : (prev.tf ?? null),
+              // ⛔ (2027-01-02, picture run of `uct.press.handScale`) THE TIMEFRAME OF THE BARS JUST MEASURED (`prevBarsRef`'s own), never this effect's
+              // `resolvedTf`: the effect runs once per chart, so that one is the timeframe the chart was CREATED at. A chart created hidden at 1M,
+              // swapped in at 1h and dragged, kept the member's 1h view as a 1M one, and the next ticker opened without the place they had given
+              // the newest candle. Rail: StockChart.handScale.test.jsx "the view is kept under the timeframe on screen".
+              tf: (doH && m.anchorFrac != null) ? (prevBarsTfRef.current ?? resolvedTf) : (prev.tf ?? null),
               top: (doV && m.top != null) ? m.top : (prev.top ?? null),
               bottom: (doV && m.bottom != null) ? m.bottom : (prev.bottom ?? null),
             }
@@ -23239,13 +23287,19 @@ function StockChartBody({
     } catch { /* noop */ }
     // ⭐ UCT Agent's Auto-scale read-back: the price scale fits the bars only when no hand-set pin, no locked vertical
     // placement, and the scale itself is on autoScale. Unreadable → left out (the Agent reports it unavailable).
-    let priceAuto
+    // `vert` (2027-01-02, `uct.press.handScale`): how the scale stands, for the double buffer (chart/doubleBuffer.js scaleStands): on autoScale,
+    // pinned to a dragged range, the margins a lock put on it, the library's own now, and those the next symbol's chart would get.
+    let priceAuto, vert
     try {
       const o = mainPriceScale()?.options?.()
-      if (o && typeof o.autoScale === 'boolean') priceAuto = o.autoScale && !priceManualRef.current && vertMarginsRef.current == null
+      if (o && typeof o.autoScale === 'boolean') {
+        const held = vertMarginsRef.current
+        priceAuto = o.autoScale && !priceManualRef.current && held == null
+        vert = { auto: o.autoScale, pinned: !!priceManualRef.current, held: held ? { ...held } : null, top: o.scaleMargins?.top ?? null, bottom: o.scaleMargins?.bottom ?? null, next: lockedMargins() }
+      }
     } catch { /* disposed */ }
     return {
-      firstMs, lastMs, rightMs, activeRange, atDefaultView, frame, priceAuto,
+      firstMs, lastMs, rightMs, activeRange, atDefaultView, frame, priceAuto, vert,
       // the plot's width (px): the right margin the newest candle is pinned at scales with it (chart/rightMargin.js); the
       // double buffer's zoom mirror re-pins a hidden chart at a new width with it (chart/doubleBuffer.js mirrorFrameFor)
       plotWidthPx: (() => { try { return plotWidthOf(chartRef.current, containerRef.current) } catch { return null } })(),
@@ -23254,7 +23308,8 @@ function StockChartBody({
       pinReserve: (() => { try { return _intradayLoadReserve(bars, resolvedTf) } catch { return null } })(),
       // (2026-12-03) the member's own right gap in bars (Chart Settings > Right margin; rightMarginOf), or null: every pin
       // uses it in place of the width fraction (rightMargin.js pinNewestRange), so the double buffer's timeframe pin must too
-      memberGapBars: (typeof memberGapBars === 'number' && memberGapBars >= 0) ? memberGapBars : null,
+      // (2027-01-02) as it is set NOW: this function is published with other rows, not with other settings
+      memberGapBars: rightMarginOf(csRef.current),
       // (owner, 2026-11-27) the double buffer prepares a hidden chart in the front's view MODE (chart/doubleBuffer.js): the
       // rows its frame is counted in (a frame reaching past them is a short paint), and the replay view lock the next
       // symbol switch frames from (a pan or zoom in change-date mode; null outside replay or with none)
@@ -23322,8 +23377,8 @@ function StockChartBody({
       // ⛔ (2026-12-12 sweep, ESI / EGP / LKQ / VOD / WTFC W) stated from the newest candle on the axis as it is: set as a
       // plain logical range it was 8 bars short of the pin while the hidden chart's axis held 8 points its candles did
       // not, and slid there when they went (setCandleFrame). Rail: StockChart.restoreViewNewest.test.jsx.
-      setCandleFrame(ts, { from, to }, candleSeriesRef.current?.data?.() || [])
-      splitStatedRef.current = null   // (this frame is the view now; a finished split's is not)
+      const off = setCandleFrame(ts, { from, to }, candleSeriesRef.current?.data?.() || [])
+      splitStatedRef.current = statedView(ts, { from, to }, off, bars.length)   // (this frame is the view now, no finished pass's: read at once)
       // ⛔ (re-review of #3348, F-NEW) A FRAME WRITTEN HERE ENDS A SWITCH'S SETTLING GUARD. The double buffer's mirror (and
       // UCT Agent's Undo) states the frame outright; a guard still armed from this chart's own switch (a hidden pane
       // re-targeted A -> B, or to the next row) would re-pin ITS outgoing width on the next commit, and a pane flipped
@@ -23341,6 +23396,17 @@ function StockChartBody({
           // leave the lock frame alone on the hidden chart's next retarget
           userViewMovedRef.current = true
         } else if (!rl) { replayViewLockedRef.current = false; replayLockedViewRef.current = null }
+      }
+      // (2027-01-02, `uct.press.handScale`) the mirror, over a hand-set price scale: put as a symbol switch leaves it (updateChart's zoomKey
+      // branch): the dragged range gone, the next fit between the margins of the lock just taken, or the chart's own. A frame without the
+      // word (UCT Agent's Undo) leaves the scale as it is.
+      if (f.vert) {
+        priceManualRef.current = false; priceManualRangeRef.current = null
+        vertMarginsRef.current = lockedMargins()
+        mainPriceScale()?.applyOptions({
+          autoScale: true,
+          scaleMargins: vertMarginsRef.current || _mainMargins(paneLayoutRef.current, axisResetMarginsRef.current.top, axisResetMarginsRef.current.bottom),
+        })
       }
     } catch { /* noop */ }
   }

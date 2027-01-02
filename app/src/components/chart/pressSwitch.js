@@ -130,6 +130,11 @@
 //   A CLICKED ROW IS MARKED RIGHT AFTER THE CHARTS' PICTURE   localStorage 'uct.press.rowAfter'   (no build constant)
 //     (2027-01-01) An arrow's row always was; a click's two rows were rendered and painted in the very frame that shows the charts (pages/Watchlists
 //     onRowSelect). On a slow PC drawing plus screen took 63 ms after a click and 50 after an arrow. ⭐ ON FOR EVERYONE, under the server's kill.
+//   A MEMBER WHO DRAGGED THE PRICE SCALE GETS THE PREPARED CHART TOO   localStorage 'uct.press.handScale'   (no build constant)
+//     (2027-01-02) A ticker or timeframe press lets go of the dragged range and keeps its proportions; the hidden chart is now put the same
+//     way, and shown (doubleBuffer `scaleStands`, StockChart restoreView). Once dragged, the scale had turned every later press on that
+//     chart into the full redraw, through reloads too. ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's
+//     kill for everybody.
 //   ENTER IN A GRID'S CELL SHOWS THE HIDDEN CHART IN THE PRESS'S OWN FRAME   localStorage 'uct.grid.ownFrame'   (no build constant)
 //     (2026-12-31) The cell swaps to its hidden chart in the key's own task (hooks/useSymbolHandoff swapInPress), as a linked board's
 //     charts do, instead of after React's second render, one or two screen frames later. Only where the typed layer above is.
@@ -663,6 +668,24 @@ export function pressRowAfterOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressRowAfterForTests(v) { _rowAfter = v === null || v === undefined ? null : !!v }
+
+export const PRESS_HAND_SCALE_KEY = 'uct.press.handScale'
+
+function _storedHandScale() {
+  try { return globalThis.localStorage?.getItem(PRESS_HAND_SCALE_KEY) ?? null } catch { return null }
+}
+
+let _handScale = null
+/** Is the hidden chart shown at a ticker or timeframe press although the member has dragged the price scale by hand, when its own scale
+ *  stands as that press leaves it (chart/doubleBuffer `scaleStands`)? Yes, unless the browser turned it off; never under the server's
+ *  kill, as above. Off: such a press is the full redraw, as before. */
+export function pressHandScaleOn() {
+  if (chartSpeedKilled()) return false
+  if (_handScale === null) _handScale = resolvePressSwitchOn({ stored: _storedHandScale() })
+  return _handScale
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressHandScaleForTests(v) { _handScale = v === null || v === undefined ? null : !!v }
 
 export const GRID_AXIS_KEEP_KEY = 'uct.grid.axisKeep'
 

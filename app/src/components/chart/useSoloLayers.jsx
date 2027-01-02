@@ -118,12 +118,12 @@ export function useSoloLayers({ sym: shown, member, scope, build = false, watch 
   const [drew, setDrew] = useState(null)   // the security this chart last reported drawing, while its hidden one is still to be built
   const seesRef = useRef(null)
   seesRef.current = { front: db.front, reporters: db.reporters, listens: looks && !built, counts }
-  const [reporters] = useState(() => SLOTS.map((i) => (r) => {
+  const [reporters] = useState(() => SLOTS.map((i) => Object.assign((r) => {
     const s = seesRef.current
     if (s.counts && i !== s.front && !s.counts(i)) return
     s.reporters[i](r)
     if (s.listens && i === s.front && r?.bars?.length) setDrew(String(r.sym || '').toUpperCase())
-  }))
+  }, { viewKept: () => seesRef.current.reporters[i].viewKept?.() })))
   const drawn = wants && drew === now
   const [idleOn, setIdleOn] = useState(null)   // the security it was drawn on when the browser was last idle after its paint
   useIdleWhen(drawn, () => setIdleOn(now))
