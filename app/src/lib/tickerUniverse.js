@@ -200,12 +200,20 @@ export function ensureTickerUniverse({ fetchImpl } = {}) {
 // (82 ms of network under a 3 ms answer). Its shape says it whole (lib/cryptoPairs isPairShaped, restated so this module
 // pulls in no price reader): no list needed, and none of its prefixes match.
 const PAIR = /^[A-Z0-9]{2,20}USD$/
+// ⭐⭐ (2027-01-02) AN INDEX IS A NAME TOO. SPX, NDX and RUT are in no list of stocks and funds, so a typed SPX was "no ticker": the
+// typed lanes prepared its longest-known completion (SPXL) and asked for the index itself only after Enter, though an index never
+// has a copy on the device. The names the server serves as an index (api/index_bars.py INDEX_MAP), restated here so this module
+// pulls in no price reader; tickerUniverse.test.js holds them to data/barStore/indexFeed INDEX_NAMES, and that one to the server's.
+const INDEXES = new Set(['SPX', 'NDX', 'RUT', 'DJX', 'XSP', 'XND', 'VIX'])
 
-/** Is `text` a ticker of the universe, or a coin's pair? true / false, or null while no list is held (the caller decides as
- *  before). */
+/** Is `text` an index the charts serve? Needs no list. */
+export const isIndexName = (text) => INDEXES.has(String(text || '').trim().toUpperCase())
+
+/** Is `text` a ticker of the universe, a coin's pair or an index? true / false, or null while no list is held (the caller decides
+ *  as before). */
 export function isKnownTicker(text) {
   const t = String(text || '').trim().toUpperCase()
-  if (PAIR.test(t)) return true
+  if (PAIR.test(t) || INDEXES.has(t)) return true
   if (!_set) return null
   return _set.has(t)
 }
