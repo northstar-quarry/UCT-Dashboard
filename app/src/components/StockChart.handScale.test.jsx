@@ -89,7 +89,7 @@ vi.mock('lightweight-charts', async (importOriginal) => {
         recompute()
       },
       applyOptions: (o) => { Object.assign(s.__options, o || {}) },
-      priceScale: () => scaleOf(s.__options.priceScaleId || 'right'),
+      priceScale: () => scaleOf(s.__options.priceScaleId ?? 'right'),   // ('' = an overlay's own scale: the volume, the future axis)
       createPriceLine: () => ({ applyOptions: () => {} }), removePriceLine: () => {}, setMarkers: () => {},
       attachPrimitive: () => {}, detachPrimitive: () => {},
       priceToCoordinate: (p) => { const v = px(); return v ? H * (v.top - p) / (v.top - v.bottom) : null },
@@ -127,7 +127,7 @@ vi.mock('lightweight-charts', async (importOriginal) => {
     addCustomSeries: (_i, options) => makeSeries('custom', options),
     removeSeries: (s) => { const i = T.series.indexOf(s); if (i >= 0) T.series.splice(i, 1); recompute() },
     applyOptions: (o) => { if (o?.timeScale) Object.assign(ts.opts, o.timeScale); if (o?.rightPriceScale) scaleOf('right').applyOptions(o.rightPriceScale) },
-    priceScale: (id) => scaleOf(id || 'right'),
+    priceScale: (id) => scaleOf(id ?? 'right'),
     timeScale: () => timeScale,
     paneSize: () => ({ width: ts.W, height: 300 }),
     subscribeCrosshairMove: () => {}, unsubscribeCrosshairMove: () => {},
@@ -231,13 +231,13 @@ function serve() {
     const u = String(url)
     const ok = (body) => { const r = { ok: true, status: 200, headers: { get: () => null }, json: async () => body }; r.clone = () => r; return r }
     const deepTf = (u.match(/[?&]tf=([^&]+)/) || [])[1] || 'D'
-    if (/\/api\/bars-history\//.test(u)) return Promise.resolve(ok({ ticker: 'SYN', tf: deepWhole ? deepTf : 'D', sealed: true, bars: deepWhole ? rowsOf(deepTf) : days() }))
+    if (/\/api\/bars-history\//.test(u)) return Promise.resolve(ok({ ticker: u.match(/bars-history\/([^/?]+)/)[1], tf: deepWhole ? deepTf : 'D', sealed: true, bars: deepWhole ? rowsOf(deepTf) : days() }))
     if (!u.includes('/api/bars/')) return new Promise((res) => setTimeout(() => res(ok({})), latency))   // (R1) metadata lands late too
     const m = u.match(/\/api\/bars\/([^?]+)\?tf=([^&]+)/)
     const since = (u.match(/[?&]since=(\d+)/) || [])[1]
-    // BBB: another price level
+    // BBB: another price level (each answer under its own name: the chart refuses another ticker's)
     const all = m[1] === 'BBB' ? rowsOf(m[2]).map((x) => ({ ...x, o: x.o * 3, h: x.h * 3, l: x.l * 3, c: x.c * 3 })) : rowsOf(m[2])
-    const body = since && typeof all[0]?.t === 'number' ? { ticker: 'SYN', tf: m[2], delta: true, bars: all.filter(b => (m[1] === 'BBB' ? b.t >= Number(since) - 300 : b.t > Number(since))) } : { ticker: 'SYN', tf: m[2], bars: all }
+    const body = since && typeof all[0]?.t === 'number' ? { ticker: m[1], tf: m[2], delta: true, bars: all.filter(b => (m[1] === 'BBB' ? b.t >= Number(since) - 300 : b.t > Number(since))) } : { ticker: m[1], tf: m[2], bars: all }
     return new Promise((res) => setTimeout(() => res(ok(body)), latency))
   }))
 }

@@ -72,7 +72,7 @@ describe('a symbol press under a dragged price scale', () => {
     }
     // the scale stands, the frame does not: framed, the scale not touched
     const moved = mirrorFrameFor(front, meta({ fromRight: 140, toRight: -20, ...vLock() }, stand(M)), { tf: '5' })
-    expect(moved).toMatchObject({ fromRight: 152, toRight: -8 })
+    expect(moved.fromRight).toBeCloseTo(152, 6); expect(moved.toRight).toBeCloseTo(-8, 6)
     expect('vert' in moved).toBe(false)
     // both stand
     expect(mirrorFrameFor(front, meta({ ...PIN, ...vLock() }, stand(M)), { tf: '5' })).toBe(null)
