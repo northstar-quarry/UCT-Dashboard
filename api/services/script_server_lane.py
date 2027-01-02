@@ -36,6 +36,7 @@ from zoneinfo import ZoneInfo
 
 from api.services import door_in_view   # (2026-12-22) where a check's drawings stand, and what it drew along the way
 from api.services import door_last_bar_drawing   # (2026-12-24) the ids left after a check's run
+from api.services import door_run_reading   # (2027-01-01) what a run says, as words
 from api.services import door_swing_labels   # (2027-01-01) the labels that name their swing
 
 PRELUDE_PATH = (pathlib.Path(__file__).resolve().parents[2] / "app" / "src" / "components" / "chart" / "engine"
@@ -1189,6 +1190,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
                          "colors": drawn_colors(drawings),
                          "swings": door_swing_labels.reads(drawings),   # (2027-01-01) the labels that name their swing
                          "tables": table_reads(drawings),
+                         "said": door_run_reading.said_of(drawings),   # (2027-01-01) its tables and newest labels, as words
                          "blank": _table_blanks(drawings, rows),
                          "newest": newest_placed(drawings),
                          **_placed(drawings, len(rows), parsed.get("dropped")),

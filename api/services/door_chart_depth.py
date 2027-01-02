@@ -180,7 +180,8 @@ def held_over(source: Any, short_facts: Mapping[str, Any], deep_facts: Mapping[s
 def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]], columns: Mapping[str, Any],
              facts: Mapping[str, Any], supply: Callable[[List[Any]], Mapping[str, Any]],
              spent: float, history: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None,
-             judge: Optional[Callable[[Mapping[str, Any], Mapping[str, Any]], None]] = None) -> Optional[Dict[str, Any]]:
+             judge: Optional[Callable[[Mapping[str, Any], Mapping[str, Any]], None]] = None,
+             told: Optional[Callable[..., None]] = None) -> Optional[Dict[str, Any]]:
     """Run a clean JavaScript build once more on the chart's depth and read it against the run in hand (``rows``,
     ``columns``, ``facts``). ``history``: the check's own read of its longer history (`confirm_cap` bars, read once per
     check); where the store answered that ask with fewer bars it holds nothing deeper, and no further read is made.
@@ -229,6 +230,8 @@ def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]
                                       "results": dsv.result_rows(full.get("drawings")), "table_rows": dsv.table_rows(full.get("drawings")),
                                       "drawn": dsv.drawn_fact(full.get("drawings"), deep)}
         deep_facts.update(dsv.last_values(meta, cols, deep))
+        if told is not None:                           # (2027-01-01) a member's question is answered from the chart's depth,
+            told(deep_facts, meta, cols, deep, full.get("drawings"))   # whether or not the newest bars differ
         what = differs(located(facts, columns, window), located(deep_facts, cols, window))
         if not what:
             return None

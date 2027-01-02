@@ -1,0 +1,113 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "AR-1",
+      "mutant": "a table of more than two columns is not read",
+      "file": "api/services/door_run_reading.py",
+      "from": "COLS, CELL_CHARS = 2, 14, 7, 40",
+      "to": "COLS, CELL_CHARS = 2, 14, 2, 40",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_run_says_its_states_its_labels_and_every_table"
+    },
+    {
+      "id": "AR-2",
+      "mutant": "the last year of a state is counted over every bar",
+      "file": "api/services/door_run_reading.py",
+      "from": "shares(col[-YEAR:])",
+      "to": "shares(col)",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_run_says_its_states_its_labels_and_every_table"
+    },
+    {
+      "id": "AR-3",
+      "mutant": "a run that lacked its data still gives numbers",
+      "file": "api/services/door_run_reading.py",
+      "from": " or facts.get(\"unread\") or facts.get(\"made_up\"):",
+      "to": ":",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_run_without_its_data_says_nothing"
+    },
+    {
+      "id": "AR-4",
+      "mutant": "a request to change something is handed figures",
+      "file": "api/services/door_run_reading.py",
+      "from": "left = _COURTESY.sub(\" \", words)",
+      "to": "left = words",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_which_asks_want_a_figure"
+    },
+    {
+      "id": "AR-5",
+      "mutant": "the reply is written without the numbers of the run",
+      "file": "api/services/script_js_conversation.py",
+      "from": "                                                         figures,\n",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_withheld_figure_is_sent_back_once_and_the_answer_gets_the_runs_number"
+    },
+    {
+      "id": "AR-6",
+      "mutant": "a figure that can be worked out is only offered",
+      "file": "api/services/script_js_conversation.py",
+      "from": "door_run_reading.withheld(message, reply)",
+      "to": "False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_withheld_figure_is_sent_back_once_and_the_answer_gets_the_runs_number"
+    },
+    {
+      "id": "AR-7",
+      "mutant": "a question reads only the newest values",
+      "file": "api/services/script_js_conversation.py",
+      "from": "said = (door_run_reading.of(verdict) or said)[:6000]",
+      "to": "said = said[:6000]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_question_reads_the_whole_run"
+    },
+    {
+      "id": "AR-8",
+      "mutant": "an edit renames a line the member knows",
+      "file": "api/services/door_ticker_names.py",
+      "from": "            if label in seen:",
+      "to": "            if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_line_of_a_ticker_setting_is_named_by_the_ticker"
+    },
+    {
+      "id": "AR-9",
+      "mutant": "a fill nobody can see passes the check",
+      "file": "api/services/door_fill_slivers.py",
+      "from": "if len(on) >= MIN_BARS and dsv._stretches(on) == len(on):",
+      "to": "if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_fill_on_single_bars_is_found_and_one_on_stretches_is_not"
+    },
+    {
+      "id": "AR-10",
+      "mutant": "a rule is handed to asks it is not for",
+      "file": "api/services/door_build_rules.py",
+      "from": "(FOLLOWS_RULE, r\"\\b(follow|track|mirror|match)\\w* (\\w+ ){0,2}(more|most|better|best|closer|closest|closely)\\b|",
+      "to": "(FOLLOWS_RULE, r\"\\b(follow|track|mirror|match)\\w*|",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_five_plain_words_are_read_as_traders_mean_them"
+    },
+    {
+      "id": "AR-12",
+      "mutant": "a question is answered from the newest year only",
+      "file": "api/services/door_chart_depth.py",
+      "from": "        if told is not None: ",
+      "to": "        if False: ",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_question_is_answered_from_as_much_history_as_the_chart_has"
+    },
+    {
+      "id": "AR-13",
+      "mutant": "a line behind a switch that starts off is called empty",
+      "file": "api/services/door_selfcheck_followup.py",
+      "from": "if not (p[\"key\"] in empty and dsv._finite(columns.get(p[\"key\"])))]",
+      "to": "]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_line_left_behind_a_switch_that_starts_off_is_not_an_empty_line"
+    }
+  ]
+}
