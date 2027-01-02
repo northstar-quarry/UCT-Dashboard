@@ -163,6 +163,7 @@ export function AuthProvider({ children }) {
   // when the server says it is on for this viewer; anything else draws today's shell.
   const [terminalBoardTabsEnabled, setTerminalBoardTabsEnabled] = useState(false)
   const [journalWorkspaceEnabled, setJournalWorkspaceEnabled] = useState(false)
+  const [journalDayNoteEnabled, setJournalDayNoteEnabled] = useState(false)
   const [screenerLayoutGalleryEnabled, setScreenerLayoutGalleryEnabled] = useState(false)
   const [screenerScanBoardTabletEnabled, setScreenerScanBoardTabletEnabled] = useState(false)
   const [screenerWorkspaceEnabled, setScreenerWorkspaceEnabled] = useState(false)
@@ -247,6 +248,7 @@ export function AuthProvider({ children }) {
     on('screener_scan_board_enabled', setScreenerScanBoardEnabled),
     on('terminal_board_tabs_enabled', setTerminalBoardTabsEnabled),
     ['journal_workspace_enabled', (d) => d.journal_workspace_enabled === true, setJournalWorkspaceEnabled],
+    on('journal_day_note_enabled', setJournalDayNoteEnabled),
     on('screener_layout_gallery_enabled', setScreenerLayoutGalleryEnabled),
     on('screener_scan_board_tablet_enabled', setScreenerScanBoardTabletEnabled),
     on('screener_workspace_enabled', setScreenerWorkspaceEnabled),
@@ -664,7 +666,7 @@ export function AuthProvider({ children }) {
     || !!(trial && trial.active)
 
   return (
-    <AuthContext.Provider value={{ authProvisional, user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, deskArchiveTab, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, onboardingDue, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, journalWorkspaceEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, screenerWorkspaceEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
+    <AuthContext.Provider value={{ authProvisional, user, plan, isPaid, subscription, trial, annualAvailable, hubPreviewEnabled, studyEnabled, researchTechnicalTabEnabled, researchFlowTabEnabled, decisionRecordEnabled, tickerHistoryEnabled, wisdomTickerHistoryEnabled, wisdomArchiveEnabled, deskArchiveTab, addressSpaceEnabled, optionsChainEnabled, optionsVolSurfaceEnabled, optionsBacktestEnabled, seasonalityEnabled, onboardingDue, filingBlacklineEnabled, researchDepth, researchNotices, memberInterestSurfaces, calendarDepth, cohorts, researchPeopleEnabled, estimateHistoryEnabled, filingsFeedEnabled, optionsScreenerEnabled, ivHistoryEnabled, optionsStrategyScreensEnabled, cohortsWithdrawn, s7FilingWatchEnabled, breadthDcV22Enabled, breadthDcV23Enabled, screenerFocusLayoutEnabled, screenerNewTodayEnabled, screenerFocusPhoneEnabled, screenerScanBoardEnabled, terminalBoardTabsEnabled, journalWorkspaceEnabled, journalDayNoteEnabled, screenerLayoutGalleryEnabled, screenerScanBoardTabletEnabled, screenerWorkspaceEnabled, watchlistCopyOrLinkEnabled, chartsListSubscribeEnabled, chartsExtraGroupsEnabled, howToChecklistsEnabled, researchFmpDepthEnabled, autoStructuresEnabled, autoStructuresMembersEnabled, chartIqEnabled, levelsSrEnabled, featureStatus, loading, authTransient, login, verifyTotp, signup, logout, startCheckout, openPortal, refetch: fetchUser, retryAuth: fetchUser }}>
       {children}
     </AuthContext.Provider>
   )

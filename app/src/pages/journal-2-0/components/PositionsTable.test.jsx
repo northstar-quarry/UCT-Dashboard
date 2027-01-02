@@ -186,6 +186,18 @@ describe('what a press does', () => {
   })
 })
 
+describe('which way it is held', () => {
+  const without = POSITIONS_COLUMNS.filter((c) => c.key !== 'side')
+  it('a short says so beside its symbol where the Side column is not drawn, and nothing twice where it is', () => {
+    const book = [YSS, { ...YSS, id: 's-1', symbol: 'TSLA', side: 'Short' }, { ...CALL, id: 'o-2', symbol: 'AMD Oct 16 $90P', side: 'Short put', sideKind: 'short' }]
+    const { unmount } = table(book, { columns: without })
+    expect(['YSS', 'TSLA', 'AMD Oct 16 $90P'].map((name) => rowOf(name).querySelector('td').textContent)).toEqual(['YSS', 'TSLAShort', 'AMD Oct 16 $90PShort'])
+    unmount()
+    table(book)
+    expect(rowOf('TSLA').querySelector('td').textContent).toBe('TSLA')
+  })
+})
+
 describe('a note about it', () => {
   const chip = { noteId: 'n1', title: 'The plan', thesisStatus: 'active', entry: 30, stop: 28, target: 40, link: '/journal/notebook?note=n1' }
   it("stands beside the shares' symbol, not beside an option's, and opens its own preview without opening the row", async () => {

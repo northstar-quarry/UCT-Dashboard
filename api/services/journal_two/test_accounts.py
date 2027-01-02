@@ -203,6 +203,22 @@ def test_an_account_says_its_size_and_whether_it_is_the_default(db_conn):
     assert account_size_basis("u1", conn=db_conn) == (sum(size for size, _ in seen.values()), True)
 
 
+def test_with_all_accounts_chosen_the_setups_and_tags_of_each_are_on_offer(db_conn):
+    """What GET /api/j2/settings answers then is from before there were accounts: it knew none of them (2027-01-02)."""
+    from api.services.journal_two.accounts import create_account, get_or_migrate_default_account, upsert_account_settings, words_of_all_accounts
+    _add_user(db_conn, "u1", "u1@x.com")
+    _add_user(db_conn, "u2", "u2@x.com")
+    assert words_of_all_accounts("u2", conn=db_conn) == {}
+    first = get_or_migrate_default_account("u1", conn=db_conn)
+    ira = create_account("u1", {"name": "IRA", "color": "purple", "startingBalance": 42_000}, conn=db_conn)
+    for account, setups, mistakes in ((first, ["VCP", "EP"], ["FOMO"]), (ira, ["Flag", "EP"], ["Late", "FOMO"])):
+        upsert_account_settings("u1", account["id"], {
+            "accountSize": 42_000, "defaultStop": {"mode": "custom"}, "positionClosing": "FIFO", "breakevenRange": {"unit": "$", "value": 0},
+            "setups": setups, "mistakeTags": mistakes, "emotionTags": [], "shareJournalData": False,
+        }, conn=db_conn)
+    assert words_of_all_accounts("u1", conn=db_conn) == {"setups": ["VCP", "EP", "Flag"], "mistakeTags": ["FOMO", "Late"], "emotionTags": []}
+
+
 def test_create_account_with_copy_settings_from(db_conn):
     """copySettingsFrom clones accountSize/defaultStop/breakevenRange/setups
     from the source account; share_journal_data is NOT copied."""

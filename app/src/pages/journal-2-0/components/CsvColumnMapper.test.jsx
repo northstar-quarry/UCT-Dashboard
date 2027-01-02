@@ -80,6 +80,7 @@ describe('the words about a file', () => {
     ["entry_price must be a number (got '')", 'Entry price is not a number'],
     ["exit_date must be ISO date YYYY-MM-DD (got '')", 'Exit date is missing'],
     ["exit_date must be ISO date YYYY-MM-DD (got '31/12/2026')", 'Exit date has to look like 2026-12-24 or 12/24/2026, it says “31/12/2026”'],
+    ["exit_date is in the future (got '2072-12-30')", 'Exit date has not come yet, it says “2072-12-30”'],
     ['entry price must be > 0', 'Entry price has to be more than zero'],
     ['original_stop must be >= 0', 'Stop cannot be less than zero'],
     ['exit_date cannot be before entry_date', 'The exit date is before the entry date'],

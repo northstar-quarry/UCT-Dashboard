@@ -308,6 +308,10 @@ def _starting_balance(
 # ── Section 1: Equity ─────────────────────────────────────────────────────────
 
 
+def _days_between(a: str, b: str) -> int:
+    return (Date.fromisoformat(b) - Date.fromisoformat(a)).days
+
+
 def _equity_section(rows: list[sqlite3.Row], starting_balance: float) -> dict[str, Any]:
     """Equity curve + KPI strip (peak / max DD / current DD / longest underwater)."""
     if not rows:
@@ -318,6 +322,8 @@ def _equity_section(rows: list[sqlite3.Row], starting_balance: float) -> dict[st
                 "maxDrawdownPct": 0.0,
                 "currentDrawdown": 0.0,
                 "longestUnderwaterDays": 0,
+                "longestUnderwaterFrom": None,
+                "longestUnderwaterTo": None,
             },
             "curve": [],
         }
@@ -336,18 +342,25 @@ def _equity_section(rows: list[sqlite3.Row], starting_balance: float) -> dict[st
     max_dd = 0.0
     max_dd_pct = 0.0
     current_dd = 0.0
-    longest_underwater = 0
-    underwater_streak = 0
+    # How long the balance stood below its high: the days from that high to the day it was back at it, or to the last trade while it is not.
+    # ⛔ (2027-01-01) Days of the calendar. It used to count the days with a closed trade, and two losing days a month apart were "2 days".
+    longest = (0, None, None)
+    high_on = None      # the day of the last high; before the first trade there is none, and a drawdown from there on starts the day before it
+    under_from = None
 
     for d in sorted_days:
         running += by_day[d]
-        if running > peak:
-            peak = running
-            underwater_streak = 0
-        dd = running - peak
-        if dd < 0:
-            underwater_streak += 1
-            longest_underwater = max(longest_underwater, underwater_streak)
+        if running >= peak - 0.005:      # (sums of cents: the same high again is the high)
+            if under_from is not None:
+                longest = max(longest, (_days_between(under_from, d), under_from, d), key=lambda x: x[0])
+            peak = max(peak, running)
+            high_on, under_from = d, None
+        else:
+            if under_from is None:
+                under_from = high_on or (Date.fromisoformat(d) - timedelta(days=1)).isoformat()
+            if _days_between(under_from, d) > longest[0]:
+                longest = (_days_between(under_from, d), under_from, None)
+        dd = min(0.0, running - peak)
         if dd < max_dd:
             max_dd = dd
             max_dd_pct = (dd / peak) if peak > 0 else 0.0
@@ -364,7 +377,9 @@ def _equity_section(rows: list[sqlite3.Row], starting_balance: float) -> dict[st
             "maxDrawdown": round(max_dd, 2),
             "maxDrawdownPct": round(max_dd_pct, 6),
             "currentDrawdown": round(current_dd, 2),
-            "longestUnderwaterDays": longest_underwater,
+            "longestUnderwaterDays": longest[0],
+            "longestUnderwaterFrom": longest[1],
+            "longestUnderwaterTo": longest[2],      # None: it is not made good yet
         },
         "curve": curve,
     }

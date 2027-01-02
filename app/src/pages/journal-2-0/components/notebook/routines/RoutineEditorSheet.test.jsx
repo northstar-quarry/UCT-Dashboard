@@ -111,7 +111,7 @@ describe('a new routine', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Import my day rules' }))
     await waitFor(() => expect(itemValues()).toEqual(['Stop on every trade', 'No trades in the first 5 minutes']))
     expect(net.sent('GET', '/api/j2/routines/import-day-rules')).toHaveLength(1)
-    await waitFor(() => expect(live()).toHaveTextContent('Added 2 rules from your day notes.'))
+    await waitFor(() => expect(live()).toHaveTextContent('Added 2 rules from your day checklists.'))
     // a second import adds after what is there, and never past 25 items
     fireEvent.change(itemInputs()[0], { target: { value: 'Mine' } })
     fireEvent.click(screen.getByRole('button', { name: 'Import my day rules' }))
@@ -123,7 +123,7 @@ describe('a new routine', () => {
     mount()
     await startersIn()
     fireEvent.click(screen.getByRole('button', { name: 'Import my day rules' }))
-    await waitFor(() => expect(live()).toHaveTextContent('Your day notes have no rules to import yet.'))
+    await waitFor(() => expect(live()).toHaveTextContent('Your day checklists have no rules to import yet.'))
     expect(itemValues()).toEqual([''])
   })
 

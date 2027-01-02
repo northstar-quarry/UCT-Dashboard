@@ -622,6 +622,12 @@ def sentences(text: Any) -> List[str]:
     return [s for s in _SENTENCE.split(str(text or "").strip()) if s.strip()]
 
 
+#: ⚰️ (2027-01-02, sfresh-036) a "Not included" line that names a scale or an axis denies the SCALE (the line itself was drawn), and
+#: the member was told "UCT does hold the beta". A thing named with the place or the look it was asked in is no claim about data
+_PLACED = re.compile(r"^[^;,.]{0,24}?\b(?:on|in|at|with|as)\s+(?:a|an|its|the|their)\b[^;,.]{0,40}\b(?:scales?|axis|axes|panes?|panels?|windows?|"
+                     r"corners?|sides?|colou?rs?|fonts?|sizes?|styles?)\b", re.I)
+
+
 def _first_claim(s: str, claims: List[Tuple[str, "re.Pattern[str]", Optional[str]]]) -> Optional[Tuple[str, str, "re.Match[str]"]]:
     hit = next(((what, ticker, m) for what, rx, ticker in claims for m in rx.finditer(s)
                 if _claims_absence(s, m, ticker in _HOLDINGS_CLAIMS)
@@ -652,6 +658,7 @@ def false_claims(text: Any, vocabulary: Optional[Mapping[str, Mapping[str, Any]]
             # (2026-12-09, communication audit D5) the heading IS the denial: an item written without its own "no"
             # ("Not included: per-quarter revenue") claims the same absence as one with it, and is judged as one
             hits = [(i, _first_claim(i if _NEGATION.search(i) else "no " + i, claims)) for i in items]
+            hits = [(i, None if h is not None and _PLACED.search(h[2].string[h[2].end():]) else h) for i, h in hits]
             false = [(i, h) for i, h in hits if h is not None]
             if not false:
                 continue

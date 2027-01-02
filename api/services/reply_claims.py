@@ -1321,6 +1321,12 @@ def run_drawn(record: Any) -> Dict[str, int]:
 _NONE_DREW_SAID = re.compile(r"\bdraws? nothing on any of these bars\b", re.I)
 
 
+#: ⚰️ (2027-01-02, sfresh-006) a member called their corner table a "box" and got it; the reply's first sentence, "the box
+#: shows entry ..., stop ...", was cut as a rectangle nobody drew, and the answer opened on "That is 422% of the account"
+_TABLE_CALLED_BOX = re.compile(r"\bbox\s+(?:also\s+|now\s+)?(?:shows?|lists?|reads?|says?|gives?|holds?|names?)\b"
+                               r"|\b(?:corner|info|summary|stats?|readout|little|small)\s+box\b|\bbox\s+(?:in|at)\s+[\w\s-]{0,24}\bcorner\b", re.I)
+
+
 def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mapping[str, int]] = None,
                  ran: Optional[frozenset] = None) -> List[Dict[str, Any]]:
     """Each drawn thing the reply CLAIMS (not offers, denies or asks) that the build does not declare (``visuals``), or
@@ -1342,6 +1348,8 @@ def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mappi
                             and re.search(r"\btables?\b|\brows?\b|\bcells?\b|\bcolumns?\b|\bpanel\b", s, re.I))
             in_table = in_table or bool(ran and trusts_run() and "table" in ran
                                         and re.search(r"\btables?\b|\brows?\b|\bcells?\b|\bcolumns?\b", s, re.I))
+            if not in_table and _TABLE_CALLED_BOX.search(s):
+                in_table = bool((visuals and "table" in visuals) or (ran and trusts_run() and "table" in ran))
             for kind, rx, backers, why in DRAWN_CLAIMS:
                 if in_table and kind in ("marker", "label", "background", "box", "fill"):
                     continue                               # an arrow or a word inside a table the build draws

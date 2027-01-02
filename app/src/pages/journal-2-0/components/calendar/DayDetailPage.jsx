@@ -1,10 +1,14 @@
 /**
  * One day of the Journal, at /journal-2-0/calendar/:date: its date with the way back, what it made, its trades, and the
- * member's notes, attachments and checklist for it. The small month stands beside them; a touch screen opens it with a button.
+ * member's note, attachments and checklist for it. The small month stands beside them; a touch screen opens it with a button.
+ *
+ * The note is the Notebook's daily note (DayNote.jsx), behind the switch `journalDayNoteEnabled`. Off, the page has its four boxes
+ * (DayReflection.jsx) as it had until 2027-01-02.
  */
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom'
+import { AuthContext } from '../../../../context/AuthContext'
 import useJ2DayDetail from '../../hooks/useJ2DayDetail'
 import useJ2SelectedAccount from '../../hooks/useJ2SelectedAccount'
 import useJournalRules from '../../hooks/useJournalRules'
@@ -14,6 +18,7 @@ import { effectiveDayBasis } from '../../lib/dayBasis'
 import useJ2DayNotesMutation from '../../hooks/useJ2DayNotesMutation'
 import useDailyNote from '../../hooks/useDailyNote'
 import MiniMonthNav from './MiniMonthNav'
+import DayNote from './DayNote'
 import DayReflection from './DayReflection'
 import DayAttachments from './DayAttachments'
 import DayRulesChecklist from './DayRulesChecklist'
@@ -22,6 +27,7 @@ import FigureStrip, { Figure } from './FigureStrip'
 import TradeDrawer from '../TradeDrawer'
 import { optionClosedToRow, strategyFace } from '../../lib/optionCalcs'
 import { dayInWords, fmtSignedDollar, fmtSignedPct, fmtSignedR, todayET } from '../../lib/calendar'
+import { sendAllWords } from '../../lib/dayWords'
 import { RESULTS } from '../../lib/tradeLog'
 import { useWayBack } from '../../lib/wayBack'
 import { useFeatureFlag } from '../../featureFlags'
@@ -36,7 +42,7 @@ import LoadFailed, { SaveFailed } from '../LoadFailed'
 import p from '../pageParts.module.css'
 import styles from './DayDetailPage.module.css'
 
-/** The day's option trades in words, for the recap: the member puts them in with a press. */
+/** The day's option trades in words, for the note: the member puts them in with a press. */
 function optionsInWords(strategies) {
   const { closed = [], expiring = [] } = strategies || {}
   const lines = []
@@ -123,7 +129,20 @@ function Day({ date, from, turned }) {
   const effectiveBasis = effectiveDayBasis(account, prefs)
   const { metrics, trades, strategies, notes, isLoading, error, failed, refresh } = useJ2DayDetail(date, accountId, effectiveBasis)
   const { save } = useJ2DayNotesMutation(date)
-  const dailyNote = useDailyNote(date)
+  // Read once, when the page opens: a switch that is turned while somebody writes never takes the page away under the words.
+  const auth = useContext(AuthContext)
+  const [oneNote] = useState(auth?.journalDayNoteEnabled === true)
+  const dailyNote = useDailyNote(oneNote ? null : date)
+  // With the switch off, letters that the note's card left on this device go to the boxes too: nobody else would send or show them.
+  const member = auth?.user?.id
+  const readDay = useRef(refresh)
+  useEffect(() => { readDay.current = refresh })
+  useEffect(() => {
+    if (oneNote || !member) return undefined
+    const t = setTimeout(() => { sendAllWords(member).then((days) => { if (days.includes(date)) readDay.current() }) }, 0)
+    return () => clearTimeout(t)
+  }, [oneNote, member, date])
+  const Attachments = oneNote ? OldAttachments : DayAttachments
   // The rules this account trades by, offered for the day's checklist.
   const { rules: standing } = useJournalRules(accountId)
   const myRules = useMemo(() => (standing || []).map((r) => r?.label).filter((l) => typeof l === 'string' && l.trim()), [standing])
@@ -136,13 +155,14 @@ function Day({ date, from, turned }) {
     navigate(`/journal-2-0/calendar/${d}`, { state: by ? { from, turned: by, keepFocus: true } : { from } })
   }, [navigate, from])
 
-  // The left and right arrow keys turn the day, unless the key belongs to a field, a menu or a window.
+  // The left and right arrow keys turn the day, unless the key belongs to a field, a menu, a window or the note's open editor (the handle
+  // of its paragraphs and that handle's menu stand outside the page's own tree).
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
       const el = e.target instanceof Element ? e.target : null
-      if (el?.closest('input, textarea, select, [contenteditable], [role="menu"], [role="listbox"], [role="dialog"]')) return
+      if (el?.closest('input, textarea, select, [contenteditable], [role="menu"], [role="listbox"], [role="dialog"], [data-day-note], .uctBlockHandle, .uctBlockMoveMenu')) return
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       openDay(dayFrom(date, e.key === 'ArrowLeft' ? -1 : 1))
     }
@@ -153,6 +173,7 @@ function Day({ date, from, turned }) {
   // ⛔ The writing boxes, the attachments and the checklist wait for the day to be read: drawn before the read, or after a
   // failed one, they hold blanks, and a save from one of them writes over what the member had there. Each box saves
   // only its own field, and each date gets its own boxes (`key={date}`): words typed for one day never show on another.
+  // The note reads itself, so it does not wait for the trades.
   const dayRead = !isLoading && !failed
   const toCome = date > todayET()
   // What each made is said after its fees, as the trade log and the week say it.
@@ -201,7 +222,7 @@ function Day({ date, from, turned }) {
           {isLoading && (
             <>
               <div className={p.card}><Waiting kind="table" /></div>
-              <div className={p.card} aria-hidden="true"><Waiting kind="list" /></div>
+              {!oneNote && <div className={p.card} aria-hidden="true"><Waiting kind="list" /></div>}
             </>
           )}
 
@@ -217,20 +238,25 @@ function Day({ date, from, turned }) {
 
           {expiring.length > 0 && <DayExpiring strategies={expiring} date={date} />}
 
+          {/* Each date has its own note here too. Not under the key of the parts below: two with one key, and React draws both twice. */}
+          {oneNote && <DayNote key={`note ${date}`} date={date} toCome={toCome} options={dayRead ? optionsInWords(strategies) : ''} />}
+
           {dayRead && (
             <Fragment key={date}>
-              <DayReflection
-                initialNotes={notes?.notes ?? ''}
-                initialPrep={notes?.prepNotes ?? ''}
-                initialMidDay={notes?.midDayNotes ?? ''}
-                initialRecap={notes?.recapNotes ?? ''}
-                onSave={save}
-                optionsActivity={optionsInWords(strategies)}
-                date={date}
-                toCome={toCome}
-                dailyNote={dailyNote}
-              />
-              <DayAttachments date={date} attachments={notes?.attachments ?? []} onSave={save} />
+              {!oneNote && (
+                <DayReflection
+                  initialNotes={notes?.notes ?? ''}
+                  initialPrep={notes?.prepNotes ?? ''}
+                  initialMidDay={notes?.midDayNotes ?? ''}
+                  initialRecap={notes?.recapNotes ?? ''}
+                  onSave={save}
+                  optionsActivity={optionsInWords(strategies)}
+                  date={date}
+                  toCome={toCome}
+                  dailyNote={dailyNote}
+                />
+              )}
+              <Attachments date={date} attachments={notes?.attachments ?? []} onSave={save} />
               <section className={p.card} aria-label="Checklist">
                 <DayRulesChecklist title="Checklist" rules={notes?.rules ?? []} onSave={save} myRules={myRules} />
               </section>
@@ -244,6 +270,13 @@ function Day({ date, from, turned }) {
       <TradeDrawer trade={drawerTrade} accountId={accountId} onClose={() => setDrawerTrade(null)} />
     </Page>
   )
+}
+
+/** With one note for the day a new picture goes into the note, so this card is for a day that has some already. It stays while the page is
+ *  open: the last one that is taken off can be put back. */
+function OldAttachments(props) {
+  const [had] = useState(props.attachments.length > 0)
+  return had || props.attachments.length > 0 ? <DayAttachments {...props} /> : null
 }
 
 /** The day as a picture to keep or send (lib/dayCardPng.js), in the page's one menu. A day without a trade has none. */

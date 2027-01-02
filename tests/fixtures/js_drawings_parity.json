@@ -789,7 +789,7 @@
    "paints": []
   },
   "openingRange": {
-   "source": "indicator({\n  name: 'Opening range',\n  pane: 'price',\n  inputs: { minutes: { type: 'int', default: 30, min: 5, max: 120, label: 'Range minutes' } },\n  data: [],\n  outputs: { orHigh: { type: 'value', label: 'OR high' }, orLow: { type: 'value', label: 'OR low' } },\n  compute(bar) {\n    const s = bar.session\n    if (!s || s.minute === null || !s.regular) return { orHigh: bar.state.hi ?? null, orLow: bar.state.lo ?? null }\n    if (s.isNew || bar.state.day !== s.day) {\n      bar.state.day = s.day; bar.state.start = bar.index; bar.state.hi = bar.high; bar.state.lo = bar.low\n    }\n    const st = bar.state\n    const id = 'or-' + s.day                       // one box and two lines per session\n    if (s.minute < 570 + bar.input.minutes) {      // still inside the range: it grows\n      st.hi = Math.max(st.hi, bar.high); st.lo = Math.min(st.lo, bar.low)\n      bar.box(id, st.start, st.hi, bar.index, st.lo, { border: '#f0b90b', bg: '#f0b90b22' })\n    }\n    bar.line(id + '-hi', st.start, st.hi, bar.index, st.hi, { color: '#26a69a', style: 'dashed' })\n    bar.line(id + '-lo', st.start, st.lo, bar.index, st.lo, { color: '#ef5350', style: 'dashed' })\n    return { orHigh: st.hi, orLow: st.lo }\n  },\n})\n",
+   "source": "indicator({\n  name: 'Opening range',\n  pane: 'price',\n  inputs: { minutes: { type: 'int', default: 30, min: 5, max: 120, label: 'Range minutes' } },\n  data: [],\n  outputs: { orHigh: { type: 'value', label: 'OR high' }, orLow: { type: 'value', label: 'OR low' } },\n  compute(bar) {\n    const s = bar.session\n    if (!s || s.minute === null || !s.regular) return { orHigh: bar.state.hi ?? null, orLow: bar.state.lo ?? null }\n    if (s.isNew || bar.state.day !== s.day) {\n      bar.state.day = s.day; bar.state.start = bar.index; bar.state.hi = bar.high; bar.state.lo = bar.low; bar.state.known = null\n    }\n    const st = bar.state\n    const id = 'or-' + s.day                       // one box and two lines per session\n    if (s.minute < 570 + bar.input.minutes) {      // still inside the range: it grows\n      st.hi = Math.max(st.hi, bar.high); st.lo = Math.min(st.lo, bar.low)\n      bar.box(id, st.start, st.hi, bar.index, st.lo, { border: '#f0b90b', bg: '#f0b90b22' })\n    } else {                                       // the range is over: its levels are known from this bar on\n      st.known ??= bar.index\n      bar.line(id + '-hi', st.known, st.hi, bar.index, st.hi, { color: '#26a69a', style: 'dashed' })\n      bar.line(id + '-lo', st.known, st.lo, bar.index, st.lo, { color: '#ef5350', style: 'dashed' })\n    }\n    return { orHigh: st.hi, orLow: st.lo }\n  },\n})\n",
    "columns": {
     "orHigh": [
      null,
@@ -926,10 +926,10 @@
     {
      "id": "or-2026-01-06-hi",
      "kind": "line",
-     "born": 2,
+     "born": 4,
      "at": 27,
      "props": {
-      "x1": 2,
+      "x1": 4,
       "y1": 103.89,
       "x2": 27,
       "y2": 103.89,
@@ -940,10 +940,10 @@
     {
      "id": "or-2026-01-06-lo",
      "kind": "line",
-     "born": 2,
+     "born": 4,
      "at": 27,
      "props": {
-      "x1": 2,
+      "x1": 4,
       "y1": 99.79,
       "x2": 27,
       "y2": 99.79,
@@ -968,10 +968,10 @@
     {
      "id": "or-2026-01-07-hi",
      "kind": "line",
-     "born": 30,
+     "born": 32,
      "at": 55,
      "props": {
-      "x1": 30,
+      "x1": 32,
       "y1": 107.41,
       "x2": 55,
       "y2": 107.41,
@@ -982,10 +982,10 @@
     {
      "id": "or-2026-01-07-lo",
      "kind": "line",
-     "born": 30,
+     "born": 32,
      "at": 55,
      "props": {
-      "x1": 30,
+      "x1": 32,
       "y1": 105.2,
       "x2": 55,
       "y2": 105.2,

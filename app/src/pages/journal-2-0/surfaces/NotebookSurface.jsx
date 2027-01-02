@@ -17,6 +17,9 @@
 
 import NotebookTab from '../tabs/NotebookTab'
 import NotebookFlagGate from '../components/notebook/NotebookFlagGate'
+import NoteEditorPage from '../components/notebook/NoteEditorPage'
+import { useOutboxDrain } from '../lib/offline/useOutboxDrain'
+import { useAuth } from '../../../context/AuthContext'
 
 export default function NotebookSurface() {
   return (
@@ -24,4 +27,16 @@ export default function NotebookSurface() {
       <NotebookTab />
     </NotebookFlagGate>
   )
+}
+
+function InPlace({ noteId, ...rest }) {
+  const { user } = useAuth()
+  useOutboxDrain({ accountId: user?.id, excludeNoteId: noteId })
+  return <NoteEditorPage key={noteId} noteId={noteId} showBack={false} {...rest} />
+}
+
+/** One note in its real editor, on the Calendar's day (components/calendar/DayNote.jsx). The gate and the drain are the Notebook's, and it
+ *  stands in this file so that the page opens no build file of its own. */
+export function NoteInPlace(props) {
+  return <NotebookFlagGate><InPlace {...props} /></NotebookFlagGate>
 }

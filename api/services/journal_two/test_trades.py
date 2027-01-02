@@ -220,6 +220,31 @@ def test_reject_exit_before_entry(db_conn):
         )
 
 
+def test_no_exit_on_a_day_that_has_not_come(db_conn):
+    """Tomorrow passes: it may be today where the member lives. A slip of the year does not (until 2027-01-02 it did)."""
+    from datetime import datetime, timedelta
+    from api.services.journal_two import options, trades as svc
+    from api.services.journal_two.timeutil import ET
+    day = lambda n: (datetime.now(ET) + timedelta(days=n)).date().isoformat()  # noqa: E731
+    pid = _seed_yss(db_conn, "u1")
+    close = lambda n: svc.close_position("u1", pid, {"shares": 10, "exitPrice": 34.5, "exitDate": day(n)}, SETTINGS_BE_20, conn=db_conn)  # noqa: E731
+    with pytest.raises(svc.CloseValidationError, match="in the future"):
+        close(2)
+    assert close(1) and close(0)
+    typed = {"symbol": "YSS", "side": "Long", "shares": 10, "entryPrice": 30, "exitPrice": 34.5, "entryDate": "2026-04-09"}
+    with pytest.raises(svc.ManualTradeValidationError, match="in the future"):
+        svc.create_trade_manual("u1", {**typed, "exitDate": day(2)}, SETTINGS_BE_20, conn=db_conn)
+    leg = {"side": "buy", "contract_type": "call", "strike": 200, "expiration": day(40), "qty": 1, "entry_price": 3}
+    opened = lambda n: options.create_strategy("u1", {"underlying": "NVDA", "strategy_type": "long_call", "direction": "bullish", "entry_date": day(n), "legs": [leg]}, conn=db_conn)  # noqa: E731
+    with pytest.raises(options.OptionValidationError, match="in the future"):
+        opened(2)
+    o = opened(-3)
+    for how in ("closed", "expired"):
+        with pytest.raises(options.OptionValidationError, match="in the future"):
+            options.close_strategy("u1", o["id"], {"exitPrices": {"0": 5}, "exitDate": day(2), "status": how}, conn=db_conn)
+    assert options.close_strategy("u1", o["id"], {"exitPrices": {"0": 5}, "exitDate": day(0)}, conn=db_conn)["status"] == "closed"
+
+
 def test_reject_zero_or_negative_shares(db_conn):
     from api.services.journal_two import trades as svc
     from api.services.journal_two.trades import CloseValidationError

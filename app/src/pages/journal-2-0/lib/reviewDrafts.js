@@ -33,6 +33,7 @@ import { widgetSlotNode } from './widgetEmbedCore'
 import { settleNoteWrite } from './offline/settleNoteWrite'
 import { closedHref } from './tradeLinks'
 import { noteHasUnsentWork, STILL_SYNCING_MESSAGE } from './offline/noteHasUnsentWork'
+import { holdsUnsentWork } from './unsentWork'
 import { openNotebookDb } from './offline/notebookDb'
 import { notebookSchemaHeaders } from './notebookSchema'
 import { NOTEBOOK_EVENTS, trackNotebookEvent } from './notebookTelemetry'
@@ -487,6 +488,9 @@ export async function draftMonthlyReview({ accountId, month } = {}) {
  * sibling append door (`sendToJournal.js`) asks `noteHasUnsentWork` and refuses; this door
  * asks the SAME helper, with the same plain store opener, and throws its sentence. Nothing
  * is fetched for the draft and nothing is written until the note has synced.
+ * (2027-01-02) It asks for the RAW answer, `holdsUnsentWork`: on the live site the guard runs unknown-only and says
+ * `unsent: false` for a note with waiting words. Send to Journal may go by that (a chart block merges), this door may
+ * not: a heading and paragraphs do not.
  * With the note open and CLEAN in the editor, the write lands and `settleNoteWrite` records
  * it, so the editor's next save rebases onto it -- the same path as Send to Journal.
  */
@@ -508,7 +512,7 @@ export async function draftDailyReview({ accountId, day, templateId = '', seedTo
     ...(d === todayDayIso() ? { door: 'recap' } : {}),
   })
   const verdict = await noteHasUnsentWork(daily.id, { connect: openNotebookDb })
-  if (verdict.unsent) {
+  if (holdsUnsentWork(verdict)) {
     const err = new Error(STILL_SYNCING_MESSAGE)
     err.code = 'still-syncing'
     err.memberMessage = STILL_SYNCING_MESSAGE   // callers show THIS sentence, not their generic one

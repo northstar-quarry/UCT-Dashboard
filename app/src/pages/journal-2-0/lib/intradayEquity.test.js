@@ -1,6 +1,7 @@
 // The line of a broker account's day: what the shares did, held at both ends to the figures written above it.
 import { describe, it, expect } from 'vitest'
-import { bookOf, buildIntradayEquitySeries, dayNotes, lineOfTheDay } from './intradayEquity.js'
+import { standAt } from '../../../testing/clock'
+import { bookOf, buildIntradayEquitySeries, dayNotes, holdingsOfTheDay, lineOfTheDay, madeAfter } from './intradayEquity.js'
 
 const bars = (...pairs) => pairs.map(([t, c]) => ({ t, c }))
 
@@ -28,6 +29,133 @@ describe('buildIntradayEquitySeries', () => {
   it('is null without a bar', () => {
     expect(buildIntradayEquitySeries([])).toBeNull()
     expect(buildIntradayEquitySeries([{ shares: 10, start: 100, bars: [] }, { shares: 5, start: undefined, bars: [] }])).toBeNull()
+  })
+})
+
+describe('what "Today" has in it from after the close', () => {
+  const day = '2026-12-18', bell = Date.parse(`${day}T16:00:00-05:00`) / 1000, later = bell + 5400
+  const made = (o) => madeAfter(bell, { positions: [], prices: { AAA: { price: 102, day_close: 102, prev_close: 95 } }, session: day, ...o })
+  const sale = (o) => ({ symbol: 'AAA', side: 'Long', shares: 10, from: null, fromAt: null, fromDay: null, to: 120, at: later, day, ...o })
+  it('sold then: from that close, or from its own fill when it was bought then too', () => {
+    expect([sale(), sale({ side: 'Short' }), sale({ from: 110, fromAt: bell + 60, fromDay: day }), sale({ from: 110, fromAt: bell - 60, fromDay: day })].map((s) => made({ sold: [s] }))).toEqual([180, -180, 100, 180])
+    expect(made({ sold: [sale({ at: bell - 60 }), sale({ at: null }), sale({ day: '2026-12-17' }), sale({ symbol: 'ZZZ' })] })).toBe(0)
+  })
+  it('bought then: from its fill to what it stands at', () => {
+    const p = { symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 80, entryDate: '2026-12-01', source: 'broker', brokerPrice: 102, openedInSession: [{ shares: 4, price: 100, at: later, day }] }
+    const by = (o) => made({ positions: [{ ...p, ...o }], preferBroker: true })
+    expect([by(), by({ side: 'Short' }), by({ openedInSession: [{ shares: 4, price: 100, at: bell - 60, day }] }), by({ openedInSession: undefined })]).toEqual([8, -8, 0, 0])
+  })
+})
+
+/** A coin's row as the server writes it (api/services/crypto_rows.py): `day_close` is its price of now. */
+const coin = (price, prev_close) => ({ asset_class: 'crypto', price, prev_close, day_close: price, market_session: 'regular', ext_price: null, ext_session: null })
+
+describe('a coin that was bought on Friday evening and sold on Saturday, on Sunday', () => {
+  standAt('2026-12-20T17:00:00Z')
+  it('is in no "Today" any more, and so the line does not stand lower at Friday\'s close for it', () => {
+    const at = (iso) => Date.parse(iso) / 1000
+    const sold = [{ symbol: 'BTCUSD', side: 'Long', shares: 10, from: 100, fromAt: at('2026-12-18T23:00:00Z'), fromDay: '2026-12-18', to: 120, at: at('2026-12-19T17:00:00Z'), day: '2026-12-21' }]
+    const prices = { BTCUSD: coin(120, 119) }
+    expect(madeAfter(at('2026-12-18T21:00:00Z'), { positions: [], sold, prices, session: '2026-12-18' })).toBe(0)
+  })
+})
+
+describe('a coin that was sold on Saturday, on Saturday', () => {
+  standAt('2026-12-19T17:30:00Z')
+  const at = (iso) => Date.parse(iso) / 1000
+  const prices = { BTCUSD: coin(121, 119) }
+  it.each([
+    ['held for long', { from: null, fromAt: null, fromDay: null }],
+    ['bought on Friday evening', { from: 100, fromAt: at('2026-12-18T23:00:00Z'), fromDay: '2026-12-18' }],
+  ])('%s: it counts from London\'s close on Friday, as in "Today"', (_how, o) => {
+    const sold = [{ symbol: 'BTCUSD', side: 'Long', shares: 10, to: 120, at: at('2026-12-19T17:00:00Z'), day: '2026-12-21', ...o }]
+    expect(madeAfter(at('2026-12-18T21:00:00Z'), { positions: [], sold, prices, session: '2026-12-18' })).toBeCloseTo(10, 6)
+  })
+  it('sold at 19:30 on Friday, when it was Saturday in London, it does so too, wherever it stands by now', () => {
+    const sold = [{ symbol: 'BTCUSD', side: 'Long', shares: 10, from: null, fromAt: null, fromDay: null, to: 120, at: at('2026-12-19T00:30:00Z'), day: '2026-12-18' }]
+    for (const now of [120, 130, 90]) expect(madeAfter(at('2026-12-18T21:00:00Z'), { positions: [], sold, prices: { BTCUSD: coin(now, 119) }, session: '2026-12-18' })).toBeCloseTo(10, 6)
+  })
+})
+
+describe('a coin that was sold on Friday at 17:00, that evening', () => {
+  standAt('2026-12-18T23:00:00Z')
+  it('nobody knows what it had made by the close, and nothing is taken off the line for it, wherever it stands by now', () => {
+    const at = (iso) => Date.parse(iso) / 1000
+    const sold = [{ symbol: 'BTCUSD', side: 'Long', shares: 10, from: null, fromAt: null, fromDay: null, to: 120, at: at('2026-12-18T22:00:00Z'), day: '2026-12-18' }]
+    for (const now of [120, 130, 90]) expect(madeAfter(at('2026-12-18T21:00:00Z'), { positions: [], sold, prices: { BTCUSD: coin(now, 119) }, session: '2026-12-18' })).toBe(0)
+  })
+})
+
+describe('bought in the evening, at the broker\'s own price and not at ours', () => {
+  standAt('2026-12-29T02:00:00Z')
+  it('stands at it', () => {
+    const bell = Date.parse('2026-12-28T21:00:00Z') / 1000
+    const bought = { symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 101, entryDate: '2026-12-28T22:00:00Z', source: 'broker', brokerPrice: 102, brokerPricePrev: 100,
+      brokerPriceSession: '2026-12-28', brokerPrevSession: '2026-12-24', openedInSession: [{ shares: 10, price: 101, at: bell + 3600, day: '2026-12-28' }] }
+    const prices = { AAA: { price: 102, prev_close: 100, change_pct: 2, ext_price: 103.5, ext_session: 'post_market', day_close: 102 } }
+    expect(madeAfter(bell, { positions: [bought], prices, session: '2026-12-28', preferBroker: true })).toBeCloseTo(10, 6)
+  })
+})
+
+describe('⛔ a coin in the evening: its whole day is in "Today" at the bell already', () => {
+  standAt('2026-12-16T23:00:00Z')
+  // Wednesday, 18:00. 10 AAA made $30 by the bell and $10 since; one coin stood at 1,000 until 16:30, then at 1,050, and at 1,100 since 17:00.
+  const at = (clock, day = '2026-12-16') => Date.parse(`${day}T${clock}:00-05:00`) / 1000
+  const barsAt = (...list) => list.map(([clock, c]) => ({ t: at(clock), l: c - 1, h: c + 1, c }))
+  const barsOf = { AAA: barsAt(['09:30', 101], ['15:55', 103], ['16:30', 103], ['17:00', 104], ['17:55', 104]), BTCUSD: barsAt(['09:30', 1000], ['15:55', 1000], ['16:30', 1050], ['17:00', 1100], ['17:55', 1100]) }
+  const prices = { AAA: { price: 103, prev_close: 100, change_pct: 3, day_close: 103, market_session: 'post_market', ext_session: 'post_market', ext_price: 104 }, BTCUSD: { price: 1100, prev_close: 1000, change_pct: 10, day_close: 1100, market_session: 'regular', asset_class: 'crypto' } }
+  const AAA = { symbol: 'AAA', side: 'Long', shares: 10 }, BTC = { symbol: 'BTCUSD', side: 'Long', shares: 1 }
+  const sale = (o) => ({ ...BTC, from: null, fromAt: null, fromDay: null, to: 1100, at: at('17:00'), day: '2026-12-16', ...o })
+  const made = (held, sold, atClose, all) => lineOfTheDay(buildIntradayEquitySeries(holdingsOfTheDay({ positions: held, sold, barsOf, prices, session: '2026-12-16' })),
+    { value: 10000, made: all, close: at('16:00'), atClose, now: at('18:00') }).filter((p) => p.t >= at('15:55')).map((p) => Math.round(p.value - 10000 + all))
+
+  it('held, and sold at 17:00: after the bell the line goes with the stock alone. It said +$230 where the account never stood', () => {
+    expect(made([AAA, BTC], [], 130, 140)).toEqual([130, 130, 140, 140, 140])
+    expect(made([AAA], [sale()], 130, 140)).toEqual([130, 130, 140, 140, 140])
+  })
+  it('bought after the bell it has only the evening, held or sold again', () => {
+    const bars = (held, sold) => holdingsOfTheDay({ positions: held, sold, barsOf, prices, session: '2026-12-16' }).at(-1).bars.filter((b) => b.t >= at('16:00')).map((b) => b.c)
+    expect(bars([{ ...BTC, openedInSession: [{ shares: 1, price: 1040, at: at('16:32'), day: '2026-12-16' }] }], [])).toEqual([1050, 1100, 1100])
+    expect(bars([], [sale({ from: 1040, fromAt: at('16:32'), fromDay: '2026-12-16' })])).toEqual([1050, 1100, 1100, 1100])
+    expect(bars([], [sale()])).toEqual([])
+  })
+  it('on a half day the line goes on with it until 16:00', () => {
+    const BTCUSD = [['12:55', 1000], ['14:00', 1050]].map(([clock, c]) => ({ t: at(clock, '2026-11-27'), l: c, h: c, c }))
+    expect(holdingsOfTheDay({ positions: [BTC], barsOf: { BTCUSD }, prices, session: '2026-11-27' })[0].bars).toHaveLength(2)
+  })
+})
+
+describe('what was sold in the session', () => {
+  const at = (clock, day = '2026-12-18') => Date.parse(`${day}T${clock}:00-05:00`) / 1000
+  const NVDA = [['09:30', 60.5], ['14:00', 61.5], ['14:05', 63], ['15:55', 64]].map(([clock, c]) => ({ t: at(clock), l: c - 0.3, h: c + 0.3, c }))
+  const sold = (o) => ({ symbol: 'NVDA', side: 'Long', shares: 100, from: null, fromAt: null, fromDay: null, to: 62, at: at('14:02'), day: '2026-12-18', ...o })
+  const line = (sold, { positions = [], barsOf = { NVDA } } = {}) => lineOfTheDay(buildIntradayEquitySeries(holdingsOfTheDay({
+    positions, sold, barsOf, prices: { NVDA: { price: 64, prev_close: 60 } }, session: '2026-12-18' })), { value: 10000, close: at('16:00') }).map((p) => Math.round(p.value))
+
+  it('goes with its stock until its sale, and stands at what it brought from then on', () => {
+    expect(line([sold()])).toEqual([9800, 9850, 10000, 10000, 10000])
+  })
+  it('bought in the session too it begins at its fill', () => {
+    expect(line([sold({ from: 61.2, fromAt: at('14:01'), fromDay: '2026-12-18', at: at('14:07') })])).toEqual([9920, 9950, 10000, 10000])
+    expect(line([sold({ from: 61.2, fromAt: at('14:01'), fromDay: '2026-12-18' })])).toEqual([9920, 10000, 10000, 10000])      // in and out within five minutes
+  })
+  it('sold in the night before, its gain is there when the day begins', () => {
+    expect(line([sold({ at: at('21:00', '2026-12-17') })])).toEqual([9800, 10000, 10000, 10000, 10000])
+  })
+  it('only the day is known: at the first bar at its price, else at the end', () => {
+    expect(line([sold({ at: null, to: 63.1 })])).toEqual([9690, 9740, 9840, 10000, 10000])
+    expect(line([sold({ at: null, to: 58 })]).slice(-2)).toEqual([10500, 10000])
+  })
+  it('a stock whose bars were not read steps to its price', () => {
+    const other = { symbol: 'AMD', side: 'Long', shares: 1 }, AMD = NVDA.map((b) => ({ ...b, c: 10 }))
+    expect(line([sold()], { positions: [other], barsOf: { AMD } })).toEqual([9800, 9800, 10000, 10000, 10000])
+  })
+  it('a short one is bought back', () => {
+    expect(line([sold({ side: 'Short', to: 59 })])).toEqual([9900, 9850, 10000, 10000, 10000])
+  })
+  it('changes what the day is made of', () => {
+    expect(bookOf([], [], [sold()])).not.toBe(bookOf([], [], [sold({ shares: 50 })]))
+    expect(bookOf([], [], undefined)).toBe(bookOf([]))
   })
 })
 

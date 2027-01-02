@@ -92,3 +92,24 @@ def test_THE_CHARTS_OWN_NUMBERS_the_door_restates_nothing_it_could_drift_from():
     # ... and the door is told the shape of a labelled mark
     entry = (ENGINE / "doorVerify" / "doorVerifyEntry.js").read_text(encoding="utf-8")
     assert "out.shape = mk.shape" in entry
+
+
+def test_a_mark_declared_small_is_the_charts_own_glyph_and_its_count_is_as_wide_as_the_number():
+    # (2027-01-02, a blind ask) a small dot on each day of a run with the run's count beside it: one or two digits, set apart by
+    # the chart. The advice counted the name of the output the number comes from, and said 23 of 25 overlapped
+    dot = _mark("circle", text="runlength", position="below", size=0.5)
+    meta = _meta(dot=dot, runlength={"type": "value", "label": "Days", "decimals": 0})
+    days = list(range(160, 172))
+    count = [None] * 200
+    for n, i in enumerate(days):
+        count[i] = float(n + 1)
+    cols = {"dot": _col(*days), "runlength": count}
+    assert v.check_labels_overlap(meta, cols) == []
+    # a full-size dot is the chart library's, whose words nothing sets apart; and a long number is as wide as it is written
+    assert v.check_labels_overlap({**meta, "outputs": {**meta["outputs"], "dot": {**dot, "size": 1}}}, cols)
+    assert v.check_labels_overlap(meta, {**cols, "runlength": [None if x is None else x * 1e6 for x in count]})
+
+
+def test_the_chart_draws_a_small_library_shape_itself():
+    js = (ENGINE / "markerPrimitive.js").read_text(encoding="utf-8")
+    assert "sizedSide(m) === null && LWC_MARKER_SHAPES.includes(m.shape)" in js and "!(mk.size < 1)" in js

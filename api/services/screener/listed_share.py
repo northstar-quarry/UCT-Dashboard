@@ -256,7 +256,9 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
         since; `older(day)` and `after(day)`: the same of an older night before it and of the first night since, for a second
         word (`_others`).
         ⛔ Not by the printed count, which is the empty company's for months after a merger with one: Remix, counted right at
-        $93 million, would be worth $16 million.
+        $93 million, would be worth $16 million. And FMP is as late with a split as the source may be: both had SEGG's 4.2 million
+        shares still on the third night after its 1 for 6 of 2026-12-29 ($7.8 million instead of $1.3 million). Where it bears the
+        source out, the printed count has to be the one the split makes.
       * the listed class twice, as filed now and as filed before: Columbia Banking at $14.4 billion instead of $7.1 billion.
       * a receipt's shares at home, at the price of the receipt: Resolution Minerals at $8.6 billion instead of $37 million.
         A company that is no receipt has them only where it is known (`INTERESTS`): Amaero at $7.4 billion instead of $185 million.
@@ -270,12 +272,18 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
     says, are = MISSTATED.get(sym, (0.0, 0.0))
     if _within(_over(n, says), AGREE):
         return market_cap * are / says
-    if _within(_over(n, shares), SAME_COUNT) or _within(_over(n, his), SAME_COUNT):
+    if _within(_over(n, shares), SAME_COUNT):
         return market_cap
-    since, factor = sorted(splits(), reverse=True), 1.0
-    was = before(since[0][0]) if since else None
+    borne_out = _within(_over(n, his), SAME_COUNT)
+    if borne_out and not shares:
+        return market_cap
+    since, factor, may_be = sorted(splits(), reverse=True), 1.0, []
     for _, ratio in since:
         factor *= ratio
+        if not borne_out or _within(n * factor / shares, SAME_COUNT):
+            may_be.append(factor)
+    was = before(since[0][0]) if may_be else None
+    for factor in may_be:
         if was and market_cap * factor >= LEAST_WORTH and _within(market_cap * factor / was, UNMOVED) \
                 and all(_nearer(market_cap, factor, then) for then in _others(since[0][0], shares and shares * price, older, after)):
             return market_cap * factor

@@ -120,6 +120,12 @@ describe('the strip on a board', () => {
     expect(dates({ ...last, peak: '2025-08-05', trough: '2025-08-09', line: 'From Aug 5, 2025 to Aug 9, 2025; not recovered yet.' }, '2027-01-01T06:25:00Z')).toBe('Aug 5, 2025 to Aug 9, 2025')
     expect(dates({ ...last, peak: '2025-12-30', trough: '2026-02-25', line: 'From Dec 30, 2025 to Feb 25, 2026; not recovered yet.' }, '2027-01-01T06:25:00Z')).toBe('')
   })
+  it('what the server adds of a figure is on it: a scan that reached its end, an account left out', () => {
+    draw(two, { ...cards, 'w-1:net-pnl': answer('net-pnl', [640], { notice: 'Only your newest 20,000 trades were read.' }) })
+    const title = id => screen.getByTestId('results-strip').querySelector(`[data-figure="${id}"]`).title
+    expect(title('net_pnl')).toContain('Only your newest 20,000 trades were read.')
+    expect(title('win_rate')).not.toContain('newest')
+  })
   it('its settings explain the figures it shows', () => {
     expect(explained(cardOf(cards, two), two).payload.measures.map(x => x.label)).toEqual(['Net P&L', 'Win rate'])
     expect(explained(null, two)).toBeNull()

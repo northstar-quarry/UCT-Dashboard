@@ -2,8 +2,11 @@
  * The public track record: a page anyone with the link can read (figures, dollars, the equity line, recent trades: owner
  * decision), so this says what is on it before the member turns it on. A new link stops the old one at once and turning it
  * off takes the page away, so both ask first. The address comes from lib/trackRecordLink.js, as the route does.
+ * A link made since 2027-01-01 counts option trades too. One made before was published as a page of share trades and stays that
+ * until its member ticks the box here: nobody's option trades are published without their doing.
  */
 import { useState } from 'react'
+import Checkbox from '../../../../components/ui/Checkbox'
 import useMobileSWR from '../../../../hooks/useMobileSWR'
 import MenuButton from '../../board/MenuButton'
 import Waiting from '../../board/Waiting'
@@ -32,12 +35,12 @@ export default function TrackRecordShareCard() {
   const [failed, setFailed] = useState(null)
   const [said, setSaid] = useState(null)
 
-  const call = async (method, { done = null, failedText }) => {
+  const call = async (method, { done = null, failedText, query = '' }) => {
     setAsking(null)
     setBusy(true)
     setFailed(null)
     try {
-      const r = await fetch(URL, { method, credentials: 'include' })
+      const r = await fetch(URL + query, { method, credentials: 'include' })
       if (!r.ok) throw new Error(`${r.status}`)
       mutate(await r.json(), { revalidate: false })
       setSaid(done)
@@ -48,6 +51,7 @@ export default function TrackRecordShareCard() {
     }
   }
   const link = data?.token ? buildTrackRecordUrl(data.token) : null
+  const both = data?.options === true      // before the first link: what it would count
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link)
@@ -59,10 +63,13 @@ export default function TrackRecordShareCard() {
 
   return (
     <div className={s.wrap}>
-      <p className={p.text}>A page anyone with the link can read: the figures of your share trades, their P&amp;L in dollars, the equity line and the latest of them. Your option trades, your email and your accounts are never on it.</p>
+      <p className={p.text}>
+        A page anyone with the link can read: the figures of your closed trades, their P&amp;L in dollars, the equity line and the latest of them. Your email and your accounts are never on it.
+        {data && !both && <> It counts your share trades only.</>}
+      </p>
       {error && !data && <LoadFailed what="your public link" error={error} onRetry={mutate} />}
       {isLoading && !data && <Waiting kind="line" />}
-      {data && !data.enabled && <button type="button" className={p.btn} disabled={busy} onClick={() => call('POST', { failedText: 'The link could not be made. Try again.' })}>{busy ? 'Making it…' : 'Create my public link'}</button>}
+      {data && !data.enabled && <button type="button" className={p.btn} disabled={busy} onClick={() => call('POST', { query: '?options=true', failedText: 'The link could not be made. Try again.' })}>{busy ? 'Making it…' : 'Create my public link'}</button>}
       {data?.enabled && (
         <div className={s.row}>
           <input readOnly value={link || ''} onFocus={(e) => e.target.select()} aria-label="Public track record URL" />
@@ -76,6 +83,15 @@ export default function TrackRecordShareCard() {
             ]}
           />
         </div>
+      )}
+      {data?.enabled && typeof data.options === 'boolean' && (
+        <label className={s.also}>
+          <Checkbox checked={both} disabled={busy} onChange={(e) => call('PATCH', {
+            query: `?options=${e.target.checked}`, failedText: 'The page could not be changed. It counts what it did before.',
+            done: e.target.checked ? 'Your option trades count on the page now.' : 'Your option trades are off the page.',
+          })} />
+          Count my option trades
+        </label>
       )}
       {failed && <SaveFailed message={failed} onDismiss={() => setFailed(null)} />}
       {asking && (

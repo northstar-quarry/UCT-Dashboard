@@ -133,6 +133,21 @@ def test_watchlist_price_missing_is_null_not_zero(monkeypatch):
     assert rows["NVDA"]["earningsDay"] is None
 
 
+@pytest.mark.parametrize("moment, moved", [
+    ("2026-12-21T12:30:00+00:00", 0.0),        # Monday, 7:30 in New York: not traded yet
+    ("2026-12-21T08:30:00+00:00", 7.37),       # Monday, 3:30: still Friday's night
+    ("2026-12-19T17:00:00+00:00", 7.37),       # Saturday
+    ("2026-12-18T23:00:00+00:00", 7.37),       # Friday evening
+])
+def test_before_its_first_trade_a_stock_has_made_nothing_today(monkeypatch, moment, moved):
+    row = {"price": 102.0, "change_pct": 7.37, "market_closed": True, "session_close_at": datetime(2026, 12, 18, 21, tzinfo=timezone.utc).timestamp()}
+    _patch_sets(monkeypatch, watchlist=["NVDA"])
+    _patch_prices(monkeypatch, {"NVDA": row})
+    _patch_reporting(monkeypatch, [])
+    [got] = nw.build("myWatchlistToday", "u1", {}, now=datetime.fromisoformat(moment))["rows"]
+    assert (got["price"], got["changePct"]) == (102.0, moved)
+
+
 def test_watchlist_defaults_to_flagged_when_watchlist_empty(monkeypatch):
     _patch_sets(monkeypatch, watchlist=[], flagged=["TSLA"])
     _patch_prices(monkeypatch, {"TSLA": {"price": 200.0, "change_pct": 2.0}})
@@ -2579,6 +2594,17 @@ def test_i6_no_live_price_falls_back_to_the_broker_mark_and_mixed_is_named(monke
     rows = {r["symbol"]: r for r in out["rows"]}
     assert rows["NVDA"]["openPnl"] == 80.0 and rows["AMD"]["openPnl"] == 10.0
     assert out["priceBasis"] == "mixed"
+
+
+def test_in_the_evening_a_position_stands_at_the_evenings_price(monkeypatch):
+    """`price` stays the close after 16:00. The note's block took it, beside a book that stood at what the stock costs now (2027-01-02)."""
+    _patch_positions(monkeypatch, [_broker_pos()], [_heat_row()])
+    _patch_accounts(monkeypatch, synced_at=None)
+    row = {"price": 110.0, "ext_price": 112.0, "ext_session": "post_market"}
+    for more, made in (({}, 120.0), ({"market_closed": True}, 100.0), ({"market_session": "regular"}, 100.0), ({"ext_session": None}, 100.0),
+                       ({"ext_price": 0}, 100.0), ({"ext_price": None}, 100.0)):
+        _patch_prices(monkeypatch, {"NVDA": {**row, **more}})
+        assert (more, nw.build("myPositionsRisk", "u1", {}, now=NOW)["rows"][0]["openPnl"]) == (more, made)
 
 
 def test_i6_nothing_priced_has_no_basis_and_options_count_as_broker(monkeypatch):

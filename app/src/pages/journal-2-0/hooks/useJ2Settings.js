@@ -3,10 +3,9 @@
  *
  * Reads + writes settings for the currently-selected account via
  * /api/j2/accounts/{id}/settings. When "All accounts" is selected,
- * the server auto-resolves to the user's Default account so reads
- * always return a usable settings object — but the Settings modal
- * disables the Save action and shows a banner explaining writes only
- * apply to a single account.
+ * /api/j2/settings answers: the setups and tags of all accounts, each
+ * once, and the rest from before there were accounts. Writes only apply
+ * to a single account.
  */
 
 import useSWR, { useSWRConfig } from 'swr'

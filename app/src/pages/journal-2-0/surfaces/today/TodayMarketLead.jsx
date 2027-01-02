@@ -27,6 +27,7 @@ import {
   portfolioAggregates,
   brokerLiveSummary,
   currentPriceFor,
+  symbolsOfToday,
 } from '../../../../lib/journal-2-0'
 import TodayNoSync from './TodayNoSync'
 import { resolvedAccountSize } from '../../../../lib/accountSize'
@@ -35,36 +36,32 @@ import DefaultSizeMarker from '../../../../components/account/DefaultSizeMarker'
 export default function TodayMarketLead({
   account, settings, overview, onLogTrade, onLogPosition,
 }) {
-  const { positions } = useJ2Positions()
-  const { strategies: optionStrategies } = useJ2OptionStrategies({ status: 'open' })
-  const { marks: optionMarks } = useJ2OptionMarks({ enabled: optionStrategies.length > 0 })
+  const { positions, isLoading: sharesLoading } = useJ2Positions()
+  const { strategies: optionStrategies, isLoading: optionsLoading } = useJ2OptionStrategies({ status: 'open' })
+  const { marks: optionMarks } = useJ2OptionMarks({ enabled: optionStrategies.length > 0 || account?.optionsClosedInSession > 0 })
 
-  const symbols = useMemo(() => positions.map((p) => p.symbol), [positions])
+  const symbols = useMemo(() => symbolsOfToday(positions, [account], optionMarks), [positions, account, optionMarks])
   const { prices, isStreaming } = useRealtimePrices(symbols)
 
   const accountSize = resolvedAccountSize(settings)   // the server's answer, never a re-derived one
   const isBroker = account?.balanceSource === 'broker'
   // Closed session + a sync covering that close ⇒ the broker's marks win.
-  const preferBrokerMarks = useBrokerMarkPreference(account)
+  const preferBrokerMarks = useBrokerMarkPreference(account, { positions })
 
   // Current price per position: live tick if present, else the broker's last
-  // synced mark — mirrors OpenPositionsTab so after-hours numbers stay real.
-  const priceMap = useMemo(() => {
-    const m = {}
-    for (const p of positions) m[p.symbol] = currentPriceFor(p, prices, preferBrokerMarks)
-    return m
-  }, [positions, prices, preferBrokerMarks])
-
+  // synced mark — as in hooks/useOpenBook.js, so after-hours numbers stay real.
   const aggregates = useMemo(
-    () => portfolioAggregates(positions, priceMap, accountSize),
-    [positions, priceMap, accountSize],
+    () => portfolioAggregates(positions, (p) => currentPriceFor(p, prices, preferBrokerMarks), accountSize),
+    [positions, prices, preferBrokerMarks, accountSize],
   )
 
   const etToday = useShownSession()
+  // Until the holdings are there, the cash alone is not what the account is worth (hooks/useAccountHeadline.js).
+  const waiting = sharesLoading || optionsLoading
   const liveSummary = useMemo(
-    () => brokerLiveSummary(account, positions, optionStrategies, prices, etToday,
-                            optionMarks, preferBrokerMarks),
-    [account, positions, optionStrategies, prices, etToday,
+    () => (waiting ? null : brokerLiveSummary(account, positions, optionStrategies, prices, etToday,
+                                              optionMarks, preferBrokerMarks)),
+    [waiting, account, positions, optionStrategies, prices, etToday,
      optionMarks, preferBrokerMarks],
   )
   const optionMarketValue = useMemo(
@@ -99,6 +96,7 @@ export default function TodayMarketLead({
           options={optionStrategies}
           prices={prices}
           optionMarketValue={optionMarketValue}
+          loading={waiting}
         />
       </>
     )

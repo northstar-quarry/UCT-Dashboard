@@ -2976,11 +2976,20 @@ def notes_for_folders(
     misattribute a row to the wrong folder. Each folder's own notes are
     honestly complete up to `limit_per_folder` (200 — double the sidebar's
     old, silently-wrong global cap of 100 — with `truncated` disclosed
-    per-folder rather than a page that quietly stops)."""
+    per-folder rather than a page that quietly stops).
+
+    The folder of the days (note_daily's names, at the root) has the newest day first (2027-01-02): by title from the
+    start, a member with more than `limit_per_folder` days did not find the last ones in the tree at all."""
+    from api.services.journal_two.note_daily import DAILY_FOLDER_NAME, LEGACY_DAILY_FOLDER_NAMES
+
+    day_names = (*LEGACY_DAILY_FOLDER_NAMES, DAILY_FOLDER_NAME)
     out: dict[str, list[dict[str, Any]]] = {}
     owned = conn is None
     conn = conn or get_connection()
     try:
+        of_days = {r["id"] for r in conn.execute(
+            "SELECT id FROM j2_note_folders WHERE user_id = ? AND (parent_id IS NULL OR parent_id = '')"
+            f" AND name COLLATE NOCASE IN ({','.join('?' * len(day_names))})", (user_id, *day_names))}
         for folder_id in folder_ids:
             if not isinstance(folder_id, str) or not folder_id:
                 continue
@@ -2988,7 +2997,7 @@ def notes_for_folders(
                 f"SELECT {_NOTE_SUMMARY_COLS} FROM j2_notes"
                 " WHERE user_id = ? AND deleted_at IS NULL AND archived_at IS NULL"
                 " AND folder_id = ?"
-                " ORDER BY title COLLATE NOCASE ASC"
+                f" ORDER BY title COLLATE NOCASE {'DESC' if folder_id in of_days else 'ASC'}"
                 " LIMIT ?",
                 (user_id, folder_id, max(1, min(limit_per_folder, 500))),
             ).fetchall()
@@ -3709,6 +3718,7 @@ def create_note(
     style_stamp: tuple[str | None, int | None, str] | None = None,
     captured_properties: str = "drop",
     commit: bool = True,
+    made: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     """`daily_date` and `properties` are INTERNAL (never read from `payload`,
     so `POST /notes` cannot set them): the daily note is made in ONE insert,
@@ -3725,7 +3735,9 @@ def create_note(
     `commit` is INTERNAL (F-NOTE-1, ruling W11-R42): `False` inserts the note on the CALLER'S connection and leaves the
     transaction open, so the caller can write the returned note's id elsewhere (a create key) and commit both at once.
     The caller then owns the commit, the rollback and the created events (none is logged before a commit); it needs a
-    connection of its own (`conn`), never one this opens. The default commits and logs exactly as before."""
+    connection of its own (`conn`), never one this opens. The default commits and logs exactly as before.
+    `made` is INTERNAL: `(created_at, updated_at)` of words that are older than this note (the Calendar's, 2027-01-02). The day it is
+    about, "On this day", the boards' note figures and the list of recent notes then stay right."""
     if not commit and conn is None:
         raise ValueError("create_note(commit=False) needs the caller's connection")
     payload = payload or {}
@@ -3755,7 +3767,7 @@ def create_note(
     conn = conn or get_connection()
     try:
         new_id = uuid.uuid4().hex
-        now = _now_iso()
+        created, updated = made or (_now_iso(),) * 2
         if folder_id:
             ok = conn.execute(
                 "SELECT 1 FROM j2_note_folders WHERE id = ? AND user_id = ?",
@@ -3786,7 +3798,7 @@ def create_note(
             (
                 new_id, user_id, account_id, folder_id, title, subtitle,
                 json.dumps(body_json), body_plain, hero, first_image, ticker,
-                json.dumps(tags), now, now, daily_date, properties_json,
+                json.dumps(tags), created, updated, daily_date, properties_json,
                 stamp[0], stamp[1], stamp[2],
             ),
         )

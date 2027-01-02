@@ -3798,9 +3798,9 @@ def _register_all() -> None:
 
     _vt.voice_tool(
         name="read_aloud",
-        description="Play TTS playback of a known piece of dashboard content. Call when the user says 'read the morning wire', 'read me the transcript', 'play the daily note', etc.",
+        description="Play TTS playback of a known piece of dashboard content. Call when the user says 'read the morning wire', 'read me the transcript', 'play the morning briefing', etc.",
         parameters={
-            "content": {"type": "string", "description": "What to read — morning wire, earnings transcript, UCT 20 picks, setup library, daily note, morning briefing, closing briefing."},
+            "content": {"type": "string", "description": "What to read — morning wire, earnings transcript, UCT 20 picks, setup library, morning briefing, closing briefing."},
         },
         contexts=["global"],
     )(_read_aloud)

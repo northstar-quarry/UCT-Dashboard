@@ -380,6 +380,29 @@ export const PIN_SCALE_LABELS = Object.freeze({
 })
 export const PIN_SCALE_PREFIX = 'pin:'
 
+/** ⭐⭐ (2027-01-02, blind ask sfresh-036) ONE LINE ON A SCALE OF ITS OWN (`plots[].ownScale`), in the pane its indicator is in: a beta
+ *  beside a percent, an RSI over the candles. True is the plot's own; a name is shared by the plots that give it. */
+export const PLOT_SCALE_PREFIX = 'plot:'
+
+/**
+ * Where one plot of a placed instance draws: the placement itself, or, for a plot that says `ownScale`, the same pane on an invisible
+ * scale of the plot's own, framed in the band the pane's own lines (or the candles) are. ⛔ Invisible and never the left axis: an axis
+ * is the whole chart's, so it would take a strip off every pane. The plot's newest value is tagged at the right edge instead.
+ */
+export function plotPlacement(placement, plot, instanceId, ctx) {
+  const own = plot && plot.ownScale
+  if (!placement || !own || !instanceId) return placement
+  const c = ctx || {}
+  const margins = placement.paneIndex === priceIndexOf(c) ? pinnedScaleMargins(c) : { ...PANE_BAND }
+  return {
+    paneIndex: placement.paneIndex,
+    scaleId: `${PLOT_SCALE_PREFIX}${instanceId}:${own === true ? plot.key : own}`,
+    scaleOptions: { visible: false, borderVisible: false, autoScale: true, mode: 0, scaleMargins: margins },
+    autoscale: 'default',
+    lastValue: true,                                        // (the library writes an overlay scale's tags on the right axis)
+  }
+}
+
 /** The answer when the member has not picked: see `pinScaleOf`. ⭐ (owner, 2026-11-29, after the TradingView side by side:
  *  "it still looks different", "changes do nothing") "Same as price" for every definition, Fred RS included: the only
  *  placement where its line sits where TradingView puts it and where `SpxValue` / `offset` move it. "Under the bars"

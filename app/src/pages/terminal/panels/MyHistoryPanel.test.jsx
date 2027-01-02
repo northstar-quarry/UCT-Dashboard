@@ -25,10 +25,11 @@ import { fileURLToPath } from 'node:url'
 
 vi.mock('../../../utils/jsonFetcher', () => ({ default: vi.fn() }))
 vi.mock('../../../hooks/useLivePrices', () => ({ default: vi.fn() }))
-vi.mock('../../../hooks/useBrokerMarkPreference', () => ({ default: vi.fn(() => false), useMarkPreferenceContext: vi.fn() }))
+const market = vi.hoisted(() => ({ isOpen: true, isPremarket: false, isExtended: false }))
+vi.mock('../../../hooks/useMarketOpen', () => ({ default: () => market }))
+vi.mock('../../../utils/marketSession', async (real) => ({ ...(await real()), expectedLatestDailySessionET: () => '2026-11-13' }))
 import jsonFetcher from '../../../utils/jsonFetcher'
 import useLivePrices from '../../../hooks/useLivePrices'
-import { useMarkPreferenceContext } from '../../../hooks/useBrokerMarkPreference'
 import { PanelFreshnessContext, PanelListContext, TerminalPanelContext } from '../../../components/terminal'
 import {
   holdDaysDisplay, moneySigned, percent, positionPnlDollar, positionPnlPercent, rMultiple as journalR, summaryStats,
@@ -109,7 +110,7 @@ beforeEach(() => {
   jsonFetcher.mockReset()
   window.localStorage.clear()
   livePrices({ NVDA: { price: 131.2 } })
-  useMarkPreferenceContext.mockReturnValue({ sessionClosed: false, lastClosedSessionET: '2026-11-13' })
+  market.isOpen = true
 })
 afterEach(cleanup)
 
@@ -272,7 +273,7 @@ describe('MYH: no stop logged, no fake date, no invented result', () => {
 
   it('the unrealized result is the Journal\'s formula at the Journal\'s price; once the session has closed that is the broker\'s mark', async () => {
     const held = position('b2', { accountId: 'acc-2', source: 'broker', stopPrice: 120.5, brokerPrice: 129.0 })
-    useMarkPreferenceContext.mockReturnValue({ sessionClosed: true, lastClosedSessionET: '2026-11-13' })
+    market.isOpen = false
     window.localStorage.setItem(JOURNAL_ACCOUNT_KEY, 'acc-2')
     serve({ [ACCOUNTS_URL]: TWO_ACCOUNTS, [T2]: { trades: [] }, [P2]: { positions: [held] }, [O2]: NO_OPTIONS_BODY, [N]: { notes: [], total: 0 } })
     renderPanel()
@@ -281,6 +282,16 @@ describe('MYH: no stop logged, no fake date, no invented result', () => {
     const want = `Unrealized ${moneySigned(positionPnlDollar(held, 129.0))} (${percent(positionPnlPercent(held, 129.0), { signed: true, dp: 2 })}) at $129.00, your broker's last price`
     expect(screen.getByTestId('terminal-myh-holding-result').textContent).toBe(want)
     expect(screen.getByTestId('terminal-myh-account').textContent).toBe('Showing Broker account. It is linked to your broker.')
+  })
+
+  it('all accounts together: the broker\'s mark as well, once every linked one was read after the close, as in the Journal', async () => {
+    const held = position('b2', { accountId: 'acc-2', source: 'broker', stopPrice: 120.5, brokerPrice: 129.0 })
+    market.isOpen = false
+    serve({ ...FULL, [ACCOUNTS_URL]: TWO_ACCOUNTS, [T_ALL]: { trades: [] }, [P_ALL]: { positions: [held] }, [O_ALL]: NO_OPTIONS_BODY })
+    renderPanel()
+    fireEvent.change(await screen.findByTestId('terminal-myh-account-pick'), { target: { value: 'ALL' } })
+    await waitFor(() => expect(screen.getByTestId('terminal-myh-account').textContent).toBe('Showing All accounts together.'))
+    expect((await screen.findByTestId('terminal-myh-holding-result')).textContent).toMatch(/ at \$129\.00, your broker's last price$/)
   })
 
   it('with no price at all there is no unrealized result, never a zero', async () => {

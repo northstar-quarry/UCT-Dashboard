@@ -31,6 +31,8 @@ hour. FMP's quote is asked every two seconds and is one second old.
   L18 (2027-01-02) no answer waits for Yahoo while the live price carries the stored copy up to now: no candle is missing, and Yahoo is
       read behind it, once a candle; where the price does not carry it, or the copy is older than two of its candles or ten minutes, the
       answer waits, as before. Yesterday's last candle stands in front of today's only when it is whole
+  L19 a day's first candle on a copy from before the open: the live price draws it and nobody asks Yahoo; when its first price came too
+      late for a whole candle, Yahoo is asked, as without the live price (`tests/test_index_first_candle.py`)
 """
 import datetime as dt
 import functools
@@ -1528,3 +1530,21 @@ def test_L18_a_follower_answers_itself_and_tells_the_leader(behind, monkeypatch,
         answer = index_bars.fetch_index_bars("SPX", "5", 5000)
         judge(v, "SPX", "5", answer)
     assert sent == [("SPX", "5")] * 3 and v.jobs == []                               # (`send_index_refresh` sends one of them)
+
+
+# ── L19 ──────────────────────────────────────────────
+@pytest.mark.parametrize("name, tf", [("SPX", "5"), ("NDX", "15"), ("DJX", "60"), ("SPX", "1")])
+@pytest.mark.parametrize("first, drawn", [(0, True), (50, False)])
+def test_L19_the_first_candle_of_a_day(v, asks, monkeypatch, name, tf, first, drawn):
+    """The copy is from a moment before the session. The live price draws today's first candle when it has it whole, and nobody asks
+    Yahoo. When its first price came too late for that, Yahoo is asked, as without it (`index_bars._first_candle`)."""
+    monkeypatch.setattr(index_bars, "_opening_asks", {})
+    monkeypatch.setattr(index_bars, "REFRESH_WAIT_S", 30.0)
+    v.now = float(at(WED, "09:29", 40))
+    index_bars.fetch_index_bars(name, tf, 5000)
+    asks.clear()
+    v.now = float(at(WED, "09:31", 10))                  # Yahoo is 66 seconds late at the most: it has the first four of today
+    feed(v, index_bars.INDEX_MAP[name][0], at(WED, "09:30", first), v.now)
+    answer = index_bars.fetch_index_bars(name, tf, 5000)
+    assert answer["bars"][-1]["t"] >= at(WED, "09:30"), "the chart ends with yesterday"
+    assert len(asks) == (0 if drawn else 1) and (not drawn or "live_as_of" in answer)

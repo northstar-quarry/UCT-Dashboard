@@ -238,6 +238,8 @@ export function useJ2Note(noteId) {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...schema },
         body: JSON.stringify(patch),
+        // `leaving`: the page is being closed. The browser still sends it then, as long as it is below 64 KB.
+        ...(opts?.leaving && { keepalive: new Blob([JSON.stringify(patch)]).size < 60_000 }),
       })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))

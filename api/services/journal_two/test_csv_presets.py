@@ -28,6 +28,13 @@ def _header(name: str) -> list[str]:
     return _sample(name).decode("utf-8").splitlines()[0].split(",")
 
 
+def test_a_journals_file_with_a_close_date_to_come():
+    text = _sample("tradezella.csv").decode("utf-8").replace("2026-04-02 15:58:00", "2072-04-02 15:58:00", 1)
+    result, whole = parse_csv(text.encode()), parse_csv(_sample("tradezella.csv"))
+    assert len(result.trades) == len(whole.trades) - 1
+    assert [(e.row, e.message) for e in result.errors if "future" in e.message] == [(2, "exit_date is in the future (got '2072-04-02 15:58:00')")]
+
+
 # ══ Format detection on the committed golden headers ═════════════════════════
 
 class TestDetectPresets:

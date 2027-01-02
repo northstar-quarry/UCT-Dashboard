@@ -265,7 +265,7 @@ export default function JournalWorkspace({ settings = null, page = null, menu = 
     <div className={s.shell} ref={shellRef} data-testid="journal-workspace">
       <WorkspaceBar boards={boards} openId={showsPage ? null : board.id} api={api} onPick={go} open={open} show={show} onClose={close} view={view}
         filterable={filterable} dated={dated} note={note} noteHint={examples ? EXAMPLE_HINT : undefined}
-        phone={phone} tablet={tablet} getBoard={() => boardRef.current} menu={rest} moreRef={moreRef} logRef={logRef} />
+        phone={phone} tablet={tablet} getBoard={drawn ? () => boardRef.current : null} menu={rest} moreRef={moreRef} logRef={logRef} />
       <div className={s.stage} data-beside={beside ? '' : undefined}>
         {drawn ? (
           <div ref={boardRef} className={s.page} data-jboard="" {...jl.attrs}>

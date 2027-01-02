@@ -41,3 +41,11 @@ export function tradeDay(iso) {
 export function todayET(now = new Date()) {
   return ET_DAY.format(now)
 }
+
+/** The last day a trade can stand on: New York's today, or the next one where that has come already. It comes first where the member lives
+ *  (Sydney, Tokyo, London after midnight), and for a coin, whose daily candle turns at midnight in London. The server takes them
+ *  (timeutil.not_come_yet). Until 2027-01-02 the forms refused a member in Sydney their own today. */
+export function lastTradeDay(now = new Date()) {
+  const own = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+  return [todayET(now), own, now.toISOString().slice(0, 10)].sort().at(-1)
+}

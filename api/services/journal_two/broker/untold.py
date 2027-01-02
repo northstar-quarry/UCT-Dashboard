@@ -65,11 +65,11 @@ class Moves:
         # The order in which the trades are built (fifo.py): without a clock a purchase is the first of its day and a sale the last.
         self.turns = sorted(range(len(rows)), key=lambda i: (
             self.days[i], 0 if self.at[i] is not None else 1 if self.units[i] < 0 else -1, self.at[i] or 0.0, self.units[i] < 0))
-        held, self.most, self.since = 0.0, [0.0], None
+        self.held, self.most, self.since = [0.0], [0.0], None
         for i in self.turns:
-            held += self.units[i]
-            self.most.append(max(self.most[-1], -held))
-            if self.since is None and held < -_SAME:
+            self.held.append(self.held[-1] + self.units[i])
+            self.most.append(max(self.most[-1], -self.held[-1]))
+            if self.since is None and self.held[-1] < -_SAME:
                 self.since = self.days[i]
 
     def _known(self, when: str) -> tuple[int, list[int], list[int]]:
@@ -93,11 +93,20 @@ class Moves:
 
     def untold(self, listed: float, when: str) -> list[float]:
         """How many of `listed`, the broker's number of that moment, these do not account for (below 0: they say more than it). First as if it
-        knew of all that it can have known, then of all but the last, all but the last two, ..."""
+        knew of all that it can have known, then of all but the last, all but the last two, ...
+
+        Where it says "sold short", the sale may have been the first of its day and the purchase that ended it came after the list: of records
+        without a clock nobody knows. (Until 2027-01-02 shares that an assigned call took in the night, bought back at 9:35, stood in the account
+        as "Short 100" until the next night.)"""
         n, sure, maybe = self._known(when)
         out = [listed - self.sums[n] - sum(self.units[i] for i in sure + maybe)]
         for i in reversed(maybe):
             out.append(out[-1] + self.units[i])
+        if listed < 0:
+            left = out[0]
+            for i in sorted((i for i in maybe if self.at[i] is None), key=lambda i: (self.days[i], self.units[i] > 0), reverse=True):
+                left += self.units[i]
+                out.append(left)
         return out
 
     def before(self, when: str | None) -> tuple[int, int]:
@@ -122,9 +131,19 @@ class Moves:
         return first, last
 
     def shortage(self, when: str) -> tuple[float, int | None]:
-        """(the most that was ever sold beyond what had been bought by then, the day on which that began)."""
-        last = ordinal(timeutil.compute_trading_day_et(when))
-        return self.most[bisect_left(self.days, last + 1)], self.since if self.since is not None and self.since <= last else None
+        """(the most that was ever sold beyond what had been bought by then, the day on which that began). Of that day without what came after
+        the moment: a list knows nothing of it."""
+        last, made = ordinal(timeutil.compute_trading_day_et(when)), timeutil.instant(when) + 60
+        n = bisect_left(self.days, last)
+        held, most, since = self.held[n], self.most[n], self.since if self.since is not None and self.since < last else None
+        for i in self.turns[n:bisect_left(self.days, last + 1)]:
+            if self.at[i] is not None and self.at[i] > made:
+                continue
+            held += self.units[i]
+            most = max(most, -held)
+            if since is None and held < -_SAME:
+                since = last
+        return most, since
 
     def sold_by(self, when: str) -> bool:
         return any(units < 0 for units in self.units[:bisect_left(self.days, ordinal(timeutil.compute_trading_day_et(when)) + 1)])

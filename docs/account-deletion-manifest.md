@@ -49,7 +49,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 
 <!-- BEGIN GENERATED: python tools/account_deletion_manifest.py --write (derived from api/services/journal_two/account_purge.py) -- never hand-edit -->
 
-**181 tables in auth.db** (166 direct by `user_id`, 3 direct by another member key, 3 direct by a key derived from the member's id, 9 indirect).
+**182 tables in auth.db** (167 direct by `user_id`, 3 direct by another member key, 3 direct by a key derived from the member's id, 9 indirect).
 
 | Table | Owner key | Ownership | How the purge deletes it |
 |---|---|---|---|
@@ -132,6 +132,7 @@ the wave-6 close and 20 short by wave 7 (wave 7 lane J, J4).
 | `j2_trade_plan_links` | `user_id` | Direct | `DELETE FROM j2_trade_plan_links WHERE user_id = ?` |
 | `j2_trade_plan_misses` | `user_id` | Direct | `DELETE FROM j2_trade_plan_misses WHERE user_id = ?` |
 | `j2_trade_former_refs` | `user_id` | Direct | `DELETE FROM j2_trade_former_refs WHERE user_id = ?` |
+| `j2_trades_given_words` | `user_id` | Direct | `DELETE FROM j2_trades_given_words WHERE user_id = ?` |
 | `j2_broker_users` | `user_id` | Direct | `DELETE FROM j2_broker_users WHERE user_id = ?` |
 | `j2_broker_accounts` | `user_id` | Direct | `DELETE FROM j2_broker_accounts WHERE user_id = ?` |
 | `j2_broker_equity_snapshots` | `user_id` | Direct | `DELETE FROM j2_broker_equity_snapshots WHERE user_id = ?` |

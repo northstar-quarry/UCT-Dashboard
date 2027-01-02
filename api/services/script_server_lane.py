@@ -47,6 +47,9 @@ DRAWING_BOUNDS_PATH = PRELUDE_PATH.parent / "drawingBounds.json"
 DRAWINGS_NOTE = ("its labels, boxes, lines and tables are drawn on the chart only; alerts and scans read the script's "
                  "numbers (its lines, and its colours as numbers), never its drawings")
 TIME_LIMIT_S = 2
+#: the longest clock a caller may ask for by name (the door's one run at the chart's own depth, `door_chart_depth`). The engine lets
+#: every other thread run while it works, so such a run holds the turn that asked and nothing else
+LONG_TIME_LIMIT_S = 5
 MEMORY_BYTES = 64 * 1024 * 1024
 MAX_BARS = 5000
 
@@ -1077,7 +1080,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
         raise ScriptRefused(GUARD_RUN, "the indicator has no source")
     rows = list(bars or [])[-max(MAX_BARS, int(max_bars or 0)):]
     memory = MEMORY_BYTES + 8192 * max(0, len(rows) - MAX_BARS)
-    clock = time_limit_s if time_limit_s and 0 < time_limit_s < TIME_LIMIT_S else TIME_LIMIT_S
+    clock = time_limit_s if time_limit_s and 0 < time_limit_s <= LONG_TIME_LIMIT_S else TIME_LIMIT_S
     supplied = None
     allowed: List[str] = []
     if reads is not None and callable(reads.get("read")):
@@ -1147,7 +1150,7 @@ def run(source: str, bars: List[Mapping[str, Any]], inputs: Optional[Mapping[str
         if failure is not None:
             msg = str(failure)
             if "interrupted" in msg.lower():
-                raise ScriptRefused(GUARD_DEADLINE, f"the script ran past {TIME_LIMIT_S} s and was stopped") from failure
+                raise ScriptRefused(GUARD_DEADLINE, f"the script ran past {clock:g} s and was stopped") from failure
             named = prelude_refusal(msg)
             if named is not None:
                 raise ScriptRefused(named[0], named[1][:300]) from failure

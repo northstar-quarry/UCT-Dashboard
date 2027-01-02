@@ -68,7 +68,7 @@ vi.mock('../../../../hooks/useFundamentalSnapshot', () => ({
   }),
 }))
 vi.mock('../../../../hooks/useRealtimePrices', () => ({
-  default: () => ({ prices: { AAPL: { price: 110, change_pct: 2, prev_close: 107.84 } }, isStreaming: true }),
+  default: () => ({ prices: world.prices || { AAPL: { price: 110, change_pct: 2, prev_close: 107.84 } }, isStreaming: true }),
 }))
 vi.mock('../../../../hooks/useEarningsTable', () => ({
   default: () => ({
@@ -86,7 +86,7 @@ const CALL = {
   legs: [{ legIndex: 0, side: 'buy', contractType: 'call', strike: 110, expiration: '2099-10-16', qty: 2, entryPrice: 2 }],
 }
 const ended = (id, status, more) => ({ ...CALL, id, status, result: 'Loss', closedAt: '2026-06-20', netExit: 0, pnlDollar: -400, pnlPercent: -1, legs: [{ ...CALL.legs[0], exitPrice: 0 }], ...more })
-const world = vi.hoisted(() => ({ positions: [], strategies: [], refresh: null, refreshTrades: null, told: null, allAccounts: false, lost: [] }))
+const world = vi.hoisted(() => ({ positions: [], strategies: [], refresh: null, refreshTrades: null, told: null, allAccounts: false, lost: [], prices: null, chosen: null }))
 // what a hook answers when its read failed (`world.lost` names the reads)
 const said = vi.hoisted(() => (what) => (world.lost.includes(what) ? { error: new Error('500'), failed: true } : { error: null, failed: false }))
 vi.mock('../../hooks/useJ2Positions', () => ({ default: () => ({ positions: world.lost.includes('positions') ? [] : world.positions, isLoading: false, ...said('positions'), refresh: world.refresh }) }))
@@ -95,7 +95,7 @@ vi.mock('../../hooks/useJ2OptionStrategies', () => ({
 }))
 vi.mock('../../hooks/useJ2OptionMarks', () => ({ default: () => ({ marks: null }) }))
 vi.mock('../TradeDrawer', () => ({ default: ({ trade }) => (trade ? <div role="dialog" aria-label="option trade">{trade.symbol}</div> : null) }))
-beforeEach(() => Object.assign(world, { allAccounts: false, positions: [AAPL, MSFT], strategies: [], refresh: vi.fn(async () => {}), refreshTrades: vi.fn(async () => {}), told: vi.fn(), lost: [] }))
+beforeEach(() => Object.assign(world, { allAccounts: false, positions: [AAPL, MSFT], strategies: [], refresh: vi.fn(async () => {}), refreshTrades: vi.fn(async () => {}), told: vi.fn(), lost: [], prices: null, chosen: null }))
 vi.mock('../../hooks/useJ2Trades', () => ({
   default: () => ({
     trades: world.lost.includes('trades') ? [] : [
@@ -114,6 +114,7 @@ vi.mock('../../hooks/useJ2SelectedAccount', () => ({
     account: { id: 'a1', balanceSource: 'broker', brokerTotalEquity: 11000 },
     accounts: [{ id: 'a1', accountSize: 11000 }, { id: 'a2', accountSize: 44000 }],
     isAllAccounts: world.allAccounts,
+    ...world.chosen,
   }),
 }))
 
@@ -312,6 +313,27 @@ describe('PositionDetailPage', () => {
     const part = within(unfold(/^Analyst ratings/))
     expect(part.getByText(/67% of 30 analysts rate it Buy/)).toBeInTheDocument()
     expect(part.getByText(/UCT Rating 92/)).toBeInTheDocument()
+  })
+})
+
+describe('PositionDetailPage: one price on the whole page', () => {
+  // Monday, 21:00 in New York. The stock closed at 102 after 100 and stands at 103.50; the broker was read at 17:10.
+  const READ = { id: 'a1', balanceSource: 'broker', brokerTotalEquity: 11000, brokerBalanceSyncedAt: '2026-12-28T22:10:00Z' }
+  const HELD = { ...AAPL, entryPrice: 90, source: 'broker', brokerPrice: 102, brokerPriceSession: '2026-12-28' }
+  beforeEach(() => {
+    vi.setSystemTime(new Date('2026-12-29T02:00:00Z'))
+    Object.assign(world, { positions: [HELD], chosen: { account: READ }, prices: { AAPL: { price: 102, prev_close: 100, change_pct: 2, ext_price: 103.5, ext_session: 'post_market' } } })
+  })
+  const head = () => { renderPage(); return /\$([\d.]+)([+-][\d.]+%) today/.exec(document.querySelector('header').textContent).slice(1).join(' ') }
+  it.each([
+    ['its account was read after the close: the broker’s', {}, '102.00 +2.00%'],
+    ['all accounts are chosen, and each was read', { chosen: { account: null, accounts: [READ] } }, '102.00 +2.00%'],
+    ['one of them was not', { chosen: { account: null, accounts: [READ, { ...READ, id: 'a2', brokerBalanceSyncedAt: '2026-12-28T17:00:00Z' }] } }, '103.50 +3.50%'],
+    ['its holding is still the one of the reading before', { positions: [{ ...HELD, brokerPrice: 100, brokerPriceSession: '2026-12-24' }] }, '103.50 +3.50%'],
+    ['nothing of it is held', { positions: [MSFT] }, '103.50 +3.50%'],
+  ])('at night, %s', (_, more, says) => {
+    Object.assign(world, more)
+    expect(head()).toBe(says)
   })
 })
 
@@ -548,7 +570,7 @@ describe('PositionDetailPage: what is open can be changed, closed and deleted he
   it('options that are over are among your trades, however they ended, and open in their window', () => {
     world.strategies = [ended('e1', 'expired'), ended('e2', 'closed', { underlying: 'NVDA' })]
     renderPage()
-    const row = yourTrades().getByRole('button', { name: /^AAPL/ })
+    const row = yourTrades().getByRole('button', { name: /^Long AAPL/ })
     expect(row).toHaveTextContent('Jun 1 – Jun 20')
     fireEvent.click(row)
     expect(screen.getByRole('dialog', { name: 'option trade' })).toHaveTextContent('AAPL')
@@ -558,7 +580,7 @@ describe('PositionDetailPage: what is open can be changed, closed and deleted he
     world.strategies = [CALL, ended('e1', 'expired')]
     renderPage('AAPL', { tradingMode: 'shares' })
     expect(screen.queryByTestId('your-options')).toBeNull()
-    expect(yourTrades().queryByRole('button', { name: /^AAPL/ })).toBeNull()
+    expect(yourTrades().queryByRole('button', { name: /^(Long|Short) AAPL/ })).toBeNull()
     expect(inHead().getByRole('button', { name: 'Close position' })).toBeInTheDocument()
   })
 })
