@@ -19,7 +19,7 @@ import * as registry from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane } from './scriptColumns'
 import { runtimeObjectsOf } from './runtime/runtimeObjects.js'
 import { createBinder } from './binder'
-import { resolvePlacement } from './placement'
+import { resolvePlacement, stripPlacement } from './placement'
 import { createFakeChart, makeBars } from './__tests__/fakeChart'
 import { __setPaneModeForTest, computePaneLayout, defaultPaneKeys, SEPARATOR_PX } from './paneLayout'
 import { PANE_PARTS, panePartsOf, partDefinition, partDefId, partInstanceId, expandPaneParts, expandPaneKeys,
@@ -249,6 +249,34 @@ describe("pane: 'under', the foot of the price chart", () => {
     expect(d.plots.map((x) => x.key)).toEqual(['s'])
     expect(p).toMatchObject({ paneIndex: 0, autoscale: 'default', lastValue: false, scaleOptions: { visible: false, scaleMargins: { top: 0.8, bottom: 0 } } })
     expect(p.scaleId).not.toBe(at({ id: 'x', placement: { target: 'price' } }).scaleId)
+  })
+  it('⭐⭐ THE CASE: a ribbon of one height is a thin strip, and columns with heights keep their fifth of the chart', () => {
+    registry.installUserDefinitions([doc(UNDER('price'), 'u_understrip1')])
+    const d = registry.getDefinition('u_understrip1~under'), p = at(d), on = (col) => stripPlacement(p, d, () => col).scaleOptions.scaleMargins
+    expect(on([null, 1, 1, NaN, 1])).toEqual({ top: 0.955, bottom: 0 })
+    expect(on(new Float64Array([0, 1, 1, 0]))).toEqual({ top: 0.955, bottom: 0 })
+    for (const col of [[1, 2, 1], [null, null], [1, -1], undefined]) expect(on(col)).toEqual({ top: 0.8, bottom: 0 })
+    expect(stripPlacement(p, d, () => [1, 1])).toMatchObject({ paneIndex: 0, scaleId: p.scaleId, scaleOptions: { visible: false } })
+  })
+  it('CONTROL a line under the candles, and a histogram anywhere else, are placed as they were', () => {
+    registry.installUserDefinitions([doc(UNDER('price').replace("type: 'histogram'", "type: 'line'"), 'u_understrip2'), doc(UNDER('own').replace(", pane: 'under'", ''), 'u_understrip3')])
+    for (const id of ['u_understrip2~under', 'u_understrip3']) {
+      const d = registry.getDefinition(id), p = at(d)
+      expect(stripPlacement(p, d, () => [1, 1])).toBe(p)
+    }
+  })
+  it('the chart writes the thin band for it, read from the column it computed', () => {
+    registry.installUserDefinitions([doc(UNDER('price').replace('bar.index % 6', '1'), 'u_understrip4')])
+    const instances = expandPaneParts([{ instanceId: 'm', defId: 'u_understrip4', inputs: {}, hidden: false }], registry.getDefinition)
+    const fake = createFakeChart()
+    const binder = createBinder({ chart: fake.chart, LWC: fake.LWC })
+    binder.sync({
+      enabled: true, registry, instances, bars: makeBars(), adjustTime: (t) => t, resolvePlacement, paneMargins: {},
+      paneLayout: computePaneLayout(instances, { chartHeight: 600, hasVolumeBand: false, separatorPx: SEPARATOR_PX }),
+      volOverlaySet: new Set(), volSeparatePane: false, VOL_PANE_INDEX: 1, plan: { fresh: true },
+      applyData: (series, data) => { if (series && data) series.setData(data) },
+    })
+    expect(fake.calls.filter((c) => JSON.stringify(c).includes('"top":0.955')).length).toBeGreaterThan(0)
   })
   it('it is no pane of its own: nothing is added to the stack, and nothing is offered to move', () => {
     registry.installUserDefinitions([doc(UNDER('own'), 'u_underown001')])

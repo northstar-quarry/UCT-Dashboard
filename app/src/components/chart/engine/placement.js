@@ -315,6 +315,33 @@ export const OWN_SCALE_MARGINS = Object.freeze({ top: 0.62, bottom: 0.04 })
 /** ⭐ (2026-12-31) A PROGRAM'S `pane: 'under'` (`paneParts.js`): the same invisible scale, its feet on the pane's bottom edge and
  *  no taller than volume bars on a price chart, so columns stand under the candles and not through them. */
 export const UNDER_SCALE_MARGINS = Object.freeze({ top: 0.8, bottom: 0 })
+/** ⭐ (2027-01-02) …AND A STRIP OF STATE IS THIN. Columns that are all one height say nothing by it: the colour is the reading (a
+ *  market ribbon, a weather strip). Drawn as tall as volume bars they stood over the candles on a fifth of the chart. */
+export const STRIP_SCALE_MARGINS = Object.freeze({ top: 0.955, bottom: 0 })
+
+/** Is every column of these one height (nothing drawn and 0 aside)? False with no value at all. */
+export function oneHeight(columns) {
+  let h = null
+  for (const col of columns) {
+    if (!col || typeof col.length !== 'number') return false
+    for (let i = 0; i < col.length; i++) {
+      const v = col[i]
+      if (v === null || v === undefined || v === 0 || Number.isNaN(v)) continue
+      if (h === null) h = v
+      else if (v !== h) return false
+    }
+  }
+  return h !== null
+}
+
+/** The placement of a part under the candles whose plots are all histograms of one height: the thin strip. Any other: itself. */
+export function stripPlacement(placement, def, columnOf) {
+  if (!placement || !placement.scaleOptions || !(def && def.partOf && def.partOf.part === 'under')) return placement
+  const plots = def.plots || []
+  if (!plots.length || plots.some((p) => !p || p.style !== 'histogram')) return placement
+  return oneHeight(plots.map((p) => columnOf(p.key)))
+    ? { ...placement, scaleOptions: { ...placement.scaleOptions, scaleMargins: { ...STRIP_SCALE_MARGINS } } } : placement
+}
 
 /**
  * PRICE-SCALE JOIN (2026-11-16): does this definition's price-pane series take part in the

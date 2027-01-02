@@ -128,7 +128,9 @@ def repair_note(faults: Sequence[Mapping[str, Any]], tag: str = "js") -> str:
     return (f"[{tag}:look] The program was drawn on the member's own chart and the picture was compared with the request. " + said
             + " Check each against your own program. Fix what is right at its cause and keep every other part, name, colour and "
               "setting exactly as it is. A series the chart does not have cannot be fixed by the program: leave that part. Return "
-              "the whole program, and a reply of one or two short sentences that says what now looks different on the chart.")
+              "the whole program, and a reply that TAKES THE PLACE of the one they have: its first sentence says what was wrong on the chart "
+              "and is now fixed, in the member's words; then everything they still need from the first reply, true of this program, each thing "
+              "said once. Never describe the earlier version beyond that first sentence.")
 
 
 def look(picture: Mapping[str, str], *, message: Any, reply: Any, source: Any, turns: Any, chart: Any, user_id: Any,

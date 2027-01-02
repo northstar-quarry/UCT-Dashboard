@@ -72,7 +72,7 @@ import { outputTypeOf, OUTPUT_TYPES } from './outputType'
 import { plotHiddenAt, plotLineStyleAt } from './knobBind.js'
 import { paneMode, paneStretchPlan, paneHeightMismatch } from './paneLayout'
 import { createFillPrimitive, createFillLayerGroup } from './fillPrimitive'
-import { MAIN_PRICE_SCALE_ID, PIN_SCALE_PREFIX, PLOT_SCALE_PREFIX, applyAxisTenancy, plotPlacement } from './placement'
+import { MAIN_PRICE_SCALE_ID, PIN_SCALE_PREFIX, PLOT_SCALE_PREFIX, applyAxisTenancy, plotPlacement, stripPlacement } from './placement'
 import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
@@ -3547,6 +3547,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       ? tenancy.value
       : resolved.map((r) => (r && r.ok ? r.value : null)))
       .map((p, i) => plotPlacement(p, bind[i].plot, bind[i].instanceId, ctx))   // (2027-01-02) a line on a scale of its own
+      .map((p, i) => stripPlacement(p, bind[i].def, (key) => columns.get(bindingKey(bind[i].instanceId, key))))   // a strip of state is thin
     // ⭐ ROW 41 — every event glyph's host, decided before any series option is.
     // Same priceIndex default as placement's priceIndexOf.
     const _priceIdx = ctx.paneLayout && Number.isInteger(ctx.paneLayout.priceIndex) && ctx.paneLayout.priceIndex >= 0
