@@ -16,15 +16,19 @@ import { inputsAsRead } from './legacyInputs.js'
 // rule moved (`lesson_a_second_authority_over_one_value`).
 export function resolveInputs(def, inputs) {
   const out = {}
+  const script = new Set()
   for (const input of def?.inputs || []) {
-    if (input && typeof input.key === 'string') out[input.key] = input.default
+    // ⛔ a setting only the script carries (`scriptSettings.js`) is no number of any formula: seen here, one named `exp` shadowed
+    // the function of that name and stopped the indicator
+    if (input && input.fromScript) script.add(input.key)
+    else if (input && typeof input.key === 'string') out[input.key] = input.default
   }
   // ⭐ 3-08b: a stored legacy input reads as its successor where the successor
   // was never stored (`legacyInputs.inputsAsRead`; read-time, never written back).
   const stored = inputsAsRead(def, inputs)
   if (stored) {
     for (const [k, v] of Object.entries(stored)) {
-      if (v !== undefined) out[k] = v
+      if (v !== undefined && !script.has(k)) out[k] = v
     }
   }
   return out
@@ -64,7 +68,7 @@ export function enumIndexOf(input, value) {
 export function treeScalars(def, scalars) {
   let out = scalars
   for (const input of def?.inputs || []) {
-    if (!input || input.type !== 'enum' || typeof input.key !== 'string') continue
+    if (!input || input.type !== 'enum' || input.fromScript || typeof input.key !== 'string') continue
     const i = enumIndexOf(input, scalars[input.key])
     if (i === null) continue
     if (out === scalars) out = { ...scalars }

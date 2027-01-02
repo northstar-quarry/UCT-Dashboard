@@ -5,12 +5,14 @@ import { useEffect, useRef, useState } from 'react'
 import Input from '../../../components/ui/Input'
 import UIcon from '../../../components/ui/UIcon'
 import { useLongPressBinder } from '../../../components/mobile/useLongPress'
+import useKeepOnScreen from '../../../hooks/useKeepOnScreen'
 import dock from '../../charts/LayoutDock.module.css'
 import { MAX_BOARDS, MAX_NAME } from './boardModel'
 import css from './Workspace.module.css'
 
 function TabMenu({ at, boards, full, api, onRename, onClose }) {
   const ref = useRef(null)
+  useKeepOnScreen(ref, true)
   const [sure, setSure] = useState(false)
   useEffect(() => {
     ref.current.querySelector('button:not([disabled])')?.focus()

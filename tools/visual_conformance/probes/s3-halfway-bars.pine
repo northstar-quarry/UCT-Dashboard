@@ -1,0 +1,26 @@
+//@version=6
+strategy("S3_HALFWAY_BARS", overlay = false, default_qty_type = strategy.fixed, default_qty_value = 1, initial_capital = 1000000)
+// Q-S1c: which of its high and low a bar that opens exactly half-way between them reaches first. Every other bar a trade opens at the market
+// with a target and a stop two ticks away, so on a bar that reaches both the side it reached first is the trade's own result.
+long = bar_index % 4 == 0
+short = bar_index % 4 == 2
+if close > 2 and long
+    strategy.entry("L", strategy.long)
+    strategy.exit("LX", "L", profit = 2, loss = 2)
+if close > 2 and short
+    strategy.entry("S", strategy.short)
+    strategy.exit("SX", "S", profit = 2, loss = 2)
+if bar_index % 2 == 1
+    strategy.close_all()
+n = strategy.closedtrades
+plot(high - open == open - low ? 1 : 0, "halfway")
+plot(n, "closed")
+plot(n > 0 ? strategy.closedtrades.profit(n - 1) : na, "profit")
+plot(n > 0 ? strategy.closedtrades.size(n - 1) : na, "size")
+plot(n > 0 ? strategy.closedtrades.entry_bar_index(n - 1) : na, "in")
+plot(n > 0 ? strategy.closedtrades.exit_bar_index(n - 1) : na, "out")
+plot(n > 0 ? strategy.closedtrades.exit_price(n - 1) : na, "price")
+plot(strategy.position_size, "position")
+plot(strategy.netprofit, "net")
+plot(strategy.max_drawdown, "drawdown")
+plot(strategy.max_runup, "runup")

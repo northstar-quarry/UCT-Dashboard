@@ -20,7 +20,7 @@
  *      before the rest is on the chart with its own lines from the first
  *   J15 a ticker typed into the chart after its row was under the mouse is drawn ahead without that trade's lines
  * Mutation proof: the ears not on the board, the lane not there -> J1 red; offer dropped -> J1, J10 red; the row's own words read off its name -> J8 red;
- * `own` in pickUnder dropped -> J11 red; the mouse not asked for -> J12 red; follow dropped (the effect alone) -> J4 red; the switch taken as on -> J7 red;
+ * `own` in pickUnder dropped -> J11 red; the mouse not asked for -> J12 red; follow dropped (the effect alone) -> J4 red; the switch taken as on -> J7 red; the switch off until asked for -> J1 red;
  * a layer told at the row, not at the rest -> J14 red; a typed ticker not told -> J15 red; pinned or phone not looked at -> J6, J13 red; speaks always true -> J6 red; the last pick as the centre -> J9 red; `toChart` not asked in a list -> J5 red.
  */
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
@@ -89,7 +89,7 @@ const board = async (list = <Trades />, opts) => { page = render(ui(list, opts))
 const on = v => { if (v == null) localStorage.removeItem('uct.listPress.journal'); else localStorage.setItem('uct.listPress.journal', v); __setListPressForTests('journal', null) }
 
 beforeEach(() => {
-  Object.assign(st, { killed: false, positions: HELD, asked: [], log: [], hosts: {} }); localStorage.clear(); on('1'); store = createPickStore()
+  Object.assign(st, { killed: false, positions: HELD, asked: [], log: [], hosts: {} }); localStorage.clear(); on(null); store = createPickStore()      // (nothing set: it is on by default)
   __setNeighborFramesForTests(true); __resetScanForTests(); __resetPressBoardForTests(); __resetPressRenderForTests(); __resetPressClockForTests()
 })
 afterEach(async () => { await wait(20); cleanup(); __setNeighborFramesForTests(null); __setListPressForTests('trades', null); on(null) })
@@ -184,7 +184,7 @@ describe('a row of a list beside the chart', () => {
     expect(['c1', 'c2', 'c3'].map(id => chart(id).front[0])).toEqual(['ARM', 'ARM', 'QQQ'])
   })
 
-  it.each([['its switch not touched', null, false], ['its switch at 0', '0', false], ["the server's kill", '1', true]])('J7 %s: what a row does today', async (_what, v, killed) => {
+  it.each([['its switch at 0', '0', false], ["the server's kill", '1', true]])('J7 %s: what a row does today', async (_what, v, killed) => {
     st.killed = killed; on(v)
     await board()
     await rest(spot(row('t1'))); pointer('pointerDown', spot(row('t1'))); await wait(60)

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import AskPanel from './AskPanel'
+import { reloadHolds } from '../../../../lib/reloadHolds'
 
 // ─────────────────────────────────────────────────────────────────────────
 // WAVE K SLICE 6 — the one Ask surface.
@@ -80,6 +81,25 @@ describe('the scope that was searched is always legible', () => {
   it('the question input is labelled', async () => {
     await ask()
     expect(screen.getByLabelText(/your question about/i)).toBeTruthy()
+  })
+})
+
+describe('the page does not reload itself over an answer that is stored nowhere (lib/quietReload.js)', () => {
+  it('from the question on, and for as long as the answer stands here', async () => {
+    const HELD = ['an answer in the notebook']
+    global.fetch = vi.fn(() => new Promise(() => {}))
+    render(<AskPanel scope="note" target="n1" autoOpen />)
+    expect(reloadHolds()).toEqual([])
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'margins?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    await waitFor(() => expect(reloadHolds()).toEqual(HELD))
+    cleanup()
+    expect(reloadHolds()).toEqual([])
+    await ask()
+    await screen.findByRole('button', { name: 'Ask' })          // (the answer is whole)
+    expect(reloadHolds()).toEqual(HELD)
+    cleanup()
+    expect(reloadHolds()).toEqual([])
   })
 })
 
@@ -229,6 +249,17 @@ describe('errors and limits', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'q' } })
     fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
     expect((await screen.findByRole('alert')).textContent).toBe("You have used today's questions. They start again at midnight ET.")
+  })
+
+  it('"Not now" to the question about AI is no error: the question stays in the box, to be asked or not', async () => {
+    global.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: { code: 'ai_consent_required', providers: ['Anthropic'] } }), { status: 428 }))
+    render(<AskPanel scope="note" target="n1" autoOpen />)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'margins?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    expect(screen.getByRole('button', { name: 'Asking…' })).toBeTruthy()
+    expect((await screen.findByRole('button', { name: 'Ask' })).disabled).toBe(false)
+    expect(screen.getByRole('textbox').value).toBe('margins?')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('a mid-stream error surfaces and does not leave a half answer as done', async () => {

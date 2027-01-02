@@ -55,8 +55,14 @@ in `rules.py` goes red here rather than drifting.
 
 **The population** (`engine.py`, one query for every user):
 
-    SELECT user_id, symbol, side, entry_price, stop_price, source
+    SELECT user_id, symbol, side, entry_price, stop_price, breakeven_stop,
+           raise_to_breakeven, source
     FROM j2_positions WHERE closed_at IS NULL
+
+(2026-12-31: `stop_price` of a row is the stop the position has today, from
+`placeholder_stop.stop_now`; where the member moved it, `source` is None for
+this rule: such a stop is theirs, never the broker's placeholder. Until then
+the first stop was watched for good, also after the member had raised it.)
 
 **The away-delivery gate** (`engine.py`): `_DELIVER_IMPORTANCE_FLOOR = 8`, and
 `stop_hit` always scores 10 with a symbol, so `_fire_candidate` calls
@@ -349,7 +355,7 @@ def _legacy_admits(pos: dict[str, Any]) -> bool:
     entry = pos.get("entry_price")
     if not sym or side not in SIDES or stop is None or entry is None:
         return False
-    if pos.get("source") == "broker" and is_placeholder_stop(stop, entry):
+    if pos.get("source") == "broker" and not pos.get("stop_moved") and is_placeholder_stop(stop, entry):
         return False
     return True
 
@@ -384,8 +390,9 @@ def would_fire(params: dict[str, Any], *,
     name at its stop" into a single outcome and make the comparison structurally
     unable to see a member's inbox multiply.
 
-    `positions` is `engine._bulk_load_user_contexts`'s own row shape:
-    `{symbol, side, entry_price, stop_price, source}`. `live_prices` is the
+    `positions` is `position_risk_projection`'s row shape, the engine's plus
+    `stop_moved`: `{symbol, side, entry_price, stop_price, stop_moved, source}`
+    (`source` stays the row's own here). `live_prices` is the
     shared cache `engine._build_market_scan_ctx` builds — never a per-position
     fetch, here or there.
     """

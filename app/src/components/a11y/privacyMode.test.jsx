@@ -3,7 +3,7 @@
 // the CSS mask itself, the first-paint snippet, and the surfaces that carry the mark.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const auth = { loading: false, user: { id: 'u1' } }
@@ -110,6 +110,11 @@ describe('the eye and the Settings row', () => {
 
 describe('the mask itself (styles/tokens.css) and the first paint (index.html)', () => {
   const css = read('styles', 'tokens.css').replace(/\/\*[\s\S]*?\*\//g, '')
+
+  it('a chart of the member\'s money is blurred without its colours: a green or a red bar gives the day away', () => {
+    const rule = /\[data-privacy="on"\] \[data-private-chart\] \{([^}]*)\}/.exec(css)?.[1] || ''
+    expect(rule).toMatch(/filter:[^;]*blur\(\d+px\)[^;]*grayscale\(1\)/)
+  })
   const rule = (sel) => {
     const at = css.indexOf(`${sel} {`)
     expect(at, sel).toBeGreaterThan(-1)
@@ -123,6 +128,23 @@ describe('the mask itself (styles/tokens.css) and the first paint (index.html)',
     expect(after).toMatch(/content:\s*'\\2022\\2022\\2022\\2022'\s*\/\s*'hidden'/)
     // a gain's green or a loss's red on the dots would give the sign away
     expect(after).toMatch(/color:\s*var\(--text-muted\)/)
+  })
+
+  // "1 contract" read "••••ontract" until 2026-12-31: the dots of a short figure lay on the word behind it.
+  it('a short figure in running text gets the room its dots need, and every share count with words behind it says that it is one', () => {
+    const short = rule(':root[data-privacy="on"] [data-private="short"]')
+    expect(short).toMatch(/display:\s*inline-block/)
+    expect(Number(/min-width:\s*([\d.]+)em/.exec(short)[1])).toBeGreaterThanOrEqual(1.5)
+    const COUNT = /<span data-private(?:="")?>\{(?:(?!<\/span>)[^])*?(?:\bshares|\bqty|\bunits)\b(?:(?!<\/span>)[^])*?<\/span>(?=\s*(?:·|@|\w|\{[^}]*(?:contract|share)))/g
+    const found = []
+    for (const dir of ['pages/journal-2-0', 'components/mobile', 'components/tiles', 'pages/charts/widgets/portfolio']) {
+      for (const p of readdirSync(join(SRC, dir), { recursive: true })) {
+        if (!/\.jsx$/.test(p) || /\.test\.|zz_|__/.test(p)) continue
+        for (const m of readFileSync(join(SRC, dir, p), 'utf8').matchAll(COUNT)) found.push(`${p}: ${m[0]}`)
+      }
+    }
+    expect('<span data-private>{o.shares}</span> shares').toMatch(COUNT)      // CONTROL: the search finds one
+    expect(found).toEqual([])
   })
 
   it('jsdom applies it: a marked element is hidden only while the mode is on', () => {

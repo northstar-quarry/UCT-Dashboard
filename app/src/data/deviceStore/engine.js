@@ -760,7 +760,9 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     // (about 13 months at 5m); the history lake may hold older bars. All 7,226 names of the packs of 2026-12-30 against the
     // lake's own index: older bars for 1,124 of 2,583 names at 5m and 1 to 2% at 15m, 30m and 1h; of the names listed that
     // day 49 of 1,311 and under 1%. No D pack held, or the symbol not whole in one: not said.
-    const rthListed = rthWhole && seed.t.length > 0 && _firstDailyDay(S) === etDateLabel(seed.t[0])
+    // (2027-01-01) `listedOn`: that day itself, or null, said of every intraday copy, named or not (persist.heldFromListing)
+    const listedOn = tf === 'D' || PACK_TFS.includes(String(tf)) ? undefined : _firstDailyDay(S)
+    const rthListed = rthWhole && seed.t.length > 0 && listedOn === etDateLabel(seed.t[0])
     // SERIES_FROM (codec.seriesFromOf): the server's stated oldest row of the series (source.js `seriesFrom`). Said only of a
     // copy handed out complete, like `rthWhole`; today's overlay only appends, so it survives.
     const seriesFrom = L.index.seriesFrom?.get(S)
@@ -788,6 +790,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (whole) seed.whole = true
     if (rthWhole) seed.rthWhole = true
     if (rthListed) seed.rthListed = true
+    if (listedOn !== undefined) seed.listedOn = listedOn
     if (Number.isSafeInteger(seriesFrom)) seed.seriesFrom = seriesFrom
     // ⭐ (2026-12-29) THE DAILY MARK (_dayOkOf): the server's whole daily through `asof`, a day this ticker did not trade.
     // ⛔ ONLY WITH THE PACK'S OWN ROWS: today's row makes a copy of its own (_append), which carries none; a seed whose basis
@@ -820,6 +823,7 @@ export function createDeviceEngine({ io, fetchFn = (...a) => fetch(...a), onEven
     if (whole) out.whole = true
     if (rthWhole) out.rthWhole = true
     if (rthListed) out.rthListed = true
+    if (listedOn !== undefined) out.listedOn = listedOn
     if (Number.isSafeInteger(seriesFrom)) out.seriesFrom = seriesFrom
     // today's forming bar is the copy's last row (forming.js): said so, for W / M and the reader
     if (add.forming && add.cols) out.forming = add.forming

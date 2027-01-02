@@ -7,6 +7,7 @@
 //     become a ✓ column: every stock on the list met it, so the cell is a quiet check.
 // The member's own column edits win after the first open (per-scan column storage).
 import { COLUMN_DEFS } from '../../screener/columnDefs'
+import { CODE_LIST, answerSayer } from '../../screener/chipLabel'
 import { formatCompact, formatNumber } from '../../../lib/presentation/presentationPrimitives'
 
 /** Screener filter key → the watchlist column that already shows that value. */
@@ -42,6 +43,31 @@ const fmtGeneric = (unit) => (v) => {
   return Number.isInteger(n) ? String(n) : fixed(n, 2)
 }
 
+/** As wide as its heading (about 5.8px a letter, and room for the bold type and the arrow of a sorted column); past
+ *  132px the heading ends in "…" and says the rest on hover. */
+const wideFor = (heading, least) => Math.min(132, Math.max(least, Math.round(String(heading).length * 5.8) + 23))
+
+/** A criterion's own column: the value the scan read, as the screener's column of it writes it. */
+const ownColumn = (f, m) => {
+  const column = m.column || f.key
+  const def = COLUMN_DEFS[column]
+  const label = m.label || f.key
+  const fmt = def?.fmt || fmtGeneric(m.unit)
+  const set = m.type === 'enum'
+  const short = def?.label || label
+  const many = set && (m.presets || []).some((p) => p?.op === 'contains') // several answers in one cell
+  return {
+    key: `sc:${f.key}`,
+    filterKey: f.key,
+    column,
+    scan: {
+      label, short, text: set, width: many ? 150 : wideFor(short, set ? 110 : 80),
+      signed: m.unit === '%' && /chg|growth|change|dist|pct_vs/.test(f.key),
+      fmt: set ? answerSayer(m, fmt, [f.value, ...(Array.isArray(f.values) ? f.values : [])]) : fmt,
+    },
+  }
+}
+
 /** The scan's criteria, one entry each: what column shows it. `metaByKey` = the screener
  *  registry by key (labels, types, units, columns). */
 export function criteriaColumns(spec, metaByKey = {}) {
@@ -57,24 +83,13 @@ export function criteriaColumns(spec, metaByKey = {}) {
     if (/_col$/.test(f.op || '')) {
       const other = metaByKey[f.other]?.label || f.other
       const word = { gt_col: 'above', gte_col: 'at least', lt_col: 'below', lte_col: 'at most' }[f.op] || 'vs'
-      add({ key: `sc:${f.key}:${f.op}:${f.other}`, scan: { label: `${label} ${word} ${other}`, short: label, check: true, width: 92 } })
+      add({ key: `sc:${f.key}:${f.op}:${f.other}`, scan: { label: `${label} ${word} ${other}`, short: label, check: true, width: wideFor(label, 92) } })
       continue
     }
     const lib = LIBRARY_COLUMN_FOR[f.key]
     if (lib) { add({ key: lib, filterKey: f.key }); continue }
-    if (m.type === 'bool') { add({ key: `sc:${f.key}`, scan: { label, short: label, check: true, width: 78 } }); continue }
-    const column = m.column || f.key
-    const def = COLUMN_DEFS[column]
-    add({
-      key: `sc:${f.key}`,
-      filterKey: f.key,
-      column,
-      scan: {
-        label, short: def?.label || label, text: m.type === 'enum', width: m.type === 'enum' ? 110 : 80,
-        signed: m.unit === '%' && /chg|growth|change|dist|pct_vs/.test(f.key),
-        fmt: def?.fmt || fmtGeneric(m.unit),
-      },
-    })
+    if (m.type === 'bool') { add({ key: `sc:${f.key}`, scan: { label, short: label, check: true, width: wideFor(label, 78) } }); continue }
+    add(ownColumn(f, m))
   }
   return out
 }
@@ -95,7 +110,7 @@ export function scanColumnsFor(crit, rows = []) {
       const raw = r[c.column]
       if (raw == null || raw === '') continue
       const t = String(c.scan.fmt(raw) ?? '—')
-      cells[sym] = { v: c.scan.text ? null : fin(raw), t }
+      cells[sym] = { v: c.scan.text ? null : fin(raw), t, ...(c.scan.text && CODE_LIST.test(raw) ? { title: t } : {}) } // the whole list on hover
     }
     const rest = { ...c.scan }
     delete rest.fmt
@@ -150,18 +165,10 @@ const HISTORY_TAIL = [
 
 /** The columns of a scan shown on a past day: lead · every criterion (that day's value) · what came next. */
 export function historyCriteriaColumns(spec, metaByKey = {}) {
-  const crit = criteriaColumns(spec, metaByKey).map((c) => {
-    if (c.scan) return c
+  const crit = criteriaColumns(spec, metaByKey)
     // a criterion that had a live watchlist column: read that day's value from the rebuilt row instead
-    const m = metaByKey[c.filterKey] || {}
-    const column = m.column || c.filterKey
-    const def = COLUMN_DEFS[column]
-    return {
-      key: `sc:${c.filterKey}`, filterKey: c.filterKey, column,
-      scan: { label: m.label || c.filterKey, short: def?.label || m.label || c.filterKey, text: m.type === 'enum', width: m.type === 'enum' ? 110 : 80,
-        signed: m.unit === '%' && /chg|growth|change|dist|pct_vs/.test(c.filterKey), fmt: def?.fmt || fmtGeneric(m.unit) },
-    }
-  }).filter((c) => c.column !== 'price' && c.column !== 'chg_pct_1d')
+    .map((c) => (c.scan ? c : ownColumn({ key: c.filterKey }, metaByKey[c.filterKey] || {})))
+    .filter((c) => c.column !== 'price' && c.column !== 'chg_pct_1d')
   return [...HISTORY_LEAD, ...crit, ...HISTORY_TAIL]
 }
 

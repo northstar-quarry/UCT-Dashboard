@@ -80,7 +80,8 @@ export default function WeekView({ year, week, days = [], mode = 'pct', basis = 
   }, [days])
   const params = useMemo(() => ({ ...scopeParams, date_from: dates[0], date_to: dates[6] }), [scopeParams, dates])
   const { trades, error: tradesError, failed: tradesFailed, refresh: tradesAgain } = useJ2Trades(params)
-  const { strategies } = useJ2OptionStrategies({ status: 'ended' })   // a day's figures count them; the list of trades is shares alone
+  // A day's figures count the option trades; the list of trades is shares alone.
+  const { strategies, error: optionsError, failed: optionsFailed, refresh: optionsAgain } = useJ2OptionStrategies({ status: 'ended' })
   const tradesByDate = useMemo(() => {
     const m = {}
     const options = strategies.filter((o) => optionFits(o, { ...scope, exact: !!scopeParams?.symbol_exact })).map(optionClosedToRow)
@@ -101,7 +102,10 @@ export default function WeekView({ year, week, days = [], mode = 'pct', basis = 
 
   return (
     <>
-      <LoadFailed compact what="the trades of this week" error={tradesError} onRetry={tradesAgain} stale={!tradesFailed} />
+      <LoadFailed compact failures={[
+        { what: 'the trades of this week', error: tradesError, retry: tradesAgain, stale: !tradesFailed },
+        { what: tradesError ? 'its option trades' : 'the option trades of this week', error: optionsError, retry: optionsAgain, stale: !optionsFailed },
+      ]} />
       <div className={styles.week}><div className={styles.row} ref={rowRef} data-weekends={wide ? 'wide' : undefined} data-narrow={narrow || undefined}>
         {dates.map((date, i) => {
           const summary = summaryByDate[date]
@@ -113,7 +117,7 @@ export default function WeekView({ year, week, days = [], mode = 'pct', basis = 
           // (open positions still mark to market).
           const count = summary?.tradeCount || 0
           const showPnl = count > 0 || (basis === 'account' && Number.isFinite(summary?.pnlDollar))
-          const figure = !showPnl ? '' : mode === 'r' ? fmtSignedR(summary.rSum) : mode === 'pct' ? fmtSignedPct(summary.pnlPercent) : ''
+          const figure = !showPnl ? '' : mode === 'r' ? fmtSignedR(summary.rSum) || '—' : mode === 'pct' ? fmtSignedPct(summary.pnlPercent) : ''
           const tile = dayTile(value, mode)
           const marks = dayMarks(summary, { noted: !!noted?.has(date), tilt: tiltOn })
           const list = tradesByDate[date] || []

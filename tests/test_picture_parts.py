@@ -44,7 +44,7 @@ def the_older_picture_steps(monkeypatch):
     monkeypatch.setattr(picture_parts, "SIMPLE", False)
 
 BOXES = ("indicator({ name: 'Gaps', outputs: { a: { type: 'line', label: 'Close' } }, compute(bar) { "
-         "bar.box('g', bar.index - 2, bar.high, bar.index, bar.low, { border: '#26a69a', extend: 'right' }); "
+         "bar.box('g', Math.max(0, bar.index - 2), bar.high, bar.index, bar.low, { border: '#26a69a', extend: 'right' }); "
          "return { a: bar.close } } })")
 ENDED = BOXES.replace("{ border: '#26a69a', extend: 'right' }", "{ border: '#26a69a' }") + " // bar.remove('g') when filled"
 WITH_TABLE = ENDED + " bar.table('t', 'top_right', [['Trend', 'up']])"

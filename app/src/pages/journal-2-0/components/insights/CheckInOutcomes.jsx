@@ -13,7 +13,7 @@ import { useState } from 'react'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import { fmtSignedDollar } from '../../lib/calendar'
 import { rateStat, wordStat } from '../../lib/sampleSize'
-import { plural, rateText } from '../analytics/partWords'
+import { EXPECTANCY, plural, rateText } from '../analytics/partWords'
 import { Nothing, Part, StatTable } from '../analytics/parts'
 import p from '../analytics/parts.module.css'
 import s from './CheckInOutcomes.module.css'
@@ -52,7 +52,7 @@ export default function CheckInOutcomes({ checkIns }) {
         countOf={(r) => (r.tradeCount ? r.decisiveCount || 0 : Infinity)}
         columns={[
           { key: 'word', label: kind === 'mood' ? 'Mood' : 'Focus', cell: (r) => r.word },
-          { key: 'avg', label: 'Average result', main: true, money: true, bar: (r) => r.avgPnl, sign: (r) => r.avgPnl, cell: (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)) }, // privacy: a money column (StatTable)
+          { key: 'avg', label: 'Expectancy', title: EXPECTANCY, main: true, said: true, money: true, bar: (r) => r.avgPnl, sign: (r) => r.avgPnl, cell: (r) => (r.avgPnl == null ? '—' : fmtSignedDollar(r.avgPnl)) }, // privacy: a money column (StatTable)
           { key: 'days', label: 'Days', cell: (r) => r.days || 0 },
           { key: 'n', label: 'Trades', cell: (r) => r.tradeCount || 0 },
           { key: 'rate', label: 'Win rate', cell: (r) => <Rate r={r} /> },

@@ -45,8 +45,8 @@
    "id": "MR-6",
    "mutant": "UCT's own lose theirs",
    "file": "app/src/components/chart/engine/memberReadings.js",
-   "from": "if (!def || !String(def.id).startsWith('u_') ||",
-   "to": "if (!def ||",
+   "from": "if (!def || !String(def.id).startsWith('u_') || !Array.isArray(def.plots)",
+   "to": "if (!def || !Array.isArray(def.plots)",
    "rail": "cd app && npx vitest run src/components/chart/engine/__tests__/memberReadings.test.js"
   },
   {

@@ -280,6 +280,39 @@ export function searchBound(tree, segs) {
     && SEARCH_BOUNDS[parent.name] === at
 }
 
+// ─── ⭐⭐ (2027-01-01, alerts-027 of a fresh run) THE CLOCK'S OWN ARITHMETIC IS NOT A SETTING ─────────────────────────────
+// "The first 15 minutes" is written `hour * 60 + minute - 570 < 15`, and the settings read "Multiple of Hour 60" and "Up 1 ATR
+// from open number 570" beside the one number a member would move, the 15. The 60 is the minutes in an hour and the 570 the
+// 9:30 open; what they are compared with is a time, and is captioned as one.
+const isSeries = (n, name) => isObj(n) && n.type === 'series' && n.name === name
+const eitherWay = (n, op, a, b) => isOp(n, op) && Array.isArray(n.args) && n.args.length === 2
+  && ((a(n.args[0]) && b(n.args[1])) || (op !== '-' && a(n.args[1]) && b(n.args[0])))
+const isHourMinutes = (n) => eitherWay(n, '*', (x) => isSeries(x, 'hour'), (x) => isNum(x, 60))
+const isMinuteOfDay = (n) => eitherWay(n, '+', isHourMinutes, (x) => isSeries(x, 'minute'))
+const OPEN_MINUTE = 570
+const isSinceOpen = (n) => eitherWay(n, '-', isMinuteOfDay, (x) => isNum(x, OPEN_MINUTE))
+
+/** Is the number at `segs` the clock's own (`'hour'`: the minutes in an hour; `'open'`: the 9:30 open)? The door holds the same
+ *  (`definition_conversation.clock_number`), case by case in `tests/fixtures/authoring/fixed_zeros.json`. */
+export function clockNumber(tree, segs) {
+  if (!Array.isArray(segs) || !segs.length) return null
+  const parent = nodeAt(tree, segs.slice(0, -1))
+  const node = nodeAt(tree, segs)
+  if (isNum(node, 60) && isHourMinutes(parent)) return 'hour'
+  if (isNum(node, OPEN_MINUTE) && isSinceOpen(parent)) return 'open'
+  return null
+}
+
+const clockWords = (m) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`
+/** The caption of a number compared with a time of day, or null. */
+function clockCaption(parent, node) {
+  if (!isObj(parent) || parent.type !== 'op' || !COMPARISONS.has(parent.name) || !Array.isArray(parent.args)) return null
+  const other = parent.args.find((a) => a !== node)
+  if (isSinceOpen(other)) return 'Minutes after the open'
+  if (isMinuteOfDay(other) && node.value >= 0 && node.value < 1440) return `Time of day in minutes (${clockWords(node.value)})`
+  return null
+}
+
 /** Why `value` is outside what a library setting can be, in a member's words; null when it can. */
 function libraryRefusal(setting, value) {
   const { min, max, integer } = setting.library
@@ -339,12 +372,13 @@ export function settingsOfTrees(list, { inputs = [] } = {}) {
     if (!ownSlope && lib.inside(segs.filter((x) => x !== 'n'))) continue                // the formula's own number, not a setting
     if (runningValueOwns(tree, segs)) continue                             // a running value's own number: checked with it
     if (searchBound(tree, segs)) continue                                  // an engine search bound (valuewhen's window)
+    if (clockNumber(tree, segs)) continue                                  // the minutes in an hour, the 9:30 open
     if (fixedZero(tree, segs)) continue                                    // a zero that spells or guards "no value"
     if (!isObj(node) || structural(slot, node, parent)) continue
     const role = roleWord(slot, parent)
     const sign = shared ? shared.sign : `${role}|${slot.negated ? '-' : ''}${slot.value}|${index}|${JSON.stringify(isObj(parent) ? parent : node)}`
     const had = groups.get(sign)
-    const full = captionOf(parent, node) || slot.label
+    const full = clockCaption(parent, node) || captionOf(parent, node) || slot.label
     if (had) {
       had.slots.push(slot.id)
       // said of several places, it is named for what they share

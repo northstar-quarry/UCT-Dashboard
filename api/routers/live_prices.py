@@ -27,6 +27,7 @@ from api.middleware.auth_middleware import get_current_user
 from api.services.cache import TTLCache
 from api.services.crypto_rows import pair_rows as _pair_rows
 from api.services.massive import _get_client, _detect_session, _ext_price_for, to_polygon_symbol
+from api.services.session_calendar import is_trading_day
 
 router = APIRouter()
 
@@ -43,7 +44,7 @@ _CACHE_TTL = 15     # seconds — applies to both the whole-set and per-ticker c
 #
 # So the per-ticker half of the working set is bounded by the tradable universe
 # — 2 keys per symbol, because during extended hours (which `_detect_session()`
-# reports 04:00–20:00 ET on weekdays and all weekend) every active ticker also
+# reports 04:00–20:00 ET on weekdays and all day on a closed one) every active ticker also
 # writes an `live_exvol_` key into this same instance.
 #
 # ⚠️ WHY THIS EXISTS. The bound used to come from `cache._MAX_SIZE = 1000`, a
@@ -292,8 +293,10 @@ _EXT_LAST_FRESH: dict[str, bool] = {}
 
 def _ext_session_start(session: str, now=None) -> float | None:
     """Epoch seconds the CURRENT extended session began: pre-market today 04:00 ET;
-    after-hours the last weekday's 16:00 ET (today after the bell; the previous weekday
-    overnight; Friday over a weekend). None in the regular session."""
+    after-hours 16:00 ET of the last day that traded (today after the bell; the previous
+    session overnight; Friday over a weekend; the day before a holiday). None in the regular
+    session. (lib/extSession.js, its twin in the page, knows no holidays: it is only asked about a
+    trade that has just come in, which is later than either answer.)"""
     if session not in ("pre_market", "post_market"):
         return None
     tz = ZoneInfo("America/New_York")
@@ -301,9 +304,9 @@ def _ext_session_start(session: str, now=None) -> float | None:
     if session == "pre_market":
         return now.replace(hour=4, minute=0, second=0, microsecond=0).timestamp()
     day = now
-    if not (now.weekday() < 5 and now.hour >= 16):
+    if not (is_trading_day(now.date()) and now.hour >= 16):
         day = now - timedelta(days=1)
-        while day.weekday() >= 5:
+        while not is_trading_day(day.date()):
             day -= timedelta(days=1)
     return day.replace(hour=16, minute=0, second=0, microsecond=0).timestamp()
 
@@ -460,8 +463,9 @@ def _unroll_overnight(ticker: str, day: dict, prev_day: dict, last_map: dict, pr
     close = _f(prev_day.get("c"))
     if not close or close <= 0:
         return None
-    settled = last_map.get(ticker)
-    prior = prior_map.get(ticker)
+    name = to_polygon_symbol(ticker)      # the maps carry the vendor's names: BRK.B for our BRK-B
+    settled = last_map.get(name)
+    prior = prior_map.get(name)
     if not settled or abs(settled - close) / close >= 0.001 or not prior or prior <= 0:
         return None
     return dict(prev_day), {"c": prior}
@@ -485,9 +489,10 @@ def _last_session_row(ticker: str, t: dict, last_map: dict, prior_map: dict) -> 
     # multi-session move mislabelled as a one-day change.
     prior = None
     close_at = None
-    settled = last_map.get(ticker)
+    name = to_polygon_symbol(ticker)      # the maps carry the vendor's names: BRK.B for our BRK-B
+    settled = last_map.get(name)
     if settled and abs(settled - close) / close < 0.001:
-        prior = prior_map.get(ticker)
+        prior = prior_map.get(name)
         # Wave 4: the same agreement proves WHICH session this close is -- the one the
         # grouped walk dated -- so the row can say "at the 4:00 PM ET close" (a half-day's
         # 1:00 PM). A disagreeing or still-warming map leaves it None.
@@ -589,6 +594,10 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
     _last_map, _prior_map = _session_closes()
     _ext_start = _ext_session_start(session)
     _overnight = session == "post_market" and _in_overnight_window()
+    # The exchange is shut today. On the first two holidays with overnight trading (2026-12-25, 2027-01-01) the vendor's
+    # day stood still; no Monday holiday has come yet. Should its day be empty by then, as it is every night, the row is
+    # read as before the roll at any hour (a row without a last trade is a closed market's all-zero answer: see below).
+    _shut = session == "post_market" and not is_trading_day(datetime.now(ZoneInfo("America/New_York")).date())
     for ticker, t in result.value.items():
         day = t.get("day", {})
         prev_day = t.get("prevDay", {})
@@ -597,7 +606,7 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
         # Overnight (20:00 to 04:00 ET) the vendor has already rolled its trading day: read the
         # pair as it stood before the roll, or serve the last-session row (see _unroll_overnight).
         _unrolled = False
-        if _overnight and not (day or {}).get("c") and (prev_day or {}).get("c"):
+        if (_overnight or (_shut and (last_trade or {}).get("p"))) and not (day or {}).get("c") and (prev_day or {}).get("c"):
             _pair = _unroll_overnight(ticker, day or {}, prev_day, _last_map, _prior_map)
             if _pair is None:
                 degraded[ticker] = t
@@ -705,8 +714,8 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
         # (per-ticker, cached + async-warmed) is the volume. POST-market, day.v is NOT regular-hours-only: it grows with
         # every post-market print and holds what the minute bars never carry (the closing cross, the official reports),
         # so the larger of day.v and the aggregate is served (below; 2026-11-30, measured).
-        # Only ACTIVE names reach here — degraded/weekend rows already `continue`d
-        # to the last-session path above, so they never trigger a warm.
+        # A day the exchange is shut has no bars of its own, and an empty answer is not kept: every new row asked the
+        # vendor again. Only its overnight hours are asked for (Sunday evening belongs to Monday).
         if session != "regular":
             fresh = cache.get(_exvol_key(ticker))
             if fresh is not None:
@@ -717,7 +726,8 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
                 # min.av placeholder (which over-counts ~30%). Only a ticker that
                 # has never been warmed today keeps the min.av placeholder, and
                 # only until its first warm lands a second or two later.
-                need_exvol.append(ticker)
+                if _overnight or not _shut:
+                    need_exvol.append(ticker)
                 last = _EXVOL_LAST.get(ticker)
                 if last is not None and last[0] == _today:
                     volume = last[1]
@@ -759,7 +769,7 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
             # Additive (2026-12-10): the extended price is an OVERNIGHT-session print (20:00 to 04:00 ET, read after
             # the vendor's day roll). `ext_session` stays 'post_market' for every reader that knows two sessions;
             # a reader that names the session says "Overnight" on this.
-            "overnight": bool(_unrolled and ext_price is not None),
+            "overnight": bool(_unrolled and _overnight and ext_price is not None),
             "ext_fresh": bool(ext_fresh),
             "ext_volume": _ext_session_volume(ticker, session, _today),
             "rth_close": (round(float(day["c"]), 2) if session == "post_market" and day.get("c")
@@ -779,14 +789,15 @@ def _fetch_snapshots(client, tickers: list[str], session: str) -> dict:
             # The PREVIOUS regular session's change (prevDay.c vs the close before it).
             # The header shows this as the "original" regular-hours number during
             # pre-market/overnight, when today's regular session hasn't happened yet.
-            **(_prev_session_change(prev_day, _prior_map.get(ticker)) if not _unrolled
+            **(_prev_session_change(prev_day, _prior_map.get(to_polygon_symbol(ticker))) if not _unrolled
                else {"prev_change": None, "prev_change_pct": None}),
         }
 
     # Serve last-session values for the held-back tickers when the market isn't
-    # open. `not out` covers the cases _detect_session() can't know about — market
-    # holidays and early closes, where the clock says "regular" but the feed is
-    # uniformly empty. A mid-session one-off degraded ticker still gets held back.
+    # open. `not out` covers the cases _detect_session() can't know about — early
+    # closes, and a closure no calendar has yet (a day of mourning) — where the
+    # clock says "regular" but the feed is uniformly empty. A mid-session one-off
+    # degraded ticker still gets held back.
     if degraded and (session != "regular" or not out):
         last_map, prior_map = _session_closes()
         for ticker, t in degraded.items():

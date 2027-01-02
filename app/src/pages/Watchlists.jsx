@@ -37,6 +37,7 @@ import { useUctHeaderSlot, useUctControlsSlot, useUctRowIsSub, useUctHeaderScale
 import { isHiddenDeskKey } from './charts/deskKeyGate'
 import { boardHiddenNow, useLayerBoard } from '../components/chart/boardVisibility'
 import { useRowPress } from '../components/chart/useRowPress'
+import { pressRowAfterOn } from '../components/chart/pressSwitch'
 import { rowsBeside } from '../components/chart/useRowAsk'
 import { useVirtualizer, observeElementOffset } from '@tanstack/react-virtual'
 
@@ -213,6 +214,7 @@ import { isLinkedList } from './watchlist/watchlistOrigin'
 import { entityDisplay } from './watchlist/entityDisplay'
 import useRealtimePrices from '../hooks/useRealtimePrices'
 import useBulkQuotes from '../hooks/useBulkQuotes'
+import useKeepOnScreen from '../hooks/useKeepOnScreen'
 import useThemeIndexQuotes, { themeIndexLabel, themeIndexKey } from '../hooks/useThemeIndexQuotes'
 import useWatchlistPerformance from '../hooks/useWatchlistPerformance'
 // Wave 13 lane 13G-2 (ruling P2) -- held for the charts-workspace owner's announcement
@@ -815,7 +817,7 @@ const WatchRow = React.memo(function WatchRow({
     if (key === 'rsexit') {
       if (isGroup) return <span key="rsexit" className={styles.metaCell} />
       const b = rsExitBadge(rsExitLast ? { last: rsExitLast, bars_ago: rsExitAgo } : null)
-      if (!b.recent) return <span key="rsexit" className={styles.metaCell} title={b.title} style={{ opacity: 0.4 }}>—</span>
+      if (!b.recent) return <span key="rsexit" className={styles.textCell} title={b.title} style={{ opacity: 0.4 }}>—</span>
       return (
         <span key="rsexit" className={`${styles.textCell} ${styles.rsExitCell}`} title={b.title} data-rs-exit={b.tone}>
           <span className={`${styles.rsExitDot} ${styles['rsExit_' + b.tone]}`} aria-hidden="true" />
@@ -1163,6 +1165,7 @@ export function ScanRows({ scrollRef, items, renderRow, emptyText, onVisibleChan
   const followSelection = (scrollToSym) => {
     if (!scrollToSym) { scrolledForRef.current = null; return }
     if (scrolledForRef.current === scrollToSym) return   // already snapped to it — allow free scroll
+    if (noScrollRef?.current && noScrollRef.current !== scrollToSym) noScrollRef.current = null   // (a click the selection has left again before this ran)
     // ⚡ (2026-12-03, the owner's board: an S&P 500 list beside the Sunday Scans list he walks, 85-92% of arrows <= 40 ms
     // without it against 22-30% with it) A LIST THAT IS NOT THE ACTIVE ONE (`follow` false) MARKS THE SELECTION AND DOES
     // NOT SCROLL TO IT: each arrow in the other list re-centred this one on a far row, drew a new window of rows and
@@ -1601,6 +1604,9 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   // element focus returns to when the menu closes, and the menu's own box (its first item takes focus as it opens)
   const titleMenuBtnRef = useRef(null)
   const ctxMenuRef = useRef(null)
+  // Whole on the screen by its own measured size, wherever the pointer was (owner 12-31: a row menu low on the
+  // screen lost its foot; the old clamp assumed every menu was 300 tall, and the row menu had no clamp at all).
+  useKeepOnScreen(ctxMenuRef, !!ctxMenu)
   // FT-041: the metered server export (Excel). Null while the server door is
   // dark or the plan is free -- then the menu offers only the in-browser CSV.
   const [serverExport, setServerExport] = useState(null)
@@ -1665,8 +1671,8 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     <div className={styles.emptyCard} data-guide="watchlist.emptyList">
       <div className={styles.emptyCardTitle}>{name} is empty</div>
       <div className={styles.emptyCardText}>
-        {/* a key hint is for a keyboard: touch names the flag button (Lane AL, round 3 #10) */}
-        {flaggedHint ? (isTouch ? 'Add tickers here, or tap the flag button on any chart.' : <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</>) : 'Add tickers to start tracking them.'}
+        {/* a key hint is for a keyboard (Lane AL, round 3 #10); touch names the star in search, Today's words (FLAG_HINT_TOUCH): no touch chart has a flag button */}
+        {flaggedHint ? (isTouch ? 'Flag a ticker and it shows here with its price: tap the star beside it in search.' : <>Add tickers here, or press <kbd>Shift</kbd>+<kbd>F</kbd> on any chart.</>) : 'Add tickers to start tracking them.'}
       </div>
       <div className={styles.emptyCardActions}>
         <button type="button" className={styles.emptyCardPrimary} onClick={() => {
@@ -1843,9 +1849,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   function handleContextMenu(e, id, isOwner, symbols) {
     e.preventDefault()
     e.stopPropagation()
-    const x = Math.min(e.clientX, window.innerWidth - 220)
-    const y = Math.min(e.clientY, window.innerHeight - 300)
-    setCtxMenu({ x, y, id, isOwner, symbols })
+    setCtxMenu({ x: e.clientX, y: e.clientY, id, isOwner, symbols })
   }
 
   // Touch long-press → open the same context menu (mouse uses native right-click).
@@ -1984,6 +1988,13 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const [alertRefused, setAlertRefused] = useState(null) // { sym, text }: the server's reason
   const [attnPopover, setAttnPopover] = useState(null) // { sym, x, y, facts }
   const [comparePopover, setComparePopover] = useState(null) // { sym, x, y }
+  // these three open where the row menu stood, so they are kept on the screen the same way
+  const alertPopRef = useRef(null)
+  const attnPopRef = useRef(null)
+  const comparePopRef = useRef(null)
+  useKeepOnScreen(alertPopRef, !!alertPopover)
+  useKeepOnScreen(attnPopRef, !!attnPopover)
+  useKeepOnScreen(comparePopRef, !!comparePopover)
   const [alertPrice, setAlertPrice] = useState('')
   const [alertDir, setAlertDir] = useState('above')
 
@@ -2575,6 +2586,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const pageRef = useRef(null)
   const scrollSelectedIntoView = (selectedSym) => {
     if (!selectedSym || !pageRef.current) return
+    if (clickNudgeRef.current !== selectedSym) clickNudgeRef.current = null   // (as above)
     // Only the active widget scrolls — otherwise all 4 watchlists force a synchronous
     // reflow on every selection change (the big cost when scanning up / wrapping).
     if (!isActiveWidget()) return
@@ -3048,7 +3060,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
   const pickTitle = (pickList === 'flagged' ? (flaggedName || pickName || 'Flagged') : pickName) || 'Watchlist'
   const openTitleMenu = (x, y) => {
     if (!titleMenuList) return
-    setCtxMenu({ x: Math.min(x, window.innerWidth - 220), y: Math.min(y, window.innerHeight - 300), ...titleMenuList, fromTitle: true })
+    setCtxMenu({ x, y, ...titleMenuList, fromTitle: true })
   }
   const openTitleMenuFrom = (el) => { const r = el?.getBoundingClientRect?.(); openTitleMenu(r ? r.left : 0, r ? r.bottom + 4 : 0) }
   const closeTitleMenu = () => { setCtxMenu(null); titleMenuBtnRef.current?.focus?.() }
@@ -3715,28 +3727,31 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     const fullMin = COL_FULL_MINW[key] ?? (sc ? Math.round(sc.label.length * 6.6 + 20) : 0)
     return colWidth(key) >= fullMin ? full : abbr
   }
+  const isTextCol = (key) => SHARE_TEXT_COLS.has(key) || !!FACT_COLUMNS[key]?.text || !!scanColumns?.[key]?.text
   const renderHeaderCell = (key) => {
     if (key === 'flag') return (
       <span key="flag" className={styles.hFlag} {...headerDragProps('flag')} />
     )
     const active = colSort?.key === key
     const label = labelFor(key)
+    const full = scanColumns?.[key]?.label || COL_LABELS[key]?.[0]
     return (
       <span
         key={key}
         className={`${key === 'sym' ? styles.hSym : styles.hCol}${active ? ' ' + styles.hSortActive : ''}`}
         data-col-key={key}
+        data-text={isTextCol(key) ? '' : undefined}
         onClick={() => handleColSort(key)}
         role="button"
         tabIndex={0}
         aria-label={`Sort by ${label}`}
-        title={key === 'rvol' ? RVOL_TOOLTIP : undefined}
+        title={key === 'rvol' ? RVOL_TOOLTIP : scanColumns?.[key] || full !== label ? full : undefined}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleColSort(key) }
         }}
         {...headerDragProps(key)}
         data-sort-dir={active ? colSort.dir : undefined}
-      >{label}{active && <span className={styles.hSortArrow} aria-hidden="true">{colSort.dir === 'asc' ? '▲' : '▼'}</span>}</span>
+      ><span className={styles.hLabel}>{label}</span>{active && <span className={styles.hSortArrow} aria-hidden="true">{colSort.dir === 'asc' ? '▲' : '▼'}</span>}</span>
     )
   }
   const columnHeader = (
@@ -3810,7 +3825,15 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
     clickCame()   // (first: a press's pre-render still waiting is dropped, whether or not the switch has committed yet)
     clickSelectRef.current = sym
     clickNudgeRef.current = sym
-    setSelectedSym(sym)
+    // ⚡ (2027-01-01) THE ROW IS MARKED RIGHT AFTER THE CHARTS' PICTURE, AS AN ARROW KEY'S IS (the transition in the keydown above). Picked
+    // outright, the two rows were rendered and painted, and their fades begun, in the frame that shows the charts. The store holds the pick
+    // at once (`selection.get()`, what the next key steps from); only the drawing of it waits. Only beside the /charts board (a store host): a
+    // host that renders this list for the symbol draws both in one pass, as before. Switch: pressSwitch.js pressRowAfterOn.
+    // ⛔ A transition waits behind everything else a busy page does (measured: the mark 294 and 1,748 ms after the charts while other programs
+    // had the PC), so past the picture's own frame who still waits for it renders outright (`catchUp`; usually nobody does). In `flushSync`:
+    // React never lets a plain update of a timer interrupt a transition that is under way (react-dom getNextLanes).
+    if (hubStore && pressRowAfterOn()) { startTransition(() => { setSelectedSym(sym) }); afterPaint(() => flushSync(() => selection.catchUp())) }
+    else setSelectedSym(sym)
     rowStateRef.current.setHubSym(sym)
     try {
       const flat = rowStateRef.current.visibleSymsFlat || []
@@ -3821,7 +3844,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         symbol: sym,
       }))
     } catch { /* a review is a convenience; the chart is not */ }
-  }, [clickCame])
+  }, [clickCame, hubStore, selection])   // (the host's store and the list's own are one object each for the list's life)
   const onRowFlag = useCallback((sym) => rowStateRef.current.toggleFlag(sym), [])
   const onRowCtx = useCallback((e, sym, wlId, isOwner) => {
     e.preventDefault(); e.stopPropagation()
@@ -3986,7 +4009,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
       note: all.length > SHARE_MAX_ROWS ? `First ${SHARE_MAX_ROWS} of ${all.length}` : null,
       columns: orderedKeys.map((key, index) => ({
         key, index, label: labelFor(key), sort: colSort?.key === key ? colSort.dir : null,
-        kind: key === 'sym' ? 'sym' : SHARE_TEXT_COLS.has(key) || FACT_COLUMNS[key]?.text || scanColumns?.[key]?.text ? 'text' : 'num',
+        kind: key === 'sym' ? 'sym' : isTextCol(key) ? 'text' : 'num',
       })).filter(c => c.key !== 'flag' && c.key !== 'attention' && !scanColumns?.[c.key]?.shareHidden),   // the member's own dollars stay out of a picture
       cleanup: () => setShareRows(null),
     }
@@ -4033,7 +4056,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
             <span
               className={styles.wlName}
               onContextMenu={e => handleContextMenu(e, wl.id, isOwner, items.map(i => i.sym))}
-              {...longPressMenu(e => ({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 300), id: wl.id, isOwner, symbols: items.map(i => i.sym) }))}
+              {...longPressMenu(e => ({ x: e.clientX, y: e.clientY, id: wl.id, isOwner, symbols: items.map(i => i.sym) }))}
             >{wl.name}</span>
           )}
           <span className={styles.wlCount}>{items.length}</span>
@@ -4267,7 +4290,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
             <span
               className={styles.wlName}
               onContextMenu={e => handleContextMenu(e, 'flagged', true, [...flagged])}
-              {...longPressMenu(e => ({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 300), id: 'flagged', isOwner: true, symbols: [...flagged] }))}
+              {...longPressMenu(e => ({ x: e.clientX, y: e.clientY, id: 'flagged', isOwner: true, symbols: [...flagged] }))}
             >{flaggedName || 'Flagged'}</span>
           )}
           <span className={styles.wlCount}>{flagged.length}</span>
@@ -4348,7 +4371,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
               />
             ) : flagged.length === 0 ? (uctCtrlSlot
               ? emptyListCard({ name: flaggedName || 'Flagged', listId: 'flagged', flaggedHint: true })
-              : <div className={styles.wlEmpty}>No flagged tickers. {isTouch ? 'Tap the flag button on any chart.' : <>Press <strong>Shift+F</strong> on any chart.</>}</div>
+              : <div className={styles.wlEmpty}>No flagged tickers. {isTouch ? 'Flag a ticker and it shows here with its price: tap the star beside it in search.' : <>Press <strong>Shift+F</strong> on any chart.</>}</div>
             ) : applyColSort(flagged).map(sym => renderTickerRow({ sym, isOwner: true, wlId: 'flagged' }))}
           </div>
         )}
@@ -4435,7 +4458,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
                   className={styles.pickTitleHit}
                   data-guide="watchlist.title"
                   onContextMenu={titleMenuList ? (e => { e.preventDefault(); e.stopPropagation(); openTitleMenu(e.clientX, e.clientY) }) : undefined}
-                  {...(titleMenuList ? longPressMenu(e => ({ x: Math.min(e.clientX, window.innerWidth - 220), y: Math.min(e.clientY, window.innerHeight - 300), ...titleMenuList, fromTitle: true })) : {})}
+                  {...(titleMenuList ? longPressMenu(e => ({ x: e.clientX, y: e.clientY, ...titleMenuList, fromTitle: true })) : {})}
                 >{pickTitle}</span>
               </span>
             )}
@@ -4967,7 +4990,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
         // QA pass 3 follow-up (O4): Escape closes the form (its price box holds focus: autoFocus); element-scoped
         <div className={styles.ctxBackdrop} onClick={() => setAlertPopover(null)}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAlertPopover(null) } }}>
-          <div className={styles.alertPopover} style={{ top: alertPopover.y, left: alertPopover.x }} onClick={e => e.stopPropagation()}>
+          <div ref={alertPopRef} className={styles.alertPopover} style={{ top: alertPopover.y, left: alertPopover.x }} onClick={e => e.stopPropagation()}>
             <div className={styles.alertPopTitle}>Alert for {alertPopover.sym}</div>
             <div className={styles.alertForm}>
               <select aria-label="Alert direction" className={styles.alertSelect} value={alertDir} onChange={e => setAlertDir(e.target.value)}>
@@ -5022,7 +5045,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           </Sheet>
         ) : (
           <div className={styles.ctxBackdrop} onClick={() => setAttnPopover(null)}>
-            <div className={styles.attnPopover} style={{ top: attnPopover.y, left: attnPopover.x }} onClick={e => e.stopPropagation()}>
+            <div ref={attnPopRef} className={styles.attnPopover} style={{ top: attnPopover.y, left: attnPopover.x }} onClick={e => e.stopPropagation()}>
               <div className={styles.alertPopTitle}>{attnPopover.sym} — why it's active</div>
               <AttentionFacts facts={attnPopover.facts} />
             </div>
@@ -5043,7 +5066,7 @@ export default function Watchlists({ embedded = false, pickList = null, pickName
           </Sheet>
         ) : (
           <div className={styles.ctxBackdrop} onClick={() => setComparePopover(null)}>
-            <div className={styles.attnPopover} style={{ top: comparePopover.y, left: comparePopover.x }} onClick={e => e.stopPropagation()}>
+            <div ref={comparePopRef} className={styles.attnPopover} style={{ top: comparePopover.y, left: comparePopover.x }} onClick={e => e.stopPropagation()}>
               <div className={styles.alertPopTitle}>Compare {comparePopover.sym} with…</div>
               <CompareSearch
                 baseSym={comparePopover.sym}

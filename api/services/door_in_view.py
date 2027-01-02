@@ -174,7 +174,8 @@ def _num(v: Any) -> Optional[float]:
 def placed(drawings: Any) -> Optional[List[Dict[str, Any]]]:
     """Where each drawing alive after the last bar stands: ``{"k": kind, "g": [x1, y1, x2, y2]}`` for a label (one
     point), a box (two corners) and a line, ``{"k": "polyline", "pts": [[x, y], ...]}`` for a path; ``"e"`` when it is
-    carried on (left / right / both) and ``"p"`` when it stands on the price chart whatever pane the indicator is in.
+    carried on (left / right / both), ``"p"`` when it stands on the price chart whatever pane the indicator is in, and ``"o"`` when
+    it stands in a pane below the price chart (`pane: 'own'`).
     Any other kind is kept by its name alone (a table: always on screen). None when there are too many to keep
     (`PLACED_MAX`), switched off, or on any doubt. Never raises."""
     if not watching():
@@ -203,6 +204,8 @@ def placed(drawings: Any) -> Optional[List[Dict[str, Any]]]:
                 row["e"] = p["extend"]
             if p.get("force_overlay"):
                 row["p"] = True
+            if p.get("own_pane"):
+                row["o"] = True                        # (2027-01-01) in a pane below, of an indicator that stands on the candles
             out.append(row)
         return out
     except Exception:                                  # noqa: BLE001
@@ -394,6 +397,11 @@ def fact(tf: Any, bars: Sequence[Mapping[str, Any]], meta: Any, columns: Any, dr
             if span == ():
                 if newest_old is None or newest > newest_old[0]:
                     newest_old = (newest, str(row["k"]))
+                continue
+            if row.get("o"):
+                # ⭐⭐ (2027-01-01, multi_part-030) a label of "-3.87%" in the pane below was said to be "below the prices on
+                # screen, so drag the price scale": that pane scales to what it holds, so what stands on these bars is in view
+                seen = True
                 continue
             if not (on_price_pane or row.get("p")):
                 return None                            # in the indicator's own pane, whose scale this does not know

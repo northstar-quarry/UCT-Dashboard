@@ -85,13 +85,37 @@ SIMULATION_RULES = (
 #: below and by the JavaScript lane (`script_js_conversation._request_text`): a JS backtest filled at the signal
 #: close and re-entered on its exit bar, and a formula equity was a rolling 750-bar product.
 SIMULATION_FALLBACK = (
-    "If the request cannot be met without one of those unconfirmed behaviours, or the member asks for the stats on "
-    "the chart, do NOT decline and do NOT write `strategy(...)`: write an `indicator(...)` that SIMULATES the trades "
+    "If the request cannot be met without one of those unconfirmed behaviours, "
+    "do NOT decline and do NOT write `strategy(...)`: write an `indicator(...)` that SIMULATES the trades "
     "bar by bar as the worked example `simulated-backtest` does (var position state; an entry signalled on one bar "
     "follows the simulation rule: " + SIMULATION_RULES + "; equity plotted in its own pane; a table of trades, win rate, profit factor, net return and max drawdown). In `reply` "
     "say plainly that it is a simulation inside an indicator, not the broker's backtest; that when one bar reaches "
     "both the stop and the target the stop is taken first; and that it charges no commissions or slippage unless "
     "the member asked for them (then subtract them per trade and say how)."
+)
+
+
+#: ⭐⭐ (2027-01-01, lane_specific-011) "see the equity" used to send the request to the simulation above. The broker's own
+#: figures are values the script reads, on every bar, so a strategy draws its equity line and its table itself.
+STATS_IN_THE_STRATEGY = (
+    "A MEMBER WHO ASKS TO SEE THE EQUITY OR THE RESULTS ON THE CHART GETS THEM FROM THE STRATEGY'S OWN FIGURES, never from "
+    "an account kept by hand: `plot(strategy.equity, \"Equity\")` with `overlay=false`, and a table written on "
+    "`barstate.islast` from `strategy.closedtrades`, `100 * strategy.wintrades / strategy.closedtrades`, "
+    "`strategy.grossprofit / strategy.grossloss`, `strategy.netprofit_percent` and `strategy.max_drawdown_percent` "
+    "(blank, never a division by zero, while no trade has closed or none has lost). One script holds one pane: with the "
+    "equity asked for, the entries and exits are marked on the equity line, and the reply says so. State "
+    "`initial_capital`, `default_qty_type` and `default_qty_value`, and say in `reply` what is bet on each trade, that an "
+    "order fills at the next bar's open, and that no commission or slippage is charged unless asked for."
+)
+
+
+#: ⭐⭐ (2027-01-01, strategy-004 of the h60 run) the chart's settings hold them (`runtime/strategyProperties.js`); a reply that said
+#: so was untrue until it did, and an input of the script's own beside one would be the same number twice.
+PROPERTIES_ARE_SETTINGS = (
+    "WHAT A STRATEGY TRADES WITH IS IN THE INDICATOR'S SETTINGS ALREADY, read from its `strategy(...)` line: starting capital, "
+    "order size and its unit (where an entry states no `qty`), pyramiding, commission and its unit, slippage. So state the member's "
+    "numbers in `strategy(...)` and leave `qty` out of the entries, never write an `input` for one of these, and a request to "
+    "change one is that number changed in the line."
 )
 
 
@@ -106,9 +130,10 @@ def strategy_brief() -> str:
         "The order calls this engine runs: " + ", ".join(order_calls()) + ".",
         "Broker behaviours confirmed against TradingView (rely on these):",
         *may,
-        "Broker behaviours NOT yet confirmed (a strategy that needs one does not run here):",
-        *may_not,
-        SIMULATION_FALLBACK,
+        *(["Broker behaviours NOT yet confirmed (a strategy that needs one does not run here):", *may_not,
+           SIMULATION_FALLBACK] if may_not else []),
+        STATS_IN_THE_STRATEGY,
+        PROPERTIES_ARE_SETTINGS,
         "Keep `strategy(...)` to its title, `overlay`, and settings the confirmed behaviours cover. In `reply`, say in one "
         "or two plain sentences what the strategy buys and sells and which numbers a member can change.",
     ])

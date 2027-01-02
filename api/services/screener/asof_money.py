@@ -180,7 +180,7 @@ REPORTED = {
     "CHYM": [(20260226, 384.1e6), (20260803, 378.59e6), (20261231, 378.59e6)],
     **dict.fromkeys(("CIG", "CIG.C"), [                                                      # common and preferred, and the shares it gave for nothing
         (20090513, 853.02e6 / 1.25 / 1.1 / 1.25), (20090514, 853.02e6 / 1.25 / 1.1), (20100429, 853.02e6 / 1.25 / 1.1), (20100430, 853.02e6 / 1.25),
-        (20120513, 853.02e6 / 1.25), (20120514, 853.02e6), (20130513, 853.02e6), (20130514, 962.67e6), (20131226, 962.67e6), (20131227, 1258.84e6),
+        (20120513, 853.02e6 / 1.25), (20120514, 853.02e6), (20130513, 853.02e6), (20130514, 962.67e6), (20140110, 962.67e6), (20140113, 1258.84e6),
         (20180422, 1258.84e6), (20180423, 1458.75e6), (20200730, 1458.75e6), (20200731, 1518.75e6), (20210430, 1518.75e6), (20210503, 1693.36e6),
         (20220518, 1693.36e6), (20220519, 2201.37e6), (20240523, 2201.37e6), (20240524, 2861.78e6), (20261231, 2861.78e6)]),
     "CNF": [(20250904, 1371.64e6 / 20), (20250905, 1371.64e6 / 200), (20251231, 1371.64e6 / 200)],
@@ -267,7 +267,7 @@ REPORTED = {
     "SKYD": [(20070702, 713.8e6), (20080701, 669.8e6), (20110210, 672.4e6), (20120210, 649.08e6), (20130211, 629.16e6), (20150210, 497.27e6),
              (20160210, 459.54e6), (20170210, 409.54e6), (20191203, 375e6), (20191204, 615e6), (20201231, 617e6), (20210701, 641e6),
              (20250806, 675e6), (20250807, 1103.17e6), (20261005, 1119.17e6)],              # CBS, then with Viacom, then Paramount
-    "SKM": [(20201231, 71.33e6 * 9), (20211126, 71.16e6 * 9), (20211129, 217.58e6 * 1.8), (20221231, 218.03e6 * 1.8), (20231231, 212.7e6 * 1.8)],      # its spin-off
+    "SKM": [(20201231, 71.33e6 * 9), (20211129, 71.16e6 * 9), (20211130, 217.58e6 * 1.8), (20221231, 218.03e6 * 1.8), (20231231, 212.7e6 * 1.8)],      # its spin-off
     "SMA": [(20250813, 55.44e6)],
     "SMFG": [(20060331, 7.41787e6 * 1000), (20090331, 789.08e6 * 10), (20100331, 1414.06e6 * 10), (20110331, 1414.06e6 * 5), (20180331, 1414.44e6 * 5),
              (20240331, 1337.53e6 * 5), (20250331, 3884.45e6 / 0.6), (20260331, 3827.5e6 / 0.6)],
@@ -731,7 +731,8 @@ def impossible(row: dict) -> None:
     (Southwest Gas' $2.38 filed as 2,380; or a payment the price has since fallen by, which nobody buying then would get), what
     rests on sales, equity or a cash flow in another unit or of nothing (OF_ITS_SALES), and a gross or operating margin over 100%,
     as on the live Screener (`fundamentals_bulk`). Where the profit is over the sales as well, or the gross one ten times them, the
-    sales are below zero or a slip, and all that rests on them goes: General Mills at 16.7 times its sales in July 2021 for two."""
+    sales are a slip, and all that rests on them goes: General Mills at 16.7 times its sales in July 2021 for two. Sales below zero
+    (a fund's losses) stand, and no margin or multiple is made of them."""
     if (row.get("dividend_yield") or 0.0) > 100.0:
         for c in ("dividend_yield", "payout_ratio"):
             row.pop(c, None)
@@ -742,8 +743,9 @@ def impossible(row: dict) -> None:
     if row.get("price") and (row.get("cash_ps") or 0.0) * OF_ITS_SALES > row["price"]:
         row.pop("cash_ps")
     gross = row.get("gross_margin") or 0.0
-    if gross > 1000.0 or gross > 100.0 and (row.get("net_margin") or 0.0) > 100.0:
-        for c in ("gross_margin", "op_margin", "net_margin", "ps", "revenue_ps"):
+    below = any((row.get(c) or 0.0) < 0.0 for c in ("revenue_ps", "asset_turnover"))
+    if below or gross > 1000.0 or gross > 100.0 and (row.get("net_margin") or 0.0) > 100.0:
+        for c in ("gross_margin", "op_margin", "net_margin", "ps", *(("gross_margin_chg_1y", "net_margin_chg_1y") if below else ("revenue_ps",))):
             row.pop(c, None)
     for c in ("gross_margin", "op_margin"):
         if (row.get(c) or 0.0) > 100.0:

@@ -474,3 +474,16 @@ def test_a_current_changed_underneath_is_proven_and_restored(world, monkeypatch)
     assert r["ok"] and r["result"] == "installed" and calls == [1]
     with open(cur, "rb") as f:
         assert f.read() == published
+
+
+def test_a_copy_replaced_while_it_is_read_is_not_serving_never_a_crash(world, monkeypatch):
+    """(2027-01-01) one look found a copy and the next found none: a member's check of an exchange read died of it."""
+    for d in LIVE[:3]:
+        world["append"](d)
+    world["publish"]()
+    world["sync"]()
+    assert ea.derived("NYSE:AD")
+    looks = iter([ea._view(), None])
+    monkeypatch.setattr(ea, "_view", lambda: next(looks, None))
+    assert ea.derived("NYSE:AD")                 # one look, and its copy is the one read
+    assert ea.derived("NYSE:AD") is None

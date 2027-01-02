@@ -138,7 +138,7 @@ def call_fits(last_call_s: Any) -> bool:
 def _clean(text: Any, cap: int, cut_off: bool = False) -> str:
     """The reply as said: prose only, at most ``cap`` characters. ``cut_off``: the answer stopped at the token cap, so
     its last sentence is unfinished and is left out; nothing finished is nothing said."""
-    out = re.sub(r"\s+", " ", str(text or "")).strip().strip('"').strip()
+    out = re.sub(r"\s+", " ", reply_voice.list_said(str(text or ""))).strip().strip('"').strip()   # (a list is a sentence)
     if cut_off:
         said = reply_voice.sentences(out)
         while said and said[-1].strip()[-1:] not in ".!?":
@@ -184,10 +184,12 @@ def reply_fast_on() -> bool:
 
 def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str, *, last_call_s: Any, user_id: Any,
                 market_date: Any, cap_usd: float, calls: List[Dict[str, Any]], trace: Optional[Dict[str, Any]] = None,
-                cap_chars: int = 600, tagged: bool = False) -> Dict[str, Any]:
+                cap_chars: int = 600, tagged: bool = False, raw: bool = False, effort: str = REPLY_CALL_EFFORT,
+                max_tokens: int = REPLY_CALL_MAX_TOKENS, timeout_s: float = REPLY_CALL_TIMEOUT_S) -> Dict[str, Any]:
     """The one reply-only `messages.create` both reply calls share (`model_reply`, `checked_reply`): room, spend caps,
     the turn's clock, the ledger. ``key`` names it in the trace and in ``calls``; ``tagged``: the answer is the text
-    between <reply> tags, and an answer without them is nothing said. Never raises."""
+    between <reply> tags, and an answer without them is nothing said; ``raw`` (`door_review`): the answer's text as it
+    came, never a reply. Never raises."""
     out: Dict[str, Any] = {"reply": "", "usd": 0.0, "input": 0, "output": 0}
     trace = trace if trace is not None else {}
     try:
@@ -204,23 +206,23 @@ def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str,
         from api.services.engine import _get_anthropic_client
         from api.services import definition_conversation as dconv
         left = dconv.turn_seconds_left()
-        timeout = REPLY_CALL_TIMEOUT_S if left is None else max(3.0, min(REPLY_CALL_TIMEOUT_S, left - 3.0))
+        timeout = timeout_s if left is None else max(3.0, min(timeout_s, left - 3.0))
         client = _get_anthropic_client()
 
         def send(**request: Any) -> Any:                # each ask is bounded by what the turn has left THEN
             now = dconv.turn_seconds_left()
-            bound = timeout if now is None else max(3.0, min(REPLY_CALL_TIMEOUT_S, now - 3.0))
+            bound = timeout if now is None else max(3.0, min(timeout_s, now - 3.0))
             return client.with_options(max_retries=0, timeout=bound).messages.create(**request)
-        effort = {"output_config": {"effort": REPLY_CALL_EFFORT}} if dc.door_effort_kwargs() else {}
+        effort_kw = {"output_config": {"effort": effort}} if dc.door_effort_kwargs() else {}
         import time
         started = time.monotonic()
         try:
             from api.services import door_call_shape   # a rejected request falls back to the model production ran before
             from api.services import door_speed        # (2026-12-25) fast mode like every door call; DOOR_REPLY_FAST=off
             sender = (lambda **r: door_speed.send(send, r)) if reply_fast_on() else send
-            msg = capped_call.call(lambda **r: door_call_shape.create(sender, r, dconv.turn_seconds_left), dict(model=dc.MODEL, max_tokens=REPLY_CALL_MAX_TOKENS, system=system,
-                                              messages=messages, **effort),
-                                   dconv.turn_seconds_left, cap=REPLY_CALL_MORE_TOKENS)
+            msg = capped_call.call(lambda **r: door_call_shape.create(sender, r, dconv.turn_seconds_left), dict(model=dc.MODEL, max_tokens=max_tokens, system=system,
+                                              messages=messages, **effort_kw),
+                                   dconv.turn_seconds_left, cap=max(REPLY_CALL_MORE_TOKENS, max_tokens))
         finally:
             dconv.note_call_seconds(time.monotonic() - started)
         usage = getattr(msg, "usage", None)
@@ -239,7 +241,7 @@ def _reply_call(system: str, messages: Optional[List[Dict[str, Any]]], key: str,
         if tagged:
             inside = re.search(r"<reply>(.*?)</reply>", text, re.S)
             text, cut_off = (inside.group(1) if inside else ""), False
-        out.update({"reply": _clean(text, cap_chars, cut_off), "usd": spent, "input": ins, "output": outs})
+        out.update({"reply": text if raw else _clean(text, cap_chars, cut_off), "usd": spent, "input": ins, "output": outs})
         trace[key] = "said" if out["reply"] else "empty"
         return out
     except Exception as exc:                       # noqa: BLE001 -- the template is the answer
@@ -287,7 +289,8 @@ MASTER_CHECK_SYSTEM = (
     "- \"Every time\", \"whenever\", \"always\", \"each\" must hold in the code's logic, including its limits (a cap "
     "on how many it keeps, a minimum size, a confirmation delay). State the limit instead of the absolute.\n"
     "- It must not point the member to something that may not be visible, or promise uses (alerts, scans) the code "
-    "does not provide.\n"
+    "does not provide. Every `type: 'marker'` output IS an alert the member can arm by its label, each on its own, with no "
+    "alert call in the code: a sentence that says so is true and stays, and never say no alert was added.\n"
     "- Every visible part the member asked for and the code draws is named once, briefly. On a follow-up, every change "
     "between the previous code and the code now is stated (including a colour, default or name that changed), and "
     "nothing is called unchanged or the same unless it is.\n"
@@ -316,6 +319,23 @@ CHECK_MIN_CHARS = 40
 _LEGEND_VALUE = re.compile(r"\{(?=[^{}]*\btype\s*:\s*['\"]value['\"])(?=[^{}]*\blegend\s*:\s*true\b)[^{}]*\}")
 _LEGEND_WORD = re.compile(r"\blegend\b", re.I)
 _DENIED = re.compile(r"\b(?:not|no|never|nothing|without)\b|n't\b", re.I)
+
+
+_MARKER_OUTPUT = re.compile(r"\btype\s*:\s*['\"]marker['\"]")
+_ALERT_WORD = re.compile(r"\balerts?\b", re.I)
+
+
+def denies_its_alerts(draft: Any, checked: Any, code: Any) -> bool:
+    """(2027-01-01, edit_followup-021 asked again) The program draws markers, each an alert of its own, the draft says so, and
+    the checked reply says there is none ("No alerts were added yet"). Never raises."""
+    try:
+        if not _MARKER_OUTPUT.search(str(code or "")):
+            return False
+        says = lambda text: [s for s in reply_voice.sentences(str(text or "")) if _ALERT_WORD.search(s)]   # noqa: E731
+        return (any(_DENIED.search(s) for s in says(checked)) and bool(says(draft))
+                and not any(_DENIED.search(s) for s in says(draft)))
+    except Exception:                                  # noqa: BLE001 -- a check of a check never costs the reply
+        return False
 
 
 def dropped_legend_reading(draft: Any, checked: Any, code: Any) -> bool:
@@ -443,4 +463,8 @@ def checked_reply(message: Any, code: Any, draft: Any, lane: str, *, prior_code:
         got["reply"] = ""                              # the draft is said as written
         if trace is not None:
             trace["reply_check"] = "legend_kept"
+    if got["reply"] and denies_its_alerts(draft, got["reply"], code):
+        got["reply"] = ""
+        if trace is not None:
+            trace["reply_check"] = "alerts_kept"
     return got

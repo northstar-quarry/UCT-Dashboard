@@ -83,3 +83,17 @@ def test_A_MEMBER_WHO_NAMES_PINE_keeps_the_first_script_and_the_honest_line(conv
 def test_CONTROL_a_budget_refusal_is_still_a_rewrite_s_to_fix():
     assert not dsv.pine_cannot_draw(["chart-refuses:budget:lookback"])
     assert dsv.pine_cannot_draw([f"chart-refuses:{dsv.HISTORY_START}"])
+
+
+@pytest.mark.parametrize("guard", ["runtime:interpret:bind-time-text", "runtime:strategy-unsettled"])
+def test_a_listing_this_server_does_not_hold_is_not_the_scripts_fault(monkeypatch, guard):
+    """(2027-01-01) no exchange, no tick size: every strategy on such a symbol was called a script the chart cannot draw.
+    With the exchange known the same refusal is the script's own, and another refusal is said either way."""
+    daily = {"sym": "AAPL", "tf": "D"}
+    _engine(monkeypatch, {"ok": False, "skip": guard, "why": "the symbol's tick size is not known"})
+    v = dsv.verify_pine(SHORT, "two averages", daily)
+    assert (v.ran, v.skipped, v.findings) == (False, "no-exchange", [])
+    monkeypatch.setattr(dsv, "read_exchange", lambda sym: "NASDAQ")
+    assert [f.code for f in dsv.verify_pine(SHORT, "two averages", daily).findings] == ["chart-refuses"]
+    _engine(monkeypatch, {"ok": False, "skip": "runtime:interpret:other", "why": "x"})
+    assert [f.code for f in dsv.verify_pine(SHORT, "two averages", daily).findings] == ["chart-refuses"]

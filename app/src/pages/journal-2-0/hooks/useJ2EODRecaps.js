@@ -4,6 +4,7 @@
  */
 
 import useSWR from 'swr'
+import { sendJson } from '../lib/sendJson'
 import { compassScope } from './compassScope'
 
 const fetcher = (url) =>
@@ -11,24 +12,6 @@ const fetcher = (url) =>
     if (!r.ok) throw new Error(`${r.status}`)
     return r.json()
   })
-
-async function jsonPost(url, body) {
-  const r = await fetch(url, {
-    method: 'POST',
-    credentials: 'include',
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
-  if (!r.ok) {
-    let msg = `${r.status}`
-    try {
-      const data = await r.json()
-      if (data?.detail) msg = data.detail
-    } catch { /* ignore */ }
-    throw Object.assign(new Error(msg), { status: r.status })
-  }
-  return r.json()
-}
 
 export default function useJ2EODRecaps(accountId) {
   const scope = compassScope(accountId)
@@ -45,25 +28,25 @@ export default function useJ2EODRecaps(accountId) {
     error,
     refresh: () => mutate(),
     generate: async (day) => {
-      const out = await jsonPost(`${base}/generate`, day ? { day } : undefined)
+      const out = await sendJson(`${base}/generate`, 'POST', day ? { day } : undefined)
       await mutate()
       return out
     },
     regenerate: async (recapId) => {
-      const out = await jsonPost(`${base}/${recapId}/regenerate`)
+      const out = await sendJson(`${base}/${recapId}/regenerate`)
       await mutate()
       return out
     },
     feedback: async (recapId, value) => {
-      await jsonPost(`${base}/${recapId}/feedback`, { feedback: value })
+      await sendJson(`${base}/${recapId}/feedback`, 'POST', { feedback: value })
       await mutate()
     },
     forget: async (recapId) => {
-      await jsonPost(`${base}/${recapId}/forget`)
+      await sendJson(`${base}/${recapId}/forget`)
       await mutate()
     },
     markViewed: async (recapId) => {
-      await jsonPost(`${base}/${recapId}/viewed`)
+      await sendJson(`${base}/${recapId}/viewed`)
       await mutate()
     },
   }

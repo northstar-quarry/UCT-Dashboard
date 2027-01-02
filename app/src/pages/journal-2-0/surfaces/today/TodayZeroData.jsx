@@ -47,14 +47,15 @@ export function onboardingDismissed(prefs) {
   return v === '1' || v === 1 || v === true || v === 'true'
 }
 
-export function TodayZeroCompact({ onImport, onLogTrade, onDismiss }) {
+/** `logMenu`: "Log a trade" opens a menu (on a board), not a window. */
+export function TodayZeroCompact({ onImport, onLogTrade, onDismiss, logMenu = false }) {
   return (
     <section className={`${p.card} ${s.short}`} data-testid="today-zero-compact" aria-label="Get started">
       <h2 className={p.title}>Bring your trades in</h2>
       <div className={p.btns}>
         <Link to={CONNECTIONS} className={p.btn}>Connect broker</Link>
         <button type="button" className={p.btn} onClick={onImport}>Import CSV</button>
-        <button type="button" className={`${p.btn} ${s.main}`} onClick={onLogTrade}>Log a trade</button>
+        <button type="button" className={`${p.btn} ${s.main}`} onClick={onLogTrade} aria-haspopup={logMenu ? 'menu' : undefined}>Log a trade</button>
       </div>
       <button type="button" className={p.act} onClick={onDismiss} aria-label="Close getting started" title="Close">
         <UIcon name="x" size={14} gold={false} />

@@ -405,6 +405,36 @@
           "disclosure": "net dollars of open-market insider purchases less sales filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings",
           "label": "net insider buying"
         },
+        "UCT_INSIDER_BUYS": {
+          "code": "IB",
+          "unit": "usd",
+          "periods": {
+            "D": "insider_buys"
+          },
+          "store": "insider_form4",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "sec_edgar",
+            "dataClass": "insider"
+          },
+          "disclosure": "dollars of open-market insider purchases alone (sales not counted) filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings",
+          "label": "insider purchases"
+        },
+        "UCT_INSIDER_SALES": {
+          "code": "IS",
+          "unit": "usd",
+          "periods": {
+            "D": "insider_sales"
+          },
+          "store": "insider_form4",
+          "formulaOnly": true,
+          "licence": {
+            "vendor": "sec_edgar",
+            "dataClass": "insider"
+          },
+          "disclosure": "dollars of open-market insider sales alone (purchases not counted) filed with the SEC on Form 4, each session counting the filings of the day before it (0 when none were filed), over the last 180 days of filings",
+          "label": "insider sales"
+        },
         "UCT_CONGRESS_BUYS": {
           "code": "CB",
           "unit": "trades",
@@ -891,6 +921,70 @@
           "disclosure": "the consensus EPS estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report",
           "label": "EPS estimate"
         },
+        "UCT_EARNINGS_EPS_SURPRISE": {
+          "code": "WP",
+          "unit": "percent",
+          "periods": {
+            "D": "report_eps_surprise"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "each earnings report's EPS surprise, in percent of the consensus EPS estimate (above 0 a beat, below 0 a miss; a report with no estimate held, or an estimate of 0, is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report",
+          "label": "EPS surprise %"
+        },
+        "UCT_EARNINGS_REVENUE_ACTUAL": {
+          "code": "WA",
+          "unit": "usd",
+          "periods": {
+            "D": "report_revenue_actual"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "each earnings report's reported revenue as UCT's earnings data holds it, in the currency the company reports in, known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report",
+          "label": "reported revenue"
+        },
+        "UCT_EARNINGS_REVENUE_ESTIMATE": {
+          "code": "WE",
+          "unit": "usd",
+          "periods": {
+            "D": "report_revenue_estimate"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "the consensus revenue estimate UCT's earnings data holds for each report (a report with no estimate held is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report",
+          "label": "revenue estimate"
+        },
+        "UCT_EARNINGS_REVENUE_SURPRISE": {
+          "code": "WS",
+          "unit": "percent",
+          "periods": {
+            "D": "report_revenue_surprise"
+          },
+          "store": "earnings_reports",
+          "formulaOnly": true,
+          "reportLag": 7,
+          "licence": {
+            "vendor": "fmp",
+            "dataClass": "earnings"
+          },
+          "disclosure": "each earnings report's revenue surprise, in percent of the consensus revenue estimate (above 0 a beat, below 0 a miss; a report with no estimate held, or one whose estimate measures something else, is not drawn), known from the session after its report date (UCT does not hold whether a report came before the open or after the close, so never on the report date's own session), carried until the next report",
+          "label": "revenue surprise %"
+        },
         "UCT_EARNINGS_DAYS_SINCE": {
           "code": "RD",
           "unit": "days",
@@ -910,6 +1004,25 @@
           },
           "disclosure": "the calendar days from an earnings report's date to each daily bar, the report known on its own session when UCT's earnings calendar, or else the company's earnings 8-K (accepted by SEC EDGAR before 09:30 ET on the report date), gives it as before the open, otherwise from the session after its report date (after the close, during the session, or no session given, so never on the report date's own session); it grows on every session and falls back to a small number on the session each report becomes known, so it changes on every bar and only its fall (or its first value, when that is a few days at most) marks a report",
           "label": "days since earnings"
+        },
+        "UCT_DAYS_SINCE_IPO": {
+          "code": "ID",
+          "unit": "days",
+          "periods": {
+            "D": "listing_day"
+          },
+          "store": "listing",
+          "formulaOnly": true,
+          "derive": "daysSince",
+          "charts": [
+            "D"
+          ],
+          "licence": {
+            "vendor": "massive",
+            "dataClass": "reference"
+          },
+          "disclosure": "the calendar days from the symbol's first trading day (its IPO or listing) to each daily bar: 0 on the first session it traded, growing on every session after it and never falling back; a chart whose first bar is already above 0 does not reach the listing",
+          "label": "days since the IPO"
         },
         "UCT_LATEST_EARNINGS_DAYS_SINCE": {
           "code": "RL",

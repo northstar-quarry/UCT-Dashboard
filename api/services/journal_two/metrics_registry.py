@@ -299,8 +299,12 @@ def _time_intel(ctx: Ctx) -> dict[str, Any]:
     def _fmt(b):
         wl = b["w"] + b["l"]
         return {"pnl": round(b["pnl"], 2), "trades": b["n"],
-                "winRate": round(b["w"] / wl, 4) if wl else None}
+                "winRate": round(b["w"] / wl, 4) if wl else None,
+                # what the rate is made of: under ten trades the page says "5 of 8" and no percent
+                "winCount": b["w"], "lossCount": b["l"]}
 
+    # An option known only from the broker's list of holdings: nobody knows since when it was held. Counted, so the page can say it.
+    hold_unknown = sum(1 for r in ctx.rows if r["hold_days"] is None)
     holds: list[dict[str, Any]] = []
     for label, lo, hi in _HOLD_BUCKETS:
         rs, pnl, cnt = [], 0.0, 0
@@ -323,6 +327,7 @@ def _time_intel(ctx: Ctx) -> dict[str, Any]:
         "byWeekday": [{"weekday": _WEEKDAYS[wd], **_fmt(b)}
                       for wd, b in sorted(by_wd.items())],
         "holdBuckets": holds,
+        "holdUnknown": hold_unknown,
     }
 
 
@@ -429,6 +434,8 @@ def _period_compare(ctx: Ctx) -> dict[str, Any]:
             "netPnl": round(sum(_net(r) for r in sl), 2),
             "trades": len(sl),
             "winRate": round(wins / wl, 4) if wl else None,
+            "winCount": wins,
+            "lossCount": losses,
             "avgR": round(sum(rs) / len(rs), 3) if rs else None,
         }
 
@@ -483,7 +490,8 @@ def _size_buckets(ctx: Ctx) -> dict[str, Any]:
         wl = b["w"] + b["l"]
         out.append({"label": b["label"], "trades": b["n"],
                     "pnl": round(b["pnl"], 2),
-                    "winRate": round(b["w"] / wl, 4) if wl else None})
+                    "winRate": round(b["w"] / wl, 4) if wl else None,
+                    "winCount": b["w"], "lossCount": b["l"]})
     return {"trades": len(sized), "buckets": out, "optionTrades": options}
 
 

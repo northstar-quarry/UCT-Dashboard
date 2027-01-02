@@ -57,7 +57,7 @@ it stop), or a `runtime:strategy-option` / `runtime:strategy-value` refusal at b
 |---|---|---|
 | Q-S1a | default size other than a stated fixed one: v4 `default_qty_value` unstated; v6 / explicit `strategy.percent_of_equity`, `strategy.cash` (which price sizes it, what rounding) | the references state no value / no formula |
 | Q-S1b | the per-version defaults of B-DEFAULTS on the chart (v5's 1,000,000 vs v4/v6's 100,000; v5 margin 0) | reference only, never witnessed |
-| Q-S1c | a bar whose open is exactly half-way between high and low, with a price order in range | M names "closer to the high" / "closer to the low" only |
+| Q-S1c | a bar whose open is exactly half-way between high and low, with a price order in range | **ANSWERED 2027-01-01 (engine 164): the low first.** M names "closer to the high" / "closer to the low" only; `s3-halfway-bars` on NASDAQ:AMD 1D: the high comes first only where `high - open < open - low` in the bar's own doubles, 4,384 trades of 4,384, 226 of them half-way (`tests/fixtures/vendor/halfway-bars-amd-1d-2027-01-01.json`) |
 | Q-S1d | two or more orders filling on one tick (a close and an entry placed on one bar; two price orders at one level) | the fill order is not stated; market entries alone on one opening tick are answered (B-ENTRY-ORDER, 2026-11-17) while every one before the last fills nothing |
 | Q-S1e | an exit that becomes live already past its level; an immediate order whose next open moved back | "next available tick" for a price already past is not stated |
 | Q-S1f | does a reversal end an exit with no `from_entry` ("until the position closes")? | not stated |

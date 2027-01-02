@@ -626,7 +626,7 @@ button.itemMain:hover:not([aria-disabled='true']) {
   border-top: 1px solid var(--set-line);
 }
 /* Settings that each have something under them (a hint, what is wrong). */
-.settings > * + * {
+.settings > :where(:not(:first-child)) {
   border-top: 1px solid var(--set-line);
 }
 .settings > * > .note,

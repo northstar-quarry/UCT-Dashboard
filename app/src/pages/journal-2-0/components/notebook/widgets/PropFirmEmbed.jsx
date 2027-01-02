@@ -41,8 +41,8 @@ export default function PropFirmEmbed({ attrs, height = 340, editable = false, o
   return (
     <DedicatedShell kind={KIND} attrs={attrs} height={height} editable={editable} onUpdateParams={onUpdateParams}
       uid={uid} testId="prop-firm-embed">
-      <Lines lines={p.notices} testId="prop-notices" />
-      <Lines lines={p.lines} testId="prop-lines" />
+      <Lines lines={p.notices} testId="prop-notices" money />
+      <Lines lines={p.lines} testId="prop-lines" money />
       {charted && (asTable ? <PropTable p={p} /> : PROP_LIMITS.map(([label, key, usedKey]) => {
         const l = limitOf(p, key)
         return l ? (
@@ -50,7 +50,7 @@ export default function PropFirmEmbed({ attrs, height = 340, editable = false, o
         ) : null
       }))}
       {charted && toggle}
-      <Lines lines={p.notes} testId="prop-notes" />
+      <Lines lines={p.notes} testId="prop-notes" money />
     </DedicatedShell>
   )
 }

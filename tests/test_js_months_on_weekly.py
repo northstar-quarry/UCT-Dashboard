@@ -126,3 +126,15 @@ def test_a_field_is_computed_once_however_many_months_back_are_read(monkeypatch)
     monkeypatch.setattr(ast_interpret, "interpret", lambda *a, **k: (calls.append(1) if (k.get("opts") or {}).get("tf") == "D" else None) or real(*a, **k))
     read = ssl.months_on_weeks(DAILY, weekly())
     assert [read("close", k)[-1] for k in range(3)] == [by_hand(DAYS[-1], "close", k) for k in range(3)] and len(calls) == 1
+
+
+def test_a_vwap_from_the_start_of_the_year_declares_the_days_it_needs():
+    """(2027-01-01, multi_part-013) a 5 minute chart does not reach back to January: the days before it are daily bars"""
+    from api.services import script_js_conversation as js
+    src = "indicator({ outputs: { y: {} }, compute(bar) { return { y: bar.ta.%s } } })"
+    for call in ("vwap('hlc3', 'Y')", 'vwap("close","Q")', "vwapBands('hlc3', 'M', 2).upper"):
+        assert "timeframes: ['D']" in js.with_listed_reads(src % call), call
+    for call in ("vwap('hlc3', 'D')", "vwap('hlc3', 'W')", "vwap()", "avwap(3)", "vwap('hlc3', 'RTH')"):
+        assert js.with_listed_reads(src % call) == src % call, call
+    listed = (src % "vwap('hlc3', 'Y')").replace("outputs", "timeframes: ['W'], outputs")
+    assert "timeframes: ['W', 'D']" in js.with_listed_reads(listed)

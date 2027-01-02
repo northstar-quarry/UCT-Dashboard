@@ -1,0 +1,113 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "TD-1",
+   "mutant": "an indicator's outputs do not see each other's words",
+   "file": "app/src/components/chart/engine/markerPrimitive.js",
+   "from": "createTextRows(m.seat ? m.seat.before() : [])",
+   "to": "createTextRows([])",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/markerTextLedger.test.js",
+   "expectRed": "a later output gives way to an earlier one"
+  },
+  {
+   "id": "TD-2",
+   "mutant": "a mark that is a word takes no row",
+   "file": "app/src/components/chart/engine/pineMarks.js",
+   "from": "(rows && at.d ? rows.offset(",
+   "to": "(false ? rows.offset(",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/markerTextLedger.test.js",
+   "expectRed": "a later output gives way to an earlier one"
+  },
+  {
+   "id": "TD-3",
+   "mutant": "a word at its own value is moved off it",
+   "file": "app/src/components/chart/engine/pineMarks.js",
+   "from": "(rows && at.d ? rows.offset(",
+   "to": "(rows ? rows.offset(",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/markerTextLedger.test.js",
+   "expectRed": "a word at its own value is never moved off it"
+  },
+  {
+   "id": "TD-4",
+   "mutant": "spacing turned off still moves the words",
+   "file": "app/src/components/chart/engine/markerPrimitive.js",
+   "from": "seat: spaced ? seat : null,",
+   "to": "seat,",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/markerTextLedger.test.js",
+   "expectRed": "CONTROL: another indicator"
+  },
+  {
+   "id": "TD-5",
+   "mutant": "an earlier output gives way to a later one, and the rows jump at each paint",
+   "file": "app/src/components/chart/engine/markerTextRows.js",
+   "from": "if (k < me) out.push(",
+   "to": "if (k !== me) out.push(",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/markerTextLedger.test.js",
+   "expectRed": "an earlier output never gives way"
+  },
+  {
+   "id": "TD-6",
+   "mutant": "a level at zero is called Level 0",
+   "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+   "from": "      if (o.price === 0) return 'Zero line'\n",
+   "to": "",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/jsLaneOutputNames.test.js",
+   "expectRed": "a level at zero is the zero line"
+  },
+  {
+   "id": "TD-7",
+   "mutant": "a grey threshold stays on grey columns",
+   "file": "api/services/script_js_conversation.py",
+   "from": "not any(_colour_gap(ink, c) < _LOST_ON for c in columns)",
+   "to": "True",
+   "rail": "python -m pytest tests/test_js_rule_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_a_threshold_is_seen_on_the_columns_it_cuts"
+  },
+  {
+   "id": "TD-8",
+   "mutant": "a listing day still being worked out is served as settled",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "if isinstance(doc, dict) and doc.get(\"state\") == \"ok\" else None\n    t = _close_instant(d) if d is not None",
+   "to": "if isinstance(doc, dict) else None\n    t = _close_instant(d) if d is not None",
+   "rail": "python -m pytest tests/test_listing_day_read.py -q -p no:cacheprovider",
+   "expectRed": "test_a_day_uct_has_not_settled_on_is_no_value_never_a_guess"
+  },
+  {
+   "id": "TD-9",
+   "mutant": "a listing day on its way is never asked for again",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "        late.append(\"listing\")\n",
+   "to": "        pass\n",
+   "rail": "python -m pytest tests/test_listing_day_read.py -q -p no:cacheprovider",
+   "expectRed": "test_a_day_still_being_worked_out_is_asked_for_again_and_a_missing_one_is_not"
+  },
+  {
+   "id": "TD-10",
+   "mutant": "no route hands the listing reader in",
+   "file": "api/routers/ticker_meta.py",
+   "from": "pine_financial_uct.listing_reader = get_ipo_date\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_listing_day_read.py -q -p no:cacheprovider",
+   "expectRed": "test_the_listing_route_hands_its_reader_in"
+  },
+  {
+   "id": "TD-11",
+   "mutant": "the days since the IPO are told to fall back at each report",
+   "file": "api/services/definition_conversation.py",
+   "from": "\n                     and spec.get(\"store\") != \"listing\")",
+   "to": ")",
+   "rail": "python -m pytest tests/test_listing_day_read.py -q -p no:cacheprovider",
+   "expectRed": "test_it_counts_from_one_day_so_the_report_rules_never_name_it"
+  },
+  {
+   "id": "TD-12",
+   "mutant": "a request about the IPO is not told UCT holds the day",
+   "file": "api/services/door_build_rules.py",
+   "from": "    (LISTING_RULE, r\"\\bipo(?:'?s|ed)?\\b|went public",
+   "to": "    (LISTING_RULE, r\"\\bzzipo\\b|zzwent public",
+   "rail": "python -m pytest tests/test_listing_day_read.py -q -p no:cacheprovider",
+   "expectRed": "test_a_request_about_the_ipo_is_told_where_the_day_is"
+  }
+ ]
+}

@@ -40,7 +40,7 @@ function Cell({ c, r, price, chg }) {
   if (c.key === 'chg_pct_1d') return <span role="gridcell" className={`${css.num} ${inkOf(chg)}`}>{fmtChg(chg)}</span>
   const def = COLUMN_DEFS[c.key]
   const v = r[c.key]
-  const said = def.fmt(v, r)
+  const said = (c.say || def.fmt)(v, r)
   if (c.text) return <span role="gridcell" className={css.text} title={typeof said === 'string' && said.length > 14 ? said : undefined}>{said}</span>
   // a rating is only stronger or weaker: the top ones are bright, never green
   const heat = !def.heat ? '' : def.cell === 'rs' ? (v >= 90 ? css.top : '') : def.heat(v)

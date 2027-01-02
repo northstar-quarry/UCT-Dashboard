@@ -1,0 +1,149 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "AR-1",
+   "mutant": "a program is said without being run on bars that hold what it waits for",
+   "file": "api/services/door_self_verify.py",
+   "from": "    ran = door_program_probe.with_stop(ran, source) if bars is None else ran\n",
+   "to": "    ran = ran\n",
+   "rail": "python -m pytest tests/test_door_program_probe.py -q -p no:cacheprovider",
+   "expectRed": "test_THE_CHECK_a_build_that_could_not_be_run_is_said_to_stop"
+  },
+  {
+   "id": "AR-2",
+   "mutant": "a program on another symbol is handed no reads",
+   "file": "api/services/door_program_probe.py",
+   "from": "        if other:\n",
+   "to": "        if False:\n",
+   "rail": "python -m pytest tests/test_door_program_probe.py -q -p no:cacheprovider",
+   "expectRed": "test_a_program_on_another_symbol_or_timeframe_is_run_never_only_compiled"
+  },
+  {
+   "id": "AR-3",
+   "mutant": "the settings are never turned",
+   "file": "api/services/door_program_probe.py",
+   "from": "        for again in (False, True):\n",
+   "to": "        for again in (False,):\n",
+   "rail": "python -m pytest tests/test_door_program_probe.py -q -p no:cacheprovider",
+   "expectRed": "test_a_switch_turned_is_run_too_and_named"
+  },
+  {
+   "id": "AR-4",
+   "mutant": "a limit of the sandbox reads as the program stopping",
+   "file": "api/services/door_program_probe.py",
+   "from": "                if refused.guard not in KINDS:\n",
+   "to": "                if False:\n",
+   "rail": "python -m pytest tests/test_door_program_probe.py -q -p no:cacheprovider",
+   "expectRed": "test_only_a_stop_the_program_caused_is_said"
+  },
+  {
+   "id": "AR-5",
+   "mutant": "no bar gaps down on a report",
+   "file": "api/services/door_program_probe.py",
+   "from": "40: -0.07}",
+   "to": "40: 0.07}",
+   "rail": "python -m pytest tests/test_door_program_probe.py -q -p no:cacheprovider",
+   "expectRed": "test_the_made_bars_hold_what_programs_wait_for"
+  },
+  {
+   "id": "AR-13",
+   "mutant": "a stop is not said where the chart's own run was clean",
+   "file": "api/services/door_program_probe.py",
+   "from": "        v.findings = [dsv.Finding(\"runtime-error\", \"\", f\"{head} ({said})\"), *v.findings]\n",
+   "to": "        v.findings = [dsv.Finding(\"runtime-error\", \"\", f\"{head} ({said})\"), *v.findings] if not v.ran else v.findings\n",
+   "rail": "python -m pytest tests/test_door_program_probe.py -q -p no:cacheprovider",
+   "expectRed": "test_a_clean_run_on_the_charts_bars_keeps_its_facts"
+  },
+  {
+   "id": "AR-6",
+   "mutant": "a strategy's settings are not declared",
+   "file": "app/src/components/chart/engine/memberDocumentProjection.js",
+   "from": "strategyBrokerEnabled() ? withStrategySettings : (d) => d",
+   "to": "(d) => d",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/strategyProperties.test.js",
+   "expectRed": "the installed strategy offers them"
+  },
+  {
+   "id": "AR-7",
+   "mutant": "they are offered where no broker runs",
+   "file": "app/src/components/chart/engine/memberDocumentProjection.js",
+   "from": "strategyBrokerEnabled() ? withStrategySettings : (d) => d",
+   "to": "withStrategySettings",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/strategyProperties.test.js",
+   "expectRed": "with the broker off there are no trades"
+  },
+  {
+   "id": "AR-8",
+   "mutant": "they are stored with the document",
+   "file": "app/src/components/chart/engine/paramInputs.js",
+   "from": " || i.fromStrategy))",
+   "to": "))",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/strategyProperties.test.js",
+   "expectRed": "nothing of them is stored"
+  },
+  {
+   "id": "AR-9",
+   "mutant": "a moved one never reaches the broker",
+   "file": "app/src/components/chart/engine/ast/pineRuntimeFrontend.js",
+   "from": "brokerDecl = withStrategyValues(readStrategyDeclaration(parseWholeExpression(toks), pineVersion, quoted), inputs) }",
+   "to": "brokerDecl = readStrategyDeclaration(parseWholeExpression(toks), pineVersion, quoted) }",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/strategyProperties.test.js",
+   "expectRed": "a moved one is what the run trades with"
+  },
+  {
+   "id": "AR-10",
+   "mutant": "an order size is offered where every entry has its own",
+   "file": "app/src/components/chart/engine/runtime/strategyProperties.js",
+   "from": "        if (!sized) leaves = true\n",
+   "to": "        leaves = true\n",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/strategyProperties.test.js",
+   "expectRed": "offers no order size where every entry has its own"
+  },
+  {
+   "id": "AR-11",
+   "mutant": "a script's own name is taken over",
+   "file": "app/src/components/chart/engine/runtime/strategyProperties.js",
+   "from": "    out = out.filter((s) => !d.names.has(s.key))\n",
+   "to": "",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/strategyProperties.test.js",
+   "expectRed": "a name the script uses itself"
+  },
+  {
+   "id": "AR-12",
+   "mutant": "a size moved in shares leaves the fixed size behind",
+   "file": "app/src/components/chart/engine/runtime/strategyProperties.js",
+   "from": "if (size !== null || sizeType !== null) out.defaultQty",
+   "to": "if (false) out.defaultQty",
+   "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/runtime/__tests__/strategyProperties.test.js",
+   "expectRed": "a moved one is what the run trades with"
+  },
+  {
+   "id": "AR-14",
+   "mutant": "a smaller loss than feared reads as a miss",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "(got - want) / abs(want) * 100.0",
+   "to": "(got - want) / want * 100.0",
+   "rail": "python -m pytest tests/test_pine_financial_earnings_events.py -q -p no:cacheprovider",
+   "expectRed": "test_each_report_has_its_own_surprise"
+  },
+  {
+   "id": "AR-15",
+   "mutant": "a revenue estimate of something else is a surprise",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "if want < 0 or not lo <= got / want <= hi:",
+   "to": "if want < 0:",
+   "rail": "python -m pytest tests/test_pine_financial_earnings_events.py -q -p no:cacheprovider",
+   "expectRed": "test_each_report_has_its_own_surprise"
+  },
+  {
+   "id": "AR-16",
+   "mutant": "a copy gathered before revenue was kept reads as no reports",
+   "file": "api/services/pine_financial_uct.py",
+   "from": "not any(\"revenue\" in r for r in earn[\"rows\"])",
+   "to": "False",
+   "rail": "python -m pytest tests/test_pine_financial_earnings_events.py -q -p no:cacheprovider",
+   "expectRed": "test_a_copy_gathered_before_revenue_was_kept"
+  }
+ ]
+}

@@ -98,6 +98,7 @@ import { isRequestLongPeriod } from '../requestPeriods.js'
 // ⭐⭐ S1 — the strategy broker: its vocabulary, the declaration / argument reader, the gate.
 import { BROKER_VALUE_NAMES, BROKER_TRADE_FNS, BROKER_ORDER_OPS, BROKER_OPS } from '../runtime/broker.js'
 import { readStrategyDeclaration, orderArgsOf, readRiskCall, StrategyOptionError, brokerFillsAfterRun } from './strategyBroker.js'
+import { withStrategyValues } from '../runtime/strategyProperties.js'
 // W9-T1 - the build flag is NOT read here: this module is in the server compute closure, which bakes
 // no VITE_* name (serverBundle.rail, hostNeutralClosure.rail). The member door (memberPaneDefinition.js,
 // outside the closure) registers the reader; the server never does, so the broker is dark there.
@@ -22652,7 +22653,7 @@ function buildRuntimeIrLinkedInScope(source, opts, holder, palette) {
         if (brokerMode) {
           // ⭐ ENGINE 153 — pasted, a strategy has no symbol yet: dollars, what every listing here is quoted in, pass, and the run on the chart asks the symbol's own
           const quoted = bindConsts['syminfo.currency'] || (symbolLater ? 'USD' : null)
-          try { brokerDecl = readStrategyDeclaration(parseWholeExpression(toks), pineVersion, quoted) } catch (e) {
+          try { brokerDecl = withStrategyValues(readStrategyDeclaration(parseWholeExpression(toks), pineVersion, quoted), inputs) } catch (e) {
             throw brokerRefusal(e, first)
           }
         }

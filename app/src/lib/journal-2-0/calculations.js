@@ -10,6 +10,9 @@
  * for short (stop > entry); mixing them up is a common footgun.
  */
 
+import { closeTime, isTradingDay } from '../marketClock/sessionCalendar.js'
+import { activeStop, hasNoRealStop, isStop } from './stops.js'
+
 /**
  * @typedef {import('./types.js').Position} Position
  * @typedef {import('./types.js').Trade} Trade
@@ -47,98 +50,28 @@ export const roundShares = (x, allowFractional) =>
 // Shared
 // ───────────────────────────────────────────────────────────────────────────
 
-/**
- * The stop price actually used for live risk/heat math.
- * Breakeven override when raiseToBreakeven is true AND breakevenStop is set.
- * @param {Position} p
- */
-export const activeStop = (p) =>
-  p.raiseToBreakeven && p.breakevenStop != null ? p.breakevenStop : p.stopPrice
-
-/** A stop at the entry or past it, in profit: it was moved there, so it is where the stop is NOW (`breakevenStop`), never the one the
- *  trade was opened with. As typed: strings are fine. */
-export const stopInProfit = (side, entry, stop) => {
-  const [e, s] = [Number(entry), Number(stop)]
-  return e > 0 && s > 0 && (side === 'Short' ? s <= e : s >= e)
-}
-
-/** A stop a rounding-hair away from the entry is the entry: a later sync that refreshes one of the two leaves them that far apart
- *  (ORCL: stop 126.005 vs entry 126.0049). A real one is never within a tenth of a cent. */
-const atEntry = (stop, entry) => Math.abs(stop - entry) <= Math.max(0.001, Math.abs(entry) * 1e-5)
-
-/** Whether the stop a TRADE was opened with is one. The server's rule (api/services/placeholder_stop.py had_no_stop): 0 is stored for a
- *  trade logged without a stop, the entry price for a broker's import. On a share that costs a cent or two a tenth of a cent is a real
- *  stop: what counts as "at the entry" is never more than 0.02% of the price. */
-export const isStop = (stop, entry) =>
-  Number.isFinite(stop) && Number.isFinite(entry) && stop > 0 && entry > 0 && (!atEntry(stop, entry) || Math.abs(stop - entry) > entry * 2e-4)
+export * from './stops.js'
 
 /**
- * Broker imports have no stop; the NOT-NULL stop_price column is seeded with
- * entry_price as a placeholder. That placeholder means "no stop set" — it must
- * never feed risk/heat math or render as a real stop. ONE predicate, shared by
- * every surface (a copy per surface is how one of them drifts).
- * @param {Position} p
- */
-export const isBrokerPlaceholderStop = (p) => {
-  const active = activeStop(p)
-  if (p?.source !== 'broker' || active == null || !Number.isFinite(p?.entryPrice)) return false
-  return atEntry(active, p.entryPrice)
-}
-
-/**
- * 🔴 THE STOP A POSITION IS ACTUALLY PROTECTED BY, or `null` when it has none.
- * **This is the predicate every surface should ask.** `isBrokerPlaceholderStop`
- * above answers a narrower question — "is this the broker's NOT-NULL seed" —
- * and three surfaces were asking it as though it were this one.
- *
- * Three ways a stored `stopPrice` is not a stop:
- *   1. The BROKER PLACEHOLDER (`stop === entry` on a broker row).
- *   2. NOT FINITE — null / undefined / NaN.
- *   3. 🔴 ZERO OR NEGATIVE. `api/services/journal_two/positions.py` stores
- *      `stop_price = 0.0` when `stopPrice` is omitted at create (it is
- *      optional), and that is a MANUAL row, so rule 1 never fires on it.
- *      Left through, a $0 stop renders as real protection and books the ENTIRE
- *      NOTIONAL as risk: 100 shares at $100 read "stop $0.00" and
- *      "$10,000.00 risk", twenty times the truth.
- *
- * ⭐ WHY IT LIVES HERE AND NOT ON ONE TILE. The rule shipped on the dashboard
- * cockpit first, and for one round the SAME position read "no stop, $0 risk"
- * there and "stop $0.00, full notional at risk" on the Journal's Positions tab
- * — the client holding two answers about one position's protection. The server
- * has had this rule the whole time (`api/services/portfolio_heat.py`:
- * `if stop <= 0: return True`).
- *
- * ⚠️ The client and server tolerance FORMS still differ (relative vs absolute
- * for rule 1); unifying them is separate, scoped work.
- * @param {Position} p
- * @returns {number|null}
- */
-export const realStop = (p) => {
-  if (isBrokerPlaceholderStop(p)) return null
-  const s = activeStop(p)
-  if (!Number.isFinite(s) || s <= 0) return null
-  return s
-}
-
-/** True when a position has NO usable stop. The inverse of `realStop`, named
- *  for the question call sites actually ask. @param {Position} p */
-export const hasNoRealStop = (p) => realStop(p) === null
-
-/**
- * Did this position genuinely OPEN today? True only when the entry date is
- * today AND the entry is real. Broker holdings-as-truth seeds unknown entries
+ * Did this position genuinely OPEN in the session the prices show? True only when
+ * the entry date is that session's AND the entry is real. (A later date counts too:
+ * put in by hand at a weekend, or filled after 20:00, when a stock trades for the next day.)
+ * Broker holdings-as-truth seeds unknown entries
  * with a sync-time placeholder date + entryEstimated flag — a reconnect
  * stamped every carried-in position "opened today", so its ENTIRE unrealized
  * gain since the true entry booked as "Today" (the +$1,335.87-vs-−$881 bug).
- * @param {Position} p @param {string} [todayIso]
+ * @param {Position} p
+ * @param {string} [todayIso] ⛔ that session (hooks/useShownSession.js), never the calendar day
+ * @param {boolean} [coin] a coin's day is London's
  */
-export const openedTodayFill = (p, todayIso) =>
-  Boolean(
-    todayIso &&
-      p?.entryDate &&
-      String(p.entryDate).slice(0, 10) === todayIso &&
-      p?.entryEstimated !== true,
-  )
+export const openedTodayFill = (p, todayIso, coin = false) => {
+  const day = todayIso && p?.entryEstimated !== true ? String(p?.entryDate || '').slice(0, 10) : ''
+  if (!day || day < todayIso) return false
+  // ⛔ (2027-01-01) A broker's fill is a moment in London time, and in winter London is a day ahead from 19:00 New York on: shares
+  // bought at 19:30 counted from their fill all through the next session. A day without a time (midnight in London) is that day.
+  const at = Date.parse(p.entryDate)
+  return coin || !(at % 864e5) || nyDay(at + 4 * 36e5) >= todayIso
+}
 
 // ───────────────────────────────────────────────────────────────────────────
 // §14.2 Long-side formulas
@@ -482,14 +415,54 @@ export const effectiveBrokerCash = (account) => {
   return Number.isFinite(live) ? live : account?.brokerCash
 }
 
+const NEW_YORK = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' })
+/** The calendar day in New York of a moment, 'YYYY-MM-DD'. */
+const nyDay = (ms = Date.now()) => NEW_YORK.format(ms)
+const dayBefore = (day) => new Date(Date.parse(`${day}T12:00:00Z`) - 864e5).toISOString().slice(0, 10)
+
+/** A day without trading counts as the last one before it: Saturday and Sunday as Friday, New Year's Day as December 31. */
+export const sessionOf = (day) => {
+  while (/^\d{4}-\d{2}-\d{2}$/.test(day) && !isTradingDay(day)) day = dayBefore(day)
+  return day
+}
+
+/** The day a row's move is about. A coin trades at weekends too: its day is the calendar day, not the last session. */
+const rowDay = (snap, sessionIso) => (sessionIso && snap?.asset_class === 'crypto' ? nyDay() : sessionIso)
+
+/**
+ * Has this stock not traded yet in the session shown? From 4:00 New York until its first trade the server still sends the row of
+ * the session before, marked `market_closed` and with the moment of that close. (At a weekend that session IS the one shown.)
+ */
+const notTradedYet = (snap, sessionIso) => Boolean(
+  sessionIso && snap?.market_closed === true && snap.session_close_at > 0 && nyDay(snap.session_close_at * 1000) < sessionIso,
+)
+
+/**
+ * A stock's own change of the day in percent. Nothing until its first trade: the row's figure is then the day before's. The first
+ * trade comes over the stream, seconds before the row says so, and counts from the last close at once, as the dollars do.
+ */
+export const dayPctFor = (snap, sessionIso) => (notTradedYet(snap, sessionIso) && snap.day_close > 0
+  ? ((snap.price - snap.day_close) / snap.day_close) * 100
+  : snap?.change_pct)
+
+/**
+ * Is the broker's prior mark the one of the session right before the session shown?
+ * ⛔ (2027-01-01) Not always. A broker read on a holiday was filed under the holiday, and the last session itself became the prior
+ * one: "Today" said $0.00 all weekend. After a night without a reading it is a session older, and its move is two days'.
+ * Without a session on it, it is taken as before.
+ */
+const isPriorMark = (position, sessionIso) => !sessionIso || !position?.brokerPrevSession
+  || sessionOf(position.brokerPrevSession) === sessionOf(dayBefore(sessionIso))
+
 /**
  * The reference price "Today" is measured FROM, for one equity row.
  *
  * Precedence: the fill price when the position genuinely opened today
- * (Robinhood measures a same-day entry from your fill, starting ~$0), else the
- * BROKER's prior-session mark when we are valuing at broker marks, else the
- * feed's previous close (`prev_close` when > 0 — the feed emits 0.0 for
- * "missing"), else derived from `change_pct`.
+ * (Robinhood measures a same-day entry from your fill, starting ~$0), else
+ * where the stock's own day starts (`closeBeforeFor`): its last close while it
+ * has not traded yet, else the BROKER's prior-session mark when we are valuing
+ * at broker marks, else the feed's previous close (`prev_close` when > 0 — the
+ * feed emits 0.0 for "missing"), else derived from `change_pct`.
  *
  * The broker rung is why this exists. On a closed session the row is valued at
  * the broker's mark; pairing that with our vendor's prev_close measures the
@@ -498,15 +471,27 @@ export const effectiveBrokerCash = (account) => {
  * `brokerPricePrev` is null until a second session has synced, and the row then
  * falls back to the feed — honest, and exactly today's behaviour.
  *
- * ⛔ ONE grammar, three consumers (brokerLiveSummary, buildEquityRows,
- * yourPositionModel). They held three hand-written copies of this rule; a
- * fourth would drift.
+ * ⛔ ONE grammar for every consumer (brokerLiveSummary, buildEquityRows,
+ * yourPositionModel, the Portfolio widget, the Dashboard's tile). They held
+ * hand-written copies of this rule; another would drift.
  */
 export const todayReferenceFor = (position, snap, todayIso, preferBroker = false) => {
-  if (openedTodayFill(position, todayIso)) {
+  if (countsFromFill(position, snap, todayIso)) {
     return Number.isFinite(position?.entryPrice) ? position.entryPrice : undefined
   }
-  if (preferBroker && Number.isFinite(position?.brokerPricePrev)) {
+  return closeBeforeFor(position, snap, todayIso, preferBroker)
+}
+
+/** Was this position bought in the session its row is about? Then its day starts at the fill. */
+export const countsFromFill = (position, snap, todayIso) =>
+  openedTodayFill(position, rowDay(snap, todayIso), snap?.asset_class === 'crypto')
+
+/** The price the stock's own day starts at, whoever holds it and since when. */
+export const closeBeforeFor = (position, snap, todayIso, preferBroker = false) => {
+  // ⛔ (2027-01-01) The row of a stock without a trade yet is the session before, its `prev_close` the one before that. Every
+  // morning from 4:00 to the first trade "Today" said yesterday's whole move once more, and called it "overnight".
+  if (notTradedYet(snap, todayIso) && snap.day_close > 0) return snap.day_close
+  if (preferBroker && Number.isFinite(position?.brokerPricePrev) && isPriorMark(position, todayIso)) {
     return position.brokerPricePrev
   }
   if (Number.isFinite(snap?.prev_close) && snap.prev_close > 0) return snap.prev_close
@@ -516,6 +501,11 @@ export const todayReferenceFor = (position, snap, todayIso, preferBroker = false
   }
   return undefined
 }
+
+/** The same close, or null where nobody knows it: the feed then says 0 and no move (BRK-B at night), and a close worked out from "no move"
+ *  would be the price itself. For shares still held that is a day of $0; what was sold would count from a price after its sale. */
+export const knownCloseBefore = (snap, todayIso) =>
+  (notTradedYet(snap, todayIso) && snap.day_close > 0) || snap?.prev_close > 0 || snap?.change_pct ? closeBeforeFor(null, snap, todayIso) : null
 
 /**
  * Resolve collected per-component vintages into one verdict. Mirror of
@@ -583,14 +573,17 @@ const finishVintage = (v, brokerSessions) => {
  * @param {Array<{symbol,shares,side?,brokerPrice?,entryPrice?,entryDate?}>} positions
  * @param {Array<{brokerCurrentValue?: number}>} optionStrategies
  * @param {Record<string,{price?:number, prev_close?:number}>} prices
- * @param {string} [todayIso]  today's date as 'YYYY-MM-DD' (ET); enables same-day-entry handling
+ * @param {string} [todayIso]  the session the prices show, 'YYYY-MM-DD' (hooks/useShownSession.js): a position opened in it is measured from its fill
  * @param {Record<string,{currentValue?:number, prevCloseValue?:number}>} [optionMarks]
  * @param {boolean} [preferBroker]  value equities at the broker's own marks
- * @returns {{netLiq: number|null, marketValue: number, today: number, todayPct: number|null}}
+ * @returns {{netLiq: number|null, marketValue: number, today: number, todayPct: number|null, optionsToday: number, optionsFrom: number}}
+ *   `optionsToday`: the options' part of `today`. `optionsFrom`: when all of them were bought in this session, the first one's fill in epoch
+ *   seconds (only its day known: that day's beginning), else 0; without options Infinity
  */
 export const brokerLiveSummary = (account, positions, optionStrategies, prices, todayIso, optionMarks, preferBroker = false) => {
   let marketValue = 0
   let today = 0
+  let optionsToday = 0, optionsFrom = Infinity
   // WHICH MOMENT each part came from — reported, never enforced. Mixing is
   // often correct; being unable to SEE the mix is what cost us this month.
   const vintage = { basis: null, session: null, conflicts: [],
@@ -662,16 +655,18 @@ export const brokerLiveSummary = (account, positions, optionStrategies, prices, 
         todayIso,
       )
       const base = opened && Number.isFinite(s?.netEntry) ? s.netEntry : live.prevCloseValue
-      today += liveCur - base
+      optionsToday += liveCur - base
+      optionsFrom = Math.min(optionsFrom, (opened && Date.parse(s.entryDate) / 1000) || 0)
     }
     // Without a live mark, options contribute 0 to Today (sync mark only).
   }
+  today += optionsToday
   const cash = effectiveBrokerCash(account)
   const netLiq = Number.isFinite(cash) ? cash + marketValue : null
   const prevCloseEquity = netLiq != null ? netLiq - today : null
   const todayPct =
     prevCloseEquity != null && prevCloseEquity !== 0 ? today / prevCloseEquity : null
-  return { netLiq, marketValue, today, todayPct,
+  return { netLiq, marketValue, today, todayPct, optionsToday, optionsFrom,
            vintage: finishVintage(vintage, brokerSessions) }
 }
 
@@ -685,6 +680,7 @@ export const brokerLiveSummary = (account, positions, optionStrategies, prices, 
  * Post-market → the full split:
  *   regularDollar = Σ signed × (day_close − ref)   [Today, FROZEN at the 4pm close;
  *                    ref = fill if opened today, else prev_close / derived]
+ *                    plus what the options made (`optionsToday`): they stop trading at the close
  *   extDollar     = Σ signed × (extPrice − day_close)   [After-Hours]
  *   Percents are vs net-liq at the close (cash + Σ signed×day_close + option marks).
  * Positions whose snapshot lacks day_close contribute to neither leg (they
@@ -693,28 +689,32 @@ export const brokerLiveSummary = (account, positions, optionStrategies, prices, 
  *
  * @param {Array<{symbol,shares,side?,entryPrice?,entryDate?}>} positions
  * @param {Record<string,{price?,prev_close?,change_pct?,day_close?,ext_price?,ext_session?}>} prices
- * @param {{cash?: number, optionMarketValue?: number, todayIso?: string}} [opts]
+ * @param {{cash?: number, optionMarketValue?: number, optionsToday?: number, todayIso?: string}} [opts]
  * @returns {{session:string, regularDollar?:number, regularPct?:number|null,
  *            extDollar?:number, extPct?:number|null}|null}
  */
 export const extendedSessionSplit = (positions, prices, opts = {}) => {
-  const { cash = 0, optionMarketValue = 0, todayIso } = opts
-  let session = null
-  for (const p of positions || []) {
-    const s = prices?.[p?.symbol]?.ext_session
-    if (s === 'pre_market' || s === 'post_market') { session = s; break }
-  }
-  if (!session) return null
-  if (session === 'pre_market') return { session }
+  const { cash = 0, optionMarketValue = 0, optionsToday = 0, todayIso } = opts
+  // What has traded says which session it is. ⛔ (2027-01-01) Never simply the first row: on a page left open overnight a stock without
+  // a trade yet still carries last evening's price (hooks/livePriceStore.js), and at 8:00 the account said "today $0, after hours +$16".
+  const traded = (positions || []).map((p) => prices?.[p?.symbol]).filter((r) => r && r.asset_class !== 'crypto' && !notTradedYet(r, todayIso))
+  const says = (s) => traded.some((r) => r.market_closed !== true && (r.market_session ?? r.ext_session) === s)
+  if (says('pre_market')) return { session: 'pre_market' }
+  if (says('regular') || !traded.some((r) => r.ext_session === 'post_market')) return null
+  const session = 'post_market'
 
-  let regularDollar = 0
+  // ⛔ (2027-01-01) Without the options, an account that had made $370 by 15:59 said $70 from 16:01 on.
+  let regularDollar = optionsToday
   let extDollar = 0
   let closeValue = 0
   for (const p of positions || []) {
     if (!Number.isFinite(p?.shares)) continue
     const snap = prices?.[p.symbol]
-    const dayClose = snap?.day_close
-    if (!Number.isFinite(dayClose)) continue
+    if (!Number.isFinite(snap?.day_close)) continue
+    // ⛔ (2027-01-01) Bought after the bell it has only the evening, from its fill on: 100 shares bought at $110 after a close at $100 said "today
+    // -$1,000, after hours +$1,200". (A day without a time is midnight in London, and no such fill.)
+    const fill = Date.parse(p.entryDate), late = countsFromFill(p, snap, todayIso) && fill % 864e5 && fill >= closeTime(todayIso)
+    const dayClose = late ? p.entryPrice : snap.day_close
     const signed = p.side === 'Short' ? -p.shares : p.shares
     closeValue += signed * dayClose
     // Same grammar as everywhere else. `preferBroker` is FALSE by construction
@@ -723,7 +723,7 @@ export const extendedSessionSplit = (positions, prices, opts = {}) => {
     // so this path only ever runs in the live-vendor regime.
     const ref = todayReferenceFor(p, snap, todayIso, false)
     if (Number.isFinite(ref)) regularDollar += signed * (dayClose - ref)
-    const ext = Number.isFinite(snap?.ext_price) ? snap.ext_price : snap?.price
+    const ext = Number.isFinite(snap?.ext_price) && !notTradedYet(snap, todayIso) ? snap.ext_price : snap?.price
     if (Number.isFinite(ext)) extDollar += signed * (ext - dayClose)
   }
   const netLiqAtClose = cash + closeValue + optionMarketValue
@@ -895,12 +895,12 @@ export const vintageLabel = (vintage) => {
   if (basis === 'live') return null
   if (basis === 'cost') return 'At cost — no marks yet'
   if (basis === 'broker') {
-    return session ? `As of ${sessionLabel(session)} close` : "At your broker's last marks"
+    return session ? `As of ${sessionLabel(sessionOf(session))} close` : "At your broker's last marks"
   }
   const bits = []
   if (components.broker) {
     bits.push(`${components.broker} of ${total} at your broker's ${
-      session ? `${sessionLabel(session)} close` : 'last marks'}`)
+      session ? `${sessionLabel(sessionOf(session))} close` : 'last marks'}`)
   }
   if (components.cost) bits.push(`${components.cost} at cost`)
   return bits.length ? bits.join(' · ') : null

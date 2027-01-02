@@ -29,7 +29,7 @@ vi.mock('../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: L
 vi.mock('../../../hooks/useBrokerMarkPreference', () => ({ default: () => false }))
 vi.mock('../../../hooks/useBreakpoint', async (real) => ({ ...(await real()), useIsPhone: () => world.phone, useIsTouch: () => world.phone }))
 vi.mock('../../../components/TickerPopup', () => ({ default: ({ sym }) => <div data-testid="big-chart">{sym}</div> }))
-vi.mock('../components/BrokerAccountHero', () => ({ default: () => <div data-testid="account-chart" /> }))
+vi.mock('../components/BrokerAccountHero', () => ({ default: ({ positions, options }) => <div data-testid="account-chart" data-book={[...positions, ...options].map((x) => x.id).join()} /> }))
 vi.mock('../components/NudgesBanner', () => ({ default: () => null }))
 vi.mock('../components/PortfolioAttentionBanner', () => ({ default: () => null }))
 vi.mock('../components/trust/SyncTrustCenter', () => ({ default: () => <div data-testid="broker-line" /> }))
@@ -151,6 +151,13 @@ describe('what stands around the positions', () => {
     unmount()
     book()
     expect(screen.getByTestId('account-chart')).toBeInTheDocument()
+  })
+  it('its chart is of the whole account, whatever the list leaves out', () => {
+    localStorage.setItem('uct.j2.openPositions.account', 'open')
+    Object.assign(world, { account: BROKER, positions: [pos(1, 'AAPL')], options: { strategies: [CALL] } })
+    book({ settings: { tradingMode: 'shares' } })
+    expect(screen.queryByText(/CRWV/)).toBeNull()
+    expect(screen.getByTestId('account-chart')).toHaveAttribute('data-book', `${pos(1, 'AAPL').id},${CALL.id}`)
   })
   it('options past their last day are closed as expired from one line, and the member is told', async () => {
     const refresh = vi.fn()

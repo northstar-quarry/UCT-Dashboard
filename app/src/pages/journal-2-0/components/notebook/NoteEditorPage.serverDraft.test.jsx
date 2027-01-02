@@ -119,6 +119,56 @@ describe('NoteEditorPage — server drafts across devices (X13)', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url.includes(`device=${PHONE}`))).toBe(true))
   })
 
+  describe('typing before the server has said whether another device holds a draft (it may take 1.5 s)', () => {
+    let answer
+    beforeEach(() => {
+      localStorage.setItem(OFFLINE_FLAG_KEY, '1')     // the durable copy, as in production
+      __resetNotebookConnections()
+      globalThis.indexedDB = createFakeIndexedDbFactory()
+      const asks = globalThis.fetch
+      vi.stubGlobal('fetch', vi.fn((url, opts = {}) => (String(url).startsWith('/api/me/drafts') && (opts.method || 'GET') === 'GET'
+        ? new Promise((res) => { answer = () => res(asks(url, opts)) })
+        : asks(url, opts))))
+    })
+    const type = (words) => fireEvent.change(screen.getByPlaceholderText('Title'), { target: { value: words } })
+    const passes = async (ms) => { await act(async () => { vi.advanceTimersByTime(ms) }); await act(async () => { await settleIdb(6) }) }
+    const answered = async () => { await waitFor(() => expect(answer).toBeTypeOf('function')); await act(async () => { answer() }); await passes(50) }
+    const banner = () => screen.queryByText(/Unsaved changes from a previous session|Two unsaved copies/)
+
+    it("the words are this page's own: nothing is offered, and they are saved", async () => {
+      await renderEditor()
+      type('Typed at once')
+      await passes(400)                                // written to the durable copy; the save's own wait is 800 ms
+      await answered()
+      expect(banner()).not.toBeInTheDocument()
+      await passes(800)
+      expect(updateMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Typed at once' }), expect.anything())
+      expect(banner()).not.toBeInTheDocument()
+    })
+
+    it("CONTROL: a real draft of another device is still offered then, and it is the only one", async () => {
+      remote = { kind: 'note', key: 'n1', device: PHONE, rev: 3, payload: { title: 'Typed on the phone', subtitle: '', bodyJson: NOTE.bodyJson, savedAt: Date.now() } }
+      await renderEditor()
+      type('Typed at once')
+      await passes(400)
+      await answered()
+      expect(await screen.findByText('Unsaved changes from a previous session were found for this note.')).toBeInTheDocument()
+      expect(screen.getByPlaceholderText('Title')).toHaveValue('Typed at once')
+    })
+
+    it('a stale draft that says what the server says goes, and the one just typed in its place stays until it is saved', async () => {
+      const KEY = 'uct.j2.notedraft.n1'
+      localStorage.setItem(KEY, JSON.stringify({ title: NOTE.title, subtitle: '', bodyJson: NOTE.bodyJson, savedAt: Date.now() - 1000 }))
+      updateMock.mockImplementation(() => new Promise(() => {}))
+      await renderEditor()
+      expect(localStorage.getItem(KEY), 'CONTROL: that is where a draft is kept').toContain('Original Title')
+      type('Typed at once')
+      await passes(400)
+      await answered()
+      expect(localStorage.getItem(KEY)).toContain('Typed at once')
+    })
+  })
+
   it("this device's own row is not offered back to it", async () => {
     const { deviceId } = await import('../../../../lib/serverDrafts')
     remote = {

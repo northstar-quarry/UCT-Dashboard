@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
 
+import { INKS } from '../board/widgetColours'
+
 vi.mock('../hooks/useJ2Accounts', () => ({ default: () => ({ accounts: [{ id: 'a1', name: 'Main' }] }) }))
 vi.mock('./WrappedDoor', () => ({ default: ({ accountId }) => <div>Year door for {String(accountId)}</div> }))
 import ReportPage from './ReportPage'
@@ -31,8 +33,8 @@ const RESULTS = {
     hourly: Array.from({ length: 24 }, (_, hour) => ({ hour, tradeCount: hour === 10 ? 2 : hour === 20 ? 1 : 0, pnl: hour === 10 ? 100 : hour === 20 ? -50 : 0 })),
   },
   attribution: {
-    bySetup: [{ setup: 'VCP', tradeCount: 2, winRate: 0.5, avgR: 1, totalPnl: 50 }, { setup: 'Flag', tradeCount: 1, winRate: null, avgR: 0, totalPnl: 0 }],
-    bySymbol: [{ symbol: 'NVDA', tradeCount: 2, winRate: 0.5, avgPnl: 25, totalPnl: 50 }, { symbol: 'AMD', tradeCount: 1, winRate: null, avgPnl: 0, totalPnl: 0 }],
+    bySetup: [{ setup: 'VCP', tradeCount: 2, winRate: 0.5, winCount: 1, lossCount: 1, avgR: 1, totalPnl: 50 }, { setup: 'Flag', tradeCount: 1, winRate: null, winCount: 0, lossCount: 0, avgR: 0, totalPnl: 0 }],
+    bySymbol: [{ symbol: 'NVDA', tradeCount: 2, winRate: 0.5, winCount: 1, lossCount: 1, avgPnl: 25, totalPnl: 50 }, { symbol: 'AMD', tradeCount: 1, winRate: null, winCount: 0, lossCount: 0, avgPnl: 0, totalPnl: 0 }],
   },
 }
 
@@ -141,9 +143,37 @@ describe('ReportPage: the paper', () => {
   })
 
   it('a setup with enough trades is not called too few, and the others are, each in its row', async () => {
-    results = { ...RESULTS, attribution: { ...RESULTS.attribution, bySetup: [{ setup: 'VCP', tradeCount: 30, winRate: 0.6, avgR: 1, totalPnl: 50 }, RESULTS.attribution.bySetup[1]] } }
+    results = { ...RESULTS, attribution: { ...RESULTS.attribution, bySetup: [{ setup: 'VCP', tradeCount: 30, winRate: 0.6071, winCount: 17, lossCount: 11, avgR: 1, totalPnl: 50 }, RESULTS.attribution.bySetup[1]] } }
     await read()
-    expect(lines('By setup')).toEqual([['VCP', '30', '60%', '+1.00R', '+$50.00'], ['FlagToo few to judge', '1', '—', '0.00R', '$0']])
+    expect(lines('By setup')).toEqual([['VCP', '30', '61% (17 of 28)', '+1.00R', '+$50.00'], ['FlagToo few to judge', '1', '—', '0.00R', '$0']])
+  })
+
+  // The count came from the list of trades under it, so a report whose list did not load had "50%" of two trades.
+  it('the win rate of a setup has the count of the results themselves, whether the list of trades came or not', async () => {
+    list = null
+    await read()
+    expect(lines('By setup')[0][2]).toBe('1 of 2')
+    expect(lines('By symbol')[0]).toEqual(['NVDA', '2', '1 of 2', '+$25.00', '+$50.00'])
+  })
+
+  it('says under the setups how many trades have none, and nothing where every trade has one', async () => {
+    const { unmount } = await read()
+    expect(part('By setup').textContent).not.toMatch(/no setup/)
+    unmount()
+    results = { ...RESULTS, tradeCount: 12 }
+    await read()
+    expect(within(part('By setup')).getByText('9 closed trades have no setup and are not here.')).toBeInTheDocument()
+    expect(within(part('By setup')).queryByRole('link')).toBeNull()      // it is paper
+  })
+
+  it('a total after fees and what an average trade made have the names they have everywhere; one trade has its result', async () => {
+    await read()
+    const names = (name) => within(part(name)).getAllByRole('columnheader').map((h) => h.textContent)
+    expect(['By weekday', 'By hour', 'By setup'].map((n) => names(n).at(-1))).toEqual(['Net P&L', 'Net P&L', 'Net P&L'])
+    expect(names('By symbol')).toEqual(['Symbol', 'Trades', 'Win rate', 'Expectancy', 'Net P&L'])
+    expect(within(part('By symbol')).getByRole('columnheader', { name: 'Expectancy' })).toHaveAttribute('title', 'What an average trade makes, after fees')
+    expect(names('Day by day')).toEqual(['Day', 'Net P&L', 'Balance', 'Drawdown'])
+    expect(names('Every trade')).toContain('P&L')
   })
 
   it('lists each trade under the New York day it was closed on, oldest first, after fees, and only those of the period', async () => {
@@ -240,6 +270,21 @@ describe('ReportPage: the paper', () => {
     await read()
     const open = [...document.querySelectorAll('td, dd')].filter((el) => /[-+]\$/.test(el.textContent) && !el.closest('[data-private]') && !el.querySelector('[data-private]')).map((el) => el.textContent)
     expect(open).toEqual([])
+    // Between its two prices the number of shares gives the amount away.
+    const shares = [...within(part('Every trade')).getByRole('table').querySelectorAll('td[data-label="Shares"]')]
+    expect(shares.map((td) => td.querySelector('[data-private]')?.textContent)).toEqual(['100', '100', '100', '100'])
+  })
+})
+
+describe('ReportPage: the member\'s own up and down colours', () => {
+  const css = readFileSync(join(process.cwd(), 'src/pages/journal-2-0/components/ReportPage.module.css'), 'utf8').replace(/\/\*[^]*?\*\//g, '')
+  const screenOnly = css.slice(css.indexOf('@media screen {'), css.indexOf("[data-testid='wrapped-years']"))
+
+  // Until 2026-12-31 the paper was green and red for everybody: for who reads by red for up, a gain in the colour of a loss.
+  it.each(['blue-orange', 'red-green'])('%s: the paper has that pair, in the inks for a light ground, on the screen alone', (pair) => {
+    const [up, down] = INKS.light.pairs[pair]
+    expect(screenOnly).toContain(`:global(:root[data-updown='${pair}']) .wrap { --set-up: ${up}; --set-down: ${down}; }`)
+    expect(css.split(`data-updown='${pair}'`)).toHaveLength(2)      // nowhere else, so the print rule still makes both black
   })
 })
 

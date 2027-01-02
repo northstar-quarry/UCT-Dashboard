@@ -1,4 +1,5 @@
 import { measuresOf, cellOf } from '../widgets/builtViews/builtModel'
+import usePrivatePayload from '../widgets/builtViews/usePrivatePayload'
 import styles from './ExamplesGallery.module.css'
 
 /**
@@ -103,7 +104,7 @@ export function Glyph({ type }) {
 }
 
 /** The first figure of a Number, Number-with-comparison or Progress card, as the payload states it. */
-function Figure({ payload }) {
+function Figure({ payload, masked }) {
   const m = measuresOf(payload)[0]
   const value = payload?.value && typeof payload.value === 'object' ? payload.value : {}
   if (!m) return <Glyph type="number" />
@@ -111,17 +112,24 @@ function Figure({ payload }) {
   return (
     <span className={styles.figure}>
       <span className={styles.figureLabel}>{m.label || 'Result'}</span>
-      <span className={`${styles.figureValue} ${c.hidden ? styles.figureHidden : toneOf(c.value)}`}>{c.text}</span>
+      <span className={`${styles.figureValue} ${c.hidden ? styles.figureHidden : masked ? '' : toneOf(c.value)}`}>{c.text}</span>
     </span>
   )
 }
 
-/** The card's thumbnail from its payload: a figure for one-number views, shapes for the rest. */
-export default function MiniPreview({ payload }) {
-  const view = typeof payload?.view === 'string' ? payload.view : 'number'
-  if (view === 'number' || view === 'compare' || view === 'progress') return <Figure payload={payload} />
+function shapeOf(view, payload) {
   if (view === 'line') return <Line series={payload.series} />
   if (view === 'scatter') return <Points points={payload.points} />
   if (view === 'heat') return <Cells cells={payload.cells} />
   return <Bars rows={payload.rows} />
+}
+
+/** The card's thumbnail from its payload: a figure for one-number views, shapes for the rest. In privacy mode an amount is not written and its
+ *  shape is blurred. */
+export default function MiniPreview({ payload }) {
+  const { shown, masked } = usePrivatePayload(payload)
+  const view = typeof payload?.view === 'string' ? payload.view : 'number'
+  if (view === 'number' || view === 'compare' || view === 'progress') return <Figure payload={shown} masked={masked} />
+  const shape = shapeOf(view, shown)
+  return masked ? <span data-private-chart="">{shape}</span> : shape
 }

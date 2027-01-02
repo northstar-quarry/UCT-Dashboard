@@ -755,7 +755,7 @@ def test_the_flag_is_read_per_call_so_rollback_needs_no_deploy(live_env,
 # --------------------------------------------------------------------------- #
 
 def test_a_session_nobody_traded_aborts_the_whole_sweep(live_env, monkeypatch):
-    """`_detect_session()` is a CLOCK, not a calendar: on a market holiday it
+    """`_detect_session()` does not know a closure decided late (a day of mourning): it
     says 'regular' while the feed answers `last_price = prevDay.c` for
     everybody. Without the abort the universe gets `chg_pct_1d = 0.00` and
     every 'up 3% today' screen returns nothing, confidently."""

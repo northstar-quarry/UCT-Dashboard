@@ -111,7 +111,7 @@ def _bucket_stats(rows: list[sqlite3.Row]) -> dict[str, Any]:
     net = round(
         sum(float(r["pnl_dollar"] or 0) - float(r["fees"] or 0) for r in rows), 2
     )
-    return {"n": n, "winRate": win_rate, "avgR": avg_r, "netPnl": net}
+    return {"n": n, "winRate": win_rate, "winCount": wins, "lossCount": losses, "avgR": avg_r, "netPnl": net}
 
 
 def _count_skip_obeyed(

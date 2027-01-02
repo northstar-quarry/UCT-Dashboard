@@ -80,6 +80,10 @@ TWICE, DOUBLED = 1.025, (1.65, 2.6)
 STEPPED, STEPS = 1.05, 5
 #: So many sessions of a chart that is off for a while lie between days its share was found on: InterContinental in June 2006.
 BRIDGED = 15
+#: ... and it is the chart that is off where it leaves the days around by so much and comes back, and by so much more than the close does.
+#: Else it is the vendor's close: on 2007-06-13 that is $25.55 for 47 companies, NetEase at $17.68 among them, and Visa's of the day
+#: in June 2011 it rose by 15% is $81.92 for $86.57 (2026-12-31).
+LEFT = 0.16, 0.1
 
 LEVELS = ("price", "base_pivot_px", "prev_day_open", "prev_day_high", "prev_day_low", "prev_day_close", "live_base_close_1w",
           "live_base_close_1m", "live_base_close_3m", "live_base_close_6m", "live_base_close_1y", "live_base_prev_open",
@@ -167,9 +171,9 @@ def closes_of(path: str) -> tuple:
         return held["days"].tolist(), {t: i for i, t in enumerate(held["names"].tolist())}, held["closes"].astype(float)
 
 
-def paid(closes: np.ndarray, chart: np.ndarray, i: int):
-    """The close of day `i` as it was traded, or None where these closes are not of the chart's share. Both on the same days,
-    nan where there is none."""
+def scale(closes: np.ndarray, chart: np.ndarray, i: int):
+    """How many times the chart's price these closes are around day `i`: the middle of the days in a row with it that keep step; None
+    where they are not of the chart's share. Both on the same days, nan where there is none."""
     held = np.flatnonzero(np.isfinite(closes) & np.isfinite(chart) & (closes > 0) & (chart > 0))
     at = int(np.searchsorted(held, i))
     if at >= len(held) or held[at] != i:
@@ -180,7 +184,12 @@ def paid(closes: np.ndarray, chart: np.ndarray, i: int):
     last = apart[apart > at].min(initial=len(held))
     run = chart[held[first:last]]
     enough = max(MOVED, 2.0 * STEADY + PENNIES * CENT / closes[i])
-    return float(closes[i]) if last - first >= RUN and run.max() >= (1.0 + enough) * run.min() else None
+    return float(np.median(x[first:last])) if last - first >= RUN and run.max() >= (1.0 + enough) * run.min() else None
+
+
+def paid(closes: np.ndarray, chart: np.ndarray, i: int):
+    """The close of day `i` as it was traded, or None where these closes are not of the chart's share."""
+    return float(closes[i]) if scale(closes, chart, i) else None
 
 
 def namesake(closes: np.ndarray, chart: np.ndarray, i: int):
@@ -210,31 +219,53 @@ def bridged(found: list, i: int) -> bool:
     return 0 < at < len(found) and i - found[at - 1] <= BRIDGED and found[at] - i <= BRIDGED
 
 
+def by_those_around(closes: np.ndarray, chart: np.ndarray, steps: list, found: list, i: int):
+    """The price of a day `i` that does not keep step, `bridged` by two of the days `found` that do (`steps`: each one's `scale`).
+    On one scale both, it has that one: a vendor's close is wrong on some single days, and missing on others (United Technologies on
+    2006-01-18). Where the chart leaves and comes back alone (`LEFT`), and about a split or a spin-off, it is the close. None: neither says."""
+    k = bisect.bisect_left(found, i)
+    lo, hi = found[k - 1], found[k]
+    close, its = float(closes[i]) if closes[i] > 0 else None, chart[i] * steps[lo]
+    if not _near(steps[lo], steps[hi], 1.0 + SAME) or close and not differs(close, its):
+        return close
+    far = lambda line: abs(math.log(line[i] / math.sqrt(line[lo] * line[hi])))
+    if far(chart) > LEFT[0] and (not close or far(chart) > far(closes) + LEFT[1]):
+        return close
+    return round(float(its), 4)
+
+
 def paid_on(sessions: list, days: list, row: dict, closes: np.ndarray, ticker: str, chart: dict, fund: bool) -> dict:
     """{session: that day's close as it was traded}, of the sessions it is known on. `chart`: {day: the chart's close}.
     ⛔ No other name is looked for a fund: funds on one index keep step for years, each on its own scale."""
     line = np.array([chart.get(d) or np.nan for d in days])
     at = {d: i for i, d in enumerate(days)}
-    out = {}
-    for old, since, until in former().get(ticker, ()):
-        if old in row:
-            out.update({s: float(closes[row[old], at[s]]) for s in sessions if since <= s <= until and chart.get(s) and closes[row[old], at[s]] > 0})
+    own, known = closes[row[ticker]].copy() if ticker in row else np.full(len(days), np.nan), set()
+    before = former().get(ticker, ())
+    if before:                                                         # the ticker of today was another company's then, also between two of them
+        own[[i for d, i in at.items() if before[0][1] <= d <= before[-1][2]]] = np.nan
+    for old, since, until in before:
+        its = [i for d, i in at.items() if since <= d <= until]
+        own[its] = closes[row[old], its] if old in row else np.nan
+        known.update(its)
+    steps = [scale(own, line, i) for i in range(len(days))]
+    found, out = [i for i, k in enumerate(steps) if k], {}
+    for s in (s for s in sessions if chart.get(s)):
+        i = at[s]
+        close = float(own[i]) if own[i] > 0 and (steps[i] or i in known) else None
+        if not steps[i] and bridged(found, i):
+            close = by_those_around(own, line, steps, found, i)
+        if close:
+            out[s] = close
     left = [s for s in sessions if chart.get(s) and s not in out]
-    for again in range(1 if fund else 4):                              # its own ticker, then up to three it had before
-        r = row.get(ticker) if not again else namesake(closes, line, at[left[0]])
-        if r is not None:
-            its = {s: close for s in left if (close := paid(closes[r], line, at[s])) is not None}
-            out.update(its)
-            gaps = [s for s in left if s not in its and closes[r, at[s]] > 0] if its and not again else ()
-            if gaps:                                                   # the chart itself may be off in between
-                beside = (i for d, i in at.items() if d not in sessions and paid(closes[r], line, i) is not None)
-                found = sorted([*(at[s] for s in its), *beside])
-                out.update({s: float(closes[r, at[s]]) for s in gaps if bridged(found, at[s])})
-        elif again:
-            left = left[(len(left) + 1) // 2:]                         # not there yet on the first of them
-        left = [s for s in left if s not in out]
+    for _again in range(0 if fund else 3):                             # up to three tickers it had before
         if not left:
             break
+        r = namesake(closes, line, at[left[0]])
+        if r is not None:
+            out.update({s: close for s in left if (close := paid(closes[r], line, at[s])) is not None})
+        else:
+            left = left[(len(left) + 1) // 2:]                         # not there yet on the first of them
+        left = [s for s in left if s not in out]
     return out
 
 

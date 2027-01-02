@@ -44,10 +44,19 @@ def test_the_print_the_vendor_left_out_is_not_in_the_live_bar(bb):
 
 
 def test_the_minute_counts_in_full_once_it_has_a_regular_trade(bb):
-    """As the vendor's own minute bar does: high / low and volume of every eligible print of the minute."""
-    _trade(bb, T0, 342.43, 39837, [12, 22])
+    """High / low and volume of every eligible print of the minute, those too that make no bar alone (code 5: never last)."""
+    assert tc.classify3([12, 5], ts_ms=T0) == (True, False, True)
+    _trade(bb, T0, 342.43, 39837, [12, 5])
     _trade(bb, T0 + 5_000, 342.98, 134, [12])
     assert _bar(bb) == _bar(bb, "1") == {"o": 342.98, "h": 342.98, "l": 342.43, "c": 342.98, "v": 39971}
+
+
+def test_the_late_block_stays_out_of_a_minute_with_regular_trades_too(bb):
+    """Until 2027-01-01 the test above said this of the 18:25 block (12 and 22), with a second trade made up for it. In ten
+    minutes of 2026-12-31 that had both, the vendor's bar left the block out: see test_bar_broadcaster_close_report.py."""
+    _trade(bb, T0, 342.43, 39837, [12, 22])
+    _trade(bb, T0 + 5_000, 342.98, 134, [12])
+    assert _bar(bb) == _bar(bb, "1") == {"o": 342.98, "h": 342.98, "l": 342.98, "c": 342.98, "v": 134}
 
 
 def test_the_five_minute_bar_is_the_sum_of_the_minute_bars(bb):

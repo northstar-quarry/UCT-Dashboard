@@ -760,9 +760,16 @@ def default_etf_tickers() -> set:
 
 def default_bars_reader(ticker: str, n: int, to_key: int) -> list:
     """Daily rows ``(ts, o, h, l, c, v)`` with ``ts <= to_key``, newest ``n``, oldest first
-    - ``bars_sqlite.get_bars_before``: one indexed seek per ticker, never a by-date scan."""
+    - ``bars_sqlite.get_bars_before``: one indexed seek per ticker, never a by-date scan - with the
+    chart's bar on every day the store is known to hold otherwise (``chart_prices``, kept on web
+    alone), as the rest of the nightly row has them.
+
+    ⚰️ 2026-12-31: Oncolytics was rated 99 two days after its reverse split, by prices from before
+    it, and would have been 8; Corteva 3 by those from before its spin-off, and would have been 27."""
     from api.services import bars_sqlite
-    return bars_sqlite.get_bars_before(ticker, "D", int(n), int(to_key))
+    from . import chart_prices
+    return chart_prices.rows_on_chart(
+        ticker, bars_sqlite.get_bars_before(ticker, "D", int(n), int(to_key)), int(n), int(to_key))
 
 
 #: ``split_fetch_budget`` default: the nightly's provider-fetch budget

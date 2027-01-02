@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest'
 import { newAuthoringState } from './index'
 import { derivedRowName } from './derivedName'
 import { modelTurn } from './authoringSession'
-import { humanName, humanLabel, derivedIsReadable, keepAssistantName, keepAssistantLabel, DERIVED_READABLE_MAX, LABEL_MAX } from './readableName'
+import { humanName, wordsName, humanLabel, derivedIsReadable, keepAssistantName, keepAssistantLabel, DERIVED_READABLE_MAX, LABEL_MAX } from './readableName'
 
 const PATCH = 'uct.authoring.patch/1'
 const num = (value) => ({ type: 'num', value })
@@ -287,5 +287,20 @@ describe('a ratio keeps the assistant\'s name', () => {
       { converse: async () => reply(view, [{ op: 'set_output_tree', output: 'value', tree: op('>', s('close'), call('sma', s('close'), num(100))) }]),
         keepCreateName: keepAssistantName })
     expect(nameOf(edited)).toMatch(/100/)
+  })
+})
+
+describe('⭐⭐ (2026-12-31) a plain-words name longer than six words', () => {
+  const LONG = 'EMA 8 crosses above EMA 34 and SMA 150 above previous SMA 150'
+  it('is kept over a machine-made one that is longer and cannot be read', () => {
+    expect(keepAssistantName('8/34 EMA Cross with Rising 150 SMA', { derivedName: LONG })).toBe(true)
+    expect(keepAssistantName('Upper Keltner touch below 150 SMA', { derivedName: LONG })).toBe(true)
+  })
+  it('CONTROL: a readable machine-made name still wins, and so does a shorter one', () => {
+    expect(keepAssistantName('8/34 EMA Cross with Rising 150 SMA', { derivedName: 'EMA 8' })).toBe(false)
+    expect(keepAssistantName('Upper Keltner touch below 150 SMA', { derivedName: 'KC × SMA 150' })).toBe(false)
+  })
+  it('a request, a formula and a phrase read aloud are not names', () => {
+    for (const n of ['Show me the 8 and 34 EMA cross', 'Arrows when the 8 EMA crosses', 'ema(close, 8) > ema(close, 34)', 'close above previous close on volume']) expect(wordsName(n), n).toBe(null)
   })
 })

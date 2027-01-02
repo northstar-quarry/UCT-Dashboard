@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import ContextPopover from '../../../components/mobile/ContextPopover'
+import { useIsTouch } from '../../../hooks/useBreakpoint'
+import { CAPTURE_FAILED, captureWorked } from '../lib/captureLines'
 import { targetsFor } from '../lib/captureTargets'
 import { sendCaptureToJournal } from '../lib/sendToJournal'
 import { buildWidgetEmbedAttrs } from '../lib/widgetEmbedCore'
@@ -22,21 +24,32 @@ import styles from './CaptureMenu.module.css'
  * typing a comment; re-building the capture at Send time would silently
  * freeze a DIFFERENT window than what was on screen when they opened this
  * menu (the exact "frozen means anchored" invariant this codebase already
- * enforces everywhere else a capture happens). */
+ * enforces everywhere else a capture happens).
+ *
+ * ⛔ It closes when the capture was saved, and only then. Until 2026-12-31 any
+ * answer closed it: a capture that failed took the comment with it, and the one
+ * sign was a line that fades. What went wrong is said here, over the comment's
+ * destinations; `onSent(line)` is for what was saved. */
 export default function CaptureMenu({
   open, onClose, anchor, widgetId, capture, label, tradeRef, tradeRefType, onSent,
 }) {
   const [comment, setComment] = useState('')
   const [sending, setSending] = useState(false)
+  const [failed, setFailed] = useState(null)      // { line, target, times }: why nothing was saved, where it was to go, how often by now
+  const isTouch = useIsTouch()
 
   // The host renders <CaptureMenu> unconditionally and toggles `open` — this
   // component instance never unmounts, so its `comment` state would otherwise
   // survive from one capture into the NEXT, unrelated one (sent, cancelled, or
   // dismissed via Escape/click-away all leave stale text sitting in the box
   // for whatever gets captured next). Reset on every open, not just on send.
-  useEffect(() => {
-    if (open) setComment('')
-  }, [open])
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) { setComment(''); setFailed(null) }
+  }
+  const opening = useRef(0)                       // counts them: an answer can come after the member has closed it
+  useEffect(() => () => { opening.current += 1 }, [open])
 
   // Lane KEYS3 (Q6): on the touch tier this menu is a sheet, and a sheet takes focus for
   // itself. The default destination was then behind Close and the comment box. Once the
@@ -76,20 +89,26 @@ export default function CaptureMenu({
 
   const send = async (targetId) => {
     if (sending) return
+    const mine = opening.current
     setSending(true)
+    let line = CAPTURE_FAILED
     try {
-      const msg = await sendCaptureToJournal(widgetId, capture, {
+      line = await sendCaptureToJournal(widgetId, capture, {
         label, target: targetId, comment: comment.trim() || undefined, tradeRef, tradeRefType,
       })
-      onSent?.(msg)
-    } finally {
-      setSending(false)
-      onClose?.()
-    }
+    } catch { /* said like any other failure */ }
+    setSending(false)
+    const worked = captureWorked(line), here = mine === opening.current
+    if (worked || !here) onSent?.(line)           // closed meanwhile: what came of it is the page's to say
+    if (!here) return
+    if (worked) onClose?.()
+    else setFailed((was) => ({ line, target: targetId, times: (was?.times || 0) + 1 }))
   }
 
   return (
-    <ContextPopover open={open} onClose={onClose} anchor={anchor} title="Save to Notebook" width={260} signature themed>
+    // Placed anew with the line in it, which at the foot of a screen would push the last row out, and with the keyboard on the row that
+    // failed. (A phone's sheet grows upwards.)
+    <ContextPopover key={failed && !isTouch ? failed.times : 0} open={open} onClose={onClose} anchor={anchor} title="Save to Notebook" width={260} signature themed>
       <div className={styles.wrap} ref={wrapRef}>
         <textarea
           className={`${f.area} ${styles.comment}`}
@@ -100,10 +119,12 @@ export default function CaptureMenu({
           disabled={sending}
           aria-label="Comment"
         />
+        {failed && <p className={styles.failed} role="alert">{sending ? 'Saving…' : failed.line}</p>}
         {targets.map((t) => (
           <button
             key={t.id}
             type="button"
+            data-autofocus={failed?.target === t.id ? '' : undefined}
             className={styles.target}
             disabled={sending}
             onClick={() => send(t.id)}

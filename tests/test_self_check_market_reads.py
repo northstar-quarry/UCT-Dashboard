@@ -7,6 +7,8 @@ over the series this server holds.
 """
 from __future__ import annotations
 
+import datetime as dt
+
 import pytest
 
 from api.services import door_self_verify as dsv
@@ -167,7 +169,8 @@ def test_THE_FINDING_minutes_beside_a_day_or_week_are_read_off_the_symbol_s_dail
     assert v.ran and not v.skipped
     assert list(intraday[0]["dailyBars"]) == ["AAPL"]
     trees = [o["tree"] for o in intraday[0]["envelope"]["ops"][0]["outputs"]]
-    assert {"type": "tf", "value": "W", "args": [{"type": "series", "name": "close"}]} in trees
+    assert {"type": "tf", "value": "D", "args": [{"type": "series", "name": "close"}]} in trees
+    assert not [t for t in trees if t["value"] == "W"]        # (2027-01-01) a week is not the engine's to resample: below
 
 
 def test_CONTROL_with_no_daily_bars_held_the_mixed_list_is_a_skip_and_a_minute_list_asks_for_none(intraday, monkeypatch):
@@ -176,3 +179,71 @@ def test_CONTROL_with_no_daily_bars_held_the_mixed_list_is_a_skip_and_a_minute_l
     mixed = HOURLY.replace("timeframes: ['60']", "timeframes: ['60', 'D', 'W']")
     v = dsv.verify_js(mixed, "x", {"sym": "AAPL", "tf": "5"})
     assert not v.ran and v.skipped == "supply-missing"
+
+
+# ── a week or a month below a day is read off the symbol's daily bars, as the chart reads it ─────────────────────────
+def _weekdays(last: dt.date, n: int) -> list:
+    out = []
+    while len(out) < n:
+        if last.weekday() < 5:
+            out.append(last)
+        last -= dt.timedelta(days=1)
+    return out[::-1]
+
+
+#: the store's daily bars end on Wednesday 2026-09-16; the chart's 5-minute bars run Thursday, Friday and Monday
+DAYS = [{"t": int(d.strftime("%Y%m%d")), "o": 50 + i, "h": 51 + i, "l": 49 + i, "c": 50.5 + i, "v": 1e6}
+        for i, d in enumerate(_weekdays(dt.date(2026, 9, 16), 300))]
+MINUTES = [{"t": int(dt.datetime(2026, 9, day, 14, 30, tzinfo=dt.timezone.utc).timestamp()) + 300 * i,
+            "o": 400 + day, "h": 401 + day, "l": 399 + day, "c": 400 + day + i * .1, "v": 1000}
+           for day in (17, 18, 21) for i in range(70)]
+WEEKLY = """indicator({ name: 'Average', pane: 'own', data: [], symbols: [], timeframes: ['D', 'W'],
+  inputs: { htf: { type: 'choice', options: ['D', 'W'], default: 'D', label: 'Average timeframe' } },
+  outputs: { a: { type: 'line', label: 'Average' } },
+  compute(bar) { return { a: bar.tfTa(bar.input.htf, 'sma', 'close', bar.input.htf === 'W' ? 40 : 200) } } })"""
+
+
+@pytest.fixture
+def weekly(intraday, monkeypatch):
+    monkeypatch.setattr(dsv, "read_bars", lambda sym, tf: list(MINUTES))
+    monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: list(DAYS) if tf == "D" else list(MINUTES))
+    monkeypatch.setattr(dve, "run", lambda request, **_kw: {"ok": True, "columns": {
+        o["key"]: [300.0 + i for i in range(len(request["bars"]))] for o in request["envelope"]["ops"][0]["outputs"]}})
+
+
+def _closes_by(code: str) -> dict:
+    """Each finished week's (month's) last close, by hand: the store's days, then the chart's own Thursday, Friday, Monday."""
+    by = {}
+    for b in DAYS:
+        d = dt.datetime.strptime(str(b["t"]), "%Y%m%d").date()
+        by[d.isocalendar()[:2] if code == "W" else (d.year, d.month)] = b["c"]
+    for d, c in ((dt.date(2026, 9, 17), 423.9), (dt.date(2026, 9, 18), 424.9), (dt.date(2026, 9, 21), 427.9)):
+        by[d.isocalendar()[:2] if code == "W" else (d.year, d.month)] = c
+    return by
+
+
+@pytest.mark.parametrize("key,of", [("|W|close", lambda p: p[-1]), ("|W|close|2", lambda p: p[-3]),
+                                    ("|W|sma(close,40)", lambda p: sum(p[-40:]) / 40), ("|M|close", lambda p: p[-1])])
+def test_THE_FINDING_a_weekly_read_on_a_five_minute_chart_holds_every_finished_week(weekly, key, of):
+    """(2027-01-01, multi_timeframe-025) BEFORE: weeks were put together from the check's three sessions, so none had
+    finished: a right 40-week average was said to draw nothing."""
+    src = WEEKLY.replace("'D', 'W'], default", "'D'], default").replace("timeframes: ['D', 'W']", "timeframes: ['D', 'W', 'M']")
+    got = dsv.js_supply(src, "ACME", "5")(list(MINUTES))["reads"]["read"](key)["v"]
+    by = _closes_by(key[1])
+    for i, b in enumerate(MINUTES):
+        d = dt.datetime.fromtimestamp(b["t"], dt.timezone.utc).date()
+        mine = d.isocalendar()[:2] if key[1] == "W" else (d.year, d.month)
+        assert got[i] == pytest.approx(of([c for k, c in by.items() if k < mine])), (key, d)
+    if key == "|W|close":
+        assert got[0] != got[-1] == pytest.approx(424.9)          # Monday reads Friday's close, never its own
+
+
+def test_THE_FINDING_a_weekly_choice_that_draws_is_never_said_to_draw_nothing(weekly):
+    v = dsv.verify_js(WEEKLY, "an average of a higher timeframe", {"sym": "ACME", "tf": "5"})
+    assert v.ran and not v.findings, (v.skipped, [(f.code, f.detail) for f in v.findings])
+
+
+def test_CONTROL_with_no_daily_bars_a_weekly_read_is_a_skip_by_name(weekly, monkeypatch):
+    monkeypatch.setattr(dsv, "read_history", lambda sym, tf, cap: [] if tf == "D" else list(MINUTES))
+    v = dsv.verify_js(WEEKLY, "an average of a higher timeframe", {"sym": "ACME", "tf": "5"})
+    assert not v.ran and v.skipped in ("supply-missing", "declares-reads")

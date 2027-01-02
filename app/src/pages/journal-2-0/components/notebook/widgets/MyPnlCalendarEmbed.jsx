@@ -3,6 +3,7 @@ import SnapshotFrame, {
   useSnapshotFrame, numCell, toneOf, fmtMoneySigned, fmtDay, accountSourceLine, snapshotStyles as s,
 } from './SnapshotFrame'
 import { hideIfPrivate } from '../../../../../lib/privacyMode'
+import usePrivacyOn from '../../../../../components/a11y/usePrivacyOn'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
   'October', 'November', 'December']
@@ -46,6 +47,7 @@ export default function MyPnlCalendarEmbed({ attrs, height = 280, editable = fal
   const title = monthTitle(p.month)
   const cells = monthCells(p.month, p.days)
   const noTrades = typeof p.empty === 'string' && p.empty
+  const hide = usePrivacyOn()      // its days are written as text (cellText), and their + and − say what their colour no longer does
   const extreme = (label, d, reason) => (
     <div className={s.row}>
       <dt>{label}</dt>
@@ -72,7 +74,7 @@ export default function MyPnlCalendarEmbed({ attrs, height = 280, editable = fal
                   style={i === 0 ? { gridColumnStart: columnOf(c.day) } : undefined}
                   className={`${s.heatCell} ${c.traded ? toneOf(c.pnl) : s.heatIdle}`}
                 >
-                  <span aria-hidden="true">{c.n}{mark(c)}</span>
+                  <span aria-hidden="true">{c.n}{hide ? '' : mark(c)}</span>
                   <span className={s.srOnly}>{cellText(c)}</span>
                 </li>
               ))}

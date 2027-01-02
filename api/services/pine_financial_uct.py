@@ -287,8 +287,13 @@ def estimate_points(series: str, rows: Optional[list]) -> list[dict]:
     return out
 
 
-def insider_points(doc: Optional[dict]) -> list[dict]:
-    """A complete Form 4 read (``edgar_ownership`` snapshot, state ``ok``): every session from the read window's start
+#: what each Form 4 series counts of a filed trade: purchases less sales, or one side of them
+_INSIDER_SIGNS = {"insider_net": {"buy": 1.0, "sell": -1.0}, "insider_buys": {"buy": 1.0}, "insider_sales": {"sell": 1.0}}
+
+
+def insider_points(doc: Optional[dict], series: str = "insider_net") -> list[dict]:
+    """⭐ (2027-01-01) ``series``: the net dollars (below), or the purchases or the sales alone: a session with both hid its
+    buying in the net. A complete Form 4 read (``edgar_ownership`` snapshot, state ``ok``): every session from the read window's start
     to the last whole filing day before the read is a point: the net dollars (purchases less sales) filed on the
     filing days that session is the first one after, 0 when nothing was filed. A filing with no reported price makes
     its session a gap (the dollars are not known)."""
@@ -306,6 +311,7 @@ def insider_points(doc: Optional[dict]) -> list[dict]:
         return []
     from api.services.fundamentals_pit.filings import ET
     last_day = datetime.fromtimestamp(fetched, tz=timezone.utc).astimezone(ET).date() - timedelta(days=1)
+    signs = _INSIDER_SIGNS[series]
     sums: dict = {}
     for r in doc.get("rows") or []:
         f = _day(r.get("filing_date"))
@@ -314,14 +320,15 @@ def insider_points(doc: Optional[dict]) -> list[dict]:
         kf = pf.known_from(_after_day(f))
         if kf is None:
             continue
+        if series != "insider_net" and r.get("type") not in signs:
+            continue                                   # the other side says nothing of this one, priced or not
         amt = _num(r.get("amount"))
         if kf in sums and sums[kf] is None:
             continue
         if amt is None:
             sums[kf] = None
             continue
-        sign = 1.0 if r.get("type") == "buy" else -1.0 if r.get("type") == "sell" else 0.0
-        sums[kf] = (sums.get(kf) or 0.0) + sign * amt
+        sums[kf] = (sums.get(kf) or 0.0) + signs.get(r.get("type"), 0.0) * amt
     first = pf.known_from(_after_day(since))
     last = pf.known_from(_after_day(last_day))
     if first is None or last is None:
@@ -479,6 +486,7 @@ def _why(store: str) -> str:
         "insider_form4": "UCT has not read this symbol's SEC Form 4 filings completely yet",
         "company_news": "UCT holds no company news about this symbol yet",
         "earnings_reports": "UCT holds no reported earnings for this symbol",
+        "listing": "UCT holds no first trading day for this symbol yet",
     }.get(store, "UCT holds no value for this figure yet")
 
 
@@ -510,7 +518,7 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
     elif kind == "estimate_history":
         pts = estimate_points(s, docs.get("estimates"))
     elif kind == "insider_form4":
-        pts = insider_points(docs.get("insider"))
+        pts = insider_points(docs.get("insider"), s if s in _INSIDER_SIGNS else "insider_net")
     elif kind == "company_news":
         n = docs.get("news") or {}
         # ⭐⭐ E108: the news SENTIMENT is the same items, each weighted +1 bullish / -1 bearish / 0 unclassified
@@ -526,7 +534,12 @@ def field(block: dict, spec: dict, store: dict, sym: str, now: Optional[float] =
         # report made BEFORE THE OPEN is known on its own session by the anchor reads (``ANCHOR_SERIES``)
         timing = (docs.get("more") or {}).get("timing") if isinstance(docs.get("more"), dict) else None
         hours = timing.get("hours") if isinstance(timing, dict) and isinstance(timing.get("hours"), dict) else None
+        if "revenue" in s and isinstance(earn, dict) and earn.get("rows") and not any("revenue" in r for r in earn["rows"]):
+            return finish(block, [], "UCT's copy of this symbol's earnings was gathered before revenue was kept with them; it "
+                                     "is gathered again within 12 hours")
         pts = report_points(s, earn, hours)
+    elif kind == "listing":
+        pts = listing_points(docs.get("listing"))
     else:
         pts = []
     return finish(block, pts, _why(kind))
@@ -537,6 +550,8 @@ UCT_STORES = ("level_history",   # ⭐⭐ D3-C (2026-12-01): the daily record of
               "company_news",
               # ⭐⭐ E107 (2026-11-30): each reported quarter (`report_points`)
               "earnings_reports",
+              # (2027-01-01) the symbol's first trading day (`listing_points`)
+              "listing",
               # ⭐⭐ E106 Part I2 (2026-11-30): `pine_financial_econ`
               "treasury_par_yields", "econ_release",
               # ⭐⭐ E108 (2026-11-30): `pine_financial_more`
@@ -570,6 +585,7 @@ def read_all(sym: str) -> dict:
                     ("estimates", lambda: read_estimates(sym)), ("insider", lambda: read_insider(sym)),
                     ("news", lambda: read_news(sym)),
                     ("earnings", lambda: read_earnings(sym)),          # ⭐⭐ E107
+                    ("listing", lambda: read_listing(sym)),
                     # ⭐⭐ E106 Part I2: market-wide, the same for every symbol (each of its reads fails on its own)
                     ("econ", lambda: _econ().read_all()),
                     # ⭐⭐ D3-C: each current level as UCT recorded it after each session's close
@@ -592,6 +608,8 @@ def read_all(sym: str) -> dict:
             log.exception("pine_financial filed sessions merge failed for %s", sym)
     if insider_late(out.get("insider")):
         late.append("insider")
+    if (out.get("listing") or {}).get("state") == "pending":
+        late.append("listing")
     late += [f"more:{k}" for k in ((more or {}).get("late") or [])] if isinstance(more, dict) else []
     if late:
         out["late"] = late
@@ -609,7 +627,32 @@ def insider_late(doc: Optional[dict]) -> bool:
 SCHEDULE_MAX_AGE_S = 36 * 3600
 #: series -> the report row's value. ``report_day`` / ``report_gap`` carry the report date's day number instead: the
 #: chart derives the days since it and the move across it from its own daily bars (`pineFinancial.js::deriveReportField`)
-REPORT_VALUES = {"report_eps_actual": "actual", "report_eps_estimate": "estimate"}
+REPORT_VALUES = {"report_eps_actual": "actual", "report_eps_estimate": "estimate",
+                 "report_revenue_actual": "revenue", "report_revenue_estimate": "revenueEstimate"}
+#: ⭐⭐⭐ (2027-01-01, drawing_set-004 of the h60 run) EVERY REPORT'S SURPRISE, in percent of what was expected: (reported,
+#: expected). ⚰️ UCT held each past report's revenue estimate and the chart could read none, so "label each report with its
+#: revenue surprise" was built on the screener's latest figure, which says nothing of the reports before it.
+REPORT_SURPRISES = {"report_eps_surprise": ("actual", "estimate"), "report_revenue_surprise": ("revenue", "revenueEstimate")}
+
+
+#: `earnings_intel.SALES_SURPRISE_RANGE`, the earnings window's own rule, held here so that the bars service, which reads this
+#: module, never loads the earnings window's (`tests/test_pine_financial_earnings_events.py` holds the two equal)
+REVENUE_SURPRISE_RANGE = (0.6, 1.67)
+
+
+def surprise_pct(series: str, row: dict) -> Optional[float]:
+    """Percent above (or below) what was expected, or None: a side not held, nothing expected (0), or revenue so far from its
+    estimate that the two measure different things (`REVENUE_SURPRISE_RANGE`)."""
+    got, want = (_num(row.get(k)) for k in REPORT_SURPRISES[series])
+    if got is None or want is None or want == 0:
+        return None
+    if series == "report_revenue_surprise":
+        lo, hi = REVENUE_SURPRISE_RANGE
+        if want < 0 or not lo <= got / want <= hi:
+            return None
+    return round((got - want) / abs(want) * 100.0, 4)
+
+
 _EPOCH = date(1970, 1, 1)
 #: ⭐⭐ (2026-12-08 h2h H12) The reads an earnings ANCHOR is drawn from (the days since a report). Their report is known
 #: on its OWN session when UCT's earnings calendar says it came before the open (``bmo``): it was public before that
@@ -632,6 +675,36 @@ def read_earnings(sym: str) -> Optional[dict]:
         doc = pine_events.refresh(s)
     fam = (doc.get("families") or {}).get("earnings") if isinstance(doc, dict) else None
     return fam if isinstance(fam, dict) else None
+
+
+#: ⭐⭐ (2027-01-01, event_memory-008 of a fresh run) THE SYMBOL'S FIRST TRADING DAY. An IPO's opening range was drawn
+#: on the oldest bar the chart held, two months back, because no program could read when a stock listed. UCT knows: it is what
+#: the chart's own "IPO" badge stands on (`ticker_ipo.get_ipo_date`). That route hands its reader in (`api/routers/ticker_meta.py`),
+#: so the bars service, which reads this module and serves no figures, never runs it.
+listing_reader = None
+
+
+def read_listing(sym: str) -> dict:
+    """``{"state", "day"}``: ``ok`` with the day UCT settled on, ``pending`` while it is being worked out (asked for again
+    soon, `pine_financial.LATE_RETRY_S`), ``none`` where the symbol has none."""
+    got = listing_reader(str(sym or "").upper()) if callable(listing_reader) else None
+    got = got if isinstance(got, dict) else {}
+    day = _day(got.get("first_trade_date"))
+    if day is None:
+        return {"state": "none", "day": None}
+    return {"state": "ok" if got.get("first_trade_final") is True else "pending", "day": day.isoformat()}
+
+
+def listing_points(doc: Optional[dict]) -> list[dict]:
+    """One point, in force from the first session on: its value is that day's number (`derive: daysSince` counts from it). A day
+    still being worked out is none: an IPO drawn a week early is a wrong drawing, not an early one."""
+    d = _day(doc.get("day")) if isinstance(doc, dict) and doc.get("state") == "ok" else None
+    t = _close_instant(d) if d is not None else None
+    kf = _pf().known_from(t) if t is not None else None
+    if kf is None:
+        return []
+    return [{"publicAt": int(t), "knownFrom": kf, "v": float((d - _EPOCH).days), "periodEnd": d.isoformat(),
+             "method": "direct", "staleFrom": None}]
 
 
 def report_points(series: str, earn: Optional[dict], hours: Optional[dict] = None) -> list[dict]:
@@ -659,7 +732,8 @@ def report_points(series: str, earn: Optional[dict], hours: Optional[dict] = Non
         kf = pf.known_from(t)
         if kf is None:
             continue
-        v = _num(r.get(REPORT_VALUES[series])) if series in REPORT_VALUES else float((d - _EPOCH).days)
+        v = (surprise_pct(series, r) if series in REPORT_SURPRISES else
+             _num(r.get(REPORT_VALUES[series])) if series in REPORT_VALUES else float((d - _EPOCH).days))
         out.append({"publicAt": int(t), "knownFrom": kf, "v": v, "periodEnd": d.isoformat(),
                     "method": "gap" if v is None else "direct", "staleFrom": None})
     if series in LATEST_ONLY and out:

@@ -49,12 +49,12 @@
     },
     {
       "id": "F5-R6",
-      "mutant": "something new in its own pane, asked of a JavaScript script, is an edit of that script again (HD026)",
+      "mutant": "something new in its own pane, asked of a JavaScript script, is written apart from it again (long_conversation-015)",
       "file": "api/services/definition_conversation.py",
-      "from": "            if js_open and _ANOTHER_PANE.search(words) and another_call_fits():\n",
-      "to": "            if False:\n",
-      "rail": "python -m pytest tests/test_script_another_pane_is_a_second_indicator.py -q -p no:cacheprovider",
-      "expectRed": "test_THE_CASE_the_vix_is_written_as_an_indicator_of_its_own"
+      "from": "            return js() if js_open else _script_lane_closed()\n",
+      "to": "            return js(prior=None) if js_open else _script_lane_closed()\n",
+      "rail": "python -m pytest tests/test_script_another_pane_is_its_edit.py -q -p no:cacheprovider",
+      "expectRed": "test_THE_CASE_a_new_pane_is_an_edit_of_the_working_script"
     }
   ]
 }

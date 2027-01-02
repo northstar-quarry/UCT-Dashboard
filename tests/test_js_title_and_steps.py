@@ -96,6 +96,23 @@ def test_a_short_loop_or_none_says_nothing():
     assert rc.js_loop_iterations(EMA) == 0 and rc.js_step_line(EMA) == ""
 
 
+def test_work_done_on_the_newest_bar_alone_is_not_counted_on_every_bar():
+    """(2027-01-01) a table worked out once was said to take 339 million steps."""
+    once = LOOPS.replace("  compute(bar) {\n", "  compute(bar) {\n    if (!bar.isLast) return { poc: null }\n")
+    assert rc.js_loop_iterations(once) == 0 and rc.js_step_line(once) == ""
+    block = LOOPS.replace("    for (let i = 0; i < bar.input.lookback", "    if (bar.isLast) {\n    for (let i = 0; i < bar.input.lookback") \
+                 .replace("    return { poc: null }", "    }\n    return { poc: null }")
+    assert rc.js_loop_iterations(block) == 0
+    # CONTROL: a guard inside a loop, a guard that is not the newest bar's, and work before the guard still count
+    inside = LOOPS.replace("bar.input.rows; r++) { }", "bar.input.rows; r++) { if (!bar.isLast) return { poc: 1 } }")
+    assert rc.js_loop_iterations(inside) == 500 * 24
+    assert rc.js_loop_iterations(once.replace("!bar.isLast", "!bar.isFirst")) == 500 * 24
+    some = once.replace("if (!bar.isLast) return { poc: null }", "if (bar.input.rows > 9) { if (!bar.isLast) return { poc: null } }")
+    assert rc.js_loop_iterations(some) == 500 * 24                      # a guard only some settings reach
+    assert rc.js_loop_iterations(LOOPS.replace("    return { poc: null }", "    if (!bar.isLast) return { poc: null }\n    return { poc: 1 }")) == 500 * 24
+    assert rc.js_loop_iterations(once.replace("!bar.isLast", "!bar.isLast && bar.index > 9")) == 500 * 24
+
+
 def test_sibling_loops_do_not_multiply():
     sib = LOOPS.replace("for (let r = 0; r < bar.input.rows; r++) { }\n    }", "}\n    for (let r = 0; r < bar.input.rows; r++) { }")
     assert rc.js_loop_iterations(sib) == 500
@@ -166,3 +183,22 @@ def test_a_line_the_title_already_names_adds_nothing_to_it():
     before = EMA10.replace("'21 EMA'", "'EMA and SMA panel'").replace("'10 EMA'", "'EMA and SMA panel'")
     named = named.replace("name: '21 EMA'", "name: 'EMA and SMA panel'")
     assert rc.synced_title_js(before, "EMA and SMA panel", named, "EMA and SMA panel")[1] == "EMA and SMA panel"
+
+
+def _program(name, *labels):
+    return ("indicator({ name: '%s', outputs: { " % name
+            + ", ".join("%s: { type: 'line', label: '%s' }" % (k, label) for k, label in labels) + " } })")
+
+
+def test_THE_FINDING_a_dropped_line_leaves_the_title_and_nothing_else_enters_it():
+    """(2027-01-01, multi_part-023) BEFORE: every line still drawn, joined, became the name."""
+    lines = [("adl", "A/D line"), ("ma", "A/D average"), ("cmf", "CMF (scaled)"), ("zero", "CMF zero (scaled)")]
+    was, now = _program("CMF + A/D line", *lines), _program("CMF + A/D line", *lines[1:])
+    assert rc.synced_title_js(was, "CMF + A/D line", now, "CMF + A/D line", message="drop A/D")[1] == "CMF"
+    # a title of one part, its line gone: what is drawn names it, at most two lines, no second reading of a named one
+    was, now = _program("A/D line", *lines), _program("A/D line", *lines[1:])
+    assert rc.synced_title_js(was, "A/D line", now, "A/D line", message="drop A/D")[1] == "A/D average + CMF (scaled)"
+    # CONTROL: two lines that only share a word both stay in the name
+    pair = [("o", "Old line"), ("f", "Fast EMA"), ("s", "Slow EMA")]
+    assert rc.synced_title_js(_program("Old line", *pair), "Old line", _program("Old line", *pair[1:]), "Old line",
+                              message="drop it")[1] == "Fast EMA + Slow EMA"

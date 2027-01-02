@@ -91,6 +91,24 @@ def test_a_symbol_uct_never_recorded_holds_nothing_and_says_so(store):
     assert out["bars"] == [] and "holds no values yet" in out["history"]
 
 
+def test_the_fund_read_carries_the_first_recorded_sector_back_and_says_so(store):
+    _record(S1, {"META": [("sector", "Technology", None)], "AAPL": [("sector", "Conglomerates", None)]})
+    _record(S2, {"META": [("sector", "Communication Services", None)]})
+    out = up.build_bars("SECTOR:FUND@META", "D", 5000, closes_of=_closes)
+    # 11-20 is before the record: the first sector recorded, never the newest one
+    assert {b["t"]: b["c"] for b in out["bars"]} == {"2026-11-20": 99.0, S1: 100.0, S2: 51.0}
+    assert out["segments"] == [
+        {"from": "2026-11-20", "through": "2026-11-20", "sector": "Technology", "etf": "XLK", "assumed": True},
+        {"from": S1, "through": S1, "sector": "Technology", "etf": "XLK"},
+        {"from": S2, "through": S2, "sector": "Communication Services", "etf": "XLC"}]
+    assert "is assumed to have held" in out["history"] and "no earlier bar is drawn" not in out["history"]
+    # the strict read is untouched, and a stock with no sector recorded has no fund
+    assert [b["t"] for b in up.build_bars("SECTOR:ETF@META", "D", closes_of=_closes)["bars"]] == [S1, S2]
+    for sym in ("ZZZZ", "AAPL"):
+        none = up.build_bars(f"SECTOR:FUND@{sym}", "D", closes_of=_closes)
+        assert none["bars"] == [] and "holds no values yet" in none["history"] or none["leftOut"] == {"unmapped": 1}
+
+
 def test_an_unmapped_sector_is_counted_never_given_another_fund(store):
     _record(S1, {"AAPL": [("sector", "Conglomerates", None)]})
     out = up.build_bars("SECTOR:ETF@AAPL", "D", closes_of=_closes)

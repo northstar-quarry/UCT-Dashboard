@@ -14,6 +14,7 @@ import { captureChartPng } from '../utils/chartCapture'
 import { useAuth } from '../context/AuthContext'
 import { showUnfinished } from '../lib/unfinished'
 import { useIsPhone, useIsTouch } from '../hooks/useBreakpoint'
+import useKeepOnScreen from '../hooks/useKeepOnScreen'
 import Sheet from '../components/mobile/Sheet'
 import { SETUP_GROUPS, SETUPS, GRADES } from '../constants/setupGroups'
 import SetupsView from './modelbook/SetupsView'
@@ -81,8 +82,8 @@ function ModelBookHub({ onPick }) {
             <path d="M50 0H0V50" stroke="#c9a84c" strokeWidth="0.5" fill="none" />
           </pattern>
           <radialGradient id="mbVig" cx="50%" cy="40%" r="72%">
-            <stop offset="52%" stopColor="#000" stopOpacity="0" />
-            <stop offset="100%" stopColor="#000" stopOpacity="0.78" />
+            <stop className={styles.hubEdge} offset="52%" stopColor="#000" stopOpacity="0" />
+            <stop className={styles.hubEdge} offset="100%" stopColor="#000" stopOpacity="0.78" />
           </radialGradient>
         </defs>
         {/* faint map grid */}
@@ -2009,6 +2010,8 @@ export default function ModelBook() {
   // Admin: right-click (desktop) or long-press (touch) a gallery card → delete
   // the stock from the Model Book.
   const [stockCtx, setStockCtx] = useState(null)  // { x, y, stock } | null
+  const stockCtxRef = useRef(null)
+  useKeepOnScreen(stockCtxRef, !!stockCtx)   // whole on the screen, wherever the card is
   function onStockContext(e, s) {
     if (!isAdmin) return
     e.preventDefault()
@@ -2377,6 +2380,7 @@ export default function ModelBook() {
               onContextMenu={(e) => { e.preventDefault(); setStockCtx(null) }}
             />
             <div
+              ref={stockCtxRef}
               style={{
                 position: 'fixed', top: stockCtx.y, left: stockCtx.x, zIndex: 1000,
                 background: '#1a1a1e', border: '1px solid #333', borderRadius: 6,

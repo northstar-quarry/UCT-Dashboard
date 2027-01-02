@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { MILLIONS_FORMAT, readsInMillions, withMeaningfulReadings } from '../memberReadings.js'
+import { MILLIONS_FORMAT, readsInMillions, smallDecimalsOf, smallFormatOf, withMeaningfulReadings } from '../memberReadings.js'
 import { legendChips } from '../readout.js'
 import { memberPaneDefinition } from '../../builder/memberPane/memberPaneDefinition.js'
 import * as registry from '../nativeRegistry.js'
@@ -60,5 +60,29 @@ describe('values in the millions are read in millions', () => {
   it('the legend says it as the axis does', () => {
     const d = def([p], { placement: { target: 'pane' } }); const chip = (more) => legendChips([{ defId: d.id, plotKey: 'a', series: {}, lastValue: 39261764.5, instanceId: 'i', ...more }], null, () => d, [{ instanceId: 'i', defId: d.id, inputs: {} }])[0].text
     expect(chip({ millions: true })).toMatch(/^Mine 39\.3?\d*M$/); expect(chip({})).toBe('Mine 39261764.50'); expect(MILLIONS_FORMAT.type).toBe('volume')
+  })
+})
+
+describe('values that never reach a tenth are read with the decimals they need', () => {
+  const p = { key: 'a', style: 'line', legend: L }; const tiny = Float64Array.from([NaN, 0.0006, -0.0021, 0.0004])
+  it('the axis shows three figures of the largest one, in a pane of its own, where nobody chose a format', () => {
+    const d = def([p])
+    expect(smallFormatOf(d, p, tiny, false)).toEqual({ type: 'price', precision: 5, minMove: 0.00001 })
+    expect(smallFormatOf(d, p, tiny, false)).toBe(smallFormatOf(d, p, Float64Array.from([0.003]), false))
+    expect(smallFormatOf(d, p, Float64Array.from([1e-12]), false).precision).toBe(8)
+  })
+  it('a value that reaches a tenth, a price, an empty or all-zero column and UCT\'s own indicators keep their decimals', () => {
+    const d = def([p])
+    for (const col of [Float64Array.from([0.0006, 0.1]), Float64Array.from([-3]), Float64Array.from([0, 0]), Float64Array.from([NaN]), undefined]) expect(smallFormatOf(d, p, col, false)).toBe(null)
+    expect(smallFormatOf(d, p, tiny, true)).toBe(null); expect(smallFormatOf(def([p], { id: 'atr' }), p, tiny, false)).toBe(null)
+  })
+  it('decimals or a format that someone chose are kept', () => {
+    const d = def([p])
+    for (const q of [{ ...p, precision: 2 }, { ...p, valueFormat: 'percent' }, { ...p, legend: { decimals: 3 } }, { ...p, legend: { decimals: 2, percent: true } }]) expect(smallFormatOf(d, q, tiny, false)).toBe(null)
+  })
+  it('the legend says it as the axis does', () => {
+    const d = def([p], { placement: { target: 'pane' } }); const chip = (more) => legendChips([{ defId: d.id, plotKey: 'a', series: {}, lastValue: -0.0021, instanceId: 'i', ...more }], null, () => d, [{ instanceId: 'i', defId: d.id, inputs: {} }])[0].text
+    expect(chip({ smallDecimals: smallDecimalsOf(smallFormatOf(d, p, tiny, false)) })).toBe('Mine -0.00210'); expect(chip({})).toBe('Mine 0.00')
+    expect(smallDecimalsOf(MILLIONS_FORMAT)).toBe(null); expect(smallDecimalsOf(undefined)).toBe(null)
   })
 })

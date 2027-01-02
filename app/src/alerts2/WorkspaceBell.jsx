@@ -21,6 +21,7 @@ import useAlertSettings from './alertSettings'
 import { followsLine } from '../lib/alertKinds'
 import { INBOX_KINDS, isMutedRow } from './inboxKinds'
 import { deletePriceAlert, setPriceAlertPaused } from '../hooks/priceAlertEdits'
+import jsonFetcher from '../utils/jsonFetcher'
 import styles from './WorkspaceBell.module.css'
 
 // When the bell was last opened, per user, so the badge counts only what came in since (row dots still show unread).
@@ -53,7 +54,7 @@ export default function WorkspaceBell({ className = '' }) {
   // polls this same key every minute; the bell only reads that cache and never fetches or times anything itself, so
   // the workspace it sits in runs nothing of its own while it is away (ChartsWorkspace.routeLayer RL2). Its mutate()
   // asks the key's poller for a fresh read (a new alert, Clear all).
-  const { data: feed, mutate } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => fetcher(url),
+  const { data: feed, mutate } = useSWR(userId ? ['/api/alerts?limit=20', userId] : null, ([url]) => jsonFetcher(url),
     { revalidateOnMount: false, revalidateIfStale: false, revalidateOnFocus: false, revalidateOnReconnect: false, refreshInterval: 0 })
   const { data: all, mutate: mutateAll } = useSWR(open && userId ? ALL_ALERTS_KEY : null, fetcher)
   const { settings: alertCenter, save: saveAlertCenter } = useAlertSettings()

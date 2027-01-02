@@ -3,7 +3,7 @@ import logging
 from fastapi import APIRouter, Response
 
 from api import crypto_bars
-from api.services import reference_cache, route_lanes
+from api.services import pine_financial_uct, reference_cache, route_lanes
 
 from pydantic import BaseModel
 
@@ -13,6 +13,8 @@ from api.services import ticker_ipo as _ticker_ipo
 
 _logger = logging.getLogger(__name__)
 router = APIRouter()
+# (2027-01-01) the day a stock first traded, for an indicator that reads it (`pine_financial_uct.read_listing`)
+pine_financial_uct.listing_reader = get_ipo_date
 
 
 # ⭐ (2026-12-01) The two per-symbol routes below are ASYNC wrappers over the unchanged sync bodies: each body runs on

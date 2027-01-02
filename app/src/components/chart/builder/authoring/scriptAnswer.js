@@ -74,16 +74,19 @@ function lineOf(item) {
  * The verdict of the paste path, as the dock shows it.
  * @param {object} status  `editorStatus(...)`
  * @param {object} pane    `memberPaneDefinition(...)`
+ * @param {object} [opts]  `{drawnByRun}`: this chart drew the script's drawings from its bar-by-bar run (`runHere`'s
+ *                         `drawingsFromRun`), so the drawings the formula half could not carry are not lost
  */
-export function verdictFrom(status, pane) {
+export function verdictFrom(status, pane, { drawnByRun = false } = {}) {
   const items = Array.isArray(status && status.items) ? status.items : []
   // ⭐ 2026-11-19 -- LOST DRAWINGS ARE NOT "RUNS". The lane that takes a script can carry its plots
   // and lose its drawing program ("6 of 6 drawing elements aren't supported yet"); the status says
   // that as a NOTE beside "Runs on the chart". A script written to draw levels that draws none has
   // not run, so the loss leads the reasons and goes back to the assistant like any refusal.
-  const lost = drawingLossOf(pane)
+  const loss = drawingLossOf(pane)
+  const lost = drawnByRun ? null : loss
   const withheld = [...(lost ? [lost] : []), ...items.filter((i) => i && i.severity === WITHHELD).map(lineOf).filter(Boolean)]
-  const notes = items.filter((i) => i && i.severity !== WITHHELD).map(lineOf).filter((n) => n && !(lost && n.includes(lost)))
+  const notes = items.filter((i) => i && i.severity !== WITHHELD).map(lineOf).filter((n) => n && !(loss && n.includes(loss)))
   const state = (status && status.state) || 'unknown'
   const attaches = !!(pane && pane.ok === true)
   const runs = attaches && RUNS_STATES.includes(state) && !lost
@@ -153,7 +156,7 @@ export async function checkScript(pine, { load = loadEngine, chart = null, admis
       judged = { ...checked.value, consultPending: typeof consultPending === 'function' && consultPending(pine) }
     }
     const { pane } = judged
-    const pasted = verdictFrom(judged.status, pane)
+    let pasted = verdictFrom(judged.status, pane)
     // ⛔ A VERDICT MADE WHILE THE CHART DOES NOT KNOW WHETHER IT MAY DRAW THE SCRIPT IS NOT A REFUSAL (review
     // 2026-11-19). The bar-by-bar lane declines a script whose admission has not answered (the server said
     // "still being checked", or the question failed); the paste check then reads "does not run", with the
@@ -170,6 +173,14 @@ export async function checkScript(pine, { load = loadEngine, chart = null, admis
     // authority both doors use), and the run can only take "runs" away. A run that stopped goes back
     // to the assistant with the engine's own sentence, like any refusal. With no chart to run on
     // (an older caller, a chart still loading) the verdict is the paste check's, marked as such.
+    // ⭐⭐ (2026-12-31) LOST BY ONE HALF, DRAWN BY THE OTHER. A document that carries a run half (`compute.runtimeObjects`) is
+    // drawn from its bar-by-bar run wherever that run is served. ⚰️ The loss was read before any run, so a script whose table
+    // the chart draws in full was headed "its drawings are not all drawn" and sent back to the assistant for a repair.
+    const half = pane && pane.definition && pane.definition.compute && pane.definition.compute.runtimeObjects
+    if (pasted.lostDrawings && pasted.attaches && half && chart && typeof runHereWhenLanded === 'function') {
+      const drew = await runHereWhenLanded(pane, chart, { timeoutMs: RUN_WAIT_MS })
+      if (drew && drew.drawingsFromRun === true) pasted = verdictFrom(judged.status, pane, { drawnByRun: true })
+    }
     if (!pasted.runs || typeof runHereWhenLanded !== 'function' || typeof verdictOnChart !== 'function') return pasted
     // (no chart to run on: an older caller, a chart still loading. The paste check passed and nothing was run;
     // `verdictOnChart` says exactly that, never "runs on the chart")

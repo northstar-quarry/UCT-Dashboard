@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useOwnPage } from '../../../components/mobile/ownPage'
 import { firstFocusable } from '../lib/focusAfterRemoval'
-import { CancelButton, DangerButton, FormWindow, MainButton } from './formParts'
+import { CancelButton, DangerButton, FormWindow, MainButton } from './FormWindow'
 import f from './formParts.module.css'
 
 const onPage = (el) => !!el && el !== el.ownerDocument?.body && el.isConnected && typeof el.focus === 'function'

@@ -194,10 +194,10 @@ function glyphText(ctx, mk, x, cy, s, under, rows = null) {
  *   (a candle host has high/low, a line host only value) or null.
  */
 export function paintGlyphMarkers(ctx, markers, m) {
-  const rows = createTextRows()
+  const rows = createTextRows(m.seat ? m.seat.before() : [])
   for (const mk of markers) {
     if (Number.isFinite(mk.arrowPx)) { paintPineArrow(ctx, mk, m); continue }
-    if (isPineMark(mk)) { paintPineMark(ctx, mk, m); continue }
+    if (isPineMark(mk)) { paintPineMark(ctx, mk, m, m.seat ? rows : null); continue }
     const dv = dvSide(mk)
     const glyph = GLYPH_OF[mk.shape] || (mk.edge || mk.stranded || dv !== null ? NATIVE_GLYPH[mk.shape] : null)
     if (!glyph) continue
@@ -245,6 +245,7 @@ export function paintGlyphMarkers(ctx, markers, m) {
     if (mk.text) glyphText(ctx, mk, x, cy, s, pos === 'belowBar', rows)
     ctx.restore()
   }
+  if (m.seat) m.seat.keep(rows.placed)
 }
 
 /** ⭐ (2026-12-09, visual step 14) Pine's plotarrow glyph: a stem `arrowPx` long with a head, pointing up from below
@@ -285,7 +286,7 @@ export function marksInView(markers, range) {
 /** A series primitive drawing the extended-shape markers on the series it is attached to.
  *  ⭐ ENGINE 152 — `scale`: the series whose bars and prices place them, where they hang on ANOTHER of its pane to be painted in that one's turn: a
  *  Pine script's marks stand among its plots, in the order it plots them (`hist-check-504`), and behind the candles with them. ⚰️ Over everything. */
-export function createGlyphPrimitive({ legendInk = null, scale = null } = {}) {
+export function createGlyphPrimitive({ legendInk = null, scale = null, seat = null } = {}) {
   let markers = []
   let unlisten = null
   let series = null
@@ -339,6 +340,8 @@ export function createGlyphPrimitive({ legendInk = null, scale = null } = {}) {
         target.useMediaCoordinateSpace(({ context, mediaSize }) => paintGlyphMarkers(context, marksInView(toPaint(ts, map, timeToX), range), {
           height: mediaSize ? mediaSize.height : null, margins, topInk, barSpacing: spacingOf(ts),
           timeToX,
+          // `seat`: this output's place among its indicator's, for the words it writes (only where its labels are kept apart)
+          seat: spaced ? seat : null,
           priceToY: (p) => { try { return series.priceToCoordinate(p) } catch { return null } },
           // a mark past the newest bar stands over or under the newest one's high or low, as TradingView's does (hist-check-471)
           barAt: (t) => map.get(isAhead(t) ? t.last : t) || null,
@@ -533,7 +536,7 @@ export function valuedTimes(series) {
 
 const spacingOf = (ts) => { try { const v = ts.options().barSpacing; return Number.isFinite(v) ? v : null } catch { return null } }
 
-export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null, { strandable = false, legendInk = null, inTurn = false } = {}) {
+export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = null, { strandable = false, legendInk = null, inTurn = false, seat = null } = {}) {
   let controller = null
   let last = null
   let glyphs = null
@@ -556,7 +559,7 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
       const markers = all.filter((m) => native(m) && !stranded(m))
       const extended = all.filter((m) => !native(m)).concat(all.filter(stranded).map((m) => ({ ...m, stranded: true })))
       if (extended.length && !glyphs && typeof attachGlyphs === 'function') {
-        glyphs = createGlyphPrimitive({ legendInk, scale: inTurn ? series : null })
+        glyphs = createGlyphPrimitive({ legendInk, scale: inTurn ? series : null, seat })
         try { attachGlyphs(glyphs.primitive) } catch { glyphs = null }
       }
       if (glyphs) glyphs.setMarkers(extended, spaceEdges)
@@ -569,6 +572,7 @@ export function createMarkerLayer(createSeriesMarkers, series, attachGlyphs = nu
       controller.setMarkers(markers)
     },
     clear() {
+      if (seat) seat.leave()
       if (controller) {
         last = '[]'
         controller.setMarkers([])

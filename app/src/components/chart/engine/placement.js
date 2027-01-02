@@ -312,6 +312,9 @@ export function axisWantedBy(def, instance) {
  */
 export const OWN_SCALE_PREFIX = 'own:'
 export const OWN_SCALE_MARGINS = Object.freeze({ top: 0.62, bottom: 0.04 })
+/** ⭐ (2026-12-31) A PROGRAM'S `pane: 'under'` (`paneParts.js`): the same invisible scale, its feet on the pane's bottom edge and
+ *  no taller than volume bars on a price chart, so columns stand under the candles and not through them. */
+export const UNDER_SCALE_MARGINS = Object.freeze({ top: 0.8, bottom: 0 })
 
 /**
  * PRICE-SCALE JOIN (2026-11-16): does this definition's price-pane series take part in the
@@ -692,7 +695,8 @@ export function resolvePlacement(instance, def, ctx) {
         scaleId: OWN_SCALE_PREFIX + instanceKey,
         // Rebuilt per call, never the frozen constant: `scaleOptions` goes straight
         // to `applyOptions`, and a caller that mutated it would poison later resolves.
-        scaleOptions: { visible: false, borderVisible: false, scaleMargins: { ...OWN_SCALE_MARGINS } },
+        scaleOptions: { visible: false, borderVisible: false,
+          scaleMargins: { ...(def.partOf && def.partOf.part === 'under' ? UNDER_SCALE_MARGINS : OWN_SCALE_MARGINS) } },
         autoscale: 'default',
         lastValue: false,
       }

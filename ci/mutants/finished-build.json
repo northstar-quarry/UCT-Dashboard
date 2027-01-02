@@ -1,0 +1,95 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "FB-1",
+   "mutant": "a name put together in code is an unlisted read again",
+   "file": "api/services/script_js_conversation.py",
+   "from": "['\\\"](?!\\s*\\+)\")",
+   "to": "['\\\"]\")",
+   "rail": "python -m pytest tests/test_finished_build_reaches_member.py -q -p no:cacheprovider",
+   "expectRed": "test_a_read_whose_name_is_put_together_in_code_is_no_unlisted_read"
+  },
+  {
+   "id": "FB-2",
+   "mutant": "a check may outlast its turn",
+   "file": "api/services/door_self_verify.py",
+   "from": "ceiling = _within_turn(ceiling_now())",
+   "to": "ceiling = ceiling_now()",
+   "rail": "python -m pytest tests/test_finished_build_reaches_member.py -q -p no:cacheprovider",
+   "expectRed": "test_a_slow_check_leaves_the_turn_time_to_hand_the_build_over"
+  },
+  {
+   "id": "FB-3",
+   "mutant": "a check leaves the turn nothing",
+   "file": "api/services/door_self_verify.py",
+   "from": "max(1.0, left - TURN_KEEPS_S)",
+   "to": "max(1.0, left)",
+   "rail": "python -m pytest tests/test_finished_build_reaches_member.py -q -p no:cacheprovider",
+   "expectRed": "test_a_check_ends_before_its_turn_does"
+  },
+  {
+   "id": "FB-4",
+   "mutant": "the rule is cut although the reply says nothing drew",
+   "file": "api/services/reply_claims.py",
+   "from": "told = bool(_NONE_DREW_SAID.search(reply))",
+   "to": "told = False",
+   "rail": "python -m pytest tests/test_finished_build_reaches_member.py -q -p no:cacheprovider",
+   "expectRed": "test_the_sentence_that_says_the_rule_stays_when_the_reply_says_nothing_drew"
+  },
+  {
+   "id": "FB-5",
+   "mutant": "a zero is never a claim",
+   "file": "api/services/reply_claims.py",
+   "from": "told = bool(_NONE_DREW_SAID.search(reply))",
+   "to": "told = True",
+   "rail": "python -m pytest tests/test_finished_build_reaches_member.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_a_label_that_is_not_there_and_not_said_is_still_a_claim"
+  },
+  {
+   "id": "FB-6",
+   "mutant": "a picture turn is told of no curve",
+   "file": "api/services/script_js_conversation.py",
+   "from": "out[0][\"content\"] += tools or shown",
+   "to": "out[0][\"content\"] += tools",
+   "rail": "python -m pytest tests/test_finished_build_reaches_member.py -q -p no:cacheprovider",
+   "expectRed": "test_a_picture_turn_is_told_of_curves_and_fills"
+  },
+  {
+   "id": "FB-7",
+   "mutant": "an alert for each signal is not told",
+   "file": "api/services/door_build_rules.py",
+   "from": "(ALERT_EACH_RULE, r\"\\balerts? (?:for",
+   "to": "(ALERT_EACH_RULE, r\"\\bzzalerts? (?:for",
+   "rail": "python -m pytest tests/test_finished_build_reaches_member.py -q -p no:cacheprovider",
+   "expectRed": "test_an_alert_for_each_signal_is_a_marker_each"
+  },
+  {
+   "id": "FB-8",
+   "mutant": "a yield curve opens the drawing of a curve",
+   "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+   "from": "\"unless\": \"\\\\b(yield|equity",
+   "to": "\"unless\": \"\\\\b(zzz|zzzz",
+   "rail": "python -m pytest tests/test_finished_build_reaches_member.py -q -p no:cacheprovider",
+   "expectRed": "test_the_words_for_a_curve_open_the_curve"
+  },
+  {
+   "id": "FB-9",
+   "mutant": "black stays black on a dark chart",
+   "file": "api/services/definition_conversation.py",
+   "from": "draw it in grey (#9aa0a6), and say so once",
+   "to": "keep it, and say so once",
+   "rail": "python -m pytest tests/test_finished_build_reaches_member.py -q -p no:cacheprovider",
+   "expectRed": "test_a_pattern_signals_at_its_breakout_and_black_is_drawn_to_be_seen"
+  },
+  {
+   "id": "FB-10",
+   "mutant": "the reply check takes away the alerts a marker is",
+   "file": "api/services/script_reply.py",
+   "from": "if got[\"reply\"] and denies_its_alerts(draft, got[\"reply\"], code):",
+   "to": "if False and denies_its_alerts(draft, got[\"reply\"], code):",
+   "rail": "python -m pytest tests/test_finished_build_reaches_member.py -q -p no:cacheprovider",
+   "expectRed": "test_a_checked_reply_that_denies_them_is_not_used"
+  }
+ ]
+}

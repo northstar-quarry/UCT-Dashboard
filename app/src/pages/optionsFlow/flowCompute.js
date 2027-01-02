@@ -1755,9 +1755,44 @@ export function filterRowsByDate(rows, { dateFilter, dateFrom, dateTo, available
 // Stocks tab would silently include ETFs (or drop real stocks), so
 // FD_WORKER_MODE='verify' asserts the two agree before anything relies on it.
 
+// ─── Cap resolution — ONE resolver for counting and for filtering ───────────
+// ⛔ The Cap Filter chips COUNTED with one classifier and FILTERED with another.
+// The chips call the component's `wlCapCheck`, which falls back to a per-ticker
+// lookup when a row's `mktcap` is 0; `filterByCap` called `capBand(t.mktcap)`
+// with no fallback. Gap-fill rows carry mktcap=0, so such a row was COUNTED in
+// its bucket and then DROPPED by the filter that bucket's chip selects -- the
+// number on the chip was a promise the click could not keep, in the one
+// direction a reader cannot detect (the list just comes back smaller).
+// The chips' resolver is the correct one: the comment above `capThresh` in
+// OptionsFlow.jsx records that it was chosen deliberately so Mega + Large +
+// Mid-Small reconcile with All instead of orphaning premium in "Unknown".
+// So the FILTER moves up to meet it, rather than the count moving down.
+export function buildCapLookup(trades) {
+  const map = {};
+  for (const t of trades || []) {
+    const sym = (t.S || t.sym || "").toUpperCase();
+    const mc = t.mktcap || 0;
+    if (sym && mc > 0 && (!map[sym] || mc > map[sym])) map[sym] = mc;
+  }
+  return map;
+}
+
+// The band for ONE row: its own mktcap, else the best mktcap seen for that
+// ticker anywhere in the set, else Unknown. `t.S` is the trade-row spelling and
+// `t.sym` the cluster spelling; both are accepted so clusters and trades
+// resolve identically.
+export function capOf(t, lookup) {
+  const band = capBand(t && t.mktcap);
+  if (band !== "Unknown") return band;
+  const mc = (lookup || {})[((t && (t.S || t.sym)) || "").toUpperCase()];
+  return mc ? capBand(mc) : "Unknown";
+}
+
 export function filterByCap(trades, cap) {
   if (!cap || cap === "All") return trades;
-  return trades.filter(t => capBand(t.mktcap) === cap);
+  // Built from the set being filtered, which is the same set the chips count.
+  const lookup = buildCapLookup(trades);
+  return trades.filter(t => capOf(t, lookup) === cap);
 }
 
 // ─── ETF / Index Detection ────────────────────────────────────────────────────

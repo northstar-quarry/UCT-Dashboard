@@ -142,7 +142,7 @@
       "id": "F3-R16",
       "mutant": "a named UCT series is not sent to the JavaScript lane first (matrix A0766)",
       "file": "api/services/definition_conversation.py",
-      "from": "            if js_open and names_a_uct_series(words) and another_call_fits():\n",
+      "from": "            if js_open and to_js and another_call_fits():\n",
       "to": "            if False:\n",
       "rail": "python -m pytest tests/test_door_uct_series_to_js.py -q -p no:cacheprovider",
       "expectRed": "test_THE_CASE_a_named_uct_series_goes_to_the_javascript_lane_first"

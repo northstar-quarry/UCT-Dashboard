@@ -24,10 +24,12 @@ Every query here returns its whole answer in ONE step (an INSERT…SELECT over j
 """
 from __future__ import annotations
 
+import bisect
 import datetime
 import json
 import logging
 import sqlite3
+from functools import lru_cache
 
 log = logging.getLogger(__name__)
 
@@ -158,6 +160,24 @@ def _bars_upto(ticker: str, session: int) -> list:
     return [b for b in served_daily(ticker) if b["t"] <= s][-DEEP_BARS:]
 
 
+def _tops(bars: list) -> tuple:
+    """(the days of a chart, its highest price up to each of them), for `technicals.ath_fields`: tonight's list measures the
+    all-time high on the WHOLE chart (`chart_prices.high`), a row is made of the newest DEEP_BARS. By those alone, twenty years,
+    Cisco stood at its all-time high in August 2021, 29% under that of March 2000."""
+    from . import technicals
+    days, tops = [], []
+    for b in technicals.usable_bars(bars):
+        days.append(int(b["t"]))
+        tops.append(max(b["h"], tops[-1]) if tops else b["h"])
+    return days, tops
+
+
+def _top_at(tops: tuple, session: int):
+    """The highest price of `_tops`' chart up to this day; None: no bar yet."""
+    i = bisect.bisect_right(tops[0], int(session))
+    return tops[1][i - 1] if i else None
+
+
 def _cache_flags_in_worker(snapshot_builder) -> None:
     """In a worker PROCESS only: read the build's feature flags once instead of once per row (each read
     went to storage — ~11 ms a row). Never in the web process, where the nightly build shares the module."""
@@ -205,15 +225,16 @@ def _build_chunk(session: int, tickers: list, statics: dict) -> dict:
     out = {}
     for t in tickers:
         try:
-            bars = _bars_upto(t, session)
+            chart = [b for b in served_daily(t) if b["t"] <= int(session)]
+            bars = chart[-DEEP_BARS:]
             if not bars or int(bars[-1]["t"]) != int(session):
                 continue
             st = statics.get(t) or {}
             row = snapshot_builder.build_row(t, bars[-ROW_WINDOW:], None, {"ipo_date": st.get("ipo_date")},
                                              spy_bars=spy, rsp_bars=rsp, spy_closes=spy_closes)
             try:
-                # the all-time high reads the WHOLE stored history (the window above would miss an old peak)
-                row.update(technicals.ath_fields(technicals.usable_bars(bars), ipo_date=st.get("ipo_date")) or {})
+                # the all-time high reads the WHOLE chart (the window above would miss an old peak)
+                row.update(technicals.ath_fields(bars, ipo_date=st.get("ipo_date"), chart_high=_top_at(_tops(chart), session)) or {})
             except Exception:                                          # noqa: BLE001
                 for k in ("dist_ath_pct", "new_ath"):
                     row[k] = None
@@ -439,6 +460,61 @@ def evaluate(spec: dict, rows: dict) -> list:
     return json.loads(raw) if raw else []
 
 
+@lru_cache(maxsize=1)
+def _renamed() -> tuple:
+    """((a company's ticker, one it had before), ...) of `asof_traded.former`. Where each names the other (a ticker that was
+    given up goes on for a while with the new one's prices: BBBY, and NXH since August 2026), the one used last is the company's."""
+    from . import asof_traded
+    until = {}
+    for t, runs in asof_traded.former().items():
+        for old, _, last in runs:
+            until[t, old] = max(last, until.get((t, old), 0))
+    return tuple(sorted(pair for pair, last in until.items() if until.get(pair[::-1], last + 1) > last))
+
+
+def _then(ticker: str, session: int) -> str:
+    """The ticker that day of the company that has this one today."""
+    from . import asof_traded
+    return next((old for old, first, last in asof_traded.former().get(ticker, ()) if first <= session <= last), ticker)
+
+
+def _one_stock(sess, t: str, old: str) -> bool:
+    """Do these two rows, of a company's ticker and of one it had before, show the same stock that day? They do where the company had one
+    ticker then, and where the price, the move and the money traded are the same: the vendors go on with the old ticker for some
+    weeks after a change, and have the whole history of CBS and Paramount under PSKY and under SKYD.
+
+    ⛔ A PRICE THAT AGREES IS NOT ENOUGH: GOOGL was GOOG until April 2014, and the two share classes have stood within 1% of each other
+    since. By the price alone GOOG went from 3,978 days, UA from 2,091. These limits take no two companies for one on any day since 2006."""
+    price, was = sess.value("price", t), sess.value("price", old)
+    if not price or not was:
+        return False
+    if _then(t, sess.session) == _then(old, sess.session):
+        return abs(price / was - 1) < 0.01                          # told with different care: LAB $0.7875, TRLN $0.79
+    move, moved = sess.value("chg_pct_1d", t), sess.value("chg_pct_1d", old)
+    money, had = sess.value("dollar_vol_1d", t), sess.value("dollar_vol_1d", old)
+    return (abs(price / was - 1) < 0.0002 and move is not None and moved is not None and abs(move - moved) < 0.015
+            and bool(money and had) and abs(money / had - 1) < 0.05)
+
+
+def stocks(sess, closes=None) -> list:
+    """The tickers of an archived session, each company ONCE. One that changed its ticker has a row under today's on every day it
+    traded, and another under the old ticker where that is still on the list or is another company's by now (BN and BAM, TT and
+    IR): 19 companies a day in the middle of 2006 to 2026, 35 at most (2027-01-01). Today's ticker stays, unless the old one
+    alone has that day on its chart (`closes`: `_closes`, where there is a bars store) or alone has the day's rank, as in a new
+    ticker's first weeks: then its row is the one that opens on a chart and says what came next."""
+    held = sess.stocks = getattr(sess, "stocks", None) or {}
+    if (closes is None) not in held:
+        on = set(sess.tickers)
+        twice = [(t, old) for t, old in _renamed() if t in on and old in on and _one_stock(sess, t, old)]
+        charted = {t for t, _ in closes(sorted({t for pair in twice for t in pair}), [sess.session])} if closes and twice else ()
+
+        def knows(t):
+            return t in charted, sess.value("rs_rank", t) is not None
+        gone = {t if knows(old) > knows(t) else old for t, old in twice}
+        held[closes is None] = [t for t in sess.tickers if t not in gone]
+    return held[closes is None]
+
+
 def history_columns(sess) -> set:
     """What a session can answer: its own columns plus today's static classification."""
     from . import asof_columns
@@ -454,7 +530,7 @@ def _rows_for(spec: dict, session: int, sess, statics: dict, avail, calendar_upt
     money = asof_money.of(sess) if need & asof_money.MONEY else sess
     held = {c: money if c in asof_money.MONEY & money.columns else sess for c in need & sess.columns}
     rows = {}
-    for t in sess.tickers:
+    for t in stocks(sess, closes):
         r = {}
         st = statics.get(t) or {}
         for c in need:
@@ -533,7 +609,7 @@ def run(spec: dict, requested) -> dict:
     entry = entry_session(session)
     receipt = {
         "requested": ymd_text(req), "session": ymd_text(session), "market_closed": session != req,
-        "universe": len(sess.tickers), "source": sess.source,
+        "universe": len(stocks(sess, _closes)), "source": sess.source,
         "entry": ymd_text(entry), "entry_rule": ENTRY_RULE,
         "notes": [
             f"Screened on {ymd_text(session)}'s data (published the next morning), entered at {ymd_text(entry)}'s "
@@ -542,7 +618,7 @@ def run(spec: dict, requested) -> dict:
             "shows them split-adjusted, like the chart.",
             "Fundamentals are what SEC filings had made public by that day's close." if sess.source == "backfill" else "As the screener measured it that night.",
             STATICS_NOTE,
-            "Only stocks still listed today are included.",
+            "Only stocks still listed today are included. A company that changed its ticker is listed once, normally under its current one.",
         ],
     }
     if sess.source == "backfill" and sess.version < EVERY_NAME:
@@ -767,7 +843,8 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict, held: dict = N
     for t in tickers:
         try:
             # the chart's own daily series (served_daily), not the raw store: same listing, same lineage
-            allbars = [b for b in (read or served_daily)(t) if b["t"] <= last][-(DEEP_BARS + len(sessions) + 10):]
+            chart = [b for b in (read or served_daily)(t) if b["t"] <= last]
+            allbars, tops = chart[-(DEEP_BARS + len(sessions) + 10):], _tops(chart)
         except Exception:                                              # noqa: BLE001
             continue
         asof_remember.stock(allbars)
@@ -800,7 +877,7 @@ def _w_ticker_block(tickers: list, sessions: list, statics: dict, held: dict = N
                 except Exception:                                      # noqa: BLE001
                     log.debug("[asof] second-layer columns failed for %s @ %s", t, s, exc_info=True)
                 try:
-                    row.update(technicals.ath_fields(bars, ipo_date=st.get("ipo_date")) or {})
+                    row.update(technicals.ath_fields(bars, ipo_date=st.get("ipo_date"), chart_high=_top_at(tops, s)) or {})
                 except Exception:                                      # noqa: BLE001
                     row["dist_ath_pct"] = row["new_ath"] = None
                 clean = {k: v for k, v in row.items() if v is not None and k not in TODAY_ONLY}

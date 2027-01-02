@@ -11,7 +11,6 @@ import { Link } from 'react-router-dom'
 import UIcon from '../../../../components/ui/UIcon'
 import usePlacedTheme from '../../../../hooks/usePlacedTheme'
 import { menuThemeVars } from '../../../../utils/dividerColor'
-import { relativeTime } from '../../../../lib/presentation/relativeTime'
 import { FooterShotButton } from '../../share/WidgetShotButton'
 import { useWidgetShotSource } from '../../share/widgetShotContext'
 import { useDockedSettingsState } from '../../density/widgetDock'
@@ -42,7 +41,7 @@ export default function PortfolioWidget({ color, opts, onOptsChange }) {
   const view = useMemo(() => viewOf(opts?.pf), [opts?.pf])
   const set = useCallback((patch) => onOptsChange?.({ ...opts, pf: { ...view, ...patch } }), [opts, view, onOptsChange])
   const data = usePortfolio(view.accounts)
-  const { book, accounts, picked, today } = data
+  const { book, accounts, picked, today, session } = data
 
   // ── the look: the same settings as the other list widgets ──
   const placedTheme = usePlacedTheme(opts?.placedTheme)
@@ -98,7 +97,7 @@ export default function PortfolioWidget({ color, opts, onOptsChange }) {
   const View = VIEWS[view.tab]
   const Picture = view.tab === 'positions' ? PositionsPicture : View
   const f = useMemo(() => writer({ hideUsd, hidePct: view.hidePct }), [hideUsd, view])
-  const shared = { book, view, set, today, open, menu: openMenu, linked, add, edit, month, setMonth, day, setDay, find, setFind, setBalance: (id) => form.current?.balance(id) }
+  const shared = { book, view, set, today, session, open, menu: openMenu, linked, add, edit, month, setMonth, day, setDay, find, setFind, setBalance: (id) => form.current?.balance(id) }
 
   const slot = useUctHeaderSlotAlways('row'), sub = useUctRowIsSub()
   const title = (
@@ -143,7 +142,7 @@ export default function PortfolioWidget({ color, opts, onOptsChange }) {
         <b>{book.rows.length} position{book.rows.length === 1 ? '' : 's'}</b>
         {data.status && data.status.level >= 2
           ? <Link className={s.warn} to={CONNECTIONS} title={`${data.status.name}: ${data.status.words}`}>· {data.status.words}</Link>
-          : <span className={s.when}>· {data.lastSync ? `Synced ${relativeTime(data.lastSync)}` : book.linked ? 'From your broker' : 'Typed in by you'}</span>}
+          : <span className={s.when}>· {data.status ? data.status.words : book.linked ? 'From your broker' : 'Typed in by you'}</span>}
         <FooterShotButton />
         <button type="button" className={s.ctrl} disabled={data.busy} aria-label="Sync now" title="Sync now" onClick={syncNow}><UIcon name="refresh" size={14} gold={false} className={data.busy ? s.spin : undefined} /></button>
         <button type="button" className={s.ctrl} aria-haspopup="menu" aria-label="Portfolio options" title="Portfolio options" onClick={(e) => openMenu('more', e.currentTarget)}><UIcon name="more" size={15} gold={false} /></button>

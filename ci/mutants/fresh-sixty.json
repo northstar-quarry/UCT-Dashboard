@@ -1,0 +1,221 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "FS-1",
+   "mutant": "an added condition on the candles stays a 0 to 1 line",
+   "file": "api/services/door_added_condition.py",
+   "from": "            if tree.get(\"type\") == \"num\" or not scan",
+   "to": "            if True or tree.get(\"type\") == \"num\" or not scan",
+   "rail": "python -m pytest tests/test_door_added_condition.py -q -p no:cacheprovider",
+   "expectRed": "test_an_added_condition_on_the_candles_is_a_marker_and_says_so"
+  },
+  {
+   "id": "FS-2",
+   "mutant": "one the reply says draws nothing gets a marker",
+   "file": "api/services/door_added_condition.py",
+   "from": "            if quiet:\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_door_added_condition.py -q -p no:cacheprovider",
+   "expectRed": "test_one_the_reply_says_draws_nothing_is_hidden"
+  },
+  {
+   "id": "FS-3",
+   "mutant": "an added condition in its own pane is made a marker too",
+   "file": "api/services/door_added_condition.py",
+   "from": "    return at == \"price\"\n",
+   "to": "    return True\n",
+   "rail": "python -m pytest tests/test_door_added_condition.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_anything_whose_look_is_settled_is_left_as_it_came"
+  },
+  {
+   "id": "FS-4",
+   "mutant": "an output whose look another op says is given one more",
+   "file": "api/services/door_added_condition.py",
+   "from": "x is not o and x.get(\"op\") not in _READS):\n                continue\n",
+   "to": "x is not o and x.get(\"op\") not in _READS):\n                pass\n",
+   "rail": "python -m pytest tests/test_door_added_condition.py -q -p no:cacheprovider",
+   "expectRed": "test_CONTROL_anything_whose_look_is_settled_is_left_as_it_came"
+  },
+  {
+   "id": "FS-5",
+   "mutant": "a guess at how much history is loaded stays in the reply",
+   "file": "api/services/reply_claims.py",
+   "from": "if not isinstance(text, str) or not _LOADED_LENGTH.search(text):",
+   "to": "if True:",
+   "rail": "python -m pytest tests/test_door_added_condition.py -q -p no:cacheprovider",
+   "expectRed": "test_a_reply_never_says_how_much_history_is_loaded"
+  },
+  {
+   "id": "FS-6",
+   "mutant": "the clock's own numbers count as settings at the door",
+   "file": "api/services/definition_conversation.py",
+   "from": "    if _number_is(node, 60) and _hour_minutes(parent):\n",
+   "to": "    if False:\n",
+   "rail": "python -m pytest tests/test_fixed_zeros.py -q -p no:cacheprovider",
+   "expectRed": "test_the_shared_cases_are_what_the_door_answers"
+  },
+  {
+   "id": "FS-7",
+   "mutant": "valuewhen's search bound counts as a setting at the door",
+   "file": "api/services/definition_conversation.py",
+   "from": "_SEARCH_BOUNDS = {\"valuewhen\": 2}",
+   "to": "_SEARCH_BOUNDS = {}",
+   "rail": "python -m pytest tests/test_fixed_zeros.py -q -p no:cacheprovider",
+   "expectRed": "test_the_shared_cases_are_what_the_door_answers"
+  },
+  {
+   "id": "FS-8",
+   "mutant": "the settings panel offers the clock's own numbers",
+   "file": "app/src/components/chart/builder/authoring/derivedSettings.js",
+   "from": "    if (clockNumber(tree, segs)) continue",
+   "to": "    if (false) continue",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/authoring/derivedSettings.test.js",
+   "expectRed": "a time of day is one setting, said as a time"
+  },
+  {
+   "id": "FS-9",
+   "mutant": "a time of day is captioned as a bare number",
+   "file": "app/src/components/chart/builder/authoring/derivedSettings.js",
+   "from": "clockCaption(parent, node) || captionOf",
+   "to": "captionOf",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/authoring/derivedSettings.test.js",
+   "expectRed": "a time of day is one setting, said as a time"
+  },
+  {
+   "id": "FS-10",
+   "mutant": "every offered inside timeframe is fetched",
+   "file": "app/src/components/chart/engine/scriptIntrabars.js",
+   "from": "    && (!chosen || chosen.has(t)))",
+   "to": "    && true)",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/jsLaneMinuteIntrabars.test.js",
+   "expectRed": "a setting that picks the minutes"
+  },
+  {
+   "id": "FS-11",
+   "mutant": "the picked inside timeframe is the default, never the one set",
+   "file": "app/src/components/chart/engine/scriptIntrabars.js",
+   "from": "    out.add(String(at))",
+   "to": "    out.add(String(spec.default))",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/jsLaneMinuteIntrabars.test.js",
+   "expectRed": "a setting that picks the minutes"
+  },
+  {
+   "id": "FS-12",
+   "mutant": "the check waits for every offered inside timeframe",
+   "file": "api/services/door_self_verify.py",
+   "from": "    return [c for c in codes if c in on] or list(codes)",
+   "to": "    return list(codes)",
+   "rail": "python -m pytest tests/test_js_minute_intrabars.py -q -p no:cacheprovider",
+   "expectRed": "test_the_check_reads_only_the_minutes_the_setting_is_on"
+  },
+  {
+   "id": "FS-13",
+   "mutant": "a label in the pane below is called off the prices",
+   "file": "api/services/door_in_view.py",
+   "from": "            if row.get(\"o\"):\n",
+   "to": "            if False:\n",
+   "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -p no:cacheprovider",
+   "expectRed": "test_a_label_in_the_pane_below_is_in_view_whatever_its_number"
+  },
+  {
+   "id": "FS-14",
+   "mutant": "a market name is not told what it is here",
+   "file": "api/services/data_registry.py",
+   "from": "        if not fact or not nearest:\n            return None\n        return (f\"{t}: {fact}.",
+   "to": "        if True:\n            return None\n        return (f\"{t}: {fact}.",
+   "rail": "python -m pytest tests/test_door_preflight_no_timeframe_refusal.py -q -p no:cacheprovider",
+   "expectRed": "test_a_market_name_reaches_the_model_told_what_it_is_here"
+  },
+  {
+   "id": "FS-15",
+   "mutant": "an alert that needs a program is written in Pine unasked",
+   "file": "api/services/definition_conversation.py",
+   "from": "else \"state_to_js\" if one_js_lane() and not asks_for_pine(words) else None)",
+   "to": "else None)",
+   "rail": "python -m pytest tests/test_door_one_js_lane.py -q -p no:cacheprovider",
+   "expectRed": "test_an_alert_that_needs_a_program_is_written_in_javascript_unless_pine_is_named"
+  },
+  {
+   "id": "FS-16",
+   "mutant": "work done on the newest bar alone is counted on every bar",
+   "file": "api/services/reply_claims.py",
+   "from": "_every_bar_text(re.sub(r\"//[^\\n]*\", \"\", source))",
+   "to": "re.sub(r\"//[^\\n]*\", \"\", source)",
+   "rail": "python -m pytest tests/test_js_title_and_steps.py -q -p no:cacheprovider",
+   "expectRed": "test_work_done_on_the_newest_bar_alone_is_not_counted_on_every_bar"
+  },
+  {
+   "id": "FS-17",
+   "mutant": "a guard inside a loop hides the loop from the estimate",
+   "file": "api/services/reply_claims.py",
+   "from": "        if between.count(\"{\") == between.count(\"}\"): ",
+   "to": "        if True: ",
+   "rail": "python -m pytest tests/test_js_title_and_steps.py -q -p no:cacheprovider",
+   "expectRed": "test_work_done_on_the_newest_bar_alone_is_not_counted_on_every_bar"
+  },
+  {
+   "id": "FS-18",
+   "mutant": "a mark is printed in the shading's see-through colour",
+   "file": "api/services/script_js_conversation.py",
+   "from": "            if alpha and int(alpha, 16) < 128:",
+   "to": "            if False:",
+   "rail": "python -m pytest tests/test_js_rule_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_a_mark_is_never_printed_in_a_shadings_colour"
+  },
+  {
+   "id": "FS-19",
+   "mutant": "a faint line or zone is made solid",
+   "file": "api/services/script_js_conversation.py",
+   "from": "if not isinstance(source, str) or _TAKES_A_SHADE.search(source):",
+   "to": "if not isinstance(source, str):",
+   "rail": "python -m pytest tests/test_js_rule_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_a_mark_is_never_printed_in_a_shadings_colour"
+  },
+  {
+   "id": "FS-20",
+   "mutant": "an edit that empties a pane leaves it standing",
+   "file": "api/services/script_js_conversation.py",
+   "from": "        want = {p: (\"own\" if k == 0 else f\"own{k + 1}\") for k, p in enumerate(own)}",
+   "to": "        want = {p: p for p in own}",
+   "rail": "python -m pytest tests/test_js_rule_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_an_edit_that_empties_a_pane_closes_it_up"
+  },
+  {
+   "id": "FS-21",
+   "mutant": "a varied built-in is written in Pine unasked",
+   "file": "api/services/definition_conversation.py",
+   "from": "            if (beyond or _MORE_THAN_BUILT_IN.search(words)) and js_open and one_js_lane()",
+   "to": "            if False and js_open and one_js_lane()",
+   "rail": "python -m pytest tests/test_door_one_js_lane.py -q -p no:cacheprovider",
+   "expectRed": "test_a_built_in_varied_beyond_itself_is_written_in_javascript_first"
+  },
+  {
+   "id": "FS-22",
+   "mutant": "the pattern detector rides with the program's own base measure",
+   "file": "api/services/script_js_conversation.py",
+   "from": "    own = {\"bases\"} if _OWN_BASE",
+   "to": "    own = set() if _OWN_BASE",
+   "rail": "python -m pytest tests/test_js_rule_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_a_base_measure_of_the_programs_own_is_not_the_pattern_detectors"
+  },
+  {
+   "id": "FS-23",
+   "mutant": "a list in a reply runs on with its dashes",
+   "file": "api/services/reply_voice.py",
+   "from": "    if not isinstance(text, str) or \"\\n\" not in text:\n        return text\n    out: List[str] = []\n    rows",
+   "to": "    if True:\n        return text\n    out: List[str] = []\n    rows",
+   "rail": "python -m pytest tests/test_js_rule_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_a_list_in_a_reply_is_said_as_a_sentence"
+  },
+  {
+   "id": "FS-24",
+   "mutant": "rules kept in a list are counted as the ands beside them",
+   "file": "api/services/reply_claims.py",
+   "from": "    if _GATHERED.search(text):\n        return 0\n",
+   "to": "",
+   "rail": "python -m pytest tests/test_js_rule_gate.py -q -p no:cacheprovider",
+   "expectRed": "test_rules_kept_in_a_list_are_never_counted_as_the_ands_beside_them"
+  }
+ ]
+}

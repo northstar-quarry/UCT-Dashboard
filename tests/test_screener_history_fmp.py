@@ -353,6 +353,52 @@ def test_b6_what_the_backfill_reads(tmp_path):
     assert rc["between"] == 2
 
 
+def _fees(parts, of=0.1, profit=1.0, off=()):
+    """The store's series of a company whose sales it has `of` times FMP's in the quarters `parts` (nine in all), its profit `profit`
+    times FMP's (30% more in `off`)."""
+    fmp = F.series(_doc())
+    times = {"revenue_ttm": lambda i: of if i in parts else 1.0, "net_margin_ttm": lambda i: 1 / of if i in parts and of else 1.0,
+             "gross_margin_ttm": lambda i: 1 / of if i in parts and of else 1.0, "operating_margin_ttm": lambda i: 1 / of if i in parts and of else 1.0,
+             "revenue_growth_yoy_q": lambda i: 1.0, "net_income_ttm": lambda i: 1.3 if i in off else profit, "equity": lambda i: 1.0}
+    ends = [p[2] for p in fmp["revenue_ttm"]]
+    return {s: [[p[0] - 5, p[1] * by(ends.index(p[2])), p[2], "x"] for p in fmp[s] if p[2] in ends and p[1] is not None] for s, by in times.items()}
+
+
+def test_w1_a_banks_fees_are_not_its_sales(tmp_path):
+    """Regions stood at 148 times sales with a net margin of 2,003%: its filings' "revenue" is $71 million of fees."""
+    fmp, base = F.series(_doc()), str(_write_cache(tmp_path))
+    for parts in (range(9), (7, 8)):                                                  # all of it, or the years since 2018
+        sec, rc = _fees(parts), {}
+        out = F.merged("TEST", sec, 1234, base, set(sec), rc)
+        for s in F.OF_SALES:
+            assert out[s] == fmp[s], s                                               # every quarter, also before the store's first
+        assert [p for p in out["net_income_ttm"] if p[3] == "x"] == sec["net_income_ttm"] and [p for p in out["equity"] if p[3] == "x"] == sec["equity"]
+        assert rc["sales"] == 1
+    # one quarter of nine: that one is FMP's, the store's others stand
+    sec = _fees((4,))
+    out = F.merged("TEST", sec, 1234, base, set(sec))
+    for s in ("revenue_ttm", "net_margin_ttm", "gross_margin_ttm", "operating_margin_ttm"):
+        since = [p for p in out[s] if p[0] >= sec[s][0][0]]
+        assert [p[3] for p in since] == ["x"] * 4 + [F.METHOD] + ["x"] * 4 and since[4] in fmp[s], s
+
+
+def test_w2_what_is_no_part_of_the_sales_stays():
+    same = lambda sec: F.whole_sales(sec, _doc()) is sec
+    assert same(_fees(range(9), of=1 / 7, profit=1 / 7))                              # another currency
+    assert same(_fees(range(9), of=0.5)) and same(_fees(range(9), of=0.35)) and not same(_fees(range(9), of=0.32))     # net of the interest paid
+    assert same(_fees(range(9), of=0.0))                                              # a company without sales
+    assert same(_fees(())) and same({}) and same({"equity": _fees(())["equity"]})
+    # the profit has to be the same in half of them
+    assert not same(_fees(range(4), off=(0, 1))) and same(_fees(range(4), off=(0, 1, 2)))
+    doc = _doc()
+    for r in doc["income"]:
+        r["revenue"] *= -5                                                           # a year's loss on its bonds, as FMP books it
+    assert F.whole_sales(sec := _fees(()), doc) is sec
+    sec = _fees(range(9))
+    del sec["net_income_ttm"]
+    assert same(sec)                                                                 # nothing says whether it is the same company
+
+
 # ── the backfill's read: kill switch + absent cache ─────────────────────────
 
 class _Store:

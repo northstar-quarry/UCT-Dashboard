@@ -1,6 +1,7 @@
 import { beforeEach, describe, it, expect } from 'vitest'
 import { act, render, renderHook, screen } from '@testing-library/react'
 import useOutliving, { forgetOutliving } from './useOutliving'
+import { reloadHolds } from '../../../lib/reloadHolds'
 
 const IDLE = Object.freeze({ busy: false })
 const open = (name, empty = null) => renderHook(({ n }) => useOutliving(n, empty), { initialProps: { n: name } })
@@ -55,6 +56,31 @@ describe('useOutliving', () => {
     expect(value(again).said).toBe('it failed')
     again.rerender({ n: 'b' }); again.rerender({ n: 'a' })
     expect(value(again)).toBe(IDLE)
+  })
+  // (2027-01-01) In memory only: the page must not reload itself over it (lib/quietReload.js).
+  it('the page does not reload itself over what is kept, its piece shown or taken down; over a sentence that was read it may', () => {
+    const HELD = ['words or an answer in the journal'], working = (was) => (was.busy ? was : IDLE)
+    const words = open('a', '')
+    expect(reloadHolds()).toEqual([])
+    set(words, 'half a sentence')
+    expect(reloadHolds()).toEqual(HELD)
+    words.unmount()
+    expect(reloadHolds()).toEqual(HELD)
+    set(open('a', ''), '')
+    expect(reloadHolds()).toEqual([])
+    const work = renderHook(() => useOutliving('b', IDLE, working))
+    set(work, { busy: true })
+    expect(reloadHolds()).toEqual(HELD)
+    set(work, { busy: false, said: 'it failed' })
+    expect([value(work).said, reloadHolds()]).toEqual(['it failed', []])
+  })
+  it('a box that was emptied again holds nothing, though it is an object of its own', () => {
+    const NOTHING = { request: '', checked: new Set() }, panel = open('a', NOTHING)
+    set(panel, { ...NOTHING, request: 'shorter' })
+    expect(reloadHolds()).toHaveLength(1)
+    set(panel, { ...NOTHING, request: '' })
+    expect(value(panel)).not.toBe(NOTHING)
+    expect(reloadHolds()).toEqual([])
   })
   it('nothing of it is left when the member signs out', () => {
     const h = open('a')

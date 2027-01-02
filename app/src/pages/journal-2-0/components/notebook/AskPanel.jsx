@@ -25,6 +25,8 @@ import { trackNotebookEvent, NOTEBOOK_EVENTS } from '../../lib/notebookTelemetry
 import AskInsertPicker from './AskInsertPicker'
 import HelpAnswerLink from './HelpAnswerLink'
 import styles from './AskPanel.module.css'
+import { useReloadHold } from '../../../../lib/useReloadHold'
+import { consentRefusal } from '../../../../lib/aiConsent'
 import { failureDetail } from '../../../../lib/responseBody'
 import plainReason from '../../lib/plainReason'
 
@@ -109,6 +111,7 @@ export default function AskPanel({
   const [scopeLabel, setScopeLabel] = useState(spec.label)
   const [coverageNotice, setCoverageNotice] = useState(null)
   const [status, setStatus] = useState('idle') // idle|asking|done|error|limit
+  useReloadHold(status === 'asking' || status === 'done', 'an answer in the notebook')      // stored nowhere
   const [errorMsg, setErrorMsg] = useState('')
   // G-064: which answer text was already inserted (so one answer cannot be
   // inserted twice), and the block the picker is placing.
@@ -225,6 +228,7 @@ export default function AskPanel({
         }),
         signal: controller.signal,
       })
+      if (await consentRefusal(r)) { setStatus('idle'); return }      // the member said "Not now": the question stays in the box
       if (r.status === 429) {
         // TERM-033: the 429's own reason, read explicitly; none readable → the stock sentence.
         setStatus('limit'); setErrorMsg(plainReason(await failureDetail(r), RATE_LIMIT_MSG)); return

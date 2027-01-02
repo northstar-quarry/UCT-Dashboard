@@ -58,6 +58,42 @@ def test_preview_add_daily_note():
     assert payload["tool"] == "add_daily_note"
 
 
+class _ServerDay(__import__("datetime").date):
+    """The server's own clock, UTC, in the evening of New York: it has the next day already."""
+
+    @classmethod
+    def today(cls):
+        return cls(2026, 11, 21)
+
+
+@pytest.fixture
+def evening(monkeypatch):
+    monkeypatch.setattr("api.services.journal_two.calendar.et_today", lambda: "2026-11-20")
+    monkeypatch.setattr(vwt, "_date", _ServerDay, raising=False)
+
+
+def _read_back(uid, date="today"):
+    from api.services import voice_journal_tools
+    return voice_journal_tools.get_my_daily_note(date=date, user_id=uid)["narration"]
+
+
+def test_what_is_told_in_the_evening_is_read_back_the_same_evening(evening):
+    """Until 2026-12-31 the server's day was written: from 7 PM on it stood under the next one, and "read my note" said there was none."""
+    uid = _user()
+    assert vwt.confirm_add_daily_note({"user_id": uid, "text": "Sold too early", "emotion": ""})["ok"]
+    assert vwt.confirm_log_mistake({"user_id": uid, "mistake_type": "fomo", "text": "chased the open"})["ok"]
+    assert "Sold too early" in _read_back(uid) and "chased the open" in _read_back(uid)
+
+
+@pytest.mark.parametrize("said, day", [("today", "2026-11-20"), ("Yesterday", "2026-11-19"), ("2026-11-17", "2026-11-17"), ("", "2026-11-20")])
+def test_a_note_for_a_day_said_in_words_stands_under_that_day(evening, said, day):
+    """The word itself was taken for the day: such a note stood under "yesterday", where no page looks."""
+    uid = _user()
+    payload = verify_action(vwt.preview_add_daily_note(user_id=uid, text="Sat on my hands", date=said)["action_id"])
+    assert day in vwt.confirm_add_daily_note(payload["args"])["summary"]
+    assert "Sat on my hands" in _read_back(uid, day)
+
+
 def test_preview_log_mistake():
     uid = _user()
     out = vwt.preview_log_mistake(user_id=uid, mistake_type="overtrading", text="Took 8 trades today")

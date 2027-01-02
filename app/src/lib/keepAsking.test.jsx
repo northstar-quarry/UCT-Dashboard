@@ -14,8 +14,7 @@ let n = 0
 
 /** One part of a page with a timer of its own: what it shows, and how often its route was asked. `beside`: another part, shown
  *  first, reads the same route without a timer. */
-function part({ every = MIN, options = {}, rule = true, random = () => 0, beside = false, answer = () => 'old' } = {}) {
-  const key = `/api/part-${++n}`
+function part({ every = MIN, options = {}, rule = true, random = () => 0, beside = false, answer = () => 'old', key = `/api/part-${++n}` } = {}) {
   const it = { key, answer, asked: 0, seen: true, shown: () => hook.result.current }
   const isVisible = () => it.seen
   const keep = createKeepAsking({ ask: k => { mutate(k) }, read: k => cache.get(k), quick: onErrorRetry, isVisible, random })
@@ -145,6 +144,38 @@ describe('while nothing answers', () => {
     it.seen = true; it.answer = () => 'new'
     await pass(MIN)
     expect([it.asked, it.shown()]).toEqual([1, 'new'])
+  })
+  test('but the alert feed is, in the desktop app: Windows shows what goes off while it is in the tray, whoever got the error', async () => {
+    const asked = async (it) => {
+      await pass(0)
+      it.answer = nothing
+      await pass(MIN)                      // its own timer, still seen: an error
+      it.seen = false; it.asked = 0
+      await pass(10 * MIN)
+      return it.asked
+    }
+    const feed = () => part({ key: ['/api/alerts?limit=20', `tray-${++n}`], options: { shouldRetryOnError: false } })
+    expect(await asked(feed())).toBe(0)    // a browser tab: as everything else
+    window.uctDesktop = { bridgeVersion: 1, capabilities: [] }
+    try {
+      const it = feed()
+      expect(await asked(it)).toBe(10)
+      it.answer = () => 'new'
+      await pass(MIN)
+      expect(it.shown()).toBe('new')
+      expect(await asked(part({ options: { shouldRetryOnError: false } }))).toBe(0)
+    } finally { delete window.uctDesktop }
+  })
+  test.each([401, 403, 404])('the alert feed is asked again even after a refusal (%s); nothing else of its address is', async code => {
+    const feed = part({ key: ['/api/alerts?limit=20', `member-${code}`] }), other = part({ key: ['/api/alerts/health', `member-${code}`] })
+    await pass(0)
+    for (const it of [feed, other]) { it.answer = () => refused(code); it.asked = 0 }
+    await pass(MIN)
+    expect([feed.asked, other.asked]).toEqual([1, 1])              // each one's own timer: refused
+    for (const it of [feed, other]) it.answer = () => 'new'
+    await pass(5 * MIN)
+    expect([feed.shown(), other.shown()]).toEqual(['new', 'old'])
+    expect([feed.asked, other.asked]).toEqual([1 + 5, 1])
   })
   test('a part that has gone, and one without a timer, are left alone', async () => {
     const gone = part(), once = part({ every: 0 })

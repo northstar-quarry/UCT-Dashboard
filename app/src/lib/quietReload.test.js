@@ -2,7 +2,12 @@
 //
 //   RULES (decide, one per rule)  Q1 no build   Q2 already reloaded toward it   Q3 a hold   Q4 a pop-out   Q5 input just now
 //                                 Q6 visible and in use   Q7 visible during the session   Q8 the cap   Q9 hidden at any hour
-//                                 Q10 the server's switch, fail closed
+//                                 Q10 the server's switch, fail closed   Q11 opened less than MIN_OPEN_MS ago
+//                                 Q12 how long a page has been open (its own load; a clock set back; a sleep)
+//                                 Q13 a browser whose alerts might no longer ring after it
+//                                 Q14 another board is stored than the one on the screen: the reload would bring that one here
+//                                 Q15 the desktop app while another window is in front, or in the tray: it might come forward
+//                                 Q16 another page than a charts board of which all is stored: it might come back without what it shows
 //   PAGE        P1 an open dialog holds, a hidden one does not   P2 typed text holds, an empty focused field does not
 //               P3 a <video> or <audio> playing holds; paused or ended does not
 //   HOLDS       H1 holdReload / release   H2 a check that throws holds   H3 a preference write in flight or failed holds
@@ -13,6 +18,16 @@
 //               A2 the server says no (or fails): no reload; asked again only after KILL_CHECK_MS
 //               A3 the world is read again after the wait: input during the ask stops it
 //               A4 never twice toward one build; the same build armed twice is one watch; null disarms
+//               A5 what came before the watch is not known: its start counts as input, for a visible and a hidden page
+//               A6 the page's age is read at every look, before the server is asked
+//               A7 coming back to a hidden page counts as input   A8 hiding it: looked at at once
+//               A9 the page asks its own browser about the sound
+//               A10 the hour around the session's two ends, for a visible page   A11 the server's board: asked last, and seldom again
+//               A12 no note, no reload   A13 the desktop app's page asks for the focus; a browser's does not
+//               A14 a page that is not known to come back as it is asks the server nothing
+//   BOARD       B1 no charts board here, or one without its voice: no, and nothing is asked   B2 every open board is asked (pages/charts/storedAsShown.test.js: what it says)
+//               B4 no answer: no
+//               B6 B7 with the real preferences: a ticker set by another device before the board opened; one set by a popup behind it
 //   RESTORE     R1 scroll back on the same URL, warm set always, once   R2 stale or another URL: no scroll
 //               R3 captureHeld: newest first, regular keys only   R4 rewarm waits for the store's warmers, at IDLE
 //               R4b one chunk per idle callback, the next only after the last one's reads
@@ -27,8 +42,12 @@ import { fileURLToPath } from 'node:url'
 import {
   decide, pageHolds, armQuietReload, restoreAfterQuietReload, captureHeld, rewarm, captureScroll, armForBuild,
   QUIET_IDLE_MS, INPUT_SETTLE_MS, FORCE_AFTER_MS, LOOP_GUARD_MS, KILL_CHECK_MS, RESTORE_KEY, LAST_KEY,
-  RESTORE_MAX_AGE_MS, HELD_KEYS_GLOBAL, WARMERS_GLOBAL, MAX_WARM, WARM_CHUNK,
+  RESTORE_MAX_AGE_MS, HELD_KEYS_GLOBAL, WARMERS_GLOBAL, MAX_WARM, WARM_CHUNK, MIN_OPEN_MS, openFor, keepsSound,
+  BEFORE_OPEN_MS, AFTER_CLOSE_MS, SPREAD_MS,
 } from './quietReload'
+import { setDeskHidden, __resetDeskVisibility } from './deskVisibility'
+import { emitWorkspaceConflict, __resetWorkspaceConflictsForTests } from './workspaceConflict'
+import { __resetPressClockForTests } from './pressClock'
 import {
   holdReload, addReloadCheck, reloadHolds, __resetReloadHoldsForTests, watchFieldInput, markFieldsSaved, fieldOf,
 } from './reloadHolds'
@@ -40,8 +59,8 @@ afterEach(() => { __resetReloadHoldsForTests(); document.body.innerHTML = ''; vi
 
 const H = 3600_000
 const base = {
-  target: 'assets/index-new.js', announcedAt: 0, now: 2 * H, lastInputAt: 0, hidden: false, rth: false,
-  holds: [], popouts: false, looped: false, allowed: true,
+  target: 'assets/index-new.js', announcedAt: 0, now: 2 * H, lastInputAt: 0, hidden: false, rth: false, openMs: MIN_OPEN_MS,
+  holds: [], popouts: false, looped: false, allowed: true, sound: true, board: true, front: true, known: true,
 }
 const d = (o) => decide({ ...base, ...o })
 
@@ -74,6 +93,36 @@ describe('Q the rules', () => {
   })
   it('Q10 the server switch: only an explicit true lets it through', () => {
     for (const allowed of [false, null, undefined, 'true', 1]) expect(d({ allowed, hidden: true }).go).toBe(false)
+  })
+  it('Q11 a page opened less than MIN_OPEN_MS ago stays, hidden or idle, in the session or not; from then on it may go', () => {
+    expect(MIN_OPEN_MS).toBe(2 * H)
+    for (const o of [{ hidden: true }, { hidden: true, rth: true }, {}]) {
+      expect(d({ ...o, openMs: MIN_OPEN_MS - 60_000 })).toMatchObject({ go: false, why: 'opened not long ago' })
+      expect(d({ ...o, openMs: MIN_OPEN_MS }).go).toBe(true)
+    }
+    for (const openMs of [NaN, undefined]) expect(d({ hidden: true, openMs }).go).toBe(false)
+  })
+  it('Q12 openFor counts from this page\'s own load; a clock set back never holds it up, and a sleep counts', () => {
+    expect(openFor(0, 0)).toBe(0)                                          // just loaded: a reload, or a tab the browser brought back
+    expect(openFor(2 * H, 2 * H)).toBe(2 * H)
+    expect(openFor(2 * H, -22 * H)).toBe(2 * H)                            // the computer's clock was set back a day
+    expect(openFor(H, 9 * H)).toBe(9 * H)                                  // asleep for eight hours
+  })
+  it('Q13 a browser whose alerts might no longer ring afterwards: never, past the cap too', () => {
+    for (const sound of [false, undefined]) expect(d({ sound, hidden: true, now: FORCE_AFTER_MS * 3 }).go).toBe(false)
+    expect(keepsSound({ userAgentData: { brands: [] } })).toBe(true)       // Chrome, Edge, the desktop app
+    for (const nav of [{ userAgent: 'Mozilla/5.0 (Macintosh) Version/26.0 Safari/605.1.15' }, null]) expect(keepsSound(nav)).toBe(false)
+  })
+  it('Q14 another board is stored than the one on the screen: never, past the cap too', () => {
+    for (const board of [false, null, undefined]) {
+      expect(d({ board, hidden: true, now: FORCE_AFTER_MS * 3 })).toMatchObject({ go: false, why: 'another board is stored than the one on the screen' })
+    }
+  })
+  it('Q15 the desktop app not in front: never, in the tray, idle behind another program, past the cap', () => {
+    for (const o of [{}, { hidden: true }, { now: FORCE_AFTER_MS * 3 }]) expect(d({ ...o, front: false })).toMatchObject({ go: false, why: 'the desktop app is not in front' })
+  })
+  it('Q16 a page that is not known to come back as it is (the Screener with its picked stock, a maximized chart): never, past the cap too', () => {
+    for (const o of [{}, { hidden: true }, { now: FORCE_AFTER_MS * 3 }, { known: undefined }]) expect(d({ known: false, ...o })).toMatchObject({ go: false, why: 'it might not come back as it is' })
   })
 })
 
@@ -290,23 +339,36 @@ describe('H4 the generic hold: any field typed into', () => {
   })
 })
 
-/** An armed watch on fakes: { ctl, w } with the world in `w` (move it, then `ctl.check()`). */
-function armed(o = {}) {
+/** An armed watch on fakes: { ctl, w } with the world in `w` (move it, then `ctl.check()`). It was armed QUIET_IDLE_MS ago and
+ *  nobody has touched the page since; `justNow`: it was armed this moment (A5). */
+function armed({ justNow = false, ...o } = {}) {
   const w = {
     t: 10 * H, visible: false, rth: false, holds: [], page: [], popouts: false,
-    health: vi.fn(async () => ({ quiet_reload: true })), reloads: 0, store: new Map(),
+    health: vi.fn(async () => ({ quiet_reload: true })), board: vi.fn(async () => true), reloads: 0, store: new Map(), openMs: 10 * H,
   }
   const store = { getItem: (k) => w.store.get(k) ?? null, setItem: (k, v) => w.store.set(k, v), removeItem: (k) => w.store.delete(k) }
   const win = { location: { pathname: '/charts', search: '?x=1', hash: '' }, addEventListener: vi.fn(), removeEventListener: vi.fn() }
   const ctl = armQuietReload('assets/index-new.js', {
     announcedAt: 9 * H, now: () => w.t, sessionNow: () => w.t, win, doc: null, store,
     visible: () => w.visible, onDeskChange: () => () => {}, holds: () => w.holds, page: () => w.page,
-    deferred: () => w.popouts, rth: () => w.rth, fetchHealth: (...a) => w.health(...a),
+    deferred: () => w.popouts, rth: () => w.rth, fetchHealth: (...a) => w.health(...a), board: (...a) => w.board(...a), spread: 0,
     reload: () => { w.reloads++ }, capture: () => ({ x: 0, y: 120, els: [] }), held: () => [['NVDA', '5']],
-    views: () => ({ c1: { date: '2026-03-02', width: 120 } }),
+    views: () => ({ c1: { date: '2026-03-02', width: 120 } }), open: () => w.openMs, sound: () => true, front: () => true, known: () => true,
     setTimer: () => 0, clearTimer: () => {}, presses: () => () => {}, ...o,
   })
+  if (!justNow) w.t += QUIET_IDLE_MS
   return { ctl, w, win }
+}
+/** The same, with what it listens to in hand: heard.tab (the browser's visibilitychange), heard.desk (the desktop app's). */
+function listening() {
+  const heard = {}
+  return {
+    heard,
+    ...armed({
+      doc: { addEventListener: (ev, fn) => { if (ev === 'visibilitychange') heard.tab = fn }, removeEventListener: () => {} },
+      onDeskChange: (fn) => { heard.desk = fn; return () => {} },
+    }),
+  }
 }
 
 describe('A armed', () => {
@@ -409,6 +471,169 @@ describe('A armed', () => {
     const other = armed()
     other.w.store.set(LAST_KEY, JSON.stringify({ target: 'assets/index-older.js', at: other.w.t - 1000 }))
     expect((await other.ctl.check()).go).toBe(true)
+  })
+
+  it('A5 the start of the watch counts as input: a visible page waits QUIET_IDLE_MS from there, a hidden one INPUT_SETTLE_MS', async () => {
+    const seen = armed({ justNow: true })
+    seen.w.visible = true
+    seen.w.t += QUIET_IDLE_MS - 1
+    expect((await seen.ctl.check()).why).toBe('visible and in use')
+    expect(seen.w.reloads).toBe(0)
+    seen.w.t += 1
+    expect((await seen.ctl.check()).go).toBe(true)
+    const hidden = armed({ justNow: true })
+    hidden.w.t += INPUT_SETTLE_MS - 1
+    expect((await hidden.ctl.check()).why).toBe('input just now')
+    hidden.w.t += 1
+    expect((await hidden.ctl.check()).go).toBe(true)
+  })
+
+  it('A6 the page\'s own age is read at every look: too young, then old enough; and by default it is this page\'s', async () => {
+    const { ctl, w } = armed()
+    w.openMs = MIN_OPEN_MS - 1
+    expect((await ctl.check()).why).toBe('opened not long ago')
+    expect(w.health).not.toHaveBeenCalled()
+    w.openMs = MIN_OPEN_MS
+    expect((await ctl.check()).go).toBe(true)
+    const own = armed({ open: undefined })                                 // the default: this test page, a moment old
+    expect((await own.ctl.check()).why).toBe('opened not long ago')
+  })
+
+  it('A7 coming back to the page counts as input, in a browser and in the desktop app: QUIET_IDLE_MS from there', async () => {
+    for (const from of ['tab', 'desk']) {
+      const { heard, ctl, w } = listening()
+      w.holds = ['a note being saved']                                     // hidden for hours, and something held it
+      w.t += 3 * H
+      expect((await ctl.check()).go).toBe(false)
+      w.holds = []
+      w.visible = true
+      heard[from]()
+      w.t += QUIET_IDLE_MS - 1
+      expect((await ctl.check()).why, from).toBe('visible and in use')
+      w.t += 1
+      expect((await ctl.check()).go, from).toBe(true)
+    }
+  })
+
+  it('A8 the moment the page is hidden it is looked at, without waiting for the next CHECK_MS', async () => {
+    for (const from of ['tab', 'desk']) {
+      const { heard, w } = listening()                                     // hidden and quiet; its timer never ticks here
+      heard[from]()
+      await vi.waitFor(() => { expect(w.reloads, from).toBe(1) })
+    }
+  })
+
+  it('A9 by default the page asks its own browser whether alerts can still ring', async () => {
+    const { ctl, w } = armed({ sound: undefined })
+    expect((await ctl.check()).why).toBe('its alerts might no longer ring')
+    expect(w.health).not.toHaveBeenCalled()
+    vi.stubGlobal('navigator', { userAgentData: { brands: [] } })
+    expect((await ctl.check()).go).toBe(true)
+  })
+
+  it('A10 a visible page: the session begins half an hour before the open and ends 15 minutes after the close, later in some pages', async () => {
+    expect([BEFORE_OPEN_MS, AFTER_CLOSE_MS, SPREAD_MS]).toEqual([30 * 60_000, 15 * 60_000, 10 * 60_000])
+    const MIN = 60_000, open = Date.parse('2026-12-09T14:30:00Z'), close = Date.parse('2026-12-09T21:00:00Z')
+    const at = async (t, { spread = 0, visible = true } = {}) => {
+      const { ctl, w } = armed({ rth: undefined, spread, announcedAt: t - H })      // (the real calendar)
+      w.visible = visible
+      w.t = t
+      return (await ctl.check()).go
+    }
+    const goes = async (when, o) => Object.fromEntries(await Promise.all(Object.entries(when).map(async ([k, t]) => [k, await at(t, o)])))
+    const moments = { early: open - 31 * MIN, soon: open - 30 * MIN, open, noon: open + 3 * H, last: close - 1, bell: close, after: close + 15 * MIN - 1, free: close + 15 * MIN }
+    expect(await goes(moments)).toEqual({ early: true, soon: false, open: false, noon: false, last: false, bell: false, after: false, free: true })
+    expect(await goes({ a: close + 24 * MIN, b: close + 25 * MIN }, { spread: SPREAD_MS })).toEqual({ a: false, b: true })
+    expect(Object.values(await goes(moments, { visible: false }))).not.toContain(false)      // hidden: at any hour, as before
+    const saturday = { bell: close + 72 * H }
+    expect(await goes(saturday)).toEqual({ bell: true })
+  })
+
+  it('A10b each page has its own moment after the close', async () => {
+    const close = Date.parse('2026-12-09T21:00:00Z')
+    const leaves = []
+    for (const r of [0, 0.5, 0.99]) {
+      vi.spyOn(Math, 'random').mockReturnValue(r)
+      const { ctl, w } = armed({ rth: undefined, spread: undefined, announcedAt: close - H })
+      vi.mocked(Math.random).mockRestore()
+      w.visible = true
+      for (let m = 0; m < 30 && !w.reloads; m++) { w.t = close + m * 60_000; await ctl.check() }
+      leaves.push((w.t - close) / 60_000)
+    }
+    expect(leaves).toEqual([15, 20, 25])
+  })
+
+  it('A11 the server holds another board: no reload; asked again only after KILL_CHECK_MS, and then it may go', async () => {
+    const { ctl, w } = armed()
+    w.board = vi.fn(async () => false)
+    expect((await ctl.check()).why).toBe('another board is stored than the one on the screen')
+    w.t += KILL_CHECK_MS - 1
+    expect((await ctl.check()).why).toBe('another board is stored than the one on the screen')
+    expect(w.board).toHaveBeenCalledTimes(1)
+    w.board = vi.fn(async () => { throw new Error('502') })                // no answer is no yes
+    w.t += 1
+    expect((await ctl.check()).go).toBe(false)
+    w.board = vi.fn(async () => true)
+    w.t += KILL_CHECK_MS
+    expect((await ctl.check()).go).toBe(true)
+    expect([w.board.mock.calls.length, w.reloads]).toEqual([1, 1])
+    const held = armed()                                                   // nothing is asked while another rule holds it, or the switch is off
+    held.w.holds = ['an agent run']; await held.ctl.check()
+    held.w.holds = []; held.w.health = vi.fn(async () => ({ quiet_reload: false })); await held.ctl.check()
+    expect(held.w.board).not.toHaveBeenCalled()
+  })
+
+  it('A11b input while the board is asked for stops it', async () => {
+    const { ctl, w } = armed()
+    w.board = vi.fn(async () => { w.holds = ['a drawing in progress']; return true })
+    expect((await ctl.check()).why).toBe('would lose: a drawing in progress')
+    expect(w.reloads).toBe(0)
+  })
+
+  it('A12 the next page cannot be told (storage blocked or full): no reload, or it would go again and again', async () => {
+    for (const store of [null, { getItem: () => null, setItem: () => { throw new Error('full') }, removeItem: () => {} }]) {
+      const { ctl, w } = armed({ store })
+      expect((await ctl.check()).why).toBe('the next page could not be told')
+      expect(w.reloads).toBe(0)
+    }
+    expect(LOOP_GUARD_MS).toBeGreaterThan(MIN_OPEN_MS)                     // (a shorter one is over before the next page may go at all)
+  })
+
+  it('A13 the desktop app goes only while its window is in front (its shell focuses every page it has loaded, in the tray too); a browser\'s page need not be', async () => {
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    __resetPressClockForTests()
+    try {
+      expect((await armed({ front: undefined }).ctl.check()).go).toBe(true)
+      window.uctDesktop = { bridgeVersion: 1, capabilities: [] }
+      const { ctl, w } = armed({ front: undefined })
+      const why = async () => (await ctl.check()).why
+      expect(await why()).toBe('the desktop app is not in front')
+      focus.mockReturnValue(true)                                          // loaded in the tray, and focused there
+      expect(await why()).toBe('the desktop app is not in front')
+      navigator.userActivation = { hasBeenActive: true }                   // (the engine's word of the page before it, carried over a reload)
+      expect(await why()).toBe('the desktop app is not in front')
+      document.body.dispatchEvent(new Event('wheel', { bubbles: true }))   // a window that is not in front is scrolled too
+      expect(await why()).toBe('the desktop app is not in front')
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))      // somebody has used this page,
+      setDeskHidden(true)                                                  // and every window of the app was put away since
+      expect(await why()).toBe('the desktop app is not in front')
+      expect(w.health).not.toHaveBeenCalled()
+      setDeskHidden(false)
+      focus.mockReturnValue(false)                                         // on the screen, but another program is the one in use
+      expect(await why()).toBe('the desktop app is not in front')
+      expect(w.health).not.toHaveBeenCalled()
+      focus.mockReturnValue(true)
+      expect((await ctl.check()).go).toBe(true)
+    } finally { focus.mockRestore(); delete window.uctDesktop; delete navigator.userActivation; __resetDeskVisibility(); __resetPressClockForTests() }
+  })
+
+  it('A14 a page that is not known to come back as it is asks the server nothing, and goes once it is', async () => {
+    const { ctl, w } = armed({ known: () => w.known })
+    expect((await ctl.check()).why).toBe('it might not come back as it is')
+    expect([w.health, w.board].map((f) => f.mock.calls.length)).toEqual([0, 0])
+    w.known = true
+    expect((await ctl.check()).go).toBe(true)
+    expect((await armed({ known: undefined }).ctl.check()).why).toBe('it might not come back as it is')     // by default: is a charts board in front?
   })
 
   it('A4b armForBuild: one watch per build, a new build replaces it, null disarms', () => {
@@ -617,11 +842,22 @@ describe('W wired', () => {
       '../components/chart/ChartDrawingOverlay.jsx': "useReloadHold(pendingPoints.length > 0 || textInput != null, 'a drawing in progress')",
       '../agent/useAgent.js': "useReloadHold(busy, 'an agent run')",
       '../pages/charts/ChartsWorkspace.jsx': 'useEffect(() => addReloadCheck(() => ((groupsSaveTimerRef.current || deferredCommitRef.current',
+      '../pages/charts/ChartsWorkspace.jsx#replay': "useReloadHold(!!replayCutoff, 'a bar replay')",   // ChartsWorkspace.replayHold.test.jsx
+      '../pages/screener/workspace/useReplay.js': "useReloadHold(!!at.cutoff, 'a bar replay')",
       // #4443's review: playing, listening, live and recording
       '../context/VoiceContext.jsx': "useReloadHold(state.status !== 'idle' && state.status !== 'error', 'voice playing or listening')",
       '../pages/journal-2-0/lib/useVoiceRecorder.js': "useReloadHold(state === 'recording' || state === 'paused', 'a recording in progress')",
       '../components/video/videoStore.js': "addReloadCheck(() => (state.mode !== 'closed' ? 'a Desk video open' : null))",
       '../hooks/useRealtimeSession.js': "addReloadCheck(() => (pcRef.current ? 'a live voice conversation' : null))",
+      // #7040's review: an answer being written, and what is kept in memory only (each store's own test shows when it holds)
+      '../pages/charts/widgets/AiSearchWidget.jsx': "useReloadHold(loading || (!readOnly && thread.length > 0), 'an answer in the AI search')",
+      '../pages/charts/widgets/ScanBuilder.jsx': "useReloadHold(true, 'a scan being built')",
+      '../pages/journal-2-0/components/notebook/AskPanel.jsx': "useReloadHold(status === 'asking' || status === 'done', 'an answer in the notebook')",
+      '../pages/journal-2-0/components/notebook/WritingHelpPanel.jsx': "useReloadHold(status === 'writing' || status === 'ready', 'a draft in the notebook')",
+      '../pages/journal-2-0/hooks/useOutliving.js': "'words or an answer in the journal'",
+      '../pages/journal-2-0/lib/tradeSaves.js': "addReloadCheck(() => (unsent.size || open.size ? 'a trade being saved' : null))",
+      '../components/help/reportDraft.js': "'a report not sent yet'",
+      '../components/help/reportOutbox.js': "'a report on its way'",
       // ...and the autosaving editors say when their typed fields are saved (the generic hold)
       '../pages/journal-2-0/components/notebook/NoteEditorPage.jsx#saved': "useFieldsSaved(pageRef, saveStatus === 'saved')",
       '../pages/journal-2-0/components/calendar/DayReflection.jsx#saved': "useFieldsSaved(sectionRef, status === 'saved' || status === 'idle')",
@@ -630,6 +866,134 @@ describe('W wired', () => {
       expect(fs.readFileSync(path.resolve(HERE, rel.split('#')[0]), 'utf8').replace(/\r\n/g, '\n'), rel).toContain(call)
     }
     expect(fs.readFileSync(path.resolve(HERE, './quietReload.js'), 'utf8'))
-      .toContain('holds = () => [...reloadHolds(), ...[preferenceWritesOpen()].filter(Boolean)]')
+      .toContain("holds = () => [...reloadHolds(), ...[preferenceWritesOpen()].filter(Boolean), ...(anyWorkspaceConflict() ? ['a board change the server refused'] : [])]")
+  })
+
+  it('H7 a board change the server refused holds it: what is on the screen is stored nowhere', async () => {
+    const { ctl } = armed({ holds: undefined })
+    try {
+      emitWorkspaceConflict({ key: 'multichart_state', code: 'workspace_conflict' })
+      expect((await ctl.check()).why).toBe('would lose: a board change the server refused')
+    } finally { __resetWorkspaceConflictsForTests() }
+    expect((await ctl.check()).go).toBe(true)
+  })
+})
+
+// (owner decision D1: the chart never moves by itself) One copy of these per MEMBER: a second window, the desktop app or the phone saves over it.
+// What a board says of the stored one: pages/charts/storedAsShown.test.js. Here: that it is asked, and with the real preferences hook.
+describe('B the board the page would come back with', () => {
+  const GROUPS = 'charts_workspace_groups'
+  const mine = {
+    charts_workspace_layout: JSON.stringify({ widgets: [{ id: 'c1', type: 'chart' }] }), charts_active_template: 'tpl_1', [GROUPS]: '{"A":"NVDA"}',
+    multichart_state: JSON.stringify({ mode: 'workspace', layout: '1x1', cells: [{ id: 'g1', sym: 'NVDA', tf: '5' }] }),
+  }
+  /** This window has read `mine` once, and no board stands yet. `server.prefs` is what the account holds from then on. */
+  async function page() {
+    vi.resetModules()
+    const server = { prefs: { ...mine }, asked: [], posts: [] }
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      const headers = new Headers({ 'X-Workspace-Doc': 'document; v=7' })
+      if (init?.method === 'POST') {
+        const b = JSON.parse(init.body)
+        server.posts.push(b); server.prefs[b.key] = b.value
+        return { ok: true, status: 200, headers, json: async () => ({ ok: true, version: 8 }) }
+      }
+      server.asked.push(String(url)); server.cache = init?.cache
+      const wanted = new URL(String(url), 'http://x').searchParams.get('keys')?.split(',')
+      const body = wanted ? Object.fromEntries(Object.entries(server.prefs).filter(([k]) => wanted.includes(k))) : server.prefs
+      return { ok: true, status: 200, headers, json: async () => structuredClone(body) }
+    }))
+    const prefs = await import('../hooks/usePreferences')
+    const { boardsAsShown: would, boardInFront: known } = await import('./quietReload')
+    const { storedAsShown } = await import('../pages/charts/storedAsShown')
+    const { SWRConfig } = await import('swr')
+    await prefs.refreshPreferences()
+    server.asked.length = 0
+    const cached = () => SWRConfig.defaultValue.cache.get('/api/auth/preferences').data
+    /** A Charts board opens: it draws what this window holds, once, and says so (pages/charts/ChartsWorkspace.jsx). */
+    const opens = (asShown) => {
+      const { multichart_state: _grid, ...drawn } = cached()
+      const holder = { asShown: asShown || ((stored, saved) => storedAsShown(stored, { grid: null, tickers: drawn[GROUPS], saved })) }
+      prefs.noteBoardSeeded(holder, drawn)
+      return holder
+    }
+    return { server, prefs, would, known, opens, cached }
+  }
+
+  it('B1 no charts board in this window, or one that does not answer for itself: not known to come back, and nothing is asked', async () => {
+    const p = await page()
+    expect(p.known()).toBe(false)
+    const board = p.opens()
+    expect(p.known()).toBe(true)
+    const voice = board.asShown
+    board.asShown = null                                                   // behind another page, or a chart is maximized (ChartsWorkspace.adoptBoard.test.jsx)
+    expect(p.known()).toBe(false)
+    board.asShown = voice
+    board.isAlive = () => false                                            // the window was narrowed to the phone's layout and back: its element is another one
+    expect(p.known()).toBe(false)
+    p.prefs.releaseBoardSeeds(p.opens())                                   // the member went to another page
+    expect([p.known(), p.server.asked]).toEqual([false, []])
+  })
+
+  it('B2 every open board is asked about what the server holds now, and told what this window saved last', async () => {
+    const p = await page()
+    p.opens()
+    expect(await p.would()).toBe(true)
+    expect(p.server.asked).toEqual(['/api/auth/preferences?keys=charts_workspace_layout,charts_active_template,charts_workspace_groups,multichart_state'])
+    expect(p.server.cache).toBe('no-store')                                // never an answer the browser kept
+    const second = vi.fn(() => false)
+    p.opens(second)
+    expect(await p.would()).toBe(false)
+    const [stored, saved] = second.mock.calls[0]
+    expect([stored, saved('charts_active_template')]).toEqual([mine, 'tpl_1'])
+  })
+
+  it('B4 no answer is no yes', async () => {
+    const p = await page()
+    p.opens()
+    fetch.mockResolvedValueOnce({ ok: false, status: 502, json: async () => mine })
+    expect(await p.would()).toBe(false)
+    expect(await p.would()).toBe(true)
+    fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(p.would()).rejects.toThrow()                              // (the watch takes it as a no: A11)
+  })
+
+  it('B6 the phone\'s ticker was in this window before the board opened: it shows what the account holds', async () => {
+    const p = await page(), phone = '{"A":"TSLA"}'
+    p.server.prefs[GROUPS] = phone
+    await p.prefs.mergeIntoPreferenceCache(GROUPS, () => phone)            // lib/memberSync.js
+    expect(p.cached()[GROUPS]).toBe(phone)
+    p.opens()
+    expect(await p.would()).toBe(true)
+  })
+
+  it('B7 a popup on another page set the ticker behind the board: it still shows NVDA, and would come back with AMD', async () => {
+    const p = await page()
+    p.opens()
+    const { renderHook, act } = await import('@testing-library/react')
+    const { default: useAppFocus } = await import('../hooks/useAppFocus')
+    const { result, unmount } = renderHook(() => useAppFocus())
+    await vi.waitFor(() => expect(result.current.symbol).toBe('NVDA'))
+    await act(async () => { result.current.setSymbol('AMD') })             // components/TickerPopup.jsx
+    await vi.waitFor(() => expect(p.server.posts.map((b) => [b.key, JSON.parse(b.value).A])).toEqual([[GROUPS, 'AMD']]))
+    await vi.waitFor(() => expect(p.prefs.preferenceWritesOpen()).toBeNull())
+    expect(p.prefs.savedPref(GROUPS)).toBe(p.server.prefs[GROUPS])         // (what this window saved last says nothing here)
+    expect(await p.would()).toBe(false)
+    unmount()
+  })
+})
+
+// (last in the file: it loads the module anew)
+describe('the page\'s own two clocks', () => {
+  it('Q12b by default openFor asks both, and a browser that slept before this page (it dates it hours too early) shortens nothing', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-31T10:00:00Z') })
+    let t = 60_000
+    vi.stubGlobal('performance', { now: () => t, timeOrigin: Date.now() - 60_000 - 10 * H })
+    vi.resetModules()
+    const page = await import('./quietReload')                             // fetched when the page is a minute old
+    expect(page.openFor()).toBe(60_000)
+    t += H                                                                 // then nine hours pass, eight of them asleep
+    vi.setSystemTime(Date.now() + 9 * H)
+    expect(page.openFor()).toBe(9 * H + 60_000)
   })
 })

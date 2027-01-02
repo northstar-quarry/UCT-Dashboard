@@ -157,8 +157,9 @@ def over(closes: dict, sessions, tickers) -> None:
             ours = closes.get((ticker, day))
             if ticker in asked and (held == BEGINS or (ours is None if held == LACKS else ours and abs(ours / held - 1.0) <= SAME)):
                 closes[(ticker, day)] = close
-        begins = json.loads(_read("SELECT json_group_object(ticker, day) FROM (SELECT ticker, max(day) AS day FROM days "
-                                  "WHERE held=? GROUP BY ticker)", BEGINS) or "{}")
+        begins = json.loads(_read("SELECT json_group_object(ticker, day) FROM (SELECT ticker, max(day) AS day FROM days WHERE held=? AND "
+                                  "ticker IN (SELECT value FROM json_each(?)) GROUP BY ticker)",        # by ticker: 2 ms for a few, where all kept days take 48
+                                  BEGINS, json.dumps(sorted({ticker for ticker, _ in closes}))) or "{}")
         for key in [k for k in closes if k[1] < begins.get(k[0], 0)]:
             del closes[key]
     except Exception as e:  # noqa: BLE001 - a past day still has the store's prices
@@ -202,6 +203,17 @@ def on_chart(ticker: str, bars: list, days: Optional[dict] = None) -> list:
     except Exception as e:  # noqa: BLE001 - the store's bars, as before
         log.warning("[chart-prices] %s keeps its stored bars: %s: %s", ticker, type(e).__name__, e)
         return bars
+
+
+def rows_on_chart(ticker: str, rows: list, n: int, upto: int) -> list:
+    """`on_chart` for the store's own rows, the newest `n` up to the session `upto` (oldest first: t, o, h, l, c, v), with the
+    days the store lacks among them."""
+    ticker = str(ticker).upper()
+    days = kept_days({ticker: rows[0][0] if len(rows) >= n else 0}).get(ticker)
+    if not days:
+        return rows
+    bars = on_chart(ticker, [dict(zip("tohlcv", row)) for row in rows], days)
+    return [tuple(bar[c] for c in "tohlcv") for bar in bars if bar["t"] <= upto][-n:]
 
 
 def high(ticker: str, bars: list) -> Optional[float]:

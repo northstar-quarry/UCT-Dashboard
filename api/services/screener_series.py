@@ -79,7 +79,7 @@ READS: Dict[str, Tuple[str, str]] = {
     "iv_percentile": ("num", "the IV percentile, 0-100 (the share of the past year's sessions with lower implied "
                              "volatility)"),
     "implied_move_pct": ("num", "the options-implied earnings move, in percent, of an upcoming report"),
-    "eps_surprise_last": ("num", "the earnings surprise of the newest report, in percent (EPS surprise: reported EPS "
+    "eps_surprise_last": ("num", "the earnings surprise of the newest report only, in percent (EV-FWP-D0 is every past report's; EPS surprise: reported EPS "
                                  "against the consensus)"),
     "eps_beat_streak": ("num", "the earnings beat streak: reported quarters in a row that beat the EPS consensus"),
     "insider_buys_30d": ("num", "insider buying: Form 4 open-market purchases filed in the last 30 days (a count)"),
@@ -239,7 +239,7 @@ SHARED_READS: Dict[str, Tuple[str, str]] = {
                                    "growth estimate); an estimate, never a reported figure"),
     "guide_eps_vs_est": ("num", "the company's own EPS guidance for the next quarter against the analyst consensus, "
                                 "as a percent of the consensus (EPS guidance against the estimate)"),
-    "sales_surprise_last": ("num", "the revenue surprise in percent of the newest earnings report: reported revenue "
+    "sales_surprise_last": ("num", "the revenue surprise in percent of the newest earnings report only (EV-FWS-D0 is every past report's): reported revenue "
                                    "against the analyst consensus (sales surprise, revenue beat)"),
     "sales_beat_streak": ("num", "the sales beat streak: consecutive earnings reports in which revenue beat the "
                                  "analyst consensus"),

@@ -29,6 +29,7 @@ import CellChartHeader from '../../../components/chart/pane/CellChartHeader'
 import { useCellSession, useCellStats } from '../../../components/chart/pane/useCellChart'
 import useTickerMeta from '../../../hooks/useTickerMeta'
 import usePreferences from '../../../hooks/usePreferences'
+import useKeepOnScreen from '../../../hooks/useKeepOnScreen'
 // (2026-12-02) a keyed reader (hooks/usePreferences `keys`): this renders again only when one of these changes, not on
 // every save of any preference (the board saves its layout and linked tickers while the member works)
 const PREF_KEYS = ['chart_settings', 'charts_vol_pane_pct']
@@ -338,6 +339,8 @@ function GridChartCell({
   // alert · reset view · chart settings (→ the main chart's dialog, when this host has one).
   const { createAlert } = useWatchlistAlerts()
   const [ctxMenu, setCtxMenu] = useState(null)
+  const ctxMenuRef = useRef(null)
+  useKeepOnScreen(ctxMenuRef, !!ctxMenu)   // by its measured size: it grows with the bar-report and alert rows
   const [ctxToast, setCtxToast] = useState(null)
   const closeCtx = useCallback(() => setCtxMenu(null), [])
   // the menu holds one ticker's price: it closes with that ticker (ChartWidget's rule, 2026-12-29), also when the cell is emptied
@@ -349,11 +352,9 @@ function GridChartCell({
   }, [ctxToast])
   const handleBarContextMenu = useCallback((p) => {
     try { p.event?.preventDefault?.() } catch { /* noop */ }
-    const x = Math.min(p.clientX, window.innerWidth - 236)
-    const y = Math.min(p.clientY, window.innerHeight - 186)
     setCtxMenu({
       sym: shownRef.current,
-      x: Math.max(6, x), y: Math.max(6, y),
+      x: Math.max(6, p.clientX), y: Math.max(6, p.clientY),
       price: p.clickPrice, currentPrice: p.currentPrice, resetView: p.resetView,
       reportItem: p.reportItem || null,
     })
@@ -577,7 +578,7 @@ function GridChartCell({
             // touch-menu: the backdrop only CLOSES the chart menu
             onContextMenu={(e) => { e.preventDefault(); closeCtx() }}
           />
-          <div className={wsStyles.chartCtxMenu} style={{ left: ctxMenu.x, top: ctxMenu.y }} role="menu" data-guide="chart.contextMenu">
+          <div ref={ctxMenuRef} className={wsStyles.chartCtxMenu} style={{ left: ctxMenu.x, top: ctxMenu.y }} role="menu" data-guide="chart.contextMenu">
             {Number.isFinite(ctxMenu.price) && (
               <button type="button" className={wsStyles.chartCtxItem} data-menu-id="set-alert" onClick={handleSetAlert}>
                 <UIcon name="bell" size={14} className={wsStyles.chartCtxIcon} />

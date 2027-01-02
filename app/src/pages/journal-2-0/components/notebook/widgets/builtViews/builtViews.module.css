@@ -913,9 +913,10 @@
 rect[data-small] {
   opacity: 0.42 !important;
 }
+/* as wide as the widest symbol of five letters, so that the dates behind them stand in one line ("GOOGL" pushed its own 4px out) */
 .listName {
   display: inline-block;
-  min-width: 3.4em;
+  min-width: 3.8em;
 }
 .smallKey {
   margin: 0;
@@ -1168,6 +1169,11 @@ a.drillName::after {
 :global([data-jboard]) [data-dots='off'] .mark[data-active] circle,
 :global([data-jboard]) [data-dots='off'] .mark:focus-visible circle { opacity: 1; }
 :global([data-jboard]) .list[data-dense] .listRow { min-height: 24px; font-size: var(--jb-fs-12_5, 12px); }
+/* A row that opens its trade is as high as a finger on a phone and a tablet, a compact list's too. (Until 2026-12-31 it was 30 px on a
+   board, with the next one directly under it.) */
+@media (max-width: 1024px) {
+  :global([data-jboard]) .list .listRow.drillable { min-height: max(var(--tap-min, 44px), var(--jb-row, 30px)); }
+}
 
 /* A narrow widget (a tablet's three-column card) stacks its figures: there the "from 28 trades" lines are left to
    "What this shows", so two figures fit the card instead of the second being cut off. The widget's inner box is the

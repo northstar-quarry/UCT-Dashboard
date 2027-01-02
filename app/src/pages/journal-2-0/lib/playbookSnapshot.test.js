@@ -62,9 +62,11 @@ describe('the playbook snapshot note (13B)', () => {
 
   it('carries the R3 wording, the ranges and the caption in words', () => {
     const t = flatText(buildSnapshotDoc(PAYLOAD))
-    expect(t).toContain('58% (n=12; thin sample, likely 32% to 81%)')
-    expect(t).toContain('too few to judge (n=9; 67%)')
-    expect(t).toContain('40% (n=25)')
+    expect(t).toContain('58% (12 trades; thin sample, likely 32% to 81%)')
+    expect(t).toContain('too few to judge (6 of 9)')
+    expect(t).not.toContain('67%')
+    expect(t).toContain('40% (25 trades)')
+    expect(t, 'no shorthand').not.toMatch(/\bn=\d/)
     expect(t).toContain('Patterns, not proof')
     expect(t).toContain('“FOMO”: before 4 of 6 losses and 1 of 6 wins')
     expect(t).toContain('Frozen on 2026-10-03')

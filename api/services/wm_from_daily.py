@@ -51,6 +51,9 @@ the worker, whose daily devices hold, names in the seed manifest (`wm_from_d`) o
 daily (`named`). Both lists are told again every hour, so a ticker goes live, or is taken back, on its own: only for a ticker named
 does a device build W / M from the daily it holds (deviceStore/resample.deriveServed).
 
+⭐ A SECOND, MUCH NARROWER JOB LIVES HERE TOO: `BARS_WM_CUT`, the weeks and months cut off at their START (`cut_symbol`, near the end).
+It has a switch, a log and a way back of its own, and neither job needs the other.
+
     python -m api.services.wm_from_daily count [--out FILE] [SYM ...]     # writes nothing
     python -m api.services.wm_from_daily undo SYM
 """
@@ -58,6 +61,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import time
 import zlib
@@ -123,10 +127,10 @@ def universe() -> List[str]:
         "SELECT DISTINCT ticker FROM series_meta WHERE tf IN ('W', 'M')").fetchall()})
 
 
-def proven() -> frozenset:
+def proven(name: str = "wm_from_daily_proven.txt") -> frozenset:
     """Tickers whose daily was proven by hand (one a line): the `step` / `basis` / `disagree` doubts are lifted for them."""
     try:
-        with open(_path("wm_from_daily_proven.txt"), encoding="utf-8") as f:
+        with open(_path(name), encoding="utf-8") as f:
             return frozenset(x.strip().upper() for x in f if x.strip() and not x.startswith("#"))
     except OSError:
         return frozenset()
@@ -433,8 +437,9 @@ def dry_run(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits, s
 
 _DDL = ("CREATE TABLE IF NOT EXISTS wm_from_daily (ticker TEXT PRIMARY KEY, status TEXT NOT NULL, d_rev INTEGER,"
         " w_rev INTEGER, m_rev INTEGER, at REAL NOT NULL, ledger TEXT, digest TEXT) WITHOUT ROWID")
-#: the writes of THIS job in `wm_rewrite_undo` (the read overlay logs its own there too): what `undo_all` takes back
-_LOG_DDL = ("CREATE TABLE IF NOT EXISTS wm_from_daily_log (ticker TEXT NOT NULL, tf TEXT NOT NULL, at_ms INTEGER NOT NULL,"
+#: the writes of ONE job in `wm_rewrite_undo` (the read overlay logs its own there too): what its undo takes back
+_LOG, CUT_LOG = "wm_from_daily_log", "wm_cut_log"
+_LOG_DDL = ("CREATE TABLE IF NOT EXISTS {} (ticker TEXT NOT NULL, tf TEXT NOT NULL, at_ms INTEGER NOT NULL,"
             " undone REAL, PRIMARY KEY (ticker, tf, at_ms)) WITHOUT ROWID")
 _COLS = "status, d_rev, w_rev, m_rev, ledger, digest"
 
@@ -549,6 +554,24 @@ def _save_state(s: dict, name: str = "wm_from_daily.json") -> None:
     os.replace(tmp, p)
 
 
+def _write(sym: str, tf: str, rows: list, log: str) -> int:
+    """`rows` [(key, new row, stored row)] through the overlay's own write; how many were written. Named in the job's `log`
+    BEFORE it is made: no write of a job is ever unknown to its undo. An undo finds a rewrite by its series and `at_ms`, so a
+    moment another rewrite of the series has already is not taken again (the clock's millisecond is not fine enough)."""
+    from api.services import bars_fetch as bf, bars_sqlite
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.execute(_LOG_DDL.format(log))
+        c.execute(bf._WM_UNDO_DDL)
+        last = c.execute("SELECT MAX(at_ms) FROM wm_rewrite_undo WHERE ticker=? AND tf=?", (sym, tf)).fetchone()[0]
+        at_ms = max(int(time.time() * 1000), (last or 0) + 1)
+        c.execute(f"INSERT OR IGNORE INTO {log} VALUES (?, ?, ?, NULL)", (sym, tf, at_ms))
+        c.commit()
+        bars_sqlite._committed(c)
+    return bf._wm_write(sym, tf, [{"t": _iso(k), **dict(zip("ohlcv", new))} for k, new, _was in rows],
+                        [(k, *was) for k, _new, was in rows], at_ms)
+
+
 def run(cap: Optional[int] = None, *, symbols: Optional[List[str]] = None, splits=vendor_splits, second=vendor_days,
         stop: Callable[[], bool] = lambda: False, pause: float = 0.02) -> dict:
     """One night: from the saved ticker on, at most `cap` tickers written. Refuses unless the switch is on."""
@@ -558,7 +581,6 @@ def run(cap: Optional[int] = None, *, symbols: Optional[List[str]] = None, split
     if not bf._wm_back_write_enabled():
         return {"refused": "BARS_WM_BACK_WRITE=0"}
     bars_api_roles.leader_only("wm from daily")
-    from api.services import bars_sqlite
     cap = nightly_cap() if cap is None else cap
     state = _load_state()
     cursor = state.get("cursor") or ""
@@ -581,15 +603,7 @@ def run(cap: Optional[int] = None, *, symbols: Optional[List[str]] = None, split
                 _record(sym, f"suspect:{p['suspect']}", p)
                 continue
             for tf, rows in p["tfs"].items():
-                todo = [{"t": _iso(k), "o": n[0], "h": n[1], "l": n[2], "c": n[3], "v": n[4]} for k, _o, n, _s in rows]
-                at_ms = int(time.time() * 1000)
-                with bars_sqlite._WRITE_LOCK:        # named BEFORE it is made: no write of this job is ever unknown to undo_all
-                    c = bars_sqlite._conn()
-                    c.execute(_LOG_DDL)
-                    c.execute("INSERT OR IGNORE INTO wm_from_daily_log VALUES (?, ?, ?, NULL)", (sym, tf, at_ms))
-                    c.commit()
-                    bars_sqlite._committed(c)
-                res["rows"] += bf._wm_write(sym, tf, todo, [(k, *s) for k, _o, _n, s in rows], at_ms)
+                res["rows"] += _write(sym, tf, [(k, n, s) for k, _o, n, s in rows], _LOG)
             if p["tfs"]:
                 res["written"] += 1
                 bf.cache.delete_prefix(f"bars_{sym}_")
@@ -618,25 +632,37 @@ def undo_all(*, stop: Callable[[], bool] = lambda: False, pause: float = 0.02) -
     """EVERY rewrite this job made and nobody took back, newest first: each row that still holds what was written gets its old
     value again (compare-and-set; `kept`: rows changed since, left alone). Its periods are free to be rewritten later. The
     tickers' records go first, so no list names them meanwhile. Resumable: a rewrite taken back is never taken twice."""
-    from api.services import bars_api_roles, bars_fetch as bf, bars_sqlite
+    from api.services import bars_api_roles, bars_sqlite
     bars_api_roles.leader_only("wm from daily undo")
-    res = {"rewrites": 0, "restored": 0, "kept": 0, "done": True}
     with bars_sqlite._WRITE_LOCK:
         c = bars_sqlite._conn()
         c.execute(_DDL)
-        c.execute(_LOG_DDL)
         c.execute("DELETE FROM wm_from_daily")
         c.commit()
         bars_sqlite._committed(c)
-    for sym, tf, at_ms in c.execute("SELECT ticker, tf, at_ms FROM wm_from_daily_log WHERE undone IS NULL "
-                                    "ORDER BY at_ms DESC").fetchall():
+    res = _take_back(_LOG, stop, pause)
+    _save_state({})
+    _log.warning("[wm-undo] %s", json.dumps(res, sort_keys=True))
+    return res
+
+
+def _take_back(log: str, stop: Callable[[], bool], pause: float) -> dict:
+    """Every rewrite named in a job's `log` that nobody took back, newest first."""
+    from api.services import bars_fetch as bf, bars_sqlite
+    res = {"rewrites": 0, "restored": 0, "kept": 0, "done": True}
+    with bars_sqlite._WRITE_LOCK:
+        c = bars_sqlite._conn()
+        c.execute(_LOG_DDL.format(log))
+        c.commit()
+        bars_sqlite._committed(c)
+    for sym, tf, at_ms in c.execute(f"SELECT ticker, tf, at_ms FROM {log} WHERE undone IS NULL ORDER BY at_ms DESC").fetchall():
         if stop():
             res["done"] = False
             break
         at = time.monotonic()
         got = bf.wm_undo(sym, tf, at_ms, pin=False)
         with bars_sqlite._WRITE_LOCK:
-            c.execute("UPDATE wm_from_daily_log SET undone=? WHERE ticker=? AND tf=? AND at_ms=?", (time.time(), sym, tf, at_ms))
+            c.execute(f"UPDATE {log} SET undone=? WHERE ticker=? AND tf=? AND at_ms=?", (time.time(), sym, tf, at_ms))
             c.commit()
             bars_sqlite._committed(c)
         bf.cache.delete_prefix(f"bars_{sym}_")
@@ -644,8 +670,6 @@ def undo_all(*, stop: Callable[[], bool] = lambda: False, pause: float = 0.02) -
         res["restored"] += got.get("restored", 0)
         res["kept"] += got.get("skipped", 0)
         _rest(at, pause)
-    _save_state({})
-    _log.warning("[wm-undo] %s", json.dumps(res, sort_keys=True))
     return res
 
 
@@ -709,21 +733,316 @@ def tick(now: datetime, seen: dict, serves: bool) -> None:
         tell(serves)
 
 
+# ── weeks and months cut off at their START (2027-01-01) ──────────────────
+#
+# WHY. The vendor's history of a ticker begins in the middle of a month: on 2003-09-10 for the old ones, on the day of its change of
+# symbol or its listing for the others. A fetch that had days of that month from there on only wrote the partial week and month over the
+# whole one. Ended on 2026-12-26 where the fetch begins there (`bars_fetch._first_period_partial_add_only`), and together with this job
+# where it stands behind a hole (QQQ: the vendor has nothing for the years as QQQQ) or the second source refused (`_short_of_days_add_only`).
+# The rows written before that stayed. QQQ's March 2011 was its last 7 of 23 days on bars-api: a rising month on the chart where the
+# daily chart falls. The job above leaves them: they are more than DISAGREE_PCT off, and the vendor, which has no earlier days, cannot
+# confirm the daily (`wide`, the whole ticker skipped).
+#
+# THE RULE. A held, completed week or month that is, TO THE LAST DIGIT AND SHARE, the app's own resample of its LAST days, gets all its
+# days. Nothing close is taken for equal (45 of 45 such rows read on production on 2027-01-01 were equal), so no other row is touched.
+# ⛔ That proves the row is CUT, not that the missing days are right: they come from the second source and are joined to the vendor's at
+# exactly this seam. So it stays as it is, and is counted, where
+#   begins there          the daily begins at the same day: there is nothing to mend with
+#   a day missing         the daily lacks a day of it
+#   apart                 the step over the night of the seam is larger than that stock's nights are (`_seam`), or a missing day's price lies
+#                         CUT_APART times above or below the first kept one: another price scale. Named in the line
+#   unproven              a missing day was filled from a source whose scale was never proven (`bars_sqlite.unjoined_writes`). Named too
+#   quotes                a missing day without a single trade would give the row its open, high or low
+#   corrected             a correction is served in its place
+#   taken back by hand    somebody took a rewrite of it back
+# `wm_cut_proven.txt` (a ticker a line, its daily looked at by hand) lifts `apart` and `unproven`.
+#
+# WHEN. `BARS_WM_CUT=dry`: found at night, once a week, ONE line `[wm-cut]`, nothing written. `1`: the rows THAT LINE WAS ABOUT are written, on
+# the evening of a session, after the store's final daily and BEFORE bars-api publishes the rows the copies are built from (`wm_served`), so a
+# copy and the server change in the same night. What a look under `1` finds is told and never written: that takes another `dry` line first.
+# `undo`: every one of them taken back, at once after a restart. Unset = 0.
+
+CUT_PREFIX = "[wm-cut]"
+CUT_STATE = "wm_cut.json"         # the pass under way and the tickers it found (never the bars store)
+CUT_AGAIN_DAYS = 7
+CUT_APART = 1.6
+CUT_SEAM = (0.03, 0.10)           # the step over the seam's night is never too large under the first, always over the second (ln)...
+CUT_SEAM_TIMES, CUT_SEAM_NIGHTS = 6, 40        # ...and in between over 6 times the middle one of the 40 nights on each side
+CUT_PROVEN = "wm_cut_proven.txt"
+CUT_EXAMPLES = ("most traded", "largest steps", "largest changes")
+CUT_SAVE_EVERY = 50
+CUT_EVENING = (20 * 60 + 12, 20 * 60 + 42)        # ET; over before `wm_served.READY_MIN`
+
+
+def cut_mode() -> str:
+    v = os.environ.get("BARS_WM_CUT", "0").strip().lower()
+    return v if v in ("dry", "1", "undo") else "0"
+
+
+def _ymd(bar: dict) -> int:
+    return int(bar["t"].replace("-", ""))
+
+
+def _kept_days(held: tuple, days: list, image: Callable[[list], tuple]) -> Optional[int]:
+    """Of how many of its LAST days the row `held` is made, fewer than all of them; None: of no such number."""
+    v = 0
+    for n in range(1, len(days)):
+        v += int(days[-n].get("v") or 0)
+        if v > held[4]:
+            return None
+        if v == held[4] and image(days[-n:]) == held:
+            return n
+    return None
+
+
+def _seam(daily: list, j: int) -> tuple:
+    """(the step over the night into day `j`, the largest the stock's own nights around it allow), both as |ln|. A stock whose nights move it
+    half a percent does not open 4 % away on the very day its history changes source; one that moves 2 % a night may."""
+    def step(i: int) -> float:
+        a, b = daily[i - 1]["c"], daily[i]["o"]
+        return abs(math.log(b / a)) if a and b and a > 0 and b > 0 else math.inf
+    near = sorted(step(i) for i in range(max(1, j - CUT_SEAM_NIGHTS), min(len(daily), j + CUT_SEAM_NIGHTS + 1)) if i != j)
+    usual = near[len(near) // 2] if near else 0.0
+    return step(j), min(CUT_SEAM[1], max(CUT_SEAM[0], CUT_SEAM_TIMES * usual))
+
+
+def cut_symbol(sym: str, splits: Optional[Dict[str, list]] = None, trusted: frozenset = frozenset()) -> dict:
+    """READ ONLY. {"sym", "suspect": reason | None, "tfs": {tf: [[key, new row, stored row, days kept, days, step over the seam (ln)]]},
+    "left": {reason: n}, "named": [which and why]}. The daily and the W / M rows are judged as they are SERVED, as in `plan_symbol`."""
+    from api.services import bars_corrections, bars_fetch as bf, bars_sanitize, bars_sqlite
+    from api.services.date_bar_keys import session_daily
+    S = sym.upper()
+    out = {"sym": S, "suspect": None, "tfs": {}, "left": {}, "named": []}
+    if ledger(S) is None:
+        return {**out, "suspect": "ledger-unread"}
+
+    def leave(why: str, which: str = "") -> None:
+        out["left"][why] = out["left"].get(why, 0) + 1
+        if which:
+            out["named"].append(which)
+    with bars_sanitize.suppress_meta_warm():
+        raw = bf.read_newest(S, "D", ROWS)
+        daily = session_daily(bf._fmt_sqlite_bars(raw, "D", S), S) if raw else []
+        if not daily:
+            return out
+        at = [_ymd(b) for b in daily]
+        unproven = None
+        for tf in TFS:
+            with bars_corrections.raw_reads():
+                stored = bf.read_newest(S, tf, ROWS) or []
+            if not stored:
+                continue
+            served = {_ymd(p): bf._wm_image(p) for p in bf._fmt_sqlite_bars(bars_corrections.apply_rows(S, tf, stored), tf, S)}
+            resample = bf._resample_weekly_iso if tf == "W" else bf._resample_monthly_iso
+            whole = {_ymd(p): bf._wm_image(p) for p in resample(daily, S)}
+            k0, k1 = bf._wm_key_of(tf, at[0]), bf._wm_key_of(tf, at[-1])
+            starts = None if int(stored[0][0]) < k0 else at[0]       # the series itself begins with the daily's first day
+            reverted = bf._wm_reverted_keys(S, tf)
+            rows = []
+            for r in stored:
+                k, held = int(r[0]), bf._wm_held_image(r)
+                if not k0 <= k < k1 or k not in whole:               # (the daily's last period is not over)
+                    continue
+                if held == whole[k]:
+                    if k == k0 and at[0] != bf._wm_period_sessions(tf, k, at[-1])[0]:
+                        leave("begins there")
+                    continue
+                j0, j1 = bisect_left(at, bf._wm_period_start(tf, k)), bisect_right(at, bf._wm_period_end_ymd(tf, k))
+                days = daily[j0:j1]
+                n = _kept_days(held, days, lambda d: bf._wm_image(resample(d, S)[0]))
+                if n is None:
+                    continue
+                missing, kept = days[:-n], days[-n:]
+                first, (step, most) = kept[0]["o"], _seam(daily, j1 - n)
+                if unproven is None:
+                    unproven = [(w["ts_min"], w["ts_max"]) for w in bars_sqlite.unjoined_writes(S, "D")]
+                which = f"{S} {tf} {_iso(k)}"
+                if k in reverted:
+                    leave("taken back by hand")
+                elif served.get(k) != held:
+                    leave("corrected")
+                elif not bf._wm_period_rows_complete(tf, k, [(_ymd(b),) for b in days], at[-1], starts if k == k0 else None):
+                    leave("a day missing")
+                elif S not in trusted and any(lo <= _ymd(b) <= hi for b in missing for lo, hi in unproven):
+                    leave("unproven", f"{which} unproven")
+                elif S not in trusted and step > most:
+                    leave("apart", f"{which} {first / missing[-1]['c'] if missing[-1]['c'] else 0:.3f} over the seam")
+                elif S not in trusted and any(not first / CUT_APART <= b[f] <= first * CUT_APART for b in missing for f in "ohlc"):
+                    leave("apart", f"{which} a day far off")
+                elif any(b.get("v") for b in kept) and whole[k] != bf._wm_image(resample([b for b in missing if b.get("v")] + kept, S)[0]):
+                    leave("quotes")
+                else:
+                    rows.append([k, whole[k], tuple(r[1:6]), n, len(days), step])
+            if rows:
+                out["tfs"][tf] = rows
+        if out["tfs"]:
+            declared = _declared(S, splits)
+            if declared is None:
+                return {**out, "suspect": "splits-unknown", "tfs": {}}
+            if declared and bars_sanitize.unadjusted_splits(bf._fmt_sqlite_bars(raw, "D", None), declared):
+                return {**out, "suspect": "split-missing", "tfs": {}}
+    return out
+
+
+def _add(to: dict, more: dict) -> None:
+    for k, n in more.items():
+        to[k] = to.get(k, 0) + n
+
+
+def cut_find(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits, pause: float = 0.02) -> dict:
+    """WRITES NOTHING to the bars store. One pass over every ticker, from where the last night stopped, and ONE line that says what writing the
+    cut rows would change, with ten examples each of the most traded, the largest steps over the seam and the largest changes of a price. Of a
+    whole pass under `dry`, begun and ended there, the tickers go into the job's own file as its list: `cut_write` knows no other."""
+    from api.services import bars_api_roles
+    bars_api_roles.leader_only("wm cut")
+    st = _load_state(CUT_STATE)
+    if not st.get("cursor"):
+        st = {"cursor": "", "by": cut_mode(), "found": {}, "read": 0, "rows": {tf: 0 for tf in TFS}, "left": {}, "skipped": {}, "failed": 0,
+              "named": [], "top": {what: [] for what in CUT_EXAMPLES}, "list": st.get("list") or {}}
+    sp, trusted, done = splits(), proven(CUT_PROVEN), True
+    for i, sym in enumerate((s for s in universe() if s > st["cursor"]), 1):
+        if stop():
+            done = False
+            break
+        since = time.monotonic()
+        st["read"] += 1
+        try:
+            p = cut_symbol(sym, sp, trusted)
+            if p["suspect"]:
+                _add(st["skipped"], {p["suspect"]: 1})
+            _add(st["left"], p["left"])
+            _add(st["rows"], {tf: len(rows) for tf, rows in p["tfs"].items()})
+            st["named"] += p["named"]
+            if p["tfs"]:
+                st["found"][p["sym"]] = {tf: len(rows) for tf, rows in p["tfs"].items()}
+            for tf, rows in p["tfs"].items():
+                for k, new, was, n, of, step in rows:
+                    text = (f"{p['sym']} {tf} {_iso(k)} {n} of {of} days {','.join(f'{x:.10g}' for x in was)} -> "
+                            f"{','.join(f'{x:.10g}' for x in new)}")
+                    for what, size in zip(CUT_EXAMPLES, (new[3] * new[4], round(step, 6), round(_pct(was, new), 6))):
+                        st["top"][what] = sorted([*st["top"][what], [size, text]], reverse=True)[:10]
+        except Exception as e:  # noqa: BLE001 - one bad series never ends the pass
+            _log.warning("%s %s: %s", CUT_PREFIX, sym, type(e).__name__)
+            st["failed"] += 1
+        st["cursor"] = sym
+        if i % CUT_SAVE_EVERY == 0:
+            _save_state(st, CUT_STATE)
+        _rest(since, pause)
+    if done:
+        if st["by"] == cut_mode() == "dry":
+            st["list"] = st["found"]
+        st.update(cursor="", full=_today().isoformat())
+    line = {"until": st["cursor"] or None, "tickers": st["read"], "with": len(st["found"]), "rows": st["rows"], "to write": len(st["list"]),
+            "left": st["left"], "skipped": st["skipped"], "failed": st["failed"], "named": st["named"][:40],
+            **{what: [text for _size, text in st["top"][what]] for what in CUT_EXAMPLES}}
+    _save_state(st, CUT_STATE)
+    _log.warning("%s found %s", CUT_PREFIX, json.dumps(line, sort_keys=True))
+    return line
+
+
+def cut_write(*, stop: Callable[[], bool] = lambda: False, splits=vendor_splits, pause: float = 0.02) -> dict:
+    """The tickers of the last whole `dry` pass, each judged ANEW, and its cut rows written (`_write`: the old row in the undo log, only while the
+    stored row is still the one judged). One that could not be judged tonight stays in the list."""
+    from api.services import bars_api_roles, bars_fetch as bf
+    if cut_mode() != "1":
+        return {"refused": "BARS_WM_CUT is not 1"}
+    if not bf._wm_back_write_enabled():
+        return {"refused": "BARS_WM_BACK_WRITE=0"}
+    bars_api_roles.leader_only("wm cut")
+    st = _load_state(CUT_STATE)
+    res = {"tickers": 0, "rows": {tf: 0 for tf in TFS}, "skipped": {}, "failed": 0, "still": 0}
+    found = st.get("list") or {}
+    if not found:
+        return res
+    sp, trusted = splits(), proven(CUT_PROVEN)
+    for i, sym in enumerate(sorted(found), 1):
+        if stop():
+            break
+        since = time.monotonic()
+        try:
+            p = cut_symbol(sym, sp, trusted)
+            for tf, rows in p["tfs"].items():
+                _add(res["rows"], {tf: _write(sym, tf, [(k, new, was) for k, new, was, *_ in rows], CUT_LOG)})
+            if p["tfs"]:
+                res["tickers"] += 1
+                bf.cache.delete_prefix(f"bars_{sym}_")
+            if p["suspect"]:
+                _add(res["skipped"], {p["suspect"]: 1})
+            else:
+                del found[sym]
+        except Exception as e:  # noqa: BLE001 - one bad series never ends the evening
+            _log.warning("%s %s: %s: %s", CUT_PREFIX, sym, type(e).__name__, e)
+            res["failed"] += 1
+        if i % CUT_SAVE_EVERY == 0:
+            _save_state(st, CUT_STATE)
+        _rest(since, pause)
+    res["still"] = len(found)
+    _save_state(st, CUT_STATE)
+    _log.warning("%s written %s", CUT_PREFIX, json.dumps(res, sort_keys=True))
+    return res
+
+
+def cut_undo(*, stop: Callable[[], bool] = lambda: False, pause: float = 0.02) -> dict:
+    """Every rewrite of this job taken back (`_take_back`), and of this job alone; its periods are free to be rewritten later."""
+    from api.services import bars_api_roles
+    bars_api_roles.leader_only("wm cut undo")
+    res = _take_back(CUT_LOG, stop, pause)
+    _save_state({}, CUT_STATE)
+    _log.warning("%s undone %s", CUT_PREFIX, json.dumps(res, sort_keys=True))
+    return res
+
+
+def _pass_due() -> bool:
+    """Is a pass under way, or the last whole one a week old, or is there none?"""
+    st = _load_state(CUT_STATE)
+    return bool(st.get("cursor")) or not st.get("full") or (_today() - date.fromisoformat(st["full"])).days >= CUT_AGAIN_DAYS
+
+
+def evening(now: datetime) -> bool:
+    """The minutes this job may write in: the evening of a session, and never beside a pack build."""
+    from api.services import bars_fetch as bf
+    return bf._is_trading_day_ymd(now.date()) and CUT_EVENING[0] <= now.hour * 60 + now.minute < CUT_EVENING[1] and not _pack_building()
+
+
+def cut_tick(now: datetime, seen: dict) -> None:
+    """One minute of the loop (`seen`: its memory), by the switch."""
+    mode = cut_mode()
+    started = time.monotonic()
+    if mode == "undo":
+        if not seen.get("undone"):
+            seen["undone"] = cut_undo()["done"]
+    elif mode != "0" and night_due(now, seen.get("night")) and _pass_due():
+        seen["night"] = now.date()
+        cut_find(stop=lambda: night_over(datetime.now(_ET), started))
+    elif mode == "1" and seen.get("evening") != now.date() and evening(now):
+        seen["evening"] = now.date()
+        cut_write(stop=lambda: not evening(datetime.now(_ET)))
+
+
+def minute(seen: dict, cut: dict, serves: bool) -> None:
+    """One minute of the loop, both jobs in one thread: the cut periods first (a short look, once a week), so that a long count
+    does not take their night. Neither job's failure is the other's."""
+    for what, job in (("wm-cut", lambda: cut_tick(datetime.now(_ET), cut)),
+                      ("wm-from-daily", lambda: (enabled() or dry() or undoing()) and tick(datetime.now(_ET), seen, serves))):
+        try:
+            job()
+        except Exception as e:  # noqa: BLE001
+            _log.warning("[%s] failed: %s: %s", what, type(e).__name__, e)
+
+
 def start_nightly_loop(serves: bool = False) -> bool:
     """03:10 ET every day, leader only, off the serving CPU, busy half the time at most. Not started at all unless
-    BARS_WM_FROM_D is 1, dry or undo. `serves`: this is bars-api, whose store members are served from."""
+    BARS_WM_FROM_D or BARS_WM_CUT is 1, dry or undo. `serves`: this is bars-api, whose store members are served from."""
     from api.services import bars_api_roles, bars_cpu_pin
-    if not (enabled() or dry() or undoing()) or bars_api_roles.role() == "follower":
+    if not (enabled() or dry() or undoing() or cut_mode() != "0") or bars_api_roles.role() == "follower":
         return False
 
     def _loop():
         seen: dict = {}
+        cut: dict = {}
         while True:
             time.sleep(60)
-            try:
-                tick(datetime.now(_ET), seen, serves)
-            except Exception as e:  # noqa: BLE001
-                _log.warning("[wm-from-daily] failed: %s: %s", type(e).__name__, e)
+            minute(seen, cut, serves)
     bars_cpu_pin.background_thread(_loop, "wm-from-daily-nightly").start()
     return True
 

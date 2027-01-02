@@ -53,6 +53,18 @@ export const QUICK_MAX_EXTRA = 2
 export const QUICK_OPEN_MS = 1000
 /** How long a connection a regroup replaced may go on beside the new one (`_retire`). */
 export const RETIRE_MS = 1500
+/** (2026-12-31) The servers' host ends every connection at 15 minutes. A page left on one chart then stood without its stream for the
+ *  INITIAL_RETRY_MS below, four times an hour (the servers' log: 5.1 s until its next connection). One this old is replaced while it still
+ *  delivers (`_renew`): nothing stands still. Each in a minute of its own: the pages a release reconnected together stay apart. */
+export const RENEW_MS = 13 * 60_000
+export const RENEW_SPREAD_MS = 60_000
+/** ...and it goes on this long if the new one does not get through: it has a minute left. */
+export const RENEW_KEEP_MS = 45_000
+/** ...and one that was open for LOST_OPEN_MS and is lost all the same (a release restarts the servers) is asked for again within a second,
+ *  once and spread out; what fails then waits as ever. */
+export const LOST_OPEN_MS = 10_000
+export const LOST_RETRY_MS = 200
+export const LOST_SPREAD_MS = 800
 // (review of #2721, the +6-8% bars requests) A rebuilt connection's open no longer asks a pair it CARRIED (one that had
 // delivered) to gap-backfill at once: its first frame decides. The same bucket as its last one before the rebuild proves
 // the stream covered the gap (no ask); a later bucket asks at that frame, from that last bar; no frame within
@@ -99,7 +111,7 @@ export const BARS_LIVE_STALE_MS = 120000       // engage: a bar within 2min = pu
 export const BARS_LIVE_DISENGAGE_MS = 150000
 
 let _nextId = 1
-const _subscribers = new Map()  // id -> { sym, tf, key, ahead, soon, early, onBar, onPrice, onReconnect, onStatus }
+const _subscribers = new Map()  // id -> { sym, tf, key, ahead, soon, early, renew, onBar, onPrice, onReconnect, onStatus }
 let _buckets = []               // [{ key, pairs:Set<string>, ahead:Set<string>, es, connected, retryDelay, reconnectTimer, lastMsg, lastEventId }]
 // 'SYM:TF' -> { everDelivered:boolean, lastBarAt:number, lastBarT:number, liveSince:number|null, rejoin?:boolean, rejoinT?:number }
 // `liveSince`: when the pair started delivering WITHOUT A BREAK (its first developing frame since the last break). A break
@@ -135,10 +147,11 @@ let _watchdogTimer = null
 // GET every EDGE_REFRESH_MS re-mints it. Re-exported here: the keeper owns the number.
 export { EDGE_REFRESH_MS } from './edgeEntitlement'
 
+function _tell(sub, data) { try { sub.onBar?.(data) } catch { /* never break on a bad listener */ } }
 function _dispatchBar(key, data) {
   const price = _priceIn(key, data)
   for (const sub of _subscribers.values()) {
-    if (sub.key === key && sub.onBar) { try { sub.onBar(data) } catch { /* never break on a bad listener */ } }
+    if (sub.key === key && sub.onBar) _tell(sub, data)
     else if (price && sub.sym === price.sym && sub.key !== key && !_keyState.get(sub.key)?.everDelivered) _tellPrice(sub, price)
   }
 }
@@ -334,25 +347,35 @@ function _notifyAllStatus() {
  * Subscribe a chart to live bars for one (sym, tf).
  * @param {string} sym
  * @param {string} tf   one of '1','5','15','30','60'
- * @param {{onBar?:(data)=>void, onReconnect?:(lastBarT)=>void, onStatus?:()=>void, session?:'rth'|'eth', soon?:boolean}} cbs
+ * @param {{onBar?:(data)=>void, onReconnect?:(lastBarT)=>void, onStatus?:()=>void, session?:'rth'|'eth', soon?:boolean, renew?:()=>boolean}} cbs
  *   session — the chart's session mode; only affects 60m (see _normSession)
  *   soon — a chart's own candle: a pair no connection carries does not wait for the pool to settle (`_quick`)
+ *   renew — is the page's connection replaced before its host ends it (`_keepsUp`)? Asked when that is due
  *   early — (with soon) the chart a member is about to open, its name still being typed or its row under the pointer: asked at
  *     once on a connection of its own, and the page's other pairs stay as they are. The unsubscribe's `opened()` says the
  *     chart is open: from there it is subscribed like any other. Unsubscribed before that, its connection just closes.
+ *   keeps — (2027-01-01) what this reader is told is kept for a later look (the bar store): when it leaves while a candle waits for the
+ *     pair's gap it is told that one too. Not for a reader that draws: by then its chart may show another ticker.
  *   onPrice({ t, c }, at) — (2026-12-30) this reader wants the ticker's price: the newest one known, now, and until its own pair has
  *     sent a running candle each one another pair of the ticker brings (`_priceIn`). `t`: its minute, `at`: when it came, both ms.
  * @returns {(() => void) & {opened: () => void}} unsubscribe
  */
-export function subscribe(sym, tf, { onBar, onPrice, onReconnect, onStatus, session, ahead = false, soon = false, early = false } = {}) {
+export function subscribe(sym, tf, { onBar, onPrice, onReconnect, onStatus, session, ahead = false, soon = false, early = false, renew = null, keeps = false } = {}) {
   const id = _nextId++
   const sub = { sym: String(sym).toUpperCase(), tf: String(tf), key: _pairKey(sym, tf, session), ahead: ahead === true, soon: soon === true,
-    early: early === true && soon === true && ahead !== true, onBar, onPrice, onReconnect, onStatus }
+    early: early === true && soon === true && ahead !== true, renew, keeps: keeps === true, onBar, onPrice, onReconnect, onStatus }
   _subscribers.set(id, sub)
   if (onPrice && !_killed() && _prices.has(sub.sym)) _tellPrice(sub, _prices.get(sub.sym))
   if (!sub.early) _scheduleRebuild()
   if (sub.soon && !sub.ahead) _askSoon(sub.key, false, sub.early)
   const off = () => {
+    // ⛔ (2027-01-01) THE STORE TAKES ALONG WHAT WAITS FOR THE PAIR'S GAP (`keeps`): at the gap's end it would not be there to get it, and it
+    // kept the candle before it (the mouse passed QQQ's row, its next candle came within the gap; the click 3.8 s later showed the older one).
+    // Whoever still reads the pair (on a 1m chart the header's price) keeps the page's pace: for them it goes on waiting.
+    if (sub.keeps && _subscribers.has(id) && _pendingBar.has(sub.key)) {
+      sub.keeps = false              // (once, also when it leaves again while it is being told)
+      _tell(sub, _pendingBar.get(sub.key))
+    }
     const there = _subscribers.delete(id)
     const last = there && !_held().has(sub.key)
     // Prune per-key liveness when the LAST subscriber for a key leaves, so a later
@@ -560,6 +583,15 @@ function _askSoon(key, shown, early = false) {
  *  carrying the pair, it goes before the hidden charts'. Never opens anything in the caller's task. */
 export function want(sym, tf, session) { _askSoon(_pairKey(sym, tf, session), true) }
 
+/** (2026-12-31) The chart of this pair is shown in this very task: the candle that waits for the pair's gap goes on now, into the chart's
+ *  first picture and not up to 250 ms behind it (a page with long tasks: the draw-cost guard above). */
+export function takeNow(sym, tf, session) {
+  const key = _pairKey(sym, tf, session), data = _pendingBar.get(key)
+  if (!data) return
+  _pendingBar.delete(key)
+  _dispatchDeveloping(key, data, _clock())
+}
+
 // a browser on HTTP/1 has six connections per site for everything, and three of them are streams already: never an extra one
 const _maxExtra = () => {
   try { return /^http\/1/i.test(performance.getEntriesByType('navigation')[0].nextHopProtocol) ? 0 : QUICK_MAX_EXTRA } catch { return QUICK_MAX_EXTRA }
@@ -628,7 +660,7 @@ function _rebuild() {
 //     to be: its first frame there decides whether the page missed one (`rejoin`, see _keyState);
 //   * never on HTTP/1 (six connections a site), nor with `soon` switched off (data/barStore/liveSoonSwitch.js): then a
 //     regroup is what it always was.
-function _retire(replaced) {
+function _retire(replaced, ms = RETIRE_MS) {
   const may = _maxExtra() > 0 && !_killed() && [..._subscribers.values()].some(s => s.soon)
   const held = _held()
   const on = new Set()                          // the pairs an older connection goes on delivering
@@ -639,7 +671,7 @@ function _retire(replaced) {
     const mine = [...b.pairs].filter(k => held.has(k) && !on.has(k) && !b.taken?.has(k) && !_open(k))
     if (!may || !mine.length || _failing(b)) { end.push(b); continue }
     if (b.connected) for (const k of mine) on.add(k)
-    if (!b.taken) { b.taken = new Set(); b.retireTimer = setTimeout(() => _endRetired(b), RETIRE_MS) }
+    if (!b.taken) { b.taken = new Set(); b.retireTimer = setTimeout(() => _endRetired(b), ms) }
     _retiring.unshift(b)
   }
   for (const b of end) _close(b)
@@ -683,6 +715,17 @@ function _takeOver(key, t, ks) {
   if (had == null || t === had || ks.rejoin) return null
   ks.liveSince = null
   return had
+}
+
+/** Are the page's connections kept up (`_renew`, LOST_*)? A chart on the page says so (`renew`), asked each time: a page left alone for
+ *  hours hears the server's kill (data/barStore/liveSoonSwitch.js renewOn). */
+const _keepsUp = () => !_killed() && [..._subscribers.values()].some(s => s.renew?.())
+
+/** `b` is about to be ended by the host (RENEW_MS): a new connection of its pairs takes its place, and it goes on until that one delivers. */
+function _renew(b) {
+  const next = _openBucket({ pairs: [...b.pairs].filter(k => !b.ahead.has(k)), ahead: [...b.ahead] })
+  _buckets = _buckets.map(x => (x === b ? next : x))
+  _retire([b], RENEW_KEEP_MS)
 }
 
 /** The connection whose word counts for `key`: a chart's own pair's before a row ahead's (the server may have refused that one);
@@ -787,6 +830,8 @@ function _connectBucket(bucket) {
   es.onopen = () => {
     if (bucket.es !== es) return
     bucket.connected = true
+    bucket.openAt = Date.now()
+    bucket.renewAt = bucket.openAt + RENEW_MS + Math.random() * RENEW_SPREAD_MS
     bucket.retryDelay = INITIAL_RETRY_MS
     const lost = bucket.lost === true   // (the connection before this one failed, or the machine woke: not a press's rebuild)
     bucket.lost = false
@@ -932,12 +977,13 @@ function _connectBucket(bucket) {
     if (bucket.es !== es) return  // a rebuild/watchdog already replaced this connection
     if (bucket.taken) { _endRetired(bucket); return }   // (an older one that went on: the new one is on its way)
     try { es.close() } catch { /* ignore */ }
+    const worked = bucket.connected && Date.now() - bucket.openAt >= LOST_OPEN_MS && _keepsUp()
     bucket.es = null
     bucket.connected = false
     bucket.lost = true
     _breakLive(bucket.pairs)
-    const delay = bucket.retryDelay
-    bucket.retryDelay = Math.min(delay * 2, STREAM_RECONNECT_CAP_MS)
+    const delay = worked ? LOST_RETRY_MS + Math.random() * LOST_SPREAD_MS : bucket.retryDelay
+    bucket.retryDelay = worked ? INITIAL_RETRY_MS : Math.min(delay * 2, STREAM_RECONNECT_CAP_MS)
     bucket.reconnectTimer = setTimeout(() => {
       bucket.reconnectTimer = null
       if (_buckets.includes(bucket)) _connectBucket(bucket)
@@ -957,7 +1003,7 @@ function _watchdogSweep() {
       _breakLive(bucket.pairs)
       bucket.retryDelay = INITIAL_RETRY_MS
       _connectBucket(bucket)
-    }
+    } else if (bucket.connected && now >= bucket.renewAt && !_rebuildTimer && _keepsUp()) _renew(bucket)   // (a regroup on its way opens new ones anyway)
   }
   // Re-notify every sweep so the TIME-BASED `delivering` recency gate is actually
   // OBSERVED: when a feed stops emitting bars but keeps heartbeating, no event fires,

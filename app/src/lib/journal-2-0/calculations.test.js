@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import stopNow from './stopNow.json'
 import {
   EPSILON,
   safeDivide,
@@ -37,6 +38,7 @@ import {
   effectiveBrokerCash,
   isBrokerPlaceholderStop,
   openedTodayFill,
+  todayReferenceFor,
 } from './calculations.js'
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -102,6 +104,9 @@ describe('activeStop', () => {
   it('falls back to stopPrice when raiseToBreakeven is true but breakevenStop is null', () => {
     const p = { stopPrice: 27.9, breakevenStop: null, raiseToBreakeven: true }
     expect(activeStop(p)).toBe(27.9)
+  })
+  it.each(stopNow)('the same rule as on the server: $is', ({ first, raised, movedTo, now }) => {
+    expect(activeStop({ stopPrice: first, raiseToBreakeven: raised, breakevenStop: movedTo })).toBe(now)
   })
 })
 
@@ -1056,10 +1061,23 @@ describe('openedTodayFill', () => {
   it('true for a real fill dated today', () => {
     expect(openedTodayFill({ entryDate: '2026-08-20T14:30:00Z' }, TODAY)).toBe(true)
   })
+  it('true for a later date: put in by hand at the weekend, or filled in the evening by the date in London', () => {
+    expect(openedTodayFill({ entryDate: '2026-08-22' }, '2026-08-21')).toBe(true)
+    expect(openedTodayFill({ entryDate: '2026-08-21T00:30:00Z' }, TODAY)).toBe(true)
+  })
   it('false when the entry is estimated (broker placeholder date)', () => {
     expect(
       openedTodayFill({ entryDate: '2026-08-20T20:58:48Z', entryEstimated: true }, TODAY),
     ).toBe(false)
+  })
+  it('a coin trades at weekends: bought on Friday, its Saturday starts at its own last close', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-19T17:00:00Z'))
+    try {
+      const at = (entryDate, row) => todayReferenceFor({ entryDate, entryPrice: 100 }, { price: 120, prev_close: 110, ...row }, '2026-12-18')
+      expect([at('2026-12-18', { asset_class: 'crypto' }), at('2026-12-19', { asset_class: 'crypto' })]).toEqual([110, 100])
+      expect(at('2026-12-18', {})).toBe(100)        // CONTROL: a stock's Saturday is still Friday
+    } finally { vi.useRealTimers() }
   })
   it('false for other days and missing inputs', () => {
     expect(openedTodayFill({ entryDate: '2026-08-19T14:30:00Z' }, TODAY)).toBe(false)
@@ -1164,6 +1182,16 @@ describe('brokerLiveSummary — live option marks (Phase 2)', () => {
     expect(out.today).toBeCloseTo(-210)
   })
 
+  it('says since when the options can have made their part: the first fill, when all of them were bought in this session', () => {
+    const mark = (o) => ({ currentValue: 2100, prevCloseValue: 2310, entryEstimated: false, ...o })
+    const since = (strategies, marks) => brokerLiveSummary(account, [], strategies, {}, TODAY, marks).optionsFrom
+    const ten = strat({ entryDate: '2026-08-20T14:00:00Z' }), eleven = strat({ id: 's2', entryDate: '2026-08-20T15:00:00Z' })
+    expect(since([eleven, ten], { s1: mark(), s2: mark() })).toBe(Date.parse('2026-08-20T14:00:00Z') / 1000)
+    expect(since([eleven, strat()], { s1: mark(), s2: mark() })).toBe(0)                            // one of them was held before
+    expect(since([ten], { s1: mark({ entryEstimated: true }) })).toBe(0)                             // nobody knows since when
+    expect(since([ten], null)).toBe(Infinity)                                                       // without a price it made nothing
+  })
+
   it('short strategies (negative signed values) flow through correctly', () => {
     const marks = { s1: { currentValue: -300, prevCloseValue: -350, entryEstimated: false } }
     const out = brokerLiveSummary(
@@ -1199,6 +1227,15 @@ describe('🔴 realStop / hasNoRealStop — the ONE stop predicate every surface
 
   it('the broker placeholder still counts as no stop', () => {
     expect(realStop({ ...base, stopPrice: 100, source: 'broker' })).toBeNull()
+  })
+
+  it('a broker’s position raised to breakeven has a stop: exactly at its entry (2026-12-31)', () => {
+    const even = { ...base, source: 'broker', stopPrice: 100, raiseToBreakeven: true, breakevenStop: 100 }
+    expect(realStop(even)).toBe(100)
+    expect(isBrokerPlaceholderStop(even)).toBe(false)
+    expect(positionRiskDollar(even)).toBe(0)
+    // taken back: the placeholder is no stop again
+    expect(realStop({ ...even, raiseToBreakeven: false })).toBeNull()
   })
 
   it('CONTROL: a real stop passes, and the breakeven override still wins', () => {

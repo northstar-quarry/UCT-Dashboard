@@ -227,6 +227,15 @@ SESSION_SETTING_RULE = (
     "A TIME WINDOW THE BUILD USES (the open, the close, a lunch hour, the first N minutes, a named session) is a SETTING "
     "the member can change (Pine: input.session(\"0930-1600\", ...) read with time(timeframe.period, sess); JavaScript "
     "and formula: start and end inputs), never minutes or a session written into the code.")
+#: (session_seasonal-021: London built as 03:00 to 08:00 beside an "overlap" typed in as 08:00 to 12:00, in neither window, and the
+#: reply said every window is full on futures, which UCT has no bars for)
+MARKET_HOURS_RULE = (
+    "A SESSION OF ASIA, LONDON OR NEW YORK, in New York time: London 03:00 to 11:30 (its exchange, 08:00 to 16:30 there), New "
+    "York 09:30 to 16:00, Asia 19:00 to 03:00 (it crosses midnight, so one session has bars of two dates). AN OVERLAP is "
+    "the bars inside BOTH windows, worked out from the two session settings (London and New York: 09:30 to 11:30), never "
+    "a third window typed in. WHAT THE CHART HAS BARS FOR: a US stock or fund trades 04:00 to 20:00, so it shows London "
+    "from 04:00 and only the first hour of Asia: say that in the reply. A coin has bars around the clock. UCT has no "
+    "futures or currency bars: never say the build is full, or better, on them.")
 #: (breadth-013: valuewhen occurrence 1 of an S&P 20-day high, compared on a breadth series that started 1,300 bars
 #: after price on the 9e23a7 rig: 19 finite values of 1,499, no marker ever fired, and the reply described arrows)
 VALUE_AT_EVENT_RULE = (
@@ -476,6 +485,7 @@ RULES += (OUTCOME_AFTER_EVENT_RULE,)   # (2026-12-11) slice stats_table-023: an 
 RULES += (STAGE_ORDER_RULE, STAGE_REENTRY_RULE, OTHER_SYMBOL_TF_RULE)   # (2026-12-11) gallery market-direction-ftd: exits and failures before resets
 RULES += (NAMED_STATES_RULE, DEFAULT_FIRST_RULE, EVERY_PART_RULE, EACH_EVENT_RULE, ALL_HISTORY_RULE,
           SESSION_SETTING_RULE, VALUE_AT_EVENT_RULE)   # (2026-12-11) state_machine-028 + slice 9e23a7 classes
+RULES += (MARKET_HOURS_RULE,)   # (2027-01-01) session_seasonal-021
 
 #: Rules for one lane only, in that lane's own terms: the formula lane's way to sum from a pivot, and `tf`, `tf_live`
 #: and the calculation timeframe are the formula lane's own words.
@@ -583,6 +593,12 @@ STAGE_COUNTER_RULE = (
     "stage began (distribution days since the follow-through day, failed tests since the base started), never events "
     "left over from the stage before; a rolling window inside a stage reads only bars since its start. Check the state "
     "once built: a state the member described as one of several, that once entered almost never leaves, is a bug.")
+#: (2027-01-01, state_machine-004: Waiting, Triggered, Extended, Stopped off one pivot; twenty years of bars in Extended, for
+#: nothing but a close under that first pivot ended it). Said in the stuck-state repair only, never to every build
+STAGE_ENDS_RULE = (
+    "A SETUP'S STATES BELONG TO ONE SETUP: every state needs a way out that ordinary bars reach. A state that ends the "
+    "setup (stopped, failed, target met, extended far past its level) goes back to the first state when the NEXT setup "
+    "forms, with that setup's own new level; a level fixed years ago never holds the state of today.")
 #: AVWAP: "VWAP from the latest earnings report" re-anchored at every report (a different indicator) and its fallback
 #: re-anchored at every new 63-bar volume high, unsaid
 ANCHOR_LATEST_RULE = (
@@ -654,12 +670,15 @@ EDIT_LEAVES_RULE = (
     "of swings a setting\" over a setting labelled Lines per side): rename that setting's label to the member's own "
     "words in the program, and say it was already adjustable and what it is called now; never answer only that it "
     "exists. (2) When the member removes a part (\"only show the changes of character\"), delete that part's outputs, "
-    "settings and code (never leave it hidden), and rename the indicator when its name still names the removed part.")
+    "settings and code (never leave it hidden), and rename the indicator when its name still names the removed part. "
+    "(3) What was built FROM the removed part goes with it or is made to stand alone: its average goes, and a line that was "
+    "scaled to fit it is drawn at its own values with its own guide. Never keep a line fitted to one no longer drawn.")
 ONLY_IN["js"] += (EDIT_LEAVES_RULE,)
 #: its trigger reads the member's words and the working program, so it is phrases a program does not hold
 _EDIT_LEAVES_WORDS = (r"\ba setting\b|\bas (a |an )?(setting|option)s?\b|\b(adjustable|configurable|editable)\b|"
                       r"\blet me (pick|choose|set|change)\b|\b(only|just) (show|keep|draw|plot)\b|"
-                      r"\b(remove|drop|hide|delete|get rid of|take out|lose) (the|those|that|all|both)\b")
+                      # (2027-01-01, multi_part-023) a part named without an article ("lose VWAP")
+                      r"\b(remove|drop|hide|delete|get rid of|take out|lose|ditch|scrap) (?!(?:it|below|under|from|in|to|of)\b)[a-z0-9]")
 
 #: ⭐⭐ (2026-12-17, dev sets K and J at wave 10: 14 notes over 9 asks) two things a grader, and a member, kept missing.
 #: (1) A mark or a count with nothing on the chart to check it against: a cross backtest that drew neither average (K001),
@@ -764,6 +783,97 @@ ONLY_IN["js"] += (TABLE_HIGHLIGHT_RULE,)
 _TABLE_HIGHLIGHT_WORDS = r"(?s)\A(?=.*(?:\btables?\b|\bdashboard|bar\.(?:table|rows)\())(?=.*\bhighlight)"
 
 
+#: ⭐⭐ (2027-01-01, the 117 fresh ideas of arm F1) three things a grader and a member both missed, each handed only to the
+#: asks that word it. SIGNED: net new highs were one teal above and below zero. SLOT: a 20-session average by time of day was
+#: blank on a chart that held 17. LANGUAGES: an ask for three was answered with one and "the others are written separately".
+SIGNED_COLUMNS_RULE = (
+    "COLUMNS OF A NUMBER THAT GOES ABOVE AND BELOW ZERO (net highs, a difference, a spread, a histogram) ARE TWO COLOURS, "
+    "green above and red below, each a colour setting, unless the member names a colour. Return `{ value, color }` per bar.")
+TIME_SLOT_RULE = (
+    "AN AVERAGE BY TIME OF DAY OVER N SESSIONS USES THE SESSIONS HELD: an intraday chart may hold fewer than N, so average "
+    "those it has (from 5 up) until N are there, and say so in the reply. Never a blank line while it waits for N.")
+SEVERAL_LANGUAGES_RULE = (
+    "ONE ANSWER WRITES ONE PROGRAM. Asked for the same indicator in several languages (Pine, JavaScript, a formula), write this "
+    "one and say that in one plain sentence, with the words that get the next: \"Ask for the Pine version next and I will "
+    "write it with the same settings.\" Never say another version exists, is written or is coming by itself.")
+#: NICKNAME (ambiguous_clarify-004): the answer to "which one?" was a nickname of none of the offered builds, and its digits were
+#: read as two averages. MISSING DAY (breadth-010): one unrecorded day left a market count's short average blank for two weeks
+NICKNAME_RULE = (
+    "A NICKNAME YOU CANNOT DEFINE IS ASKED ABOUT, NEVER GUESSED FROM ITS DIGITS: when the member names a tool by a nickname or a "
+    "person's name and you do not know its published rule, set disposition clarify and ask what it measures or when it marks a "
+    "bar, with your best reading as the first choice. Words that do state the rule are built.")
+MISSING_DAY_RULE = (
+    "ONE DAY NOT RECORDED NEVER BLANKS AN AVERAGE OF A MARKET SERIES: a daily market count (breadth, new highs, put/call) can miss "
+    "a day. Keep the last N recorded values in `bar.state` (push only a value that is not null, drop the oldest past N), average "
+    "those once there are N, and return that average on the missing day too. Never fill the missing day with 0.")
+#: ALERT LEVEL (alerts-016, lane_specific-020): a pane whose alert fires at 8 drew no line at 8
+ALERT_LEVEL_RULE = (
+    "AN ALERT OR A MARK AT A FIXED LEVEL DRAWS THAT LEVEL: in the indicator's own pane, a dashed `hline` at the number it waits "
+    "for, moved by the same setting, so the member sees how near it is.")
+#: ⭐⭐ (2027-01-01, a fresh run's volume-022: two extremes of one year shipped as "at or above 95% of the
+#: year" beside a 20-bar spread, because the strict rule is rare)
+STATED_EXTREME_RULE = (
+    "AN EXTREME THE MEMBER STATES IS BUILT AS THAT EXTREME. \"Biggest volume in a year\", \"the widest bar\", \"a 52-week low\" is "
+    "this bar at or beyond every other bar of that span, by default: `bar.volume >= bar.ta.highest('volume', bar.input.len)`, "
+    "never a percentile, a top few percent or a shorter window in its place. Two extremes named together (the biggest volume "
+    "with the widest spread) share the one span the member gave. A strict rule that is rare is still the rule: build it, "
+    "say in `reply` how it is built, and offer the looser one; never ship the looser one as the default.")
+#: ⭐⭐ (2027-01-01, a fresh run's event_memory-004: every bar of a run-up within 1% of a level that moved up with it was
+#: marked a "retest")
+RETEST_RULE = (
+    "A RETEST NEEDS A DEPARTURE FIRST. A level (the prior high a breakout closed above) is fixed on the breakout bar, never moves, "
+    "and ends on a close back below it. Every FRESH breakout (a close above the prior high where the bar before did not close above "
+    "its own) starts a level of its own, kept in a list in `bar.state` and judged alone: an old level that still stands years later "
+    "never stops a new one from starting (one level at a time marks nothing in a long rise). A retest is price COMING BACK: after the breakout, a bar's low must first stand clear of the level (further from it than the tolerance), "
+    "and only then does a bar whose low comes within the tolerance count. One return is one retest: mark its first bar, and count "
+    "the next only after price has stood clear again. Draw the level itself from the breakout bar to its end, and say all of "
+    "this in `reply`.")
+#: ⭐⭐ (2027-01-01, a fresh run's session_seasonal-013 and multi_timeframe-011: "3 prior sessions" was a third copied block and
+#: "use 1 minute" a rewritten literal, and neither is in the settings)
+HOW_MANY_RULE = (
+    "HOW MANY, AND WHICH BARS INSIDE, ARE SETTINGS. A count of repeated things (the prior two sessions, the last three pivots, five "
+    "levels) is one `int` setting read by ONE loop over a list kept in `bar.state`, never a block written out once per item; \"make "
+    "it N\" then changes that default and nothing else. The bars read inside each bar (`bar.intrabars`) are a `choice` setting of "
+    "codes (`['1', '5', '15']`), every option listed in `timeframes`, read as `bar.intrabars(bar.input.inner, src)`.")
+#: ⭐⭐ (2027-01-01, a fresh run's multi_part-017: a panel of percent off the 65-day high, then "flag" the deep ones, got a pattern
+#: detector and four new settings, and the flag never fired)
+OWN_MEASURE_RULE = (
+    "A FOLLOW-UP'S NUMBER IS READ ON WHAT IS ALREADY DRAWN. When the indicator already draws the measure a flag, mark, colour or "
+    "alert is asked on (its depth, its distance, its ratio), the condition is that very value against the number given: one new "
+    "threshold setting, and the first bar it is passed unless every bar is asked for. Never bring in a second definition of the "
+    "same word (a pattern detector for \"base\" beside a base depth line), and no setting nobody asked for.")
+#: ⭐⭐ (2027-01-01, a fresh run's style_heavy-005: a third of history painted stage 3 because only a stage 4 could end it)
+STAGE_RULE = (
+    "STAGE ANALYSIS READS THE 30-WEEK AVERAGE (150 days on a daily chart), ITS SLOPE AND THE PRICE, FRESH ON EVERY BAR. Stage 2: the "
+    "close above a rising average. Stage 4: the close below a falling one. Anything else is a pause, named by the trend before "
+    "it: after stage 4 it is stage 1, after stage 2 it is stage 3. A pause ends the moment price and slope agree again, either "
+    "way, so a rally out of stage 3 is stage 2 once more. Rising and falling compare the average with itself some bars ago "
+    "beyond a small flat band (a setting, in percent), and a new stage counts only once it has held a few bars in a row (a "
+    "setting, 5 by default), so stages last weeks, never days.")
+#: ⭐⭐ (2027-01-01, a fresh run's drawing_set-015 and drawing_set-013: the ratios of a retracement written into the code)
+LEVEL_SET_RULE = (
+    "THE LEVELS OF A SET ARE SETTINGS. Each ratio of a retracement or an extension, each multiple of a band or a projection, is "
+    "a `float` setting of its own in one group (\"Levels\"), labelled by its place (\"Level 1\"), where 0 draws none; the two ends "
+    "of a swing are always drawn. Two spare ones start at 0, so the member adds a level in the settings. Write each level's text "
+    "ABOVE its line at the newest bar, never on it.")
+#: (2027-01-01, event_memory-008) the IPO's first day was taken to be the chart's oldest bar
+LISTING_RULE = (
+    "THE IPO IS A DATE UCT HOLDS, never the chart's first bar. `bar.data('EV-FID-D0')` is the days since the stock's first "
+    "trading day: 0 on that session (under 7 on the weekly bar that holds it). Anchor on the bar where it is 0 (an IPO-anchored VWAP, "
+    "the first day's high and low, an IPO base that starts there). When it is already above 0 on the first bar the chart "
+    "holds, the history does not reach the listing: draw nothing from it and say that in the legend value or a table row "
+    "(\"IPO day not on this chart\"), never take the oldest bar in its place. It is read on daily, weekly and monthly charts; "
+    "on an intraday chart say that in one sentence and read the IPO day's daily high and low on the daily chart.")
+#: (2027-01-01, edit_followup-021) "an alert for each" became one stream of messages, though each mark is an alert of its own
+ALERT_EACH_RULE = (
+    "AN ALERT FOR EACH OF SEVERAL SIGNALS IS A `marker` OUTPUT FOR EACH: every marker is offered as an alert of its own, under its "
+    "label, so the member arms one without the other. Say so in the reply, naming the labels. Add no `bar.alert` for them "
+    "(it is one stream for the whole script) unless the member asks what the message should say.")
+ONLY_IN["js"] += (OWN_MEASURE_RULE, STAGE_RULE, LEVEL_SET_RULE, LISTING_RULE, ALERT_EACH_RULE)
+ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE,
+                  STATED_EXTREME_RULE, RETEST_RULE, HOW_MANY_RULE)
+
+
 def text(lane: str = "script") -> str:
     """The rules as one block, the same in every lane but for what that lane's own instructions already say."""
     own = OWN_IN.get(lane, ())
@@ -788,6 +898,17 @@ _STATE_WORDS = (r"\bthen\b|stage|state|phase|step|sequence|regime|setup|armed|\b
 _SESSION_WORDS = (r"intraday|minute|\bmins?\b|hour|session|open|premarket|pre-market|vwap|\bhod\b|\blod\b|of (the )?day|"
                   r"today|\borb\b|lunch|morning|afternoon|\d+ ?m\b|\d+-min|close of|first \d+|last \d+ minutes")
 JS_GATES = (
+    (OWN_MEASURE_RULE, r"\b(flag|mark|highlight|shade|colou?r|alert)\w*\b.{0,60}\b(deeper|shallower|above|below|over|under|more than|less than|"
+                       r"at least|wider|tighter|bigger|smaller|higher|lower)\b.{0,20}\d"),
+    (STAGE_RULE, r"\bstage[\s-]*(one|two|three|four|[1-4])\b|weinstein|stage analysis"),
+    (ALERT_EACH_RULE, r"\balerts? (?:for|on|at|when|to) (?:each|every|both|either)\b|\b(?:separate|own|individual|different) alerts?\b|\balerts? (?:for|on) \w+(?: \w+){0,3} and \w+"),
+    (LISTING_RULE, r"\bipo(?:'?s|ed)?\b|went public|going public|first (trading )?day (of trading|it traded)|(listing|debut) (day|date)|since (it )?listing"),
+    (LEVEL_SET_RULE, r"\bfib\w*|retrace\w*|\bextension levels?|golden pocket|measured move|projection levels?"),
+    (STATED_EXTREME_RULE, r"\b(biggest|largest|highest|widest|greatest|heaviest|lowest|smallest|narrowest|tightest|quietest|most|least|"
+                          r"record)\b.{0,60}\b(year|years|month|months|week|weeks|days?|bars?|sessions?|ever|quarter)\b|climax"),
+    (RETEST_RULE, r"re-?test|(comes?|came|pull\w*|returns?|falls?|drops?) (right )?back (in)?to|throwback|successful test"),
+    (HOW_MANY_RULE, r"\b(prior|previous|last|past) (\d+|two|three|four|five|six|few|several) |\b(\d+|two|three|four|five) (prior|previous|past|"
+                    r"more)\b|lower.?time.?frame|intra.?bar|\b\d+ ?-?min(ute)?s?\b"),
     (STANDARD_ERROR_RULE, r"standard error"),
     (PARABOLIC_SAR_RULE, r"\bsar\b|parabolic"),
     (KLINGER_RULE, r"klinger"),
@@ -805,6 +926,17 @@ JS_GATES = (
     (ROLLING_STAT_RULE, r"beta|correlat|z.?score|percentile|normali|rebase|rank|ratio|relative|\bvs\b|versus|compar"),
     (EDIT_LEAVES_RULE, _EDIT_LEAVES_WORDS),
     (BAR_EVENT_RULE, _BAR_EVENT_WORDS),
+    (NICKNAME_RULE, r"\bthe [\w./%-]+ (one|thing)\b|\b[a-z]+ thing\b|\b(made|used|invented) by\b|'s (indicator|setup|tool|system|scan)\b"),
+    (ALERT_LEVEL_RULE, r"\b(alert|notify|tell me|ping|mark|flag|highlight)\w*\b.{0,80}\b(above|below|over|under|past|crosses|hits|reaches)\b.{0,20}\d"),
+    (MISSING_DAY_RULE, r"breadth|advanc|declin|new (52.?week )?(high|low)s|put.?call|mcclellan|\bnh\b|\bnl\b|% ?(of stocks )?above|"
+                       r"percent (of stocks )?above|high.?low index"),
+    (SIGNED_COLUMNS_RULE, r"\bnet\b|difference|minus|\bspread\b|histogram|columns?\b|oscillator|\bless\b"),
+    (TIME_SLOT_RULE, r"time.of.day|same (time|minute|hour|slot)|time slot|by (the )?(hour|minute)\b|each (hour|minute)\b|"
+                     r"relative volume|\brvol\b|seasonal"),
+    (MARKET_HOURS_RULE, r"london|\basian?\b|tokyo|hong kong|sydney|frankfurt|europe|kill.?zone|(new york|\bny\b) session"),
+    (SEVERAL_LANGUAGES_RULE, r"\b(all|three|both|each|every) (of the )?(three |two )?(lanes?|languages?)\b|"
+                             r"\b(pine|javascript|js|formula)( script)?( version)?,? (and|&) (also )?(in )?(a |the )?"
+                             r"(pine|javascript|js|formula)\b"),
 ) + tuple((r, _STATE_WORDS) for r in (SEQUENCE_RULE, STAGE_ORDER_RULE, STAGE_REENTRY_RULE, NAMED_STATES_RULE,
                                       STATE_NAME_RULE, STAGE_COUNTER_RULE)) \
   + tuple((r, _SESSION_WORDS) for r in (regular_session_rule("js"), day_range_rule("js"), SESSION_SETTING_RULE))

@@ -6,7 +6,7 @@
  */
 import { regimeWord } from '../../lib/blocks/regimeWords'
 import { fmtSignedDollar } from '../../lib/calendar'
-import { plural, rateText, rText } from '../analytics/partWords'
+import { EXPECTANCY, plural, rateOf, rText } from '../analytics/partWords'
 import { Nothing, Part, StatTable } from '../analytics/parts'
 import p from '../analytics/parts.module.css'
 import s from './RegimeSection.module.css'
@@ -46,9 +46,9 @@ export default function RegimeSection({ analytics }) {
             label="Results by market backdrop" rows={rows} keyOf={(r) => r.regime} countOf={(r) => r.tradeCount || 0}
             columns={[
               { key: 'name', label: 'Backdrop', cell: (r) => <Name id={r.regime} /> },
-              { key: 'per', label: 'Expectancy', main: true, money: true, bar: (r) => r.expectancy, sign: (r) => r.expectancy, cell: (r) => (r.expectancy == null ? '—' : fmtSignedDollar(r.expectancy)) }, // privacy: a money column (StatTable)
+              { key: 'per', label: 'Expectancy', title: EXPECTANCY, main: true, said: true, money: true, bar: (r) => r.expectancy, sign: (r) => r.expectancy, cell: (r) => (r.expectancy == null ? '—' : fmtSignedDollar(r.expectancy)) }, // privacy: a money column (StatTable)
               { key: 'n', label: 'Trades', cell: (r) => r.tradeCount || 0 },
-              { key: 'rate', label: 'Win rate', cell: (r) => rateText(r.winRate, r.tradeCount) },
+              { key: 'rate', label: 'Win rate', cell: rateOf },
               { key: 'r', label: 'Average R', cell: (r) => rText(r.avgR) },
             ]}
           />

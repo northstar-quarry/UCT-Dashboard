@@ -38,6 +38,8 @@
 //     A 5m to 1h copy whose first regular-session bar is the one the device's pack names, of a symbol listed that day, paints
 //     at once however few rows it holds, also when its rows are the server's (data/barStore/persist heldFromListing).
 //     ⭐ ON FOR EVERYONE since 2026-12-30, under the server's kill, as the early fit.
+//   ...AND ONE THAT BEGINS ON THE LISTING DAY, THE LAKE HOLDING NOTHING OLDER   localStorage 'uct.press.listingDay' ('0' off)
+//     (2027-01-01) Named by the pack or not (the same function). ⭐ ON FOR EVERYONE, under the server's kill; no build value.
 //   AN INDEX'S COPY IS JUDGED BY WHEN THE SERVER READ IT   localStorage 'uct.press.indexClock'   build VITE_PRESS_INDEX_CLOCK
 //     Its day counts as final 45 minutes after the close, a stock's 5, and is asked for twice more that evening (data/barStore/indexFeed.js `daySettleMs`,
 //     `dayAgainMs`). In the session its answer from before the open is asked again first (`dayOpensMs`), and later one more than five minutes old (`dayGoodMs`;
@@ -49,6 +51,9 @@
 //     (2026-12-30) In the first seconds after a bar closes no answer can prove it, so a switch to a name that had not printed held the
 //     old chart to its 4 s guard and then showed the very rows it had held (data/barStore/prefetch `_justTurned`). They are shown at
 //     once now; the bar comes when it lands. ⭐ ON FOR EVERYONE, under the server's kill, as the early fit.
+//   A TIMEFRAME PRESS SHOWS THE HIDDEN CHART OF A YOUNG TICKER TOO   localStorage 'uct.press.tfShort' ('0' off)
+//     (2027-01-01) One whose whole series has fewer bars than the view (useDoubleBuffer `decide`, 'view-short'), as a ticker press does.
+//     ⭐ ON FOR EVERYONE, under the server's kill; no build value.
 //   TWO COPIES THAT DISAGREE ON THE PRICES WAIT FOR THE SERVER   localStorage 'uct.press.priceDispute'   build VITE_PRESS_PRICE_DISPUTE
 //     (2026-12-30) A chart can be drawn from the device's copy or from one saved in this browser. After a split one of the two can hold
 //     the old prices (ZNB: eight times too high), and nothing here says which: neither is drawn before the server has answered
@@ -69,12 +74,36 @@
 //     it the server's whole daily (data/barStore/status.deviceDayProvenOf). No build variable. Its way
 //     back for everyone is the server's chart-speed kill (lib/chartSpeed, CHART_SPEED_ENABLED=0), an open page's too; the key lets
 //     one browser be compared with the others.
+//   THE DEVICE'S COPY KEEPS ITS WORD WHEN OTHER SAVED ROWS JOIN IT   localStorage 'uct.press.deviceWord'   (no build variable)
+//     (2027-01-01) While a name is typed, the nightly file's rows of it (this browser's own storage) join the device's copy. Two of its words
+//     were lost then, and the chart waited for the server: that an hour without a candle outside the day session is no hole (data/barStore/
+//     reducer `localHoleFrom`; on an extended chart nearly every stock has one), and, in the session, that the name has not traded since its
+//     newest candle (data/barStore/prefetch `_deviceSettled`; outside the session it held already).
+//   THE DEVICE'S COPY DECIDES ABOUT ITS OWN SPAN   localStorage 'uct.press.deviceSpan'   (no build variable)
+//     (2027-01-02) The next step of the one above: a candle that only the nightly file has (most are another vendor's of before 2026-12-11, without
+//     a trade) no longer joins the device's copy of both sessions where that copy, the server's own answer of last night, has none. It was
+//     drawn until the answer took it away, or it made the chart wait for that answer (data/barStore/reducer `withoutFileAlone`).
+//   ...AND SO DOES ITS COPY OF REGULAR HOURS   localStorage 'uct.press.deviceRegular'   (no build variable)
+//     (2027-01-02) The same for the charts of regular hours (5m, 1h, D). With a running candle the nightly file's values stood in place of the
+//     copy's from the moment the chart subscribed until the server's answer changed them back.
+//   ...ALSO AGAINST AN ANSWER SAVED ON AN EARLIER VISIT   localStorage 'uct.press.deviceSaved'   (no build variable)
+//     (2027-01-02) A name opened before has its answer of that day in this browser. Where the server has corrected a candle since, and the copy, built
+//     after the save, has it right, the old candle came back on screen until the answer, and the daily chart of a name that did not trade on
+//     the last day went empty. As the weekly charts do since 2026-12-23: the younger of the two looks at the server counts.
 //   WHILE NO SESSION RUNS, NO CHART WAITS FOR A CANDLE THAT CANNOT EXIST   localStorage 'uct.press.offHours'   (no build variable)
 //     (2026-12-31) In the first minutes after midnight in New York the clock took yesterday's 23:xx for the newest finished candle, so every
 //     copy counted as short and a timeframe press waited for the server (utils/marketSession expectedLatestCompletedBar). And a device copy
 //     complete through the close counted as short once the history files had joined it, for a name whose last trade was hours before that close
 //     (data/barStore/prefetch `_deviceSettled`).
+//     A coin's server proves nothing: what its newest answer lacks is not there (prefetch `_coinSaid`; without that a coin with no trade in its
+//     last candle stood 4 s).
+//     A coin's chart shows every hour, whatever its board's setting: the switch reads the chart's own 1h copy and counts all its candles.
+//     And a coin has no session: by the stocks' clock it was shown without its newest candles from 20:00 to 04:00 and all weekend. At every
+//     hour it is judged, and asked ahead, as at noon (utils/symbolSession `sessionFor`).
 //     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
+//   A COPY THE SERVER REFUSED IS READ AGAIN AS A FIRST VISIT READS IT   localStorage 'uct.press.refusedCopy'   (no build variable)
+//     (2026-12-31) Only while no chart on screen shows it: data/barStore/network `_refusedUnseen`. On for everyone; its ways back are the
+//     two above.
 //   THE SAME, FOR EXTENDED HOURS AND D / W / M   localStorage 'uct.press.samePictureWide'   build VITE_PRESS_SAME_PICTURE_WIDE
 //     (chart/samePicture). Under the same kill.
 //   A HOVER'S OWN DRAWING IS NOT A BUSY PAGE   localStorage 'uct.press.ownDraw'   build VITE_PRESS_OWN_DRAW
@@ -89,15 +118,28 @@
 //     (2026-12-30) The Multi Chart grid's shared price-axis width lasts (chart/axisFitContext createKeptAxisShare) instead of being made
 //     again for every ticker, which rendered and redrew all its charts. Read when the grid opens.
 //     ⭐ ON FOR EVERYONE since 2026-12-31, with the early fit's ways back: '0' in the key, VITE_GRID_AXIS_KEEP=0, the server's kill.
+//   THE GRID'S COLUMN STANDS STILL WHILE SOMEBODY LOOKS   localStorage 'uct.grid.axisStill'   (no build variable)
+//     (2027-01-01) When the widest ticker leaves the Multi Chart grid, the lasting share's column keeps its width and narrows at a
+//     quiet moment (20 s without input, or the page in the background): asked afresh at the press, it moved the new picture. On for
+//     everyone; '0' turns it off in this browser, and the server's kill in every one. Read when the grid opens.
 //   THE TICKER TYPED INTO A GRID'S CELL IS DRAWN BEFORE ENTER   localStorage 'uct.grid.typedLayer'   build VITE_GRID_TYPED_LAYER
 //     (2026-12-30) The Multi Chart cell with the keyboard holds the grid's one hidden chart (charts/grid/gridTypedLayer), as a linked
 //     board's hidden charts do: Enter shows it when the double buffer's own proofs allow. Only with the lasting axis share above on.
 //     Read when the grid opens.
 //     ⭐ ON FOR EVERYONE since 2026-12-31, with the early fit's ways back: '0' in the key, VITE_GRID_TYPED_LAYER=0, the server's kill.
+//   A CLICKED ROW IS MARKED RIGHT AFTER THE CHARTS' PICTURE   localStorage 'uct.press.rowAfter'   (no build constant)
+//     (2027-01-01) An arrow's row always was; a click's two rows were rendered and painted in the very frame that shows the charts (pages/Watchlists
+//     onRowSelect). On a slow PC drawing plus screen took 63 ms after a click and 50 after an arrow. ⭐ ON FOR EVERYONE, under the server's kill.
 //   ENTER IN A GRID'S CELL SHOWS THE HIDDEN CHART IN THE PRESS'S OWN FRAME   localStorage 'uct.grid.ownFrame'   (no build constant)
 //     (2026-12-31) The cell swaps to its hidden chart in the key's own task (hooks/useSymbolHandoff swapInPress), as a linked board's
 //     charts do, instead of after React's second render, one or two screen frames later. Only where the typed layer above is.
 //     ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's kill for everybody.
+//   A TYPED DATE'S CHART IS DRAWN BEFORE ENTER   localStorage 'uct.press.dateSwap'   (no build constant)
+//     (2027-01-01) The hidden chart takes the front's ticker at the date typed into the date box, once that date's candles are on the
+//     page, and Enter shows it when it is proved to be that date, that width and the store's candles (chart/useDoubleBuffer
+//     `dateDraft`, doubleBuffer dateViewParity). Anything less is the jump as it was. Meanwhile the next ticker is not held.
+//     ⭐ ON WHERE THE DEVICE REPORTS 8 GB OR MORE (doubleBuffer reportsBigMemory; less, or nothing, as Safari and Firefox: today's
+//     jump): '0' in the key turns it off for that browser, the server's kill for everybody.
 //   (The swap's catch-up after the paint, `uct.press.lateCatchUp`, was deleted on 2026-12-29: it moved 5 swaps of 783.)
 //
 // ⛔ OFF UNLESS ASKED FOR, every switch here but the ones marked ON: no member gets a change until its count test and the
@@ -271,6 +313,19 @@ export function pressWholeNameOn() {
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressWholeNameForTests(v) { _wholeName = v === null || v === undefined ? null : !!v }
 
+export const PRESS_LISTING_DAY_KEY = 'uct.press.listingDay'
+
+let _listingDay = null
+/** The same of a copy that begins on the listing day, by the daily series and the lake's index (persist.heldFromListing)? On unless the
+ *  browser turned it off; never under the server's kill. */
+export function pressListingDayOn() {
+  if (chartSpeedKilled()) return false
+  if (_listingDay === null) { try { _listingDay = globalThis.localStorage?.getItem(PRESS_LISTING_DAY_KEY) !== '0' } catch { _listingDay = true } }
+  return _listingDay
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressListingDayForTests(v) { _listingDay = v ?? null }
+
 export const PRESS_INDEX_CLOCK_KEY = 'uct.press.indexClock'
 
 let _buildIndexClock
@@ -319,6 +374,19 @@ export function pressTurnOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressTurnForTests(v) { _turn = v === null || v === undefined ? null : !!v }
+
+export const PRESS_TF_SHORT_KEY = 'uct.press.tfShort'
+
+let _tfShort = null
+/** Does a timeframe press show the finished hidden chart of a ticker whose WHOLE series is shorter than the view (useDoubleBuffer)? On unless the
+ *  browser turned it off; never under the server's kill. */
+export function pressTfShortOn() {
+  if (chartSpeedKilled()) return false
+  if (_tfShort === null) { try { _tfShort = globalThis.localStorage?.getItem(PRESS_TF_SHORT_KEY) !== '0' } catch { _tfShort = true } }
+  return _tfShort
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressTfShortForTests(v) { _tfShort = v ?? null }
 
 export const PRESS_SAME_PICTURE_KEY = 'uct.press.samePicture'
 
@@ -385,8 +453,9 @@ function _storedOffHours() {
 }
 
 let _offHours = null
-/** Is a chart outside its session judged by that session's last close alone (utils/marketSession expectedLatestCompletedBar), and a device copy
- *  there by its own word, whatever older candles joined it (data/barStore/prefetch `_deviceSettled`)? Yes, unless the
+/** Is a chart outside its session judged by that session's last close alone (utils/marketSession expectedLatestCompletedBar), a device copy
+ *  there by its own word, whatever older candles joined it (data/barStore/prefetch `_deviceSettled`), and a coin as one that is always in
+ *  its session (utils/symbolSession `sessionFor`)? Yes, unless the
  *  browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
 export function pressOffHoursOn() {
   if (chartSpeedKilled()) return false
@@ -395,6 +464,113 @@ export function pressOffHoursOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressOffHoursForTests(v) { _offHours = v === null || v === undefined ? null : !!v }
+
+export const PRESS_DATE_SWAP_KEY = 'uct.press.dateSwap'
+
+function _storedDateSwap() {
+  try { return globalThis.localStorage?.getItem(PRESS_DATE_SWAP_KEY) ?? null } catch { return null }
+}
+
+let _dateSwap = null
+/** Is a date typed into a chart's date box drawn on the hidden chart before Enter (chart/useDoubleBuffer `dateDraft`)? Yes, unless the
+ *  browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
+export function pressDateSwapOn() {
+  if (chartSpeedKilled()) return false
+  if (_dateSwap === null) _dateSwap = resolvePressSwitchOn({ stored: _storedDateSwap() })
+  return _dateSwap
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDateSwapForTests(v) { _dateSwap = v === null || v === undefined ? null : !!v }
+
+export const PRESS_DEVICE_WORD_KEY = 'uct.press.deviceWord'
+
+function _storedDeviceWord() {
+  try { return globalThis.localStorage?.getItem(PRESS_DEVICE_WORD_KEY) ?? null } catch { return null }
+}
+
+let _deviceWord = null
+/** Does the device's copy keep its word when other saved rows join it: on which candles exist in the span it covers (data/barStore/reducer
+ *  `localHoleFrom`), and, in the session too, on how far it is complete (data/barStore/prefetch `_deviceSettled`)? Yes, unless the browser
+ *  turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
+export function pressDeviceWordOn() {
+  if (chartSpeedKilled()) return false
+  if (_deviceWord === null) _deviceWord = resolvePressSwitchOn({ stored: _storedDeviceWord() })
+  return _deviceWord
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDeviceWordForTests(v) { _deviceWord = v === null || v === undefined ? null : !!v }
+
+export const PRESS_DEVICE_SPAN_KEY = 'uct.press.deviceSpan'
+
+function _storedDeviceSpan() {
+  try { return globalThis.localStorage?.getItem(PRESS_DEVICE_SPAN_KEY) ?? null } catch { return null }
+}
+
+let _deviceSpan = null
+/** Does a candle that only the nightly file has stay out where the device's copy of both sessions speaks (data/barStore/reducer
+ *  `withoutFileAlone`)? Yes, unless the browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a
+ *  browser's own '1'. */
+export function pressDeviceSpanOn() {
+  if (chartSpeedKilled()) return false
+  if (_deviceSpan === null) _deviceSpan = resolvePressSwitchOn({ stored: _storedDeviceSpan() })
+  return _deviceSpan
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDeviceSpanForTests(v) { _deviceSpan = v === null || v === undefined ? null : !!v }
+
+export const PRESS_DEVICE_REGULAR_KEY = 'uct.press.deviceRegular'
+
+function _storedDeviceRegular() {
+  try { return globalThis.localStorage?.getItem(PRESS_DEVICE_REGULAR_KEY) ?? null } catch { return null }
+}
+
+let _deviceRegular = null
+/** Does the device's copy of regular hours (5m, 1h, D) keep its own candles where the nightly file's land on it (data/barStore/reducer
+ *  `withoutFileAlone`)? Yes, unless the browser turned it off; never under the server's kill (lib/chartSpeed chartSpeedKilled), over a
+ *  browser's own '1'. */
+export function pressDeviceRegularOn() {
+  if (chartSpeedKilled()) return false
+  if (_deviceRegular === null) _deviceRegular = resolvePressSwitchOn({ stored: _storedDeviceRegular() })
+  return _deviceRegular
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDeviceRegularForTests(v) { _deviceRegular = v === null || v === undefined ? null : !!v }
+
+export const PRESS_DEVICE_SAVED_KEY = 'uct.press.deviceSaved'
+
+function _storedDeviceSaved() {
+  try { return globalThis.localStorage?.getItem(PRESS_DEVICE_SAVED_KEY) ?? null } catch { return null }
+}
+
+let _deviceSaved = null
+/** Does the device's intraday or daily copy keep its own candles where an answer this browser saved before the copy's pack was built lands on it
+ *  (data/barStore/persist `_beforeBuild`)? Yes, unless the browser turned it off; never under the server's kill (lib/chartSpeed
+ *  chartSpeedKilled), over a browser's own '1'. */
+export function pressDeviceSavedOn() {
+  if (chartSpeedKilled()) return false
+  if (_deviceSaved === null) _deviceSaved = resolvePressSwitchOn({ stored: _storedDeviceSaved() })
+  return _deviceSaved
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressDeviceSavedForTests(v) { _deviceSaved = v === null || v === undefined ? null : !!v }
+
+export const PRESS_REFUSED_COPY_KEY = 'uct.press.refusedCopy'
+
+function _storedRefusedCopy() {
+  try { return globalThis.localStorage?.getItem(PRESS_REFUSED_COPY_KEY) ?? null } catch { return null }
+}
+
+let _refusedCopy = null
+/** Is an intraday copy the server's answer refused (its history changed since) read again as a first visit reads it, while no chart on screen
+ *  shows it (data/barStore/network `_refusedUnseen`)? Yes, unless the browser turned it off; never under the server's
+ *  kill (lib/chartSpeed chartSpeedKilled), over a browser's own '1'. */
+export function pressRefusedCopyOn() {
+  if (chartSpeedKilled()) return false
+  if (_refusedCopy === null) _refusedCopy = resolvePressSwitchOn({ stored: _storedRefusedCopy() })
+  return _refusedCopy
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressRefusedCopyForTests(v) { _refusedCopy = v === null || v === undefined ? null : !!v }
 
 export const PRESS_NAME_AHEAD_KEY = 'uct.press.nameAhead'
 
@@ -471,6 +647,23 @@ export function pressLeftWorkOn() {
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressLeftWorkForTests(v) { _leftWork = v === null || v === undefined ? null : !!v }
 
+export const PRESS_ROW_AFTER_KEY = 'uct.press.rowAfter'
+
+function _storedRowAfter() {
+  try { return globalThis.localStorage?.getItem(PRESS_ROW_AFTER_KEY) ?? null } catch { return null }
+}
+
+let _rowAfter = null
+/** Is a clicked list row marked right after the charts' picture, as an arrow key's is (pages/Watchlists onRowSelect)? Yes, unless the
+ *  browser turned it off; never under the server's kill, as above. Off: in the picture's own frame, as before. */
+export function pressRowAfterOn() {
+  if (chartSpeedKilled()) return false
+  if (_rowAfter === null) _rowAfter = resolvePressSwitchOn({ stored: _storedRowAfter() })
+  return _rowAfter
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressRowAfterForTests(v) { _rowAfter = v === null || v === undefined ? null : !!v }
+
 export const GRID_AXIS_KEEP_KEY = 'uct.grid.axisKeep'
 
 function _storedGridAxisKeep() {
@@ -490,6 +683,23 @@ export function gridAxisKeepOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setGridAxisKeepForTests(v) { _gridAxisKeep = v === null || v === undefined ? null : !!v }
+
+export const GRID_AXIS_STILL_KEY = 'uct.grid.axisStill'
+
+function _storedGridAxisStill() {
+  try { return globalThis.localStorage?.getItem(GRID_AXIS_STILL_KEY) ?? null } catch { return null }
+}
+
+let _gridAxisStill = null
+/** Does the Multi Chart grid's price-axis column keep its width while somebody looks (chart/axisFitContext `still`)? Yes, unless the
+ *  browser turned it off; never under the server's kill, as above. */
+export function gridAxisStillOn() {
+  if (chartSpeedKilled()) return false
+  if (_gridAxisStill === null) _gridAxisStill = resolvePressSwitchOn({ stored: _storedGridAxisStill() })
+  return _gridAxisStill
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setGridAxisStillForTests(v) { _gridAxisStill = v === null || v === undefined ? null : !!v }
 
 export const GRID_TYPED_LAYER_KEY = 'uct.grid.typedLayer'
 

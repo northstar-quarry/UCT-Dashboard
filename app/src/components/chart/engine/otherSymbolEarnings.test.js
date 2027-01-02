@@ -53,7 +53,7 @@ describe('the spelling, the vocabulary and the supply key', () => {
     const byCode = Object.fromEntries(Object.entries(CATALOG.families.financial.fields)
       .filter(([k, s]) => !k.startsWith('_') && s && typeof s === 'object').map(([, s]) => [s.code, s]))
     const marked = Object.values(FORMULA_DATA_READS).filter((e) => e.otherSymbol === true).map((e) => e.ticker)
-    expect(marked.length).toBe(24)
+    expect(marked.length).toBe(56)
     for (const e of Object.values(FORMULA_DATA_READS)) {
       const m = /^EV-F([A-Z]{2})-/.exec(e.ticker)
       expect(e.otherSymbol === true, e.ticker).toBe(!!m && e.family === 'financial' && financialOtherSymbolServed(byCode[m[1]]))

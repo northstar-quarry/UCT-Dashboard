@@ -41,6 +41,9 @@ export function checkVerdict(key, c) {
   return s === 'kept' ? { word: 'Kept', tone: 'good' } : { word: 'Missed', tone: 'bad' }
 }
 
+/** Whether that line says how many shares. Privacy mode hides it: beside the prices of a trade it gives the result away. */
+export const saysShares = (key, c) => key === 'size' && c?.planned != null
+
 /** The one line under a check: planned vs actual, in the member's units. */
 export function checkDetail(key, c, plan) {
   const s = c?.state

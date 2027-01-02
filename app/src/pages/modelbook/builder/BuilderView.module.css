@@ -60,6 +60,14 @@
 .accPurple { --acc: #c084fc; --accBorder: rgba(192, 132, 252, 0.34); --accBg: rgba(192, 132, 252, 0.08); }
 .accTeal   { --acc: #2dd4bf; --accBorder: rgba(45, 212, 191, 0.34);  --accBg: rgba(45, 212, 191, 0.08); }
 
+/* A light page needs dark inks: these six read 1.3 to 2.8:1 on white. Each is 4.5:1 or more on its card, at rest and under the pointer. */
+:global([data-theme='light']) .accGold   { --acc: var(--accent); }
+:global([data-theme='light']) .accGreen  { --acc: #1a703f; }
+:global([data-theme='light']) .accBlue   { --acc: #1f5fb3; }
+:global([data-theme='light']) .accRed    { --acc: #b12f2f; }
+:global([data-theme='light']) .accPurple { --acc: #7440b8; }
+:global([data-theme='light']) .accTeal   { --acc: #0f6a61; }
+
 /* Section card — the .hubCard recipe (frosted panel + staggered cascade via
    the inline --i index) with the gold accent generalized to var(--acc). */
 .secCard {
@@ -90,6 +98,12 @@
   border-color: var(--acc, var(--ut-gold));
   background: var(--accBg, rgba(30, 25, 12, 0.72));
 }
+/* The dark frosted card stood under the light theme's dark ink (the Model Book's own cards got their light one on 2026-12-21). */
+:global([data-theme='light']) .secCard,
+:global([data-theme='light']) .entryCard,
+:global([data-theme='light']) .secCardGhost:hover { background: rgba(255, 255, 255, 0.82); }
+:global([data-theme='light']) .secCard:not(.secCardGhost):hover { background: var(--accBg, rgba(255, 255, 255, 0.82)); }
+:global([data-theme='light']) .secCardGhost { border-color: var(--border-accent); }
 .secCardLabel {
   font-family: var(--font-display);
   font-size: 16.5px;
@@ -151,7 +165,7 @@
   font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 700;
-  color: var(--bg);
+  color: #14110a;      /* on gold in every theme: the page's own colour is white in a light one */
   background: linear-gradient(180deg, #f0d479, #dcbb5e);
   border: 1px solid #dcbb5e;
   border-radius: var(--radius-md);
@@ -172,7 +186,7 @@
   padding: 6px 12px;
   cursor: pointer;
 }
-.ghostBtn:hover { border-color: rgba(255, 255, 255, 0.3); }
+.ghostBtn:hover { border-color: var(--text-muted); }
 .formErr {
   font-family: var(--font-sans);
   font-size: 12px;
@@ -250,6 +264,7 @@
   padding: 5px 11px;
   cursor: pointer;
 }
+:global([data-theme='light']) .dangerBtn { color: var(--error); }
 .dangerBtn:hover { color: var(--error); border-color: rgba(248, 113, 113, 0.6); background: rgba(248, 113, 113, 0.08); }
 
 .entryGrid {

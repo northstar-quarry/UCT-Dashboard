@@ -2,6 +2,7 @@
 //
 // WHOSE COLUMNS: the open screen's own (`spec.columns`, saved with the screen), else the ones this widget was
 // given, else the ones that fit the screen: what it ranks and sorts by and the numbers its rules read.
+import { answerSayer } from '../chipLabel'
 import { COLUMN_DEFS } from '../columnDefs'
 import { DEFAULT_VIEW } from '../shell/specUrl'
 import { plainColumnLabel } from './plainWords'
@@ -62,14 +63,17 @@ const tipOf = (key, def, filter) => {
   return [name === def.label ? null : name, def.desc || filter?.description].filter(Boolean).join('. ') || undefined
 }
 
-/** What is drawn: [{ key, label, title, text }]. `text` columns read from the left, numbers from the right. */
+/** What is drawn: [{ key, label, title, text, say }]. `text` columns read from the left, numbers from the right;
+ *  `say` (a filter's set answers only) writes the cell in that filter's words. */
 export function describeColumns(keys, meta, rows = []) {
   const types = columnTypes(meta), filters = new Map((meta?.filters || []).map(f => [f.key, f]))
+  const sets = new Map((meta?.filters || []).filter(f => f.type === 'enum').map(f => [f.column || f.key, f]))
   return keys.map(key => {
     const def = COLUMN_DEFS[key]
     const type = types.get(key)
     const sample = type || def.heat ? null : rows.find(r => r[key] != null)?.[key]
-    return { key, label: def.label, title: tipOf(key, def, filters.get(key)), text: type === 'enum' || def.cell === 'tag' || key === 'company' || typeof sample === 'string' }
+    return { key, label: def.label, title: tipOf(key, def, filters.get(key)), text: type === 'enum' || def.cell === 'tag' || key === 'company' || typeof sample === 'string',
+      ...(sets.has(key) ? { say: answerSayer(sets.get(key), def.fmt) } : {}) }
   })
 }
 

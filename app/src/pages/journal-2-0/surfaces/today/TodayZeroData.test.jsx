@@ -61,4 +61,8 @@ describe('TodayZeroCompact', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Close getting started' }))
     expect([onImport, onLogTrade, onDismiss].map((f) => f.mock.calls.length)).toEqual([1, 1, 1])
   })
+  it('says that "Log a trade" opens a menu only where it does', () => {
+    const said = (props) => { const { unmount } = draw(<TodayZeroCompact {...props} />); const v = screen.getByRole('button', { name: 'Log a trade' }).getAttribute('aria-haspopup'); unmount(); return v }
+    expect([said({}), said({ logMenu: true })]).toEqual([null, 'menu'])
+  })
 })

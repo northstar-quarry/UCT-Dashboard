@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Outlet, Routes, Route } from 'react-router-dom'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -171,6 +171,7 @@ describe('combinePositions', () => {
     expect(rows[0].shares).toBe(20)
     expect(rows[0].entryPrice).toBe(150)
     expect(rows[0].entryDate).toBe('2026-06-01')
+    expect(rows[0].lots.map((p) => p.id)).toEqual([1, 2])       // what the day made is added up from these
   })
 
   it('keeps long and short separate', () => {
@@ -224,6 +225,19 @@ describe('PositionDetailPage: the Research menu', () => {
 })
 
 const yourTrades = () => within(screen.getByTestId('your-trades'))
+
+describe('PositionDetailPage: the space beside the page', () => {
+  const at = (frame) => render(
+    <MemoryRouter initialEntries={['/journal-2-0/position/AAPL']}>
+      <Routes><Route element={frame}><Route path="/journal-2-0/position/:sym" element={<PositionDetailPage />} /></Route></Routes>
+    </MemoryRouter>,
+  ).container.firstChild
+  it('is the frame\'s in the Journal, and its own where nothing stands around it', () => {
+    expect(at(<Outlet context={{ settings: null }} />)).toHaveAttribute('data-framed')
+    cleanup()
+    expect(at(<Outlet />)).not.toHaveAttribute('data-framed')
+  })
+})
 
 describe('PositionDetailPage: nothing stands on the candles', () => {
   const cover = async () => (await screen.findByTestId('chart', {}, { timeout: 8000 })).getAttribute('data-cover')
@@ -520,6 +534,15 @@ describe('PositionDetailPage: what is open can be changed, closed and deleted he
     expect(inHead().queryByRole('button', { name: /close|options for/i })).toBeNull()
     expect(within(screen.getByTestId('your-options')).getByRole('button', { name: /^Options for AAPL/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Options for Long AAPL from Jun 1' })).toBeInTheDocument()
+  })
+  it.each(['BRK-B', 'BRK.B'])('shares and an option of one share class stand on one page, opened as %s', (address) => {
+    world.positions = [{ ...AAPL, symbol: 'BRK-B' }, MSFT]
+    world.strategies = [{ ...CALL, underlying: 'BRK.B' }, { ...CALL, id: 'o2', underlying: 'BRK.A' }]
+    renderPage(address)
+    const options = within(screen.getByTestId('your-options'))
+    expect(options.getAllByRole('button', { name: /^Options for / })).toHaveLength(1)
+    expect(options.queryByText(/BRK\.A/)).toBeNull()
+    expect(screen.getByRole('button', { name: `Options for Long ${address} from Jun 1` })).toBeInTheDocument()
   })
   // The list asked for options that were closed by hand; one that ran out worthless was nowhere on this page.
   it('options that are over are among your trades, however they ended, and open in their window', () => {

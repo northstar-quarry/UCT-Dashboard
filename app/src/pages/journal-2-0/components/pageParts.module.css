@@ -11,7 +11,7 @@
 .head { display: flex; align-items: center; gap: 12px; min-height: 32px; }
 .name { margin: 0; color: var(--set-bright); font-size: 22px; font-weight: 700; line-height: 1.2; }
 .words { display: flex; align-items: baseline; min-width: 0; color: var(--set-dim); font-size: 13px; }
-.words > * + *::before { content: '\00b7'; margin: 0 7px; }
+.words > :where(:not(:first-child))::before { content: '\00b7'; margin: 0 7px; }
 .acts { display: flex; align-items: center; gap: 2px; flex: none; margin-left: auto; margin-right: -8px; }
 .act {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0 8px; flex: none;
@@ -120,6 +120,8 @@
 }
 @media (max-width: 640px) {
   .page { padding: 4px 14px 96px; gap: 10px; }
+  /* Inside the Journal's own frame, which has its margin already: two of them took the width of a word from every line. */
+  .page[data-framed] { padding-inline: 0; }
   .top { margin-bottom: -10px; }
   /* The icon says it; its name is still read out. */
   .actWord { display: none; }

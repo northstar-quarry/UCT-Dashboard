@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { GROUPS, RANGE_KEYS, TYPES, WIDGET_LIST, cardFor, cardOf, ownRangeOf, searchWidgets, widgetDef, widgetTitle } from './widgetRegistry'
 import { COLS, MAX_ID } from './boardModel'
 import { BOARD_DATA_KEY } from './useBoardData'
@@ -46,6 +46,17 @@ describe('what a widget asks the engine for', () => {
     expect(ownRangeOf({ ...was, type: own.id })).toBeNull()
     expect('range' in cardFor({ ...was, type: own.id }, board).settings, own.id).toBe(false)
     expect(cardFor({ ...was, type: 'net-pnl' }, board).settings.range).toEqual({ token: 'ytd' })      // and they are back with it
+  })
+  it('two days of the member\'s own go to the engine as two days: without the last they end today, and none ends before it begins', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-01T02:00:00Z') })      // 9 pm in New York, the day before
+    try {
+      const asks = range => cardFor({ id: 'w-1', type: 'net-pnl' }, { ...board, range }).settings.range
+      expect(asks('2026-03-01..2026-03-31')).toEqual({ from: '2026-03-01', to: '2026-03-31' })
+      expect(asks('2026-03-01..')).toEqual({ from: '2026-03-01', to: '2026-12-31' })
+      expect(asks('..2026-03-31')).toEqual({ from: null, to: '2026-03-31' })
+      expect(asks('2027-02-01..')).toEqual({ from: '2027-02-01', to: '2027-02-01' })
+      expect(cardFor({ id: 'w-1', type: 'net-pnl', opts: { range: '2026-03-01..2026-03-31' } }, board).settings.range, 'a widget alone has only those with a name').toEqual({ token: 'last_30d' })
+    } finally { vi.useRealTimers() }
   })
   it('never sends the board\'s range to a widget that has none of its own to follow', () => {
     const own = WIDGET_LIST.filter(w => w.ownRange)

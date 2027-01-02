@@ -10,9 +10,9 @@ const DISMISS_KEY = 'uct.j2.revengeDismissed'
 
 const psychology = {
   emotionOutcomes: [
-    { emotion: 'anxious', tradeCount: 2, avgPnl: -12.0, winRate: 0.0 },
-    { emotion: 'calm', tradeCount: 12, avgPnl: 85.5, winRate: 0.66 },
-    { emotion: 'greedy', tradeCount: 8, avgPnl: -40.0, winRate: 0.25 },
+    { emotion: 'anxious', tradeCount: 2, avgPnl: -12.0, winRate: 0.0, winCount: 0, lossCount: 2 },
+    { emotion: 'calm', tradeCount: 12, avgPnl: 85.5, winRate: 0.6667, winCount: 8, lossCount: 4 },
+    { emotion: 'greedy', tradeCount: 8, avgPnl: -40.0, winRate: 0.25, winCount: 2, lossCount: 6 },
   ],
   costOfMistakes: {
     total: -145.0,
@@ -59,13 +59,21 @@ describe('PsychologySection', () => {
     expect(within(table('Quick re-entries after a loss')).getAllByRole('rowheader')).toHaveLength(2)
   })
 
-  it('a feeling has its average result, masked in privacy mode, its trades and its win rate', () => {
+  it('a feeling has what an average trade made, masked in privacy mode, its trades and its win rate', () => {
     open()
     const calm = rowOf('Calm')
-    expect(cell(calm, 'Average result')).toBe('+$85.50')
+    expect(cell(calm, 'Expectancy')).toBe('+$85.50')
     expect(within(calm).getByText('+$85.50').closest('[data-private]')).not.toBeNull()
     expect(cell(calm, 'Trades')).toBe('12')
-    expect(cell(calm, 'Win rate')).toBe('66%')
+    expect(cell(calm, 'Win rate')).toBe('67%')
+    expect(cell(rowOf('Greedy'), 'Win rate')).toBe('2 of 8')
+  })
+
+  // On a phone the headings are gone: "+$85.50, Trades 12" read as what twelve trades made together.
+  it('an average keeps its name on a narrow card, a total does not need one', () => {
+    open()
+    expect(rowOf('Calm').querySelector('td[data-main]')).toHaveAttribute('data-said')
+    expect(rowOf('Early exit').querySelector('td[data-main]')).not.toHaveAttribute('data-said')
   })
 
   it('says it where a feeling has too few trades to judge, and only there', () => {
@@ -90,7 +98,7 @@ describe('PsychologySection', () => {
     const all = [...document.querySelectorAll('dl > div')].find((d) => d.textContent.startsWith('All trades with a mistake'))
     expect(all.querySelector('dd').textContent).toBe('-$145.00')
     expect(all.querySelector('[data-private]')).not.toBeNull()
-    expect(cell(rowOf('Early exit'), 'Result')).toBe('-$145.00')
+    expect(cell(rowOf('Early exit'), 'Net P&L')).toBe('-$145.00')
     expect(cell(rowOf('Early exit'), 'Trades')).toBe('2')
     expect(container.textContent).not.toContain('early_exit')
   })

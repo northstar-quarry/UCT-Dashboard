@@ -21,6 +21,11 @@ A bar on a session UCT did not record has no value, and every series says where 
 changed sector reads its OLD sector's fund on every session before the change and the new one's from it. ⛔ TODAY'S
 MEMBERSHIP IS NEVER BACKFILLED INTO THE PAST: before the record begins nothing is drawn.
 
+⭐⭐ (2027-01-01) ONE READ SAYS IT ASSUMES: ``SECTOR:FUND``. "Its outperformance of its sector fund over 3 and 6 months" had
+nothing to draw for half a year after the record began. This read is the same fund, with the FIRST sector UCT recorded for the
+stock carried back over the earlier bars; its words, its history line and its first segment (``assumed``) all say so. Every
+other read, ``SECTOR:ETF`` included, stays recorded sessions only.
+
 THE READS (``READS``; generated into the formula vocabulary by ``formula_data_reads_uct``). Chart-scoped ones are read
 on the chart's own symbol: the chart asks ``/api/bars/SECTOR:ETF@AAPL`` (``memberSeries.js::ownDataFetchSymbol``).
 
@@ -60,7 +65,12 @@ READS: dict[str, tuple[bool, Optional[str], str, str]] = {
     "SECTOR:ETF": (True, "sector", "etf",
                    "the closing price of the SPDR sector fund (XLK, XLF, ...) of the chart symbol's own sector, the "
                    "sector " + _UCT_RECORD + "; a stock that changed sector reads its old sector's fund before the "
-                   "change"),
+                   "change. It has no values before the record began: to compare a stock with its sector fund over months "
+                   "on a chart read SECTOR:FUND"),
+    "SECTOR:FUND": (True, "sector", "fund",
+                    "the closing price of the SPDR sector fund (XLK, XLF, ...) of the chart symbol's own sector on every "
+                    "bar: the sector as UCT recorded it that session, and on the bars before UCT began recording the first "
+                    "one it recorded, assumed to have held then (say so in the reply)"),
     "SECTOR:RANK": (True, "sector", "rank",
                     "the rank of the chart symbol's own sector among all sectors by its members' median 6-month "
                     "change (1 = strongest), " + _UCT_RECORD),
@@ -439,6 +449,10 @@ def _history(name: str, symbol: Optional[str], begins: Optional[str], record: st
         what = "UCT's up and down volume"
     else:
         what = f"{symbol}'s {READS[name][1]}" if symbol else "the groups"
+    if begins and name in READS and READS[name][2] == "fund":
+        return (f"{where} holds {symbol}'s sector fund from {begins}. UCT began recording sectors later than that: on the bars "
+                "before, the first sector it recorded is assumed to have held, so a stock that changed sector earlier is "
+                "compared there with its newer sector's fund.")
     if not begins:
         return (f"{where} holds no values yet: UCT has not recorded {what} on any session. UCT keeps no record from "
                 "before it began recording, so no earlier bar is drawn.")
@@ -503,7 +517,7 @@ def series(name: str, symbol: Optional[str], conn=None, closes_of: Callable[[str
         sessions = _memo(memo, ("sessions", RECORD_GROUPS), lambda: recorded_sessions(RECORD_GROUPS, conn))
         on = groups_on(_membership(conn, symbol, kind), sessions)
         bars, segments, left = [], [], {"unmapped": 0, "no_value": 0}
-        if measure == "etf":
+        if measure in ("etf", "fund"):
             etf_closes: dict = {}
             for s in sessions:
                 grp = on.get(s)
@@ -525,6 +539,15 @@ def series(name: str, symbol: Optional[str], conn=None, closes_of: Callable[[str
                     segments[-1]["through"] = s
                 else:
                     segments.append({"from": s, "through": s, "sector": sector, "etf": etf})
+            if measure == "fund" and bars:             # the first recorded sector, carried back over the earlier bars
+                first = segments[0]
+                back = sorted(d for d in etf_closes[first["etf"]] if d < bars[0]["t"])
+                if back:
+                    bars = [_bar(d, etf_closes[first["etf"]][d]) for d in back] + bars
+                    segments.insert(0, {"from": back[0], "through": back[-1], "sector": first["sector"],
+                                        "etf": first["etf"], "assumed": True})
+                return {"bars": bars, "begins": bars[0]["t"], "segments": segments, "record": RECORD_GROUPS,
+                        **({"leftOut": {k: v for k, v in left.items() if v}} if any(left.values()) else {})}
         else:
             def load_agg() -> dict:
                 got: dict = {}

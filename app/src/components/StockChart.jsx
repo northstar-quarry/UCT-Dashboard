@@ -19,6 +19,7 @@ import { historyLookbackOf, rowStudyBack } from './chart/historyLookback'
 import { pressSamePictureOn, pressSamePictureWideOn } from './chart/pressSwitch'
 import { heldStudies } from './chart/studyHold'
 import { LayerPaintContext } from './chart/layerPaint'
+import { reportsBigMemory } from './chart/doubleBuffer'
 import { useWidgetChoice, useStoredMoved, useLayerHand, useLayerOpen } from './chart/widgetChoices'
 import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, syncPassRunning, addPendingCurrent } from './chart/boardVisibility'
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel, etDateOf } from './chart/barTime'
@@ -156,6 +157,7 @@ import ChartIqOverlay from './chart/chartIq/ChartIqOverlay'
 import ChartIqPanel from './chart/chartIq/ChartIqPanel'
 import { buildPlan as buildChartIqPlan, defaultLayers as chartIqDefaultLayers, CHART_IQ_TFS, levelsOnly as chartIqLevelsOnly } from './chart/chartIq/chartIqPlan'
 import { useChartIqAllowed } from './chart/chartIq/chartIqGate'
+import { askChartIqFrame, carriedView, leaveView } from './chart/chartIq/chartIqFrame'
 import { useChartIq } from '../hooks/useChartIq'
 import PatternSidePanel from './chart/PatternSidePanel'
 import ChartToolbar, { CHART_TOOLBAR_FOOTPRINT_PX, TOOLS as DESKTOP_TOOLS } from './chart/ChartToolbar'
@@ -247,7 +249,7 @@ import { legendChips, siblingSuffixes, resolvedInputsOf, paneReadoutLabel, chipV
 // and Learn links resolve through the app's one Desk-video builder.
 import { scalarsFor } from './chart/engine/serverCompute'
 import { notifyColumnsLanded } from './chart/engine/serverCompute'
-import { registerOrdinaryFormBuilder } from './chart/engine/ordinaryForm'
+import { registerOrdinaryFormBuilder, registerScriptReader } from './chart/engine/ordinaryForm'
 import { chartShows, chartGone } from './chart/engine/serverCompute'
 // ⭐ UCT RS 3-09 — the server gate the chip menu reads (its Preset page, its readout actions).
 import { serverDeclares, subscribeServerDefinitions } from './chart/engine/serverCompute'
@@ -343,7 +345,7 @@ import {
 } from './chart/uctIntelligence'
 import UctIntelligencePanel, { useChartSetups } from './chart/UctIntelligencePanel'
 import { useSignatureIndicators } from '../hooks/useSignatureIndicators'
-import { useInstalledUserDefinitions, startUserDefinitionsBootRequest } from '../hooks/useUserDefinitions'
+import { useInstalledUserDefinitions, startUserDefinitionsBootRequest, readUserDefinition } from '../hooks/useUserDefinitions'
 import { useIsPaid } from '../context/AuthContext'
 import useHistoryUserId from './chart/useHistoryUserId'
 import IndicatorUndoToast from './chart/IndicatorUndoToast'
@@ -2235,6 +2237,12 @@ engineRegistry.registerRuntimeLaneLoader(() => (runtimePaneEnabled()
 registerOrdinaryFormBuilder(
   (source) => import('./chart/builder/memberPane/memberDoorAsync').then((m) => m.doorBuildOnce({ source })).then((landed) => landed && landed.built),
   () => notifyColumnsLanded('ordinary:form'))
+// (the script a saved formula came from, read from its own row when a setting only the script holds is changed: `engine/scriptSettings.js`)
+registerScriptReader((defId) => readUserDefinition(defId, { withSource: true }).then((r) => {
+  if (r.ok) return r.row.pine_source || null
+  if (r.status === 404 || r.status === 403) return null
+  throw new Error('the script was not read')
+}))
 
 // ⚡ PRELOAD (perf/pine-runtime-chunk-preload) — the same lane, WARMED: its loader chunk imported
 // and its worker spawned (`runtimeAsync.warmRuntimeLane`), so a saved per-bar script is drawn without
@@ -9388,9 +9396,10 @@ function StockChartBody({
   const [showChartIq, setShowChartIq] = useWidgetChoice('chartIq', persistedShowChartIq)
   useStoredMoved(persistedShowChartIq, setShowChartIq)
   const handleToggleChartIq = useCallback((next) => {
+    askChartIqFrame(chartRef.current, candleSeriesRef.current, next && CHART_IQ_TFS.includes(resolvedTf) ? sym : null)   // its frame answers this press, never a stock opened
     setShowChartIq(next)
     handleUpdateChartSettings({ ...cs, showChartIq: next, preset: 'custom' })
-  }, [cs, handleUpdateChartSettings, setShowChartIq])
+  }, [cs, handleUpdateChartSettings, setShowChartIq, sym, resolvedTf])
   const chartIqOn = showChartIq && chartIqAllowed && !disablePatterns
   const chartIqActive = chartIqOn && CHART_IQ_TFS.includes(resolvedTf)   // daily, or weekly (the daily read's price levels)
   const { data: chartIqData, error: chartIqError, isLoading: chartIqLoading } = useChartIq(sym, resolvedTf, chartIqActive)
@@ -13120,6 +13129,7 @@ function StockChartBody({
   // load cannot re-pin stale indices.
   const anchorRangeRef = useRef(null)   // latest computed {from,to} — re-asserts read THIS, never a captured local
   const anchorFramedRef = useRef(null)  // `${sym}_${tf}:${barsLen}:${anchorIdx}` the burst has already fired for
+  const anchorStatedRef = useRef(null)  // the date box's range as last stated, until the library has drawn it (getDateMeta `anchorUndrawn`)
 
   const scheduleAnchorReassert = () => {
     const c = anchorCfgRef.current
@@ -13186,6 +13196,11 @@ function StockChartBody({
     if (c.anchorWidth > 0) { try { chart.window?.placeFor?.(from, to) } catch { /* the window's own */ } }
     try { if (setFrame) setFrame({ from, to }); else chart.timeScale().setVisibleLogicalRange({ from, to }) } catch { _noteFrame(where, 'threw'); return false }
     _noteFrame(where, 'framed', { from, to })
+    if (c.anchorWidth > 0 && layerPaint && reportsBigMemory()) {
+      // (the library asked for its frame when the range was set, before this one: cleared once it has drawn)
+      const st = anchorStatedRef.current = { from, to }
+      requestAnimationFrame(() => { if (anchorStatedRef.current === st) anchorStatedRef.current = null })
+    }
     scheduleAnchorReassert()
     return true
   }
@@ -13446,7 +13461,7 @@ function StockChartBody({
     // is still the view the member last saw; a chart recreate resets lastBarCountRef → no read.
     if (prevPaintBarsRef.current && lastBarCountRef.current > 0) {
       try {
-        const _r = chartRef.current?.timeScale().getVisibleLogicalRange()
+        const _r = carriedView(chartRef.current, chartRef.current?.timeScale().getVisibleLogicalRange())   // (a view Chart IQ set is not carried)
         if (_r && _r.to > _r.from) {
           // `_r` is a LOGICAL range → measure against the newest candle's LOGICAL index.
           const _ni = newestLogicalIndex(chartRef.current, candleSeriesRef.current, lastBarCountRef.current)
@@ -16488,6 +16503,7 @@ function StockChartBody({
       && replayStepSeenRef.current !== _shownNow && !entryDate && !exactDateRange)
     replayStepSeenRef.current = _shownNow
     if (zoomKeyRef.current !== zoomKey) {
+      oldRange = leaveView(chart, oldRange)   // a view Chart IQ set was the last stock's alone (chartIqFrame.js)
       const isFirstLoad = zoomKeyRef.current === null
       const tfChanged = lastTfRef.current !== null && lastTfRef.current !== resolvedTf
 
@@ -17267,6 +17283,18 @@ function StockChartBody({
   // pre-market pan/crosshair stutter. Here a price move is a single applyOptions on
   // an existing price line: no teardown, no axis rebuild, no bar-array work.
   // (a function: `_onLiveTick` applies a new ext price through it between renders, the effect on a render)
+  /** The close the intraday Extended-hours tag stands at: the newest candle drawn of THIS ticker when it is an extended-hours one of the session the
+   *  tag names, live or (between two slots, at night, on a closed day) closed. Null where there is none (a name whose newest candle is a regular-hours
+   *  one, or last evening's while the tag says "Pre"): then the tag stands at the quote's extended price. */
+  const _tagClose = () => {
+    const rows = __heavy.committed.filteredBars, last = rows?.length ? rows[rows.length - 1] : null
+    const px = _ovTailCloseRef.current   // 24-hour view at night: the overnight candle's close
+      ?? (devOnScreen.sym() === sym ? devOnScreen.dev()?.close : null)
+      ?? (last && typeof last.t === 'number' && !isRthBar(last.t) && etDateOf(last.t) >= _extSess.anchorDate ? last.c : null)
+    return Number.isFinite(px) && px > 0 ? px : null
+  }
+  const _tagCloseRef = useRef(null)
+  useLayoutEffect(() => { _tagCloseRef.current = _tagClose })   // (the committed render's, as `_applySessionTagsRef` below)
   const _applySessionTags = (activeSessionTags) => {
     const series = candleSeriesRef.current
     if (!chartReady || !series) return
@@ -17283,7 +17311,7 @@ function StockChartBody({
     sessionTagsInRef.current = activeSessionTags
     const tags = (cs.showPriceLabels === false || lastBarOffRef.current) ? [] : (activeSessionTags || [])
     const opts = (t) => ({
-      price: t.price,
+      price: (sessionTagsIntraday && showExtended && t._sessionTag === 'ext' ? _tagClose() : null) ?? t.price,
       color: t.color || cs.textColor,
       lineWidth: t.lineWidth || 1,
       lineStyle: t.lineStyle ?? 2,
@@ -17311,13 +17339,10 @@ function StockChartBody({
     if (sessionTagRefs.current.length === tags.length) {
       tags.forEach((t, i) => {
         const o = opts(t)
-        // The INTRADAY Pre/Post chip's live price is owned by the rAF sync effect
-        // below ONLY in Extended-hours mode, where it's glued to the developing ext
-        // candle; skip price here so the two feeds don't fight + flicker. In REGULAR
-        // -hours mode there is no ext candle — the developing bar is the frozen RTH
-        // close — so the rAF is inert and the chip MUST track the seeded ext price
-        // here (else it would sit at yesterday's RTH close, not the pre/post price).
-        if (sessionTagsIntraday && t._sessionTag === 'ext' && showExtended) delete o.price
+        // ⛔ (2027-01-01) AN INTRADAY EXTENDED-HOURS TAG STANDS AT ITS CANDLE HERE TOO (`_tagClose`, the follower's own answer below, so
+        // the two never fight). Left out here, the line kept the PREVIOUS ticker's price for the first frame of a press, and for good
+        // where no live candle came; placed at the quote instead, it left the candle whenever the slot of the live one ended. In
+        // REGULAR-hours mode there is no extended candle and the follower is off: the tag tracks the quote's extended price.
         try { sessionTagRefs.current[i].applyOptions(o) } catch { /* series gone */ }
       })
       return
@@ -17327,8 +17352,9 @@ function StockChartBody({
     }
     sessionTagRefs.current = tags.map((t) => series.createPriceLine(opts(t)))
   }
+  // (`filteredBars`: a chart behind the shown one gets its ticker first and the candles later, and its follower sleeps)
   useEffect(() => { _applySessionTags(activeSessionTags) },
-    [chartReady, activeSessionTags, cs.textColor, sessionTagsIntraday, showExtended, cs.showPriceLabels, lastBarOff, extTagInline])  // eslint-disable-line react-hooks/exhaustive-deps
+    [chartReady, sym, filteredBars, activeSessionTags, cs.textColor, sessionTagsIntraday, showExtended, cs.showPriceLabels, lastBarOff, extTagInline])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ⭐ A PUBLISH BETWEEN RENDERS (2026-11-20, `useQuietRealtimePrices`): what it changes that this chart shows without a render.
   // The newest render's function, so it reads that render's settings; the quote is read fresh.
@@ -17366,16 +17392,13 @@ function StockChartBody({
   // price, so this loop must stay off.
   useEffect(() => {
     if (!sessionTagsIntraday || !showExtended) return
-    let lastPx = null
     // Adaptive, not every frame forever (see createAdaptiveFrameLoop): the candle's own
     // data-change event wakes it, so the chip still moves on the frame the candle does.
     const tick = () => {
       const line = sessionTagRefs.current?.[0]
-      const px = _ovTailCloseRef.current ?? devOnScreen.dev()?.close   // 24-hour view at night: the overnight candle's close
-      if (line && Number.isFinite(px) && px > 0 && px !== lastPx) {
-        lastPx = px
-        try { line.applyOptions({ price: px }) } catch { /* series gone */ }
-      }
+      const px = _tagCloseRef.current()
+      // (against the line's own price: the applier above may have placed it since)
+      try { if (line && px != null && px !== line.options().price) line.applyOptions({ price: px }) } catch { /* series gone */ }
       return String(px)
     }
     const loop = createAdaptiveFrameLoop({ tick, gate: boardLoopGate(boardVisibilityRef.current) })
@@ -19020,10 +19043,8 @@ function StockChartBody({
     const id = {}
     let raf = 0
     let iv = 0
-    const measure = () => {
-      raf = 0
-      try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ }
-    }
+    const say = () => { try { axisShare.report(id, chart.priceScale('right').width()) } catch { /* mid-swap */ } }
+    const measure = () => { raf = 0; say() }
     const soon = () => { if (!raf) raf = requestAnimationFrame(measure) }
     // (a frame asked for BEFORE the column was set reads the old width: asked again, behind the library's own)
     const watch = () => {
@@ -19037,7 +19058,11 @@ function StockChartBody({
       axisShareWRef.current = w
       try { chart.applyOptions({ rightPriceScale: { minimumWidth: w } }) } catch { /* chart torn down */ }
       try { volumeSeriesRef.current?.priceScale().applyOptions({ minimumWidth: w }) } catch { /* no volume pane */ }
-      if (again) watch()
+      // ('now': nobody sees the grid and no frame comes, so the library is made to draw, and measure, here)
+      // ⛔ (`includeCrosshair`, 2027-01-01) a screenshot without it hides the crosshair while it draws, and the library then leaves the room of
+      // the crosshair's own label out of the width: the column narrowed a label too far and widened again in the next frame.
+      if (again === 'now') { try { chart.takeScreenshot(false, true) } catch { /* nothing drawn yet */ } say() }
+      else if (again) watch()
     }
     applyW(axisShare.get())
     const off = axisShare.subscribe(applyW)
@@ -19240,11 +19265,12 @@ function StockChartBody({
 
   // ── Go to date (Alt+G): a tiny date box that scrolls the chart to a session ──
   const [dateJumpOpen, setDateJumpOpen] = useState(false)
-  const jumpToDate = useCallback((dateStr) => {
+  /** `at`: a session's 'YYYY-MM-DD', or an intraday bar's own time in seconds (the Create Indicator window's "Show it"). */
+  const jumpToDate = useCallback((at) => {
     const chart = chartRef.current
     const arr = canvasBarsRef.current || []
-    if (!chart || !arr.length || !dateStr) return
-    const target = new Date(dateStr + 'T12:00:00').getTime() / 1000
+    if (!chart || !arr.length || !at) return
+    const target = typeof at === 'number' ? at : new Date(at + 'T12:00:00').getTime() / 1000
     let bestIdx = 0, bestDiff = Infinity
     for (let i = 0; i < arr.length; i++) {
       const t = arr[i].t
@@ -23206,7 +23232,8 @@ function StockChartBody({
         // What a range button replaces, for restoreView: the window counted from the newest bar (a range that loads deep
         // history prepends bars, so plain logical indexes would point elsewhere) and the view lock it overwrites.
         const lastIdx = bars.length - 1
-        frame = { fromRight: lastIdx - cur.from, toRight: lastIdx - cur.to, activeRange,
+        // (as the next stock takes it over: a view Chart IQ set is not carried)
+        frame = { fromRight: lastIdx - carriedView(chartRef.current, cur).from, toRight: lastIdx - cur.to, activeRange,
           locked: !!userViewLockedRef.current, lock: userLockedViewRef.current ? { ...userLockedViewRef.current } : null }
       }
     } catch { /* noop */ }
@@ -23240,7 +23267,9 @@ function StockChartBody({
         const c = anchorCfgRef.current
         if (!(c?.anchorWidth > 0) || !c.anchorDate || c.anchorIdx < 0) return { anchor: null, anchorFrame: null, anchorEarliest: false }
         const to = c.anchorIdx + 0.5, from = to - c.anchorWidth, lastIdx = bars.length - 1
-        return { anchor: { date: c.anchorDate, width: c.anchorWidth }, anchorFrame: { fromRight: lastIdx - from, toRight: lastIdx - to }, anchorEarliest: !!c.anchorEarliest }
+        return { anchor: { date: c.anchorDate, width: c.anchorWidth }, anchorFrame: { fromRight: lastIdx - from, toRight: lastIdx - to }, anchorEarliest: !!c.anchorEarliest,
+          // (`uct.press.dateSwap`) exactly this range is stated, the view is the anchor's, and the library has not drawn it yet
+          anchorUndrawn: anchorOwnsFrame() && anchorStatedRef.current?.from === from && anchorStatedRef.current.to === to }
       })(),
       replayLock: replayCutoffRef.current && replayViewLockedRef.current && replayLockedViewRef.current ? { ...replayLockedViewRef.current } : null,
       // UCT Agent's zoom refusal: how far the + / - zoom can still go (the time scale's bar-spacing clamp); null = unreadable
@@ -26118,6 +26147,7 @@ function StockChartBody({
             /* ⭐ THE WINDOW THE USER SEES (Phase D Task 13) — the concierge's
                compute stage runs on these. Same array the chart is drawing. */
             bars={bars}
+            onShowBar={jumpToDate}
             engineChart={engineChart}
             activeTool={activeTool}
             setActiveTool={setActiveTool}
@@ -26290,6 +26320,7 @@ function StockChartBody({
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
               bars={bars}
+              onShowBar={jumpToDate}
               engineChart={engineChart}
               activeTool={activeTool}
               setActiveTool={setActiveTool}
@@ -26393,6 +26424,7 @@ function StockChartBody({
               chartInstances={engineInstancesRef.current}
               chartId={chartId}
               bars={bars}
+              onShowBar={jumpToDate}
               engineChart={engineChart}
               activeTool={indexActiveTool}
               setActiveTool={setIndexActiveTool}

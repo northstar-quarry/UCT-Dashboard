@@ -60,7 +60,7 @@ def _offline(monkeypatch, tmp_path):
     for k in ("FFSEED_SERVED", "FFSEED_SERVED_TFS", "FFSEED_SERVED_PACKS", "FFSEED_SERVED_BUDGET_S", "FFSEED_SERVED_PACE",
               "FFSEED_SERVED_PREOPEN_S", "FFSEED_ETH_DEPTH", "FFSEED_ETH_ENABLED", "FFSEED_ETH_EXT", "FFSEED_SERVED_DOOR",
               "FFSEED_SERVED_ORDER", "FFSEED_SERVED_PREOPEN_PACE", "FFSEED_SERVED_CONFIRM_LEAD_S", "FFSEED_ETH_REBUILD",
-              "ONE_WRITER_PUBLISH"):
+              "FFSEED_SERVED_VENDOR_SLOW_S", "ONE_WRITER_PUBLISH"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(sv, "_begun_for", None)
     monkeypatch.setattr(sv, "_early", None)     # (a test that sets it leaves its own run behind: put back after `confirm_end`)

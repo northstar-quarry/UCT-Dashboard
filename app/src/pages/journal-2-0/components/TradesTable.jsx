@@ -39,7 +39,7 @@ const whyNone = (key, trade) => (key === 'rMultiple' && trade.isOption ? NO_OPTI
 /** One figure in words. */
 function figure(key, v, trade) {
   switch (key) {
-    case 'side': return v === 'Short' ? <span className={t.short}>{v}</span> : v
+    case 'side': return trade.isOption || v !== 'Short' ? v : <span className={t.short}>{v}</span>
     case 'account': return <span className={b.name} title={v}>{v}</span>
     case 'entryDate': case 'exitDate': return dateWord(v)
     case 'shares': return trade.isOption ? String(v) : fmtShares(v, isFractional(trade))
@@ -113,7 +113,7 @@ export default function TradesTable({ trades, accountNames = null, columns, revi
                   ? <button type="button" className={l.cover} aria-label={`Open ${x.symbol}`} aria-haspopup="dialog" data-row-key={String(x.id)} onClick={() => onOption(x)} />
                   : <Link className={l.cover} to={hrefOf(x)} state={walk} aria-label={`Open ${x.symbol}`} data-row-key={String(x.id)} />}
               name={<>{toChart ? name(x, l.open, dayInOnePiece(x.symbol)) : dayInOnePiece(x.symbol)}{marks(x)}</>}
-              under={<span className={t.one}>{!x.isOption && `${x.side} `}<span data-private>{figure('shares', is.shares, x)}</span>{x.isOption && (is.shares === 1 ? ' contract' : ' contracts')} · {tradeDays(x)}{is.account && ` · ${is.account}`}{x.setup && ` · ${x.setup}`}</span>}
+              under={<span className={t.one}>{is.side && `${is.side}${x.isOption ? ' · ' : ' '}`}<span data-private="short">{figure('shares', is.shares, x)}</span>{x.isOption && (is.shares === 1 ? ' contract' : ' contracts')} · {tradeDays(x)}{is.account && ` · ${is.account}`}{x.setup && ` · ${x.setup}`}</span>}
               made={is.pnlDollarNet} pct={is.pnlPercent} dp={x.isOption ? 1 : 2} why="The result is not known."
               beneath={is.rMultiple == null ? null : rMultiple(is.rMultiple)}
             />

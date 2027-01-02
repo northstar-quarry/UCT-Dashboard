@@ -6,7 +6,8 @@
 // line for a helper drawn fully transparent, and "39261764.50" for a volume.
 //   · a glyph above or below its bar, or one driven by a yes/no, is an event: it has no value to read;
 //   · a line nobody can see has none either;
-//   · values in the millions are read in millions (`readsInMillions`), in the legend and on the axis alike.
+//   · values in the millions are read in millions (`readsInMillions`), in the legend and on the axis alike;
+//   · values that never reach a tenth are read with the decimals they need (`smallFormatOf`), in both too.
 // The first two are decided where a definition is INSTALLED, as `jsLane/scriptReadings.js` does, so saved indicators read the
 // same and no stored document changes. ⛔ Members' indicators only: UCT's own say what they mean to.
 import { outputTypeOf, isTruthType } from './outputType'
@@ -58,6 +59,56 @@ const reachesMillions = (column) => {
 export const readsInMillions = (def, plot, column, onPrice) => !onPrice && !!def && String(def.id).startsWith('u_') && !!plot
   && plot.valueFormat === undefined && !(plot.legend && (plot.legend.compact !== undefined || plot.legend.percent !== undefined))
   && reachesMillions(column)
+
+const SMALL = 0.1
+const SMALL_DECIMALS_MAX = 8
+const SMALL_FORMATS = new Map()
+const smallest = new WeakMap()
+/** The decimals that show three figures of this column's largest value, or 0 when it reaches a tenth (or holds nothing). */
+const decimalsNeeded = (column) => {
+  if (!column || typeof column !== 'object') return 0
+  if (!smallest.has(column)) {
+    let top = 0
+    for (let i = column.length - 1; i >= 0 && top < SMALL; i -= 1) { const v = Math.abs(column[i]); if (v > top) top = v }
+    smallest.set(column, top > 0 && top < SMALL ? Math.min(SMALL_DECIMALS_MAX, Math.ceil(-Math.log10(top)) + 2) : 0)
+  }
+  return smallest.get(column)
+}
+/** ⭐ (2027-01-01, volume-009: an ease of movement read "0.00" in the legend, on the axis and on its tag, whatever it did) THE AXIS
+ *  FORMAT OF A PLOT WHOSE VALUES NEVER REACH A TENTH, of a member's indicator, where nobody chose a format or its decimals; else
+ *  null. One frozen object per number of decimals: its `precision` is what the legend prints with (`binder`, `readout`). */
+export function smallFormatOf(def, plot, column, onPrice) {
+  if (onPrice || !def || !String(def.id).startsWith('u_') || !plot || plot.valueFormat !== undefined || plot.precision !== undefined) return null
+  const l = plot.legend || {}
+  if (l.compact !== undefined || l.percent !== undefined || (l.decimals !== undefined && l.decimals !== 2)) return null
+  const d = decimalsNeeded(column)
+  if (!d) return null
+  if (!SMALL_FORMATS.has(d)) SMALL_FORMATS.set(d, Object.freeze({ type: 'price', precision: d, minMove: Number(`1e-${d}`) }))
+  return SMALL_FORMATS.get(d)
+}
+/** The decimals of a format `smallFormatOf` made, else null. */
+export const smallDecimalsOf = (format) => (format && SMALL_FORMATS.get(format.precision) === format ? format.precision : null)
+
+const steady = new WeakMap()
+/** ⭐ (2027-01-01, picture-006: "0" beside the momentum's value, and "0.00" on the axis, for a squeeze's row of dots) DOTS THAT ALL
+ *  SIT ON ONE LEVEL are a row of lights: what they say is their colour, and the level they were put at is no reading. Of a
+ *  member's own indicator, drawn as a dot per bar, with more than one dot. */
+export function isRowOfDots(def, plot, column) {
+  if (!def || !String(def.id).startsWith('u_') || !plot || plot.style !== 'markers' || plot.marker) return false
+  if (!column || typeof column !== 'object') return false
+  if (!steady.has(column)) {
+    let at = null
+    let n = 0
+    for (let i = 0; i < column.length; i += 1) {
+      const v = column[i]
+      if (!Number.isFinite(v)) continue
+      if (at !== null && v !== at) { n = 0; break }
+      at = v; n += 1
+    }
+    steady.set(column, n > 1)
+  }
+  return steady.get(column)
+}
 
 /** The axis' own K / M / B. */
 export const MILLIONS_FORMAT = Object.freeze({ type: 'volume', precision: 2, minMove: 0.01 })

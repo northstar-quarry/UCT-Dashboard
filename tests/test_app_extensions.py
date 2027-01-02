@@ -609,6 +609,91 @@ class TestWidgetColors:
         assert _quotes_get(out2["token"]).json()["colors"] == "blue-orange"
 
 
+class TestCoinGeckoCredit:
+    """CoinGecko's paid plan: "Data provided by CoinGecko" beside every price it supplies. A widget can show that only
+    when its row says whose price it is, so a row CoinGecko priced carries `source`; every other row is as it was."""
+
+    ROW_KEYS = {"sym", "last", "chg_pct", "closed", "as_of", "url"}                 # a summary row before this field
+    QUOTE_ROW_KEYS = ROW_KEYS | {"price_text", "chg_text", "tone"}                  # a quotes row before this field
+
+    @staticmethod
+    def _coin(price, source):
+        """A coin's quote (api/crypto_bars.list_quote names its `source`) as the row /api/live-prices answers for it,
+        written by the real builder: the row `_quotes` hands the widget."""
+        from api.services import crypto_rows
+        return crypto_rows.pair_row({"price": price, "change_pct": 1.5, "as_of": 1_766_300_000, "source": source})
+
+    @pytest.fixture
+    def book(self, monkeypatch):
+        rows = {
+            "NVDA": {"price": 181.25, "change_pct": 2.4, "observed_at": 1_766_300_000},
+            "WLFIUSD": self._coin(0.1532, "CoinGecko"),   # a coin FMP does not carry: CoinGecko's price
+            "BTCUSD": self._coin(97000.5, "FMP"),         # a coin FMP prices: no credit is owed
+            "SPY": {"price": 690.1, "change_pct": 0.3, "observed_at": 1_766_300_000},
+        }
+        monkeypatch.setattr(ax, "_quotes", lambda symbols: {s: rows[s] for s in symbols if s in rows})
+        return rows
+
+    def test_the_name_is_the_pages_own(self):
+        """One rule, not two: the value is the server's name for the vendor, which is the word the page tests for."""
+        from pathlib import Path
+
+        from api.services import coingecko
+        page = (Path(__file__).resolve().parents[1] / "app/src/components/attribution/CoinGeckoCredit.jsx").read_text(
+            encoding="utf-8")
+        assert f"export const COINGECKO_SOURCE = '{coingecko.SOURCE}'" in page
+        assert "export const isCoinGeckoSource = (source) => source === COINGECKO_SOURCE" in page
+        assert self._coin(1.0, coingecko.SOURCE)["source"] == coingecko.SOURCE == "CoinGecko"
+
+    def test_a_coin_priced_by_coingecko_carries_its_source_on_the_quotes_read(self, book):
+        u, s, out = _minted(paid=True)
+        _list(u["id"], "Coins", ["NVDA", "WLFIUSD", "BTCUSD", "ZZZZ"])
+        body = _quotes_get(out["token"]).json()
+        rows = {r["sym"]: r for r in body["rows"]}
+        assert list(rows) == ["NVDA", "WLFIUSD", "BTCUSD", "ZZZZ"]
+        assert rows["WLFIUSD"]["source"] == "CoinGecko"
+        # A stock, a coin another vendor priced and a symbol with no quote: no such key at all.
+        for sym in ("NVDA", "BTCUSD", "ZZZZ"):
+            assert "source" not in rows[sym], sym
+            assert set(rows[sym]) == self.QUOTE_ROW_KEYS, sym
+        assert set(rows["WLFIUSD"]) == self.QUOTE_ROW_KEYS | {"source"}
+        # The answer itself has no new field: the credit is a fact about a row.
+        assert set(body) == {"v", "generated_at", "session", "session_label", "next_open", "refresh_after", "list",
+                             "rows", "as_of", "as_of_text", "url", "colors"}
+
+    def test_a_coin_priced_by_coingecko_carries_its_source_on_the_summary_read(self, book, exposure):
+        u, s, out = _minted(paid=True)
+        _list(u["id"], "Coins", ["NVDA", "WLFIUSD", "BTCUSD"])
+        body = _client().get("/api/app/widget/summary", headers=_bearer(out["token"])).json()
+        rows = {r["sym"]: r for r in body["watchlist"]["rows"]}
+        assert rows["WLFIUSD"]["source"] == "CoinGecko" and set(rows["WLFIUSD"]) == self.ROW_KEYS | {"source"}
+        assert set(rows["NVDA"]) == set(rows["BTCUSD"]) == self.ROW_KEYS
+        # The index funds of the pulse are stocks: never a credit.
+        assert all(set(i) == self.ROW_KEYS for i in body["pulse"]["indices"])
+        assert set(body["watchlist"]) == {"name", "source", "rows", "as_of", "url"}
+        assert body["watchlist"]["source"] == "list"  # the LIST's kind (flagged / list): not the new row field
+
+    def test_the_old_fields_are_unchanged(self):
+        """The new key is added to the row and nothing else moves: the same quote with and without a source."""
+        q = self._coin(0.1532, "CoinGecko")
+        bare = {k: v for k, v in q.items() if k != "source"}
+        old = {"sym": "WLFIUSD", "last": 0.1532, "chg_pct": 1.5, "closed": False, "as_of": 1_766_300_000}
+        assert ax._row("WLFIUSD", bare) == {**old, "url": "/charts?sym=WLFIUSD"}
+        assert ax._row("WLFIUSD", q) == {**old, "url": "/charts?sym=WLFIUSD", "source": "CoinGecko"}
+        text = {"price_text": "0.1532", "chg_text": "+1.50%", "tone": "up"}
+        assert ax._quote_row("WLFIUSD", bare) == {**old, "url": "/today?hub=WLFIUSD", **text}
+        assert ax._quote_row("WLFIUSD", q) == {**old, "url": "/today?hub=WLFIUSD", **text, "source": "CoinGecko"}
+        stock = {"price": 181.25, "change_pct": 2.4, "observed_at": 1_766_300_000}
+        assert ax._row("NVDA", stock) == {"sym": "NVDA", "last": 181.25, "chg_pct": 2.4, "closed": False,
+                                          "as_of": 1_766_300_000, "url": "/charts?sym=NVDA"}
+
+    @pytest.mark.parametrize("source", ["FMP", "coingecko", "COINGECKO", "CoinGecko ", "", None, True, 1, ["CoinGecko"]])
+    def test_any_other_source_is_no_credit(self, source):
+        """Only the exact name: a credit nobody owes is as wrong as a missing one."""
+        assert "source" not in ax._row("BTCUSD", {"price": 97000.5, "change_pct": 1.5, "source": source})
+        assert "source" not in ax._row("BTCUSD", None)
+
+
 class TestWidgetLists:
     def test_names_counts_and_default(self, quotes):
         u, s, out = _minted(paid=True)

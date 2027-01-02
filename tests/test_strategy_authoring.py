@@ -29,10 +29,37 @@ def test_the_rules_and_pins_are_read_from_the_engines_own_files():
                     re.findall(r"(?:'([A-Z][A-Z0-9-]+)'|\[([A-Z_]+)\])\s*:\s*Object\.freeze", block)}
     assert presentation and not presentation & set(rules)
     assert pins <= set(rules) | presentation
-    assert pins and set(rules) - pins                                                       # both sides non-empty
+    assert pins
 
 
-def test_the_brief_puts_every_rule_on_its_own_side():
+#: the ledger pins every broker rule today (engine 158): one is taken out where a test is about a rule that is not
+UNCONFIRMED = "B-EXIT-QTY"
+
+
+@pytest.fixture
+def one_unconfirmed(monkeypatch):
+    pins = sa.pinned_rules() - {UNCONFIRMED}
+    assert UNCONFIRMED in sa.broker_rules()
+    monkeypatch.setattr(sa, "pinned_rules", lambda: frozenset(pins))
+
+
+def test_with_every_rule_confirmed_no_simulation_is_offered():
+    """(2027-01-01) the heading stood over an empty list, and its rule still sent "stats on the chart" to an indicator"""
+    if set(sa.broker_rules()) - sa.pinned_rules():
+        pytest.skip("a broker rule is unconfirmed again")
+    brief = sa.strategy_brief()
+    assert "NOT yet confirmed" not in brief and sa.SIMULATION_FALLBACK not in brief
+
+
+def test_the_results_on_the_chart_are_the_strategys_own():
+    brief = sa.strategy_brief()
+    assert sa.STATS_IN_THE_STRATEGY in brief
+    for must in ("plot(strategy.equity", "strategy.closedtrades", "strategy.max_drawdown_percent", "never from an account kept"):
+        assert must in sa.STATS_IN_THE_STRATEGY, must
+    assert "stats on the chart" not in sa.SIMULATION_FALLBACK
+
+
+def test_the_brief_puts_every_rule_on_its_own_side(one_unconfirmed):
     brief = sa.strategy_brief()
     may, may_not = brief.split("NOT yet confirmed", 1)
     for rid in sa.broker_rules():
@@ -46,14 +73,14 @@ def test_the_brief_puts_every_rule_on_its_own_side():
     assert "strategy.entry" in sa.order_calls() and "strategy.exit" in sa.order_calls()
 
 
-def test_a_pin_landing_moves_the_brief_with_no_edit(monkeypatch):
-    rid = sorted(set(sa.broker_rules()) - sa.pinned_rules())[0]
+def test_a_pin_landing_moves_the_brief_with_no_edit(one_unconfirmed, monkeypatch):
+    rid = UNCONFIRMED
     before = sa.strategy_brief()
     assert f"  - {rid}: " in before.split("NOT yet confirmed", 1)[1]
     pins = sa.pinned_rules()
     monkeypatch.setattr(sa, "pinned_rules", lambda: frozenset(pins | {rid}))
     after = sa.strategy_brief()
-    assert f"  - {rid}: " in after.split("NOT yet confirmed", 1)[0]
+    assert f"  - {rid}: " in after and "NOT yet confirmed" not in after
 
 
 @pytest.mark.parametrize("errors,expect", [
@@ -68,14 +95,14 @@ def test_a_gate_refusal_is_read_by_its_mark(errors, expect):
 
 
 def test_the_member_is_told_the_rule_in_the_engines_words():
-    rid = sorted(set(sa.broker_rules()) - sa.pinned_rules())[0]
+    rid = UNCONFIRMED
     said = sa.unpinned_reply(rid)
     assert rid in said and sa.broker_rules()[rid] in said
     assert "strategy tester" not in said and "can't backtest" not in said
 
 
 # 2026-12-05: an unconfirmed broker rule is SIMULATED in an indicator, not declined
-def test_a_strategy_needing_an_unconfirmed_rule_is_simulated_not_declined():
+def test_a_strategy_needing_an_unconfirmed_rule_is_simulated_not_declined(one_unconfirmed):
     brief = sa.strategy_brief()
     after = brief.split("NOT yet confirmed", 1)[1]
     assert sa.SIMULATION_FALLBACK in after
@@ -85,6 +112,10 @@ def test_a_strategy_needing_an_unconfirmed_rule_is_simulated_not_declined():
 
 
 def test_the_member_told_of_an_unconfirmed_rule_is_offered_the_simulation():
-    rid = sorted(set(sa.broker_rules()) - sa.pinned_rules())[0]
+    rid = UNCONFIRMED
     said = sa.unpinned_reply(rid)
     assert rid in said and "simulated backtest" in said and "stats table" in said
+
+
+def test_the_writer_knows_what_a_strategy_trades_with_is_a_setting_already():
+    assert sa.PROPERTIES_ARE_SETTINGS in sa.strategy_brief()

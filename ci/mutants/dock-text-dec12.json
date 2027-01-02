@@ -114,8 +114,8 @@
    "id": "DT-13",
    "mutant": "a formula's numbers are sent to the chart's panel",
    "file": "api/services/reply_voice_shape.py",
-   "from": "in this indicator's settings\" if lane == \"formula\"",
-   "to": "in this indicator's settings\" if lane == \"none\"",
+   "from": "You can change these in Create Indicator\" if lane == \"formula\"",
+   "to": "You can change these in Create Indicator\" if lane == \"none\"",
    "rail": "python -m pytest tests/test_reply_shape_dec11.py -q -p no:cacheprovider",
    "expectRed": "test_THE_FINDING_a_first_build_that_names_no_setting_names_them_before_uct_s_lines"
   }

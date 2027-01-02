@@ -21,6 +21,7 @@ from datetime import date, timedelta
 from api.services import ratio_symbol
 from api.services.awareness import regime_snapshots, rules
 from api.services.awareness.rules import InsightCandidate
+from api.services.placeholder_stop import stop_now
 
 _log = logging.getLogger(__name__)
 
@@ -86,19 +87,21 @@ def _bulk_load_user_contexts() -> dict[str, dict]:
     conn = get_connection()
     try:
         prows = conn.execute(
-            "SELECT user_id, symbol, side, entry_price, stop_price, source "
+            "SELECT user_id, symbol, side, entry_price, stop_price, breakeven_stop, raise_to_breakeven, source "
             "FROM j2_positions WHERE closed_at IS NULL"
         ).fetchall()
         for r in prows:
             sym = (r["symbol"] or "").upper()
             if not sym:
                 continue
+            stop, moved = stop_now(r["stop_price"], r["raise_to_breakeven"], r["breakeven_stop"])
             positions_by_user.setdefault(r["user_id"], []).append({
                 "symbol": sym,
                 "side": r["side"],
                 "entry_price": r["entry_price"],
-                "stop_price": r["stop_price"] or None,      # 0 is "none", and on a short a stop of 0 is always reached
-                "source": r["source"],
+                "stop_price": stop or None,      # 0 is "none", and on a short a stop of 0 is always reached
+                # The rules ask this only to know a broker's placeholder, a stop exactly at the entry. One the member moved there is theirs.
+                "source": None if moved else r["source"],
             })
 
         wrows = conn.execute(
@@ -320,13 +323,26 @@ def _fire_candidate(user_id: str, candidate: InsightCandidate) -> bool:
     return True
 
 
-def run_awareness_scan() -> dict:
-    """The scan cycle entry point. Returns a small summary dict for logging."""
+def run_scheduled_scan() -> dict:
+    """What the job in api/main.py runs, Monday to Friday. Its clock knows no holidays: on a day the exchange was shut, a
+    stop passed the day before was mailed again, up to three times (2026-12-25, 2027-01-01)."""
+    from api.services import massive
+    return run_awareness_scan(trading=massive._today_et_is_a_trading_day())
+
+
+def run_awareness_scan(*, trading: bool = True) -> dict:
+    """The scan cycle entry point. Returns a small summary dict for logging.
+
+    `trading`: does the exchange trade today? On a holiday no price is new, so the rules that read one find none (R1, R2,
+    R6 to R8). The ones that go by the date run as ever: a report on the Tuesday after a Monday holiday is announced on
+    the holiday."""
     if not _enabled():
         return {"enabled": False, "scanned_users": 0, "fired": 0}
 
     user_ctxs = _bulk_load_user_contexts()
     scan_ctx = _build_market_scan_ctx(user_ctxs)
+    if not trading:
+        scan_ctx = {**scan_ctx, "live_prices": {}}
 
     thesis_review_on = _thesis_review_enabled()
     # S7 FLIP: R4 stands down and the `regime-change` taxonomy rule delivers.
@@ -368,7 +384,7 @@ def run_awareness_scan() -> dict:
     # not reported.
     if _note_resurface_enabled():
         try:
-            result["resurface"] = _run_resurface_pass()
+            result["resurface"] = _run_resurface_pass(trading=trading)
         except Exception as e:  # noqa: BLE001 -- R7-R9 can never take R1-R6's cycle down
             _log.warning("[awareness] resurface pass failed: %s", e)
             result["resurface"] = {"failed": True}
@@ -427,7 +443,7 @@ def _fire_resurface(user_id: str, candidate, day_et: str) -> bool:
     return True
 
 
-def _run_resurface_pass() -> dict:
+def _run_resurface_pass(*, trading: bool = True) -> dict:
     """Catch the level index up (bounded), read it in one query, read the shared
     price cache once for its symbols, run R7-R9 per member, fire, then store each
     level's side for the next cycle's cross test."""
@@ -443,7 +459,7 @@ def _run_resurface_pass() -> dict:
         conn.close()
 
     symbols = {lv["symbol"] for rows in by_user.values() for lv in rows if lv.get("symbol")}
-    quotes = _note_quotes(symbols)
+    quotes = _note_quotes(symbols) if trading else {}
     day_et = et_today()
     ctx = {"note_quotes": quotes, "today": date.fromisoformat(day_et)}
 

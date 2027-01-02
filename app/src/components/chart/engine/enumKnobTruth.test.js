@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { withInputDefault } from './ordinaryForm'
 import { memberPaneDefinition } from '../builder/memberPane/memberPaneDefinition'
 import { enumKnobTruth, walkBars, withLiteralOption } from './__tests__/enumKnobTruth.js'
 
@@ -75,17 +76,25 @@ describe('e97 U8 — every enum setting a member can see moves the script\'s own
   // budget (`PARAM_SWITCH_TOTAL_NODES`), spent in source order; over it, the setting whose switch would exceed it and every
   // one reached after are WITHHELD BY NAME and fold to the default. Measured: artemis's two "Smoothing" settings
   // (drmMethod, then sigMethod) both are.
-  it('⛔ over the translation budget, the settings are withheld by name (artemis, two "Smoothing"), never a lying control', () => {
-    const r = memberPaneDefinition({ source: fs.readFileSync(path.join(CORPUS, 'artemis-oscillator-pro__ea1097ca9e.pine'), 'utf8') })
+  it('⛔ over the translation budget, the settings are no switch of the formulas: the script is read again for them (artemis, two "Smoothing")', () => {
+    const source = fs.readFileSync(path.join(CORPUS, 'artemis-oscillator-pro__ea1097ca9e.pine'), 'utf8')
+    const r = memberPaneDefinition({ source })
     expect(r.ok, r.reason).toBe(true)
     const keys = r.definition.inputs.map((i) => i.key)
     expect(keys).not.toContain('drmMethod')
     expect(keys).not.toContain('sigMethod')
     const said = (r.notes || []).map((n) => n.note).join(' | ')
-    expect(said).toContain(`"Smoothing" (\`drmMethod\`) is not offered as a setting: this script's setting`)
-    expect(said).toContain('has more variants than this engine expands yet, so it stays at its default "RMA"')
-    expect(said).toContain('"Smoothing" (`sigMethod`) is not offered as a setting')
-    expect(said).toContain('has more variants than this engine expands yet, so it stays at its default "EMA"')
+    // engine 165: until then each was named as not offered
+    expect(said).not.toContain('"Smoothing" (`')
+    const held = Object.fromEntries(r.definition.meta.scriptSettings.settings.map((s) => [s.key, s]))
+    for (const key of ['drmMethod', 'sigMethod']) {
+      const other = 'SMA'   // (each at the other's default is one this translator refuses: `smooth` then reads itself)
+      expect(held[key].options).toContain(other)
+      const moved = memberPaneDefinition({ source: withInputDefault(source, key, held[key].default, other) })
+      expect(moved.ok, moved.reason).toBe(true)
+      expect(moved.definition.meta.scriptSettings.settings.find((s) => s.key === key).default).toBe(other)
+      expect(JSON.stringify(moved.definition.compute.trees), `${key} at ${other} is another calculation`).not.toBe(JSON.stringify(r.definition.compute.trees))
+    }
   }, 240000)
 
   // ⭐ once the budget has run out, no setting reached later is admitted and its switch is never BUILT: the budget bounds

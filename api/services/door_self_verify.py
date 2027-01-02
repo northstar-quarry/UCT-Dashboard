@@ -313,12 +313,24 @@ def ceiling_now() -> float:
     return STRUCK_CEILING_S if struck and short_ceiling_on() else CHECK_CEILING_S
 
 
+#: (2027-01-01, picture-020) what a check leaves of the turn, so that the build it checks can still be handed over
+TURN_KEEPS_S = 5.0
+
+
+def _within_turn(ceiling: float) -> float:
+    """``ceiling``, never past the turn's own end less `TURN_KEEPS_S` (1 s at least). ⚰️ A finished build was checked until the
+    turn was over and the member got nothing: a build is held only once its check has ended (`kept_build`)."""
+    from api.services import definition_conversation as dconv   # noqa: PLC0415 -- it imports this module
+    left = dconv.turn_seconds_left()
+    return ceiling if left is None else min(ceiling, max(1.0, left - TURN_KEEPS_S))
+
+
 def _bounded(check: Any, *args: Any, **kw: Any) -> Verdict:
     """``check(*args)`` answered within `ceiling_now()`, else a `ceiling` skip; its thread is left to end by itself. The
     same build asked again while that thread still waits is answered at once (the formula lane asks three times a turn).
     Every verdict carries its ``seconds``, a skip's included, and a skip's are logged."""
     started = time.monotonic()
-    ceiling = ceiling_now()
+    ceiling = _within_turn(ceiling_now())
 
     def closed(v: Verdict) -> Verdict:
         if not v.ran:
@@ -1678,7 +1690,11 @@ def check_states(meta: Mapping[str, Any], columns: Mapping[str, Any], intent: In
         top = max(counts.values())
         if len(counts) < 2:
             continue                                   # one value: a highlight or `plots-flat`, not a machine
-        if top >= STATE_STUCK_SHARE * len(coloured):
+        # (2027-01-01, state_machine-004) a state that gives way to unpainted bars again and again is left each time, however
+        # few the other colours are: "once entered it almost never leaves" is false of it, and was said to a member
+        column = list(columns.get(key) or [])
+        since = next((i for i, v in enumerate(column) if v), 0)
+        if top >= STATE_STUCK_SHARE * len(coloured) and len(coloured) >= STATE_STUCK_SHARE * (len(column) - since):
             out.append(Finding("state-stuck", key,
                                f"`{_label(key, spec)}` shows one state on {top} of its {len(coloured)} coloured bars, so "
                                f"once entered it almost never leaves"))
@@ -2046,7 +2062,7 @@ def edit_keeps_colours(verdict: "Verdict", prior_source: Any) -> "Verdict":
 
 #: ⭐⭐ (2026-12-12, plan V1) ONE INDICATOR, MANY PANES: the panes an output may name (`outputs.<k>.pane`); an output that
 #: names none draws in the indicator's own (`meta.pane`). The chart draws each pane as its own part (`paneParts.js`).
-PANES = ("price", "own", "own2", "own3", "own4")
+PANES = ("price", "own", "own2", "own3", "own4", "under")
 
 
 def _home_pane(meta: Mapping[str, Any]) -> str:
@@ -2159,6 +2175,8 @@ def js_checks(source: Any, meta: Mapping[str, Any], columns: Mapping[str, Any], 
         # any indicator with no declared output (`defSchema.js` "at least one plot or one event")
         return [Finding("chart-refuses", NO_OUTPUT_GUARD, NO_OUTPUT_SAID)]
     found = run_checks(meta, columns, bars, intent, prefix) + check_js_drawings(source, drawings)
+    from api.services import door_swing_labels         # (2027-01-01) HH/HL/LH/LL labels against the prices they stand on
+    found += door_swing_labels.findings(drawings, bars)
     found += check_rearms(meta, columns)               # (2026-12-19, dev asks M035, M036) a cancel that re-arms at once
     found += check_hand_kept_position(meta, columns, book)   # (2026-12-21, capability N535) a position kept by hand
     # ⭐⭐ (2026-12-19, dev ask J028: a table in the price pane, a line added in a pane of its own; "the price pane holds
@@ -2425,6 +2443,8 @@ MEMBER_FACTS: Dict[str, Any] = {
         "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "hardcoded-asked", "from-high-lagged",
         "first-event-latch", "anchor-moves", "latest-that", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
+        "table-after-hours",                           # (2027-01-01) `door_after_hours`
+        "swing-labels-reversed",                       # (2027-01-01) `door_swing_labels`
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
         "shading-most-bars",                           # (2026-12-23) `door_crowded_marks`: an unasked shade on most bars
@@ -2503,7 +2523,7 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
         hint += f" {HELD_HISTORY_HINT.format(n=held)}"
     if any(f.code == "state-stuck" for f in findings):
         from api.services import door_build_rules
-        hint += f" {door_build_rules.STAGE_COUNTER_RULE}"
+        hint += f" {door_build_rules.STAGE_COUNTER_RULE} {door_build_rules.STAGE_ENDS_RULE}"
     if any(f.code == "condition-missing" for f in findings):
         hint += (" Every condition the member named is in the build, with the number they gave (or a setting whose "
                  "default is that number): add the missing one, leave the rest exactly as it is.")
@@ -2651,8 +2671,11 @@ def data_start_line(built: Any, today: Optional[_dt.date] = None) -> Optional[st
         # of history) draws long before that day unless the member picks UCT's own universe: the start is said of the
         # series that has it, never of the whole build
         if _MARKET_WIDE_SERIES.search(text):
-            names = ", ".join(sorted(used)[:3])
-            return f"{said} for {names} only: that choice draws nothing before then, and the others go back further."
+            # (2027-01-01, breadth-010) by their names, never their codes ("for UCTNH, UCTNL only")
+            from api.services import data_catalogue
+            held = data_catalogue.reads()
+            names = " and ".join(data_catalogue.short_words((held.get(t) or {}).get("words")) or t for t in sorted(used)[:2])
+            return f"{said} for its own {names} only: that choice draws nothing before then, and the others go back further."
         return f"{said}, so it draws nothing before then."
     except Exception:                                  # noqa: BLE001 -- a note is never a failure
         return None
@@ -3260,8 +3283,12 @@ def verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mapping
     """`_verify_js`, with the build's lint findings (`with_lints`). ``earlier``: the member's earlier words in this
     conversation, where a number they named may live (`held_member_level`)."""
     from api.services import door_saved_uses
-    return with_lints(door_saved_uses.without_assumed(_bounded(_verify_js, source, message, chart, bars, earlier), source),
-                      "js", source, message)
+    from api.services import door_unfed_run            # (2026-12-31) reads it cannot supply: does the chart stop it?
+    ran = _bounded(_verify_js, source, message, chart, bars, earlier)
+    ran = door_unfed_run.with_stop(ran, source, chart) if bars is None else ran
+    from api.services import door_program_probe        # (2027-01-01) nor is it said before it ran on bars that hold what it waits for
+    ran = door_program_probe.with_stop(ran, source) if bars is None else ran
+    return with_lints(door_saved_uses.without_assumed(ran, source), "js", source, message)
 
 
 def js_daily_supply(sym: str, tf: str) -> Any:
@@ -3411,6 +3438,26 @@ def _without_timeframes(source: str, codes: Sequence[str]) -> str:
     return source
 
 
+def _days_through(days: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """The daily bars, through the last session the chart's minute bars ``rows`` hold: a chart's own daily bars include today,
+    the store's may end a session or more before (today is not finished). Each later session is its minutes' own day."""
+    out = [dict(b) for b in days]
+    newest = session_date(out, -1) if out else None
+    if newest is None:
+        return out
+    for i, b in enumerate(rows):
+        day = session_date(rows, i)
+        if day is None or day <= newest:
+            continue
+        key = int(day.strftime("%Y%m%d"))
+        if out[-1]["t"] != key:
+            out.append({"t": key, "o": b.get("o"), "h": b.get("h"), "l": b.get("l"), "c": b.get("c"), "v": b.get("v") or 0})
+            continue
+        last = out[-1]
+        last.update(h=max(last["h"], b["h"]), l=min(last["l"], b["l"]), c=b["c"], v=(last["v"] or 0) + (b.get("v") or 0))
+    return out
+
+
 def _with_minute_reads(upper: Any, sym: str, tf: str, syms: List[str], tfs: List[str], minute: List[str]) -> Any:
     """⭐⭐ (2026-12-19; 5 of the 26 checks skipped in the master readings of 2026-12-18: `timeframes: ['60']` on an
     intraday chart) A HIGHER INTRADAY TIMEFRAME IS READ AS THE CHART READS IT. The server's own lane does not resample
@@ -3439,17 +3486,45 @@ def _with_minute_reads(upper: Any, sym: str, tf: str, syms: List[str], tfs: List
         inner = (out.get("reads") or {}).get("read")
         if not dve.available():
             raise der.NotSupplied("no engine for a higher intraday timeframe")
-        first = engine(rows, [ssl.read_tree("", t, field) for _k, t, field in plan]) if rows else [[] for _ in plan]
+        by_day: List[List[Dict[str, Any]]] = []                 # the symbol's daily bars, read once a run
+        ahead = [p for p in plan if p[1] not in ("W", "M")]      # a week's or month's read is the daily bars', below
+        first = engine(rows, [ssl.read_tree("", t, field) for _k, t, field in ahead]) if rows and ahead else [[] for _ in ahead]
         if first is None:
             raise der.NotSupplied(f"{','.join(minute)} on a {tf} chart")
-        held = {key: col for (key, _t, _f), col in zip(plan, first)}
+        held = {key: col for (key, _t, _f), col in zip(ahead, first)}
 
         def read(key: str) -> Dict[str, Any]:
             k = ssl.parse_read_key(key)
+            if k and not k["sym"] and k["tf"] in minute and k.get("raw"):
+                # (2026-12-31) the daily bars' own arrays: a column of the last finished day was handed in their place
+                sent = daily_supply(None, sym, [sym], rows)
+                days = (sent.get("dailyBars") or {}).get(sym) or []
+                if not days:
+                    raise LookupError(f"no daily bars of {sym} are held")
+                return {"v": ssl.daily_raw_column(k["field"], days, [dict(b) for b in rows], tf, sent.get("dailyNewestFinal") is True)}
+            if k and not k["sym"] and k["tf"] in ("W", "M") and k["tf"] in minute and not (k.get("intrabars") or k.get("inside")):
+                # ⭐⭐ (2027-01-01, multi_timeframe-025: "with `Average timeframe` set to W it draws nothing", said of a
+                # right 40-week average) A WEEK OR MONTH BELOW A DAY IS READ OFF THE SYMBOL'S DAILY BARS, as the chart
+                # reads it (`scriptColumns.js::weeksOnDays`). Resampled from the check's own few sessions of minutes, no
+                # week had finished, so every such read was empty here and full on the chart.
+                if key not in held:
+                    if not by_day:
+                        by_day.append(_days_through(read_history(sym, "D", confirm_cap("D")), rows))
+                    days, final = by_day[0], False          # the newest of them is the chart's own day, still open
+                    if len(days) < 30:
+                        raise der.NotSupplied(f"no daily bars of {sym} for its {k['tf']} reads")
+                    chart = [dict(b) for b in rows]
+                    held[key] = (ssl.period_starts(k["tf"], k["back"], chart, tf, {"bars": days, "newestFinal": final}) if k.get("start")
+                                 else ssl.weeks_on_days(k["tf"], k["field"], k["back"], days, chart, tf, final))
+                return {"v": held[key]}
             if k and not k["sym"] and k["tf"] in minute and not k.get("intrabars"):
                 if key not in held:
-                    got = engine(rows, [ssl.read_tree("", k["tf"], k["field"], k["back"])])
-                    held[key] = got[0] if got else None
+                    # (2026-12-31) reads further back come a block at a time: one engine run each was 15 s for twenty
+                    at = k["back"] - (k["back"] - 1) % _READS_PER_RUN if k["back"] > 0 and not k.get("inside") else None
+                    backs = list(range(at, at + _READS_PER_RUN)) if at else [k["back"]]
+                    got = engine(rows, [ssl.read_tree("", k["tf"], k["field"], n, k.get("inside") is True) for n in backs])
+                    held.update({f"|{k['tf']}|{k['field']}|{n}": col for n, col in zip(backs, got or [])} if at else {})
+                    held.setdefault(key, got[0] if got and not at else None)
                 if held[key] is None:
                     return {"guard": ssl.GUARD_READS_UNDECLARED, "message": f"the read {key} is not answered here"}
                 return {"v": held[key]}
@@ -3467,7 +3542,8 @@ def js_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     """⭐⭐ (2026-12-30) `_js_reads_supply`, and beside it each of the member's saved indicators the program uses (``uses``),
     computed on the same bars (`door_saved_uses.supply`). None when either cannot be supplied here."""
     from api.services import door_saved_uses
-    reads = _js_reads_supply(source, sym, tf)
+    from api.services import door_unfed_run            # (2026-12-31) a daily figure, held through an intraday chart's days
+    reads = _js_reads_supply(source, sym, tf) or door_unfed_run.daily_held(source, sym, tf)
     mine = door_saved_uses.supply(source, sym, tf) if reads is not None else None
     if mine is None or not door_saved_uses.probe_keys(source):
         return reads if mine is not None else None
@@ -3496,7 +3572,7 @@ def _js_reads_supply(source: str, sym: str, tf: str) -> Optional[Any]:
     # is (a program on a 5-minute chart may read '1' inside its bars and '60' above them). Too few held here: not run
     inside = [t for t in tfs if sjs._read_inside(source, t) and (not str(tf).isdigit() or int(t) < int(tf))]
     if inside:
-        held = minutes_held(sym, tf, inside)
+        held = minutes_held(sym, tf, minutes_chosen(source, inside))
         upper = _js_reads_supply(_without_timeframes(source, inside), sym, tf) if held else None
         return None if upper is None else _with_minutes_inside(upper, tf, syms, tfs, inside, held)
     # ⭐⭐ (2026-12-19) a higher intraday timeframe on an intraday chart: the chart's own engine resamples its bars
@@ -3555,7 +3631,8 @@ def _js_reads_supply(source: str, sym: str, tf: str) -> Optional[Any]:
         out: Dict[str, Any] = {}
         # (2026-12-22) a monthly read on a weekly chart is computed on the days inside each week, as the chart computes it
         days = lambda s: read_history(s or sym, "D", len(rows) * _DAYS_PER["W"] + 40)   # noqa: E731
-        reads = aus._script_reads_supply(definition, read_fns, list(rows), tf, days=days) if read_fns else None
+        reads = aus._script_reads_supply(definition, read_fns, list(rows), tf, days=days,
+                                         sym=sym if str(tf).isdigit() and "D" in tfs else None) if read_fns else None
         if reads:
             out["reads"] = reads
         if data_fns:
@@ -3608,6 +3685,25 @@ MINUTE_ROWS_MAX = 60_000
 MINUTE_DAYS_NEEDED = {"D": 44, "W": 210, "M": 900}
 
 
+_INSIDE_CALL = re.compile(r"\bbar\s*\.\s*intrabars\s*\(\s*(?:(['\"])(\w+)\1|bar\s*\.\s*input\s*\.\s*([A-Za-z_$][\w$]*)\s*[,)]|)")
+
+
+def minutes_chosen(source: str, codes: Sequence[str]) -> List[str]:
+    """⭐⭐ (2027-01-01) Of ``codes`` (the minutes a program declares to read inside each bar), the ones its settings are on as written:
+    a `choice` over ['1', '5', '15'] reads one of them, and the check waited for all three, so it ran for none
+    (`scriptIntrabars.js::scriptMinuteCodes`, its twin). Every one where a call does not say."""
+    on = set()
+    for m in _INSIDE_CALL.finditer(source):
+        if m.group(2):
+            on.add(m.group(2))
+            continue
+        default = m.group(3) and re.search(r"\b" + re.escape(m.group(3)) + r"\s*:\s*\{[^{}]*?\bdefault\s*:\s*['\"](\w+)['\"]", source)
+        if not default:
+            return list(codes)
+        on.add(default.group(1))
+    return [c for c in codes if c in on] or list(codes)
+
+
 def minutes_held(sym: str, tf: str, codes: Sequence[str]) -> Optional[Dict[str, List[Mapping[str, Any]]]]:
     """``{store timeframe: its bars}`` for the minutes read inside ``tf`` bars, or None when too few are held to check on."""
     from api.services import script_server_lane as ssl
@@ -3632,6 +3728,8 @@ def _with_minutes_inside(upper: Any, tf: str, syms: List[str], tfs: List[str], c
 
         def read(key: str) -> Dict[str, Any]:
             k = ssl.parse_read_key(key)
+            if k and k.get("intrabars") and k["tf"] in codes and ssl.minute_source(k["tf"]) not in held:
+                return {"v": [[] for _ in rows]}        # an option the setting is not on: nothing in hand for it
             if k and k.get("intrabars") and k["tf"] in codes:
                 col = ssl.minute_intrabar_column(list(rows), held[ssl.minute_source(k["tf"])], tf, k["tf"], k["field"],
                                                  bool(k.get("extended")), cut)
@@ -3884,9 +3982,14 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 and not v.findings and not supplied and not empty):
             # ⭐⭐ (2026-12-22, rig sets x / d / m) the member's chart runs every bar it loads: where a run that deep reads
             # the newest bars differently, the facts are that run's (`door_chart_depth`); an agreeing run changes nothing
+            # ⭐ (2027-01-01, state_machine-004) a state that holds for twenty years is not stuck in the newest six: the state
+            # colours are judged on the chart's whole history too
+            stuck: List[Finding] = []
             deep = door_chart_depth.at_depth(source=source, sym=sym, tf=tf, rows=probed[0], columns=reached[1],
                                              facts=v.facts, supply=supply, spent=time.monotonic() - started,
-                                             history=history)
+                                             history=history,
+                                             judge=lambda m, c: stuck.extend(check_states(m, c, intent_of(message))))
+            v.findings = v.findings + stuck
             if deep and deep.get("threw"):
                 return _threw(v, deep["threw"], started)
             if deep:
@@ -3902,6 +4005,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         v.facts = with_alert_said(v.facts, source, message)   # (2026-12-21) the program's alert: counted, and said
         from api.services import door_crowded_marks   # (2026-12-23) a shade or bar colour nobody asked for, on most bars
         v.findings += door_crowded_marks.findings(reached[0], reached[1], message, earlier)
+        from api.services import door_after_hours      # (2027-01-01) a table that is gone every evening
+        v.findings += door_after_hours.findings(source, tf, rows, full.get("drawings"), lambda more: ssl.run(source, more, **supply(more)))
         v.marks = door_crowded_marks.marks(reached[0], reached[1], message, earlier)
         v.findings = off_by_setting(v.findings, full.get("meta"), lambda on: ssl.run(source, rows, inputs=on, **given))
         # ⭐⭐ (2026-12-21) a mark on every bar that is the member's own level holding on every bar: advice, not a repair
@@ -3968,6 +4073,10 @@ _PINE_LIVE_RX = re.compile(r"\b(barstate\s*\.\s*(islast|isrealtime|islastconfirm
                            r"last_bar_time|timenow)\b")
 
 
+#: the bar-by-bar lane's refusals that rest on the symbol's exchange (its tick size, prefix and listing facts)
+EXCHANGE_REFUSALS = frozenset({"runtime:interpret:bind-time-text", "runtime:strategy-unsettled"})
+
+
 def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: Any, live: bool,
                     bars: Optional[List[Mapping[str, Any]]], families: Sequence[str] = ()) -> Verdict:
     """Run a build through the browser's own engine bundle (``door_verify_engine``) on the chart's own bars and check it.
@@ -4016,6 +4125,11 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
                 return _refused(v, hit[0], hit[1], started)
         if (answer or {}).get("skip") == "pine-refused" and guard.startswith(REPAIRABLE_REFUSALS):
             return _refused(v, guard, answer.get("why"), started)
+        if lane == "pine" and not own_exchange and (answer or {}).get("skip") in EXCHANGE_REFUSALS:
+            # ⭐⭐ (2027-01-01) OUR FACT WAS MISSING, NOT THE SCRIPT'S FAULT: a symbol whose listing this server does not hold yet
+            # has no tick size here, and every strategy on it was called a script "the chart cannot draw" (the chart reads the
+            # exchange itself and draws it)
+            return _skip(v, "no-exchange", sym)
         if lane == "pine" and runtime_refusal((answer or {}).get("skip")):
             # ⭐⭐ (2026-12-11) the member's chart draws this script bar by bar and REFUSES it on these bars: a finding
             return _refused(v, str(answer.get("skip")), answer.get("why"), started)

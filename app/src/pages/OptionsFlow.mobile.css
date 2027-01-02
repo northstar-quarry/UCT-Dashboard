@@ -76,6 +76,16 @@
     padding: 10px 14px !important;
     min-height: var(--tap-min, 44px);
   }
+  /* Nine tabs are wider than a phone, and the strip was cut at the screen edge
+     mid-word ("Leaderboar") with nothing to say that it scrolls. Its right edge
+     fades, the same fade as the mode row's (.of-modes-wrap below); the empty
+     tail is the fade's width, so the LAST tab can scroll clear of it. (iOS app
+     punch list, 2027-01-01.) Additive: no inline style is overridden. */
+  .of-mroot .of-tabs {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .of-mroot .of-tabs::after { content: ""; flex: 0 0 28px; }
 
   /* Dense data tables read at 9px on desktop; nudge up for thumbs. */
   .of-mroot table { font-size: 11px !important; }
@@ -200,6 +210,29 @@
     display: inline-flex !important;
     align-items: center;
     justify-content: center;
+  }
+
+  /* The Market Read index strip (SPY · QQQ · DIA · IWM) holds that button. On a
+     phone the button is 44 px wide and sits 14 px inside the strip's right
+     edge, so it covers the strip's last 58 px, and the centred index lines ran
+     under it: at 390 px "-1.14%" and "-0.96%" ended up to 13 px inside its
+     frame (measured on the live page, 2027-01-01). The strip has no className, so it
+     is named by the button it holds. Its end padding becomes 14 + 44 + 8 =
+     66 px: every line now ends at least 8 px before the button, at every phone
+     width and whatever the prices are. Each index gives up 10 px of side
+     padding (14 -> 4) so that two of them still share a line: SPY + QQQ
+     need 265 px, and a 375 px phone (iPhone mini, SE) has 270 px left of the
+     button; with 6 px they needed 273 and broke into three uneven lines
+     there (laid over the live page, 2027-01-01). (iOS app punch list.)
+     The indexes are named as "every child but the button", not as `> div`:
+     no element name may stand to the right of a `:has()`
+     (styles/hasNoTypeOnRight.test.js). */
+  .of-mroot div:has(> .of-refresh) {
+    padding-right: 66px !important;
+  }
+  .of-mroot div:has(> .of-refresh) > :not(.of-refresh) {
+    padding-left: 4px !important;
+    padding-right: 4px !important;
   }
 }
 
@@ -432,6 +465,8 @@
     padding: 0 10px;
   }
   .of-mroot .of-modes-wrap::-webkit-scrollbar { display: none; }
+  /* The fade's width as an empty tail: the last chip (GEX) scrolls clear of the fade, as the tab strip's last tab does. */
+  .of-mroot .of-modes-wrap::after { content: ""; flex: 0 0 28px; }
   .of-mroot .of-modes { flex: none; flex-wrap: nowrap !important; }
   .of-mroot .of-modes > button {
     flex: none;

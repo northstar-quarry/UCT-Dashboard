@@ -38,6 +38,7 @@ const FIN_WORDS = {
   UCT_EPS_ESTIMATE_NEXT_Q: 'consensus EPS estimate for the next fiscal quarter',
   UCT_EPS_REVISION_30D: 'EPS estimate revision over 30 days (percent)',
   UCT_INSIDER_NET: 'net insider buying (dollars filed, purchases less sales)',
+  UCT_INSIDER_BUYS: 'insider buys (dollars of purchases filed: above 0 on a session insiders are seen to have bought)', UCT_INSIDER_SALES: 'insider sells (dollars of sales filed: above 0 on a session insiders are seen to have sold)',
   UCT_NEWS_COUNT: 'company news count (items that session)',
   UCT_GEX_CALL_WALL: 'GEX call wall', UCT_GEX_PUT_WALL: 'GEX put wall', UCT_GEX_ZERO_GAMMA: 'GEX zero gamma level',
   UCT_DARK_POOL_LEVEL: 'dark-pool zone price', UCT_DARK_POOL_ZONE_LOW: 'dark-pool zone low',
@@ -47,6 +48,7 @@ const FIN_WORDS = {
   UCT_CONGRESS_NOW: 'trades by members of Congress disclosed in the last 90 days', UCT_SEGMENTS_NOW: "largest segment's share of revenue",
   UCT_CALLS_NOW: 'words spoken on the newest earnings call',
   // and `bar.headlines()`, `bar.blocks()`, `bar.prints()`, `bar.holders()`, `bar.chain()`
+  UCT_DAYS_SINCE_IPO: 'calendar days since the symbol first traded (its IPO)',
   UCT_HEADLINES_NOW: 'company headlines in the last 30 days', UCT_BLOCKS_NOW: 'price of the largest dark-pool block held',
   UCT_PRINTS_NOW: 'premium of the largest options-flow print in 60 days', UCT_HOLDERS_NOW: 'percent held by the ten largest institutional holders',
   UCT_CHAIN_NOW: 'expected move into the front options expiration (percent)',
@@ -60,6 +62,8 @@ const FIN_WORDS = {
   UCT_NEXT_EARNINGS_DAYS: 'days until the next scheduled earnings report', UCT_NEXT_EARNINGS_DATE: 'next scheduled earnings report date',
   UCT_NEXT_EARNINGS_SESSION: 'session of the next scheduled earnings report (1 before the open, 2 after the close)',
   UCT_EARNINGS_EPS_ACTUAL: 'reported earnings per share (actual)', UCT_EARNINGS_EPS_ESTIMATE: 'earnings per share estimate',
+  UCT_EARNINGS_EPS_SURPRISE: 'earnings per share surprise (percent of the estimate)', UCT_EARNINGS_REVENUE_ACTUAL: 'reported revenue (actual)',
+  UCT_EARNINGS_REVENUE_ESTIMATE: 'revenue estimate', UCT_EARNINGS_REVENUE_SURPRISE: 'revenue surprise (percent of the estimate)',
   UCT_EARNINGS_DAYS_SINCE: 'calendar days since the report', UCT_EARNINGS_GAP_PCT: 'earnings gap (percent)',
   UCT_LATEST_EARNINGS_DAYS_SINCE: 'calendar days since the latest earnings report',
   // ⭐⭐ E108 (2026-11-30): open interest, analyst ratings, 13F ownership, news sentiment (`pine_financial_more`)

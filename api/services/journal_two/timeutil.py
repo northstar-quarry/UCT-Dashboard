@@ -14,6 +14,8 @@ try:
 except ImportError:  # pragma: no cover - py3.8 fallback, matches calendar.py
     from backports.zoneinfo import ZoneInfo
 
+from api.services import session_calendar
+
 ET = ZoneInfo("America/New_York")
 UTC = timezone.utc
 
@@ -117,13 +119,13 @@ def session_day_et(iso: str | None) -> str | None:
     The threshold is the OPEN, deliberately, not the close. Once a session has
     opened, a reading is that day's (intraday or final) and belongs to it;
     filing a 13:00 ET reading under the previous session would clobber a
-    settled close with a live number. Before the open — or on a weekend — the
-    only thing the broker can be reporting is the last closed session.
+    settled close with a live number. Before the open — or on a day without
+    one, a weekend or a holiday — the only thing the broker can be reporting is
+    the last closed session.
 
-    Holidays are not modelled (no client- or server-side calendar exists): a
-    holiday reading files under the holiday itself. That is the same exposure
-    the rest of the app carries and it self-corrects on the next session's
-    sync; it never moves a real session's value.
+    (Until 2027-01-01 a holiday was a session of its own here. The first sync
+    after 9:30 made the last close the PRIOR mark as well, and Today read 0.00
+    until the next open.)
 
     Returns None when `iso` is absent or unparseable — callers must decide,
     never guess (history_backfill rows carry a `backfill:` marker, not a
@@ -134,9 +136,9 @@ def session_day_et(iso: str | None) -> str | None:
         return None
     et = dt.astimezone(ET)
     day = et.date()
-    if day.weekday() < 5 and (et.hour * 60 + et.minute) >= _OPEN_MINUTES_ET:
+    if session_calendar.is_trading_day(day) and (et.hour * 60 + et.minute) >= _OPEN_MINUTES_ET:
         return day.isoformat()
     while True:
         day -= timedelta(days=1)
-        if day.weekday() < 5:
+        if session_calendar.is_trading_day(day):
             return day.isoformat()

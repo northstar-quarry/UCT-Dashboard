@@ -21,6 +21,7 @@
  * block carrying `action: 'voice_summary'` and the model, so it is labelled as
  * AI-written wherever the note is read (G-064's provenance label).
  */
+import { isNotNow } from '../../../lib/aiConsent'
 import { notebookFlag } from './offline/notebookFlags'
 import { createNoteViaApi } from './noteCreation'
 import { settleNoteWrite } from './offline/settleNoteWrite'
@@ -46,6 +47,8 @@ export const ACCEPTED_AUDIO = '.m4a,.mp3,.wav,.webm,.ogg,.mp4,.aac,audio/*'
  * so "why didn't it land" reads the same from every append door.
  */
 export const VOICE_NOTE_LOCKED_SENTENCE = 'This note is locked — unlock it in the Notebook first'
+/** The member said "Not now" to the question about AI. That the recording is kept is said beside it (VoiceNoteDialog.jsx). */
+export const NOT_SENT_SENTENCE = 'Nothing was sent.'
 
 export const SOURCE_LABELS = Object.freeze({
   recording: 'Recording',
@@ -70,6 +73,7 @@ async function call(url, init = {}) {
   let body = null
   try { body = await res.json() } catch { body = null }
   if (!res.ok) {
+    if (isNotNow(body?.detail)) return { ok: false, status: res.status, error: NOT_SENT_SENTENCE }
     const detail = body && typeof body.detail === 'string' ? body.detail : null
     return { ok: false, status: res.status, error: detail || `Something went wrong (${res.status}). Try again.` }
   }

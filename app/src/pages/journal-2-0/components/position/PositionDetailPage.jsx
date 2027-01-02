@@ -18,6 +18,7 @@ import { useIsPhone } from '../../../../hooks/useBreakpoint'
 import useFundamentalSnapshot from '../../../../hooks/useFundamentalSnapshot'
 import useRealtimePrices from '../../../../hooks/useRealtimePrices'
 import useBrokerMarkPreference from '../../../../hooks/useBrokerMarkPreference'
+import useShownSession from '../../../../hooks/useShownSession'
 import useEarningsTable from '../../../../hooks/useEarningsTable'
 import MenuButton from '../../board/MenuButton'
 import useJ2OptionMarks from '../../hooks/useJ2OptionMarks'
@@ -36,7 +37,8 @@ import { optionToRow } from '../../lib/openBook'
 import { optionClosedToRow } from '../../lib/optionCalcs'
 import { positionChoices } from '../../lib/positionChoices'
 import { yourPositionModel, statsModel, analystModel } from '../../lib/positionDetail'
-import { money, moneySigned, percent } from '../../../../lib/journal-2-0'
+import { dayPctFor, money, moneySigned, percent } from '../../../../lib/journal-2-0'
+import { symbolKey } from '../../../../lib/journal-2-0/scope'
 import BackLink from '../BackLink'
 import HoldingsList from '../HoldingsList'
 import LoadFailed from '../LoadFailed'
@@ -76,21 +78,22 @@ const TF_CODES = ['5', '30', '60', 'D', 'W']
 /**
  * Combine multiple open J2 rows on the same symbol+side into one RH-style
  * position (total shares, weighted avg cost). Mixed long/short books render
- * one block per side. Earliest entryDate wins so the today-reference rule
- * stays conservative (prev close) unless every row opened today.
+ * one block per side. `lots`: the rows themselves, for what the day made: each
+ * counts from its own start (the fill of one bought today, the close before else).
  */
 export function combinePositions(rows) {
   const bySide = new Map()
   for (const p of rows || []) {
     const cur = bySide.get(p.side)
     if (!cur) {
-      bySide.set(p.side, { ...p })
+      bySide.set(p.side, { ...p, lots: [p] })
       continue
     }
     const shares = (cur.shares || 0) + (p.shares || 0)
     const cost = (cur.entryPrice || 0) * (cur.shares || 0) + (p.entryPrice || 0) * (p.shares || 0)
     bySide.set(p.side, {
       ...cur,
+      lots: [...cur.lots, p],
       shares,
       entryPrice: shares ? cost / shares : cur.entryPrice,
       entryDate: p.entryDate < cur.entryDate ? p.entryDate : cur.entryDate,
@@ -112,7 +115,7 @@ export function combinePositions(rows) {
 export function idsBySide(rows, sym) {
   const map = new Map()
   for (const p of rows || []) {
-    if (p.symbol !== sym || p.id == null) continue
+    if (symbolKey(p.symbol) !== symbolKey(sym) || p.id == null) continue
     const arr = map.get(p.side) || []
     if (!arr.includes(p.id)) arr.push(p.id)
     map.set(p.side, arr)
@@ -123,7 +126,9 @@ export function idsBySide(rows, sym) {
 const TRADES = { to: '/journal?j2tab=positions', label: 'Trades' }     // where a page opened from a link goes back to
 
 export default function PositionDetailPage() {
-  const { settings } = useOutletContext() || {}
+  const frame = useOutletContext()
+  const { settings } = frame || {}
+  const framed = frame ? '' : undefined       // inside the Journal's own frame, which has a margin already (pageParts.module.css)
   const onPhone = useIsPhone()
   const { sym: rawSym } = useParams()
   const sym = (rawSym || '').toUpperCase().trim()
@@ -172,12 +177,11 @@ export default function PositionDetailPage() {
   const { attention, error: attentionError, retry: askAttention } = useJ2PositionsAttention()
   const attentionEntry = attention[sym]
 
-  const todayIso = useMemo(
-    () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }),
-    [],
-  )
+  const todayIso = useShownSession()
+  // One stock, one page: shares stand in the Journal as BRK-B, an option put in by hand as it was typed (BRK.B), and a link carries either.
+  const ofThis = useMemo(() => (symbol) => symbolKey(symbol) === symbolKey(sym), [sym])
   // As they were bought: each one is changed and closed by itself.
-  const lots = useMemo(() => positions.filter((p) => p.symbol === sym), [positions, sym])
+  const lots = useMemo(() => positions.filter((p) => ofThis(p.symbol)), [positions, ofThis])
   const symPositions = useMemo(() => combinePositions(lots), [lots])
   // See idsBySide's own docstring (P1-19 fix) for why this reads the raw,
   // pre-merge position list rather than symPositions/positionModels.
@@ -191,11 +195,11 @@ export default function PositionDetailPage() {
     { what: 'your past trades', error: (noTrades && tradesError) || (noEnded && endedError), retry: () => Promise.all([refreshTrades(), refreshEnded()]) },
   ]
   const { showsOption } = useTradingMode(settings)
-  const options = useMemo(() => openOptions.filter((o) => o.underlying === sym && showsOption(o)), [showsOption, openOptions, sym])
+  const options = useMemo(() => openOptions.filter((o) => ofThis(o.underlying) && showsOption(o)), [showsOption, openOptions, ofThis])
   const { marks: optionMarks } = useJ2OptionMarks({ enabled: options.length > 0 })
   const symTrades = useMemo(
-    () => [...trades.filter((t) => t.symbol === sym), ...closedOptions.filter((o) => o.underlying === sym && showsOption(o)).map(optionClosedToRow)],
-    [trades, closedOptions, showsOption, sym],
+    () => [...trades.filter((t) => ofThis(t.symbol)), ...closedOptions.filter((o) => ofThis(o.underlying) && showsOption(o)).map(optionClosedToRow)],
+    [trades, closedOptions, showsOption, ofThis],
   )
   const [optionTrade, setOptionTrade] = useState(null)
   const { acts, forms } = usePositionActions({ settings, prices, refreshPositions, refreshOptions })
@@ -220,15 +224,15 @@ export default function PositionDetailPage() {
   const analyst = useMemo(() => analystModel(grades), [grades])
 
   const price = useAnimatedNumber(live?.price)   // slides on ticks, snaps on load
-  const changePct = live?.change_pct
+  const changePct = dayPctFor(live, todayIso)
   // Until the company is known its feed answers with the symbol itself, which the page already says.
   const company = snapshot?.name && snapshot.name.toUpperCase() !== sym ? snapshot.name : null
   const back = <div className={p.top}><BackLink fallback={TRADES} /></div>
 
-  if (!sym) return <div className={p.page}>{back}<p className={p.text}>No symbol.</p></div>
+  if (!sym) return <div className={p.page} data-framed={framed}>{back}<p className={p.text}>No symbol.</p></div>
 
   return (
-    <div className={p.page} data-rows-of-book="">
+    <div className={p.page} data-framed={framed} data-rows-of-book="">
       {back}
 
       <header className={p.head}>

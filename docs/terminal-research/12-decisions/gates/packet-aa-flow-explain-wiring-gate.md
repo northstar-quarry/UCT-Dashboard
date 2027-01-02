@@ -8,6 +8,33 @@ date: 2026-09-22
 
 # PACKET AA — Options Flow "Explain this print" wiring gate
 
+## ⚰⚰ RETIRED ON THE FRONTEND, 2027-01-01 — read this before anything below it
+
+**Ravi, reviewing the contract-detail panel: _"No need for the color and explain columns …
+Retire it, we don't use that feature."_** CP2's mount is gone and so is the component.
+
+Deleted in that commit: `app/src/pages/optionsFlow/FlowExplainButton.jsx`, its
+`FlowExplainButton.test.jsx`, and `explainMount.guard.test.js` — the last of which
+prescribed exactly this path in its own header: *"If CP2 was reverted ON PURPOSE, delete
+this file in the same commit."* Its other instruction, to restore the FlowExplainButton
+entry in `reachable.test.js`, is deliberately NOT followed: that entry parks a component
+that still exists, and this one does not, so the sweep needs nothing.
+
+⚠️ **This reverses work Patrick approved here on 2026-09-23** (CP1 + CP2, at
+`f7fb7c477`). It is recorded rather than done quietly for that reason. Nothing below this
+line was wrong when written; CP2 shipped and worked. The feature simply went unused, and
+the column it lived in was costing more in clutter than the button returned.
+
+🔑 **`api/flow_explain.py` IS STILL MOUNTED AND IS NOT TOUCHED BY THIS.** `POST
+/api/flow-explain` now has zero in-repo callers, which is the state this very packet was
+opened to fix in the other direction (see the title). It is left alive on this repo's own
+standing precedent: an in-repo sweep cannot see a partner's tooling, a saved request or a
+script on somebody's box, so deleting a mounted endpoint is a different risk class from
+deleting an unmounted component. It is cost-guarded already (`FLOW_EXPLAIN_DAILY_CAP_USD`)
+and costs nothing while nobody calls it. Retiring the route is a separate decision, and
+Patrick's to take.
+
+
 ## ⛔ APPROVAL — EMPTY, and that is its correct state
 
 ```

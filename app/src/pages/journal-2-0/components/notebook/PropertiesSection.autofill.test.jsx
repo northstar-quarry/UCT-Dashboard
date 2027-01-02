@@ -132,6 +132,17 @@ describe('PropertiesSection — Suggest values (wave 10, G-165)', () => {
     expect(updateNoteSpy).not.toHaveBeenCalled()
   })
 
+  it('"Not now" to the question about AI is no error: the button is there as before', async () => {
+    fetchMock.mockImplementationOnce(() => Promise.resolve({ ok: false, status: 428, json: () => Promise.resolve({ detail: { code: 'ai_consent_required', providers: ['Anthropic'] } }) }))
+    render(<PropertiesSection noteId="n1" updateNote={updateNoteSpy} autofillOn />)
+    const button = screen.getByRole('button', { name: 'Suggest values with Compass' })
+    fireEvent.click(button)
+    expect(button).toBeDisabled()
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(screen.queryByRole('region', { name: 'Suggested values' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   // review M-2: a suggestion only ever fills an EMPTY property, so Accept asks
   // again at ACCEPT time. Two ways the value arrives while the panel is open.
   it('⛔ Accept writes nothing when ANOTHER TAB set the property after Suggest -- and says so', async () => {

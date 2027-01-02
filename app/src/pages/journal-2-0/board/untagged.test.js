@@ -17,7 +17,7 @@ describe('the untagged row of a mistake or feeling widget', () => {
     expect(p.rows).toHaveLength(2)                      // the server's answer is never changed
   })
   it('a widget that only counts says only the count', () => {
-    expect(setUntaggedAside(pay('emotion', COUNT, [row('Calm', 9, 9), row('No emotion tagged', 1, 1)])).note).toBe('1 trade with no feeling tagged.')
+    expect(setUntaggedAside(pay('emotion', COUNT, [row('Calm', 9, 9), row('No feeling tagged', 1, 1)])).note).toBe('1 trade with no feeling tagged.')
   })
   it('stays when it is all there is, and any other split is left alone', () => {
     const only = pay('mistake', COUNT, [row('No mistake tagged', 12, 12)])

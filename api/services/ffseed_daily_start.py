@@ -1,8 +1,8 @@
 """THE DAYS BEFORE A STORED DAILY'S START THAT MEMBERS ARE SERVED (2026-12-30, chart speed). The worker, add only.
 
 One switch: FFSEED_DAILY_START = "0" (DEFAULT: nothing read, nothing changed) | "dry" (reads, judges, one line
-`[ffseed-dstart] {...}` a night; no row and no mark changes) | "1" | "undo" (every row this pass added is taken out again,
-at the next nightly build).
+`[ffseed-dstart] {...}` a night; no row and no mark changes) | "1" (judged first, written only inside the limits: THE GATE
+below) | "undo" (every row this pass added is taken out again, at the next nightly build).
 
 WHY. A daily copy is named WHOLE when THIS store holds fewer rows than it was asked for, and a device never asks a whole
 copy's older days. But 368 of the 12,816 whole copies of build 20261229T0754Z start later than the daily bars-api serves:
@@ -16,7 +16,10 @@ store took the older rows later, on a member's ask; nothing carries them here. S
 and this pass does not look for a cause: it compares the starts, every night.
 
 WHICH NAMES (`run`). bars-api states the first day of every daily it stores (`wm_served.ENDS_KEY`, each evening).
-  * its daily starts before ours: its whole answer is read, once;
+  * its daily starts before ours: its whole answer is read, once. ⛔ OURS IS THE DAY A CHART STARTS ON (`_start`), NOT THE
+    FIRST ROW STORED (2027-01-01). A chart hides every row before the newest long gap (another company's, or the ticker's own
+    years under another name), and such rows reach as far back as bars-api's: 24 whole copies that start late were never
+    asked about, 18 of them on the main list (QQQ, FISV, MS, WM, MGM ...);
   * our copy is short and nothing here proves its start (`short`: the copies packed PARTIAL, which have no weekly and no
     monthly copy either): read once too. 494 of the 523 of 12-29 start on the very day bars-api's answer starts (SNDK,
     NBIS, the commons of SPACs): there is nothing older to ask for. Where somebody has looked for older days elsewhere too
@@ -61,10 +64,21 @@ BESIDE THE REPAIR OF OLD SCALES (`bars_d_basis_served`): it changes days this st
 so no row is ever in both logs and either can be undone alone. A name whose start is on another scale is refused here
 (`seam`), and joined the night after that repair has mended it.
 
+THE GATE (2027-01-01, `night`). At "1" every name is judged first and nothing is written (the lines of that round say
+"judge"). Only a round that came to its end and found no more than JOIN_MOST, REFUSED_MOST, UNREAD_MOST and no error lets the
+second one write, and that one asks the names to join again. Otherwise one line says NOTHING IS WRITTEN and why, and the
+packs are built as with the switch at 0, or on what an earlier night at "1" found.
+
 WHEN. In the nightly build (`ffseed._nightly`), after the hours of intraday passes (bars-api's statement of the evening is
 there by then) and before the packs are read, never in the rebuild before the open (`ffseed_preopen`). At most BUDGET_S
-seconds, the main list first, and only in the hours of the other night passes (`bars_vendor_check._must_stop`): turned
-away, it says so itself, for the line that names the others (`ffseed._passes_not_run`) is printed hours before. State:
+seconds for both rounds, the main list first, and only in the hours of the other night passes
+(`bars_vendor_check._must_stop`): turned away, it says so itself, for the line that names the others
+(`ffseed._passes_not_run`) is printed hours before.
+WHAT IT CAN HOLD UP, AND HOW LONG. The build waits for this pass: BUDGET_S, and the one name it is at (80 s when bars-api is
+silent: three tries of 20 s and two pauses). In that time lies the wait for the split pass, WAIT_S in all (`_busy`): it comes
+by every half hour while a split waits, for seconds, and ended the first dry night with 586 names left (2027-01-01 02:30Z,
+MTXL). Nothing else waits for this pass: it is over before a pack is read.
+State:
 DATA_DIR/ffseed_daily_start.json, which the D build reads (`ffseed.daily_starts`). Never raises: the packs are built
 whatever happened here.
 """
@@ -77,6 +91,7 @@ import sqlite3
 import time
 import zlib
 from datetime import date, datetime
+from operator import sub
 from typing import Callable, Dict, Iterable, Optional, Tuple
 from zoneinfo import ZoneInfo
 
@@ -86,7 +101,10 @@ _log = logging.getLogger(__name__)
 _ET = ZoneInfo("America/New_York")
 TAG = "ffseed-dstart"
 STATED_DAYS = 10
-BUDGET_S = 900.0
+BUDGET_S = 1800.0                # both rounds of a night together
+WAIT_S, WAIT_STEP_S = 120.0, 5.0         # for the split pass, in all (`_busy`)
+#: what one night may find and still write (`night`). Forecast for the first one: 360 to 385 to join, 40 to 52 refused
+JOIN_MOST, REFUSED_MOST, UNREAD_MOST = 450, 80, 5
 GAP_S = 0.25                     # between two reads of bars-api
 FAILS_IN_A_ROW = 3               # this many names unread one after the other: it is down, the rest is the next night's
 SEAM_ROWS = 20
@@ -163,6 +181,19 @@ def _drawn(sym: str, rows: Dict[int, tuple]) -> Dict[int, tuple]:
     with bars_sanitize.suppress_meta_warm():
         bars = bf._fmt_sqlite_bars([rows[t] for t in sorted(rows)], "D", sym)
     return {int(b["t"].replace("-", "")): (b["o"], b["h"], b["l"], b["c"], int(b.get("v") or 0)) for b in bars}
+
+
+def _start(sym: str) -> Optional[int]:
+    """The day a chart of this store's daily starts on, or None. It is the first row's but where a long gap hides older ones
+    (`bars_sanitize._apply_listing_cutoff`), and only a series with such a gap is read as a chart reads it: of the others
+    the days alone."""
+    from api.services import bars_sanitize, bars_sqlite as bs
+    days = [int(r[0]) for r in bs._conn().execute("SELECT ts FROM ohlcv WHERE ticker=? AND tf='D' ORDER BY ts", (sym,))]
+    # every month counted as 31 days: never less than the days between two dates
+    at = [d // 10000 * 372 + d // 100 % 100 * 31 + d % 100 for d in days]
+    if max(map(sub, at[1:], at), default=0) < bars_sanitize._GAP_MIN_DAYS:
+        return days[0] if days else None
+    return min(_drawn(sym, _stored(sym)), default=None)
 
 
 def _apart(sym: str, rows: Dict[int, tuple], server: Dict[int, tuple], first: int) -> Optional[str]:
@@ -292,25 +323,62 @@ def _join(sym: str, server: Dict[int, tuple], first: int, add: Dict[int, tuple])
     return "raced"
 
 
+def night(asof: date, **k) -> dict:
+    """"1": THE GATE (see the header). Every name is judged and nothing is written; only inside the limits a second round asks
+    the names to join again and adds their days."""
+    old, spent = _load(), {"since": time.monotonic(), "waited": 0.0}
+    res = run(asof, "judge", spent=spent, **k)
+    if "found" not in res:                               # the clock or no statement: what an earlier night found stands
+        return res
+    n = res["found"]
+    refused = sum(v for w, v in n.items() if w not in ("same", "join", "unread", "failed"))
+    over = [f"{what} {got}, at most {most}" for what, got, most in (
+        ("to join", n.get("join", 0), JOIN_MOST), ("refused", refused, REFUSED_MOST),
+        ("unread", n.get("unread", 0), UNREAD_MOST), ("failed", n.get("failed", 0), 0)) if got > most]
+    if res["ended"] != "done" or over:
+        _save(old if old.get("mode") == "on" else {})    # (the marks of this round are not taken either)
+        _log.warning("[%s] as-of %s: NOTHING IS WRITTEN: %s", TAG, asof, "; ".join(over) or f"the round ended {res['ended']!r}")
+        return {**res, "written": False}
+    return run(asof, "on", spent=spent, more=True, **{**k, "symbols": res["names"].get("join", [])})
+
+
 def before_build(asof: date, now: Optional[datetime] = None) -> Optional[dict]:
     """The worker: before the night's packs are read (`ffseed._nightly`). Never raises."""
     how = ffseed.daily_start_mode()
     if how == "off":
         return None
     try:
-        return run(asof, how, **({"clock": lambda: now} if now else {}))
+        k = {"clock": lambda: now} if now else {}
+        return night(asof, **k) if how == "on" else run(asof, how, **k)
     except Exception as e:  # noqa: BLE001
         _log.warning("[%s] the pass failed (the packs are built as the store is): %s: %s", TAG, type(e).__name__, e)
         return None
 
 
+def _busy(clock: Callable[[], datetime], sleep: Callable[[float], None], spent: dict) -> bool:
+    """Must the pass end here? It waits for the split pass, which comes by for seconds (see WHAT IT CAN HOLD UP), WAIT_S in all;
+    for nothing else `_must_stop` names."""
+    from api.services import bars_vendor_check as vc, split_auto
+    while vc._must_stop(clock()):
+        split = split_auto._status.get("running") or (split_auto._status.get("loop") and split_auto.pending(clock()))
+        if not split or spent["waited"] >= WAIT_S:
+            return True
+        sleep(WAIT_STEP_S)
+        spent["waited"] += WAIT_STEP_S
+    return False
+
+
 def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
         get: Optional[Callable[[str], Optional[bytes]]] = None,
         served: Optional[Callable[[str], Optional[Dict[int, tuple]]]] = None,
-        clock: Callable[[], datetime] = lambda: datetime.now(_ET), sleep: Callable[[float], None] = time.sleep) -> dict:
-    from api.services import bars_d_basis_served as door, bars_sqlite as bs, bars_vendor_check as vc, data_sync
+        clock: Callable[[], datetime] = lambda: datetime.now(_ET), sleep: Callable[[float], None] = time.sleep,
+        spent: Optional[dict] = None, more: bool = False) -> dict:
+    """One round. `spent`: what both rounds of a night have used (`night`). `more`: what is held of every other ticker than
+    `symbols` stays held (the second round asks the names to join alone)."""
+    from api.services import bars_d_basis_served as door, bars_sqlite as bs, data_sync
     t0 = time.monotonic()
-    if vc._must_stop(clock()):
+    spent = {"since": t0, "waited": 0.0} if spent is None else spent
+    if _busy(clock, sleep, spent):
         _log.warning("[%s] as-of %s: NOT RUN (mode %s) at %s ET, outside the night's hours: what an earlier night found "
                      "stands", TAG, asof, how, clock().astimezone(_ET).strftime("%H:%M"))
         return {"mode": how, "asof": asof.isoformat(), "ended": "outside the night's hours"}
@@ -324,20 +392,24 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
         _log.warning("[%s] bars-api has not stated its dailies' first days: nothing compared, every mark stays", TAG)
         return {"mode": how, "asof": asof.isoformat(), "ended": "no statement"}
     served = served or door.served_days
-    held, names, ask, begun = _load().get("names") or {}, {}, [], _unfinished()
+    held, ask, hidden, begun = _load().get("names") or {}, [], [], _unfinished()
+    names = dict(held) if more else {}
     symbols = ffseed.main_first(ffseed.fill_universe()) if symbols is None else list(symbols)
     for n, s in enumerate(symbols):
-        own, theirs, r = bs.get_first_ts(s, "D"), first.get(s), held.get(s) or {}
+        own, theirs, r = _start(s), first.get(s), held.get(s) or {}
         known = r.get("why") in FOUND and r.get("at") == [theirs, own]
         if known:
             names[s] = {**r, "whole": late.mark(s, r["first"])}
         elif r.get("whole") is False:
             names[s] = r                                 # (until an answer says otherwise)
         if not known and None not in (own, theirs) and (theirs < own or s in begun or short(s)):
-            ask.append((r.get("why") not in (None, *FOUND), theirs >= own, n, s))     # a name refused before: last
+            # a name refused before: last. One a round without writing would join was not refused
+            ask.append((r.get("why") not in (None, "join", *FOUND), theirs >= own, n, s))
+            if bs.get_first_ts(s, "D") < own:
+                hidden.append(s)
     by, leaps, rows, fails, ended = {}, [], 0, 0, "done"
     for _again, _short, _n, s in sorted(ask):
-        if time.monotonic() - t0 >= BUDGET_S or vc._must_stop(clock()):
+        if time.monotonic() - spent["since"] >= BUDGET_S or _busy(clock, sleep, spent):
             ended = "tonight's time is spent"
             break
         server = None
@@ -361,7 +433,7 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
             # short, and that answer (or another vendor) has more. Neither: today's mark stands
             no = short(s) or (names.get(s) or {}).get("whole") is False
             start = _iso(day if why == "same" else min(server))
-            names[s] = {"at": [first[s], bs.get_first_ts(s, "D")], "first": start, "why": why,
+            names[s] = {"at": [first[s], _start(s)], "first": start, "why": why,
                         "whole": late.mark(s, start) if why in FOUND else (False if no else None)}
         fails = 0 if server else fails + 1
         if fails >= FAILS_IN_A_ROW:
@@ -371,8 +443,10 @@ def run(asof: date, how: str, *, symbols: Optional[Iterable[str]] = None,
     _save({"asof": asof.isoformat(), "mode": how, "names": names})
     res = {"mode": how, "asof": asof.isoformat(), "ended": ended, "stated": len(first), "asked": len(ask),
            "left": len(ask) - sum(map(len, by.values())), "rows": rows, "secs": round(time.monotonic() - t0, 1),
+           "waited": spent["waited"],
            "found": {k: len(v) for k, v in sorted(by.items())}}
     _log.warning("[%s] %s", TAG, json.dumps(res, sort_keys=True))
+    by["asked, and a long gap hides older rows here"] = hidden
     by[f"bars-api's own close moves by more than x{JUMP:g} at the join"] = leaps
     by["not whole, the series starts before bars-api's"] = [s for s in late.LATE if s in names]
     by["nobody has looked for older days, the older rules decide"] = [s for s, r in names.items()

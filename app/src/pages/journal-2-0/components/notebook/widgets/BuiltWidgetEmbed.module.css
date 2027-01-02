@@ -25,6 +25,10 @@
   gap: 8px;
   min-width: 0;
 }
+/* Privacy mode: with the dollars hidden, a gain's green or a loss's red would still give the sign away (as on a board, board/Board.module.css). */
+.wrap[data-masked] :is(td, span, b) {
+  color: var(--set-dim) !important;
+}
 .subtitle,
 .notice {
   margin: 0;

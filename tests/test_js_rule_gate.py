@@ -13,6 +13,13 @@ from api.services import door_build_rules as rules
 from api.services import script_js_conversation as js
 
 
+@pytest.fixture(autouse=True)
+def _an_80_character_button(monkeypatch):
+    """(2026-12-31) a button holds 140 characters now; WHERE a longer choice is cut is the same rule at any length, and
+    these asks were measured at 80."""
+    monkeypatch.setattr(js.dconv, "CHOICE_MAX_CHARS", 80)
+
+
 def _lines(text):
     return {ln[2:] for ln in text.split("\n") if ln.startswith("- ")}
 
@@ -53,6 +60,22 @@ def test_an_ask_that_names_nothing_reads_the_core_only(monkeypatch):
     # (2026-12-20, P5564 long_conversation-D005 / P5564n capability-N041) one-bar events worded without "new" or "mark every"
     ("add a marker when OBV makes a 60 day high", "BAR_EVENT_RULE"),
     ("plus a separate mark for days that trade over 9 million shares", "BAR_EVENT_RULE"),
+    # (2027-01-01, arm F1)
+    ("lose VWAP", "EDIT_LEAVES_RULE"),
+    ("net advancers with their average", "SIGNED_COLUMNS_RULE"),
+    ("average range of the London hours", "MARKET_HOURS_RULE"),
+    ("volume against its average for the same time", "TIME_SLOT_RULE"),
+    ("write it in Pine and JavaScript", "SEVERAL_LANGUAGES_RULE"),
+    ("the 3.100 one", "NICKNAME_RULE"),
+    ("alert me when the ratio goes over 3", "ALERT_LEVEL_RULE"),
+    ("average of new highs over ten days", "MISSING_DAY_RULE"),
+    # (2027-01-01, arm J60)
+    ("the biggest volume of the year", "STATED_EXTREME_RULE"),
+    ("flag the ones deeper than 30%", "OWN_MEASURE_RULE"),
+    ("colour the candles by stage 2 and stage 4", "STAGE_RULE"),
+    ("draw the fib levels of the last swing", "LEVEL_SET_RULE"),
+    ("arrows when it pulls back to the breakout", "RETEST_RULE"),
+    ("levels of the prior two sessions", "HOW_MANY_RULE"),
 ])
 def test_a_named_rule_is_handed_over_uncached(monkeypatch, named, rule):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
@@ -374,6 +397,86 @@ def test_an_edit_that_names_no_colour_keeps_the_members_colour_settings():
     assert "flatCol: { type: 'color', default: '#787b86'" in out      # a setting the working script did not have
     assert "slope:   { type: 'int', default: 3" in out                 # the asked change stands
     assert out.replace("#ff1744", "#ef5350") == _TREND_AFTER           # nothing else moved
+
+
+_TT = """indicator({ name: 'Template', pane: 'price', inputs: { passCol: { type: 'color', default: '%s', label: '%s' } },
+  outputs: { %s }, compute(bar) { return { tt: bar.close > bar.open ? { value: 1, color: bar.input.passCol } : null } } })"""
+_SHADED = _TT % ("#22c55e2E", "Shade colour", "tt: { type: 'background', label: 'All rules pass' }")
+_MARK = "tt: { type: 'marker', label: 'First day', char: 'TT', barColor: true }"
+
+
+def test_a_mark_is_never_printed_in_a_shadings_colour():
+    """(2027-01-01, edit_followup-009) a shade turned into a label came out 18% visible."""
+    from api.services.script_js_conversation import kept_colour_settings, solid_marks
+    solid, faint = _TT % ("#22c55e", "Label colour", _MARK), _TT % ("#22c55e2E", "Label colour", _MARK)
+    words = "put the letters TT there instead"
+    assert kept_colour_settings(_SHADED, solid, words) == solid                 # the member's green, at the label's own strength
+    assert solid_marks(faint) == solid
+    assert "#ff0000'" in kept_colour_settings(_SHADED.replace("#22c55e2E", "#ff00002E"), solid, words)        # their hue is kept
+    for kept in (_SHADED, faint.replace(_MARK, _MARK + ", l: { type: 'line' }"), faint.replace("bar.close >", "bar.box('a') && bar.close >"),
+                 _TT % ("#22c55ecc", "Label colour", _MARK)):
+        assert solid_marks(kept) == kept                                         # CONTROL: something there may be faint on purpose
+
+
+def test_an_edit_that_empties_a_pane_closes_it_up():
+    """(2027-01-01, multi_part-006) "only show the ratio" left an empty pane above it."""
+    from api.services.script_js_conversation import panes_closed_up
+    prog = """indicator({ name: 'R', pane: 'own', outputs: { ratio: { type: 'histogram', label: 'R', pane: 'own2' },
+      guide: { type: 'hline', price: 1, pane: 'own2' }%s }, compute(bar) { return { ratio: 1, guide: null } } })"""
+    got = panes_closed_up(prog % "")
+    assert got.count("pane: 'own'") == 3 and "own2" not in got
+    three = panes_closed_up(prog % ", z: { type: 'line', label: 'Z', pane: 'own3' }")
+    assert "label: 'R', pane: 'own'" in three and "label: 'Z', pane: 'own2'" in three
+    assert panes_closed_up(prog % ", v: { type: 'value', label: 'V' }").count("pane: 'own'") == 3        # a legend figure draws nothing
+    for kept in (prog % ", a: { type: 'line', label: 'A' }",                                            # CONTROL: the own pane holds a line
+                 (prog % "").replace("pane: 'own', outputs", "pane: 'price', outputs"),
+                 (prog % "").replace("return {", "bar.label('a', 1, 1, 'x'); return {")):
+        assert panes_closed_up(kept) == kept
+
+
+def test_a_base_measure_of_the_programs_own_is_not_the_pattern_detectors():
+    from api.services.script_js_conversation import gated_tools
+    on_screen = "indicator({ name: 'Base depth', pane: 'own', outputs: { d: { type: 'line' } } })"
+    assert "bases" in gated_tools("flag bases deeper than 33%")
+    assert "bases" not in gated_tools("flag bases deeper than 33%\n" + on_screen)
+    assert "bases" in gated_tools("flag bases deeper than 33%\n" + on_screen + " const r = bar.ta.bases({})")     # CONTROL: it detects them
+    assert "bases" in gated_tools("mark the current base\n" + on_screen.replace("Base depth", "RSI"))
+
+
+def test_a_threshold_is_seen_on_the_columns_it_cuts():
+    """(2027-01-01, volatility_regime-007) a grey dashed 0.7 line over grey columns was there and could not be seen."""
+    from api.services.script_js_conversation import guides_over_columns
+    lost = ("indicator({ name: 'R', pane: 'own', outputs: { r: { type: 'histogram', color: '#9ca3af' }, "
+            "t: { type: 'hline', price: 'level', color: '#787b86', style: 'dashed' } }, compute(bar) { return { r: 1 } } })")
+    seen = lost.replace("#787b86", "#facc15")
+    assert guides_over_columns(lost) == seen and guides_over_columns(seen) == seen
+    amber = lost.replace("#9ca3af", "#eab308").replace("#787b86", "#d9a520")                       # yellow columns: not a yellow line
+    assert "#f8fafc" in guides_over_columns(amber)
+    for kept in (lost.replace("price: 'level'", "price: 0"), lost.replace("'histogram'", "'line'"), lost.replace("#9ca3af", "#ef5350"),
+                 lost.replace("type: 'hline'", "type: 'hline', pane: 'own2'"), "not a program", None):
+        assert guides_over_columns(kept) == kept
+
+
+def test_rules_kept_in_a_list_are_never_counted_as_the_ands_beside_them():
+    """(2027-01-01, edit_followup-009) "the first day all seven rules pass" was cut from the reply of a program that lists seven."""
+    from api.services.script_js_conversation import reply_fidelity_problems
+    listed = """indicator({ name: 'T', pane: 'price', outputs: { v: { type: 'value', label: 'Passed' } }, compute(bar) {
+      const rules = [ bar.close > bar.open && bar.close > 5, bar.high > 9, bar.low > 1 ]
+      if (rules.every(Boolean)) bar.label('a', bar.index, bar.low, 'TT', {}); return { v: 1 } } })"""
+    said = "A label sits under the first day all three rules pass."
+    assert reply_fidelity_problems(said, listed) == []
+    # CONTROL: a plain chain of two is still not three
+    chain = listed.replace("rules.every(Boolean)", "bar.close > bar.open && bar.high > 9").replace("const rules = [ bar.close > bar.open && bar.close > 5, bar.high > 9, bar.low > 1 ]", "")
+    assert reply_fidelity_problems(said, chain)[0]["why"] == "requires 2 conditions together, not 3"
+
+
+def test_a_list_in_a_reply_is_said_as_a_sentence():
+    from api.services.reply_voice import list_said
+    assert list_said("Shaded when both hold:\n- close above the 50\n- volume over 2x.\nEach bar is judged on its close.") == (
+        "Shaded when both hold: close above the 50; volume over 2x.\nEach bar is judged on its close.")
+    assert list_said("1. First\n2. Second") == "First; Second."
+    for kept in ("One line - with a dash.", "Two lines.\nNo list.", "", None):
+        assert list_said(kept) == kept
 
 
 def test_an_edit_about_the_look_is_left_as_written():

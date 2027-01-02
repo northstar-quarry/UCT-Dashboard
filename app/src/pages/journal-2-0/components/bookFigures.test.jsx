@@ -72,15 +72,15 @@ describe('the trade log', () => {
   const trades = (won, lost, even = 0, r = 1) => [...Array(won).fill('Win'), ...Array(lost).fill('Loss'), ...Array(even).fill('BE')].map((result, i) => ({ id: i, result, pnlDollarNet: result === 'Win' ? 100.4 : -20, rMultiple: r }))
   it('ten or more decided: the percent, with how many it is out of', () => {
     render(<TradeLogStats trades={trades(7, 5, 2)} />)
-    expect(figures()).toEqual({ Trades: '14', Won: '58%7 of 12', 'P&L': '+$563', 'Average R': '+1.0R' })
+    expect(figures()).toEqual({ Trades: '14', 'Win rate': '58%7 of 12', 'Net P&L': '+$563', 'Average R': '+1.0R' })
   })
   it('under ten a percent would say more than there is to say', () => {
     render(<TradeLogStats trades={trades(5, 2)} />)
-    expect(figures().Won).toBe('5 of 7')
+    expect(figures()['Win rate']).toBe('5 of 7')
   })
   it('none with a stop, none decided: dashes with their reasons', () => {
     render(<TradeLogStats trades={trades(0, 0, 3, null)} />)
-    expect([why('Won'), why('Average R')]).toEqual(['None of them was won or lost.', 'None of them had a stop, so there is nothing to compare them with.'])
+    expect([why('Win rate'), why('Average R')]).toEqual(['None of them was won or lost.', 'None of them had a stop, so there is nothing to compare them with.'])
   })
   it('no trades, no line', () => {
     const { container } = render(<TradeLogStats trades={[]} />)

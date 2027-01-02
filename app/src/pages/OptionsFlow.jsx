@@ -63,7 +63,6 @@ import { applyErOverlay } from "./optionsFlow/flowSearchProduct";
 import FlowIcon from "./optionsFlow/FlowIcon";
 // PACKET-AA CP2 (2026-09-25): the one mount for the AI print explainer. Additive only --
 // a new import, a new <th>, a new <td>; no existing element or inline style is touched.
-import FlowExplainButton from "./optionsFlow/FlowExplainButton";
 // TERM-029 (2026-09-26): the GEX dealer-positioning assumption, at the number.
 // Additive only -- this import and two <GexAssumptionNote/> mounts; every string,
 // style and ruling lives in optionsFlow/GexAssumptionNote.jsx + gexAssumption.js.
@@ -90,6 +89,8 @@ import {
   isETFSymbol,
   makeIsETF,
   filterByCap,
+  buildCapLookup,
+  capOf,
   buildTopPickCandidates,
   chartsBuildStats,
 } from "./optionsFlow/flowCompute";  // moved out of this file 2026-07-25 — see that file
@@ -926,6 +927,34 @@ const TABS = ["Market Read","Top Flow","Market Tide","Leaderboard","Search","OI 
 // only after grepping the new consumer: a tab missing here gets an empty panel,
 // which is the failure this list exists to prevent.
 const FEATURE_DATA_TABS = ["Top Flow", "Tracker", "Watchlist"];
+// The keys the demand-driven feature effect fetches under. The Watchlist
+// auto-populate waits for ALL of them to settle before it builds a list —
+// see the comment on `wlAutoFilled` for why a partial wait is a silent bug.
+const FEATURE_FETCH_KEYS = ["thresholds", "wlDates", "topFlowPicks"];
+
+// ─── Watchlist DTE bands — ONE table ─────────────────────────────────────────
+// ⛔ The Watchlist render and the Scanner Suggestions block each carried their
+// own copy of this if-chain, and THEY DID NOT AGREE: the render let an
+// unparseable DTE through every band (`if (dte < 0) return true`), while
+// Suggestions coerced a missing DTE to 0 (`c.DTE || 0`), which passes "0-59d"
+// and fails "180+d". One chip, two readings, on the same screen. The fill path
+// was about to add a third copy -- the enumeration-beside-its-source defect
+// this repo keeps paying for -- so it is one function.
+// ⭐ Unknown DTE passes EVERY band: the render's reading wins, because hiding a
+// contract whose expiry we could not parse loses real flow to a data defect,
+// and the member has no way to tell that is what happened.
+const DTE_BANDS = {
+  "All":   () => true,
+  "1-2W":  d => d >= 5 && d <= 14,
+  "ST":    d => d < 60,
+  "LT":    d => d >= 60 && d < 180,
+  "LEAPS": d => d >= 180,
+};
+function dteInBand(dte, band) {
+  if (band === "All") return true;
+  if (dte == null || dte < 0) return true;
+  return (DTE_BANDS[band] || DTE_BANDS.All)(dte);
+}
 
 // TERMINAL-NEXT (2026-10-02): the UCT Terminal's GEX function opens this page on its GEX
 // view for one ticker (`/options-flow?view=gex&ticker=NVDA`, parsed by App.jsx's
@@ -1131,7 +1160,14 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
     if (!FD || !FD.TICKER_DB) return;
     const scored = tickerDb.filter(tk => {
       if (tk.b + tk.r <= 0 || tk.s.length > 5) return false;
-      if (capFilter !== "All" && capBand(tk.mktcap) !== capFilter) return false;
+      // ⛔ Was `capBand(tk.mktcap)`, with no lookup fallback, so a ticker whose
+      // own row carried mktcap=0 resolved "Unknown" and was dropped from EVERY
+      // band -- invisible under Mega, Large and Mid-Small alike, while the chip
+      // that filtered it counted it. Same resolver as the chips now.
+      // ⚠ TICKER_DB rows spell the symbol `s`, not `S`/`sym`, so capOf cannot
+      // read it off the row as-is; the mapping is explicit rather than silent.
+      if (capFilter !== "All" &&
+          capOf({ S: tk.s, mktcap: tk.mktcap }, capLookup) !== capFilter) return false;
       return true;
     }).map(tk => {
       const total = tk.b + tk.r;
@@ -2559,24 +2595,17 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   };
 
   // Build cap lookup from raw trade data — FD.clean_confirmed has mktcap on each trade
-  const capLookup = useMemo(() => {
-    if (!D || !D.clean_confirmed) return {};
-    const map = {};
-    D.clean_confirmed.forEach(t => {
-      const sym = (t.S || t.sym || "").toUpperCase();
-      const mc = t.mktcap || 0;
-      if (sym && mc > 0 && (!map[sym] || mc > map[sym])) map[sym] = mc;
-    });
-    return map;
-  }, [D]);
+  // ⛔ Both of these were written out here AND, in a different form, inside
+  // flowCompute's filterByCap -- the chips counted with the fallback and the
+  // filter ran without it, so a chip could promise rows the click then dropped.
+  // They are now the SAME two functions, imported, so the count and the filter
+  // cannot drift apart again. See the comment above filterByCap.
+  const capLookup = useMemo(
+    () => (D && D.clean_confirmed ? buildCapLookup(D.clean_confirmed) : {}),
+    [D]);
 
-  const wlCapCheck = (c) => {
-    const cap = capBand(c.mktcap);
-    if (cap !== "Unknown") return cap;
-    const lookup = capLookup[(c.sym||"").toUpperCase()];
-    if (lookup) return capBand(lookup);
-    return "Unknown";
-  };
+  // Accepts a CONV cluster ({sym, mktcap}) or a trade row ({S, mktcap}).
+  const wlCapCheck = (c) => capOf(c, capLookup);
 
   // Curated "best alerts" quality gate — SHARED by the Watchlist Auto-Fill AND
   // Scanner Suggestions so both match the Live Massive curated feed. Driven by
@@ -2847,10 +2876,17 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
     // still filled with AAPL/META/etc. Uses wlCapCheck which falls back to
     // capLookup for tickers with mktcap=0 (gap-fill rows).
     const capFilterOk = c => capFilter === "All" || wlCapCheck(c) === capFilter;
+    // DTE is a FILL filter now, not only a render filter (owner, 2027-01-01:
+    // "they can select the market cap and DTE's to fill from the list").
+    // Before this, picking "180+d" built the top 20 across ALL expiries and then
+    // hid the ones that did not match -- so a LEAPS view could show two names
+    // while eighteen qualifying LEAPS sat below the cut. The band now decides
+    // what is ranked, so the member gets the best twenty IN their selection.
+    const dteFillOk = c => dteInBand(c.DTE == null ? -1 : c.DTE, wlDteFilter);
     // Curated "best alerts" quality bar (component-scope passesCuratedGate, driven
     // by live curated thresholds) — same gate the Scanner Suggestions use, so the
     // Watchlist matches the Live Massive curated feed. Block-only excluded here.
-    const bulls = dedup(FD.CONV.filter(c=>c.dir==="BULL" && wlTabFilter(c) && capFilterOk(c) && passesCuratedGate(c))).slice(0,20).map(c=>{
+    const bulls = dedup(FD.CONV.filter(c=>c.dir==="BULL" && wlTabFilter(c) && capFilterOk(c) && dteFillOk(c) && passesCuratedGate(c))).slice(0,20).map(c=>{
       const ds = _extractDateSpot(c, dateMap);
       return {
         sym:c.sym, score:autoScore(c), autoScore:autoScore(c), tier:"WATCH",
@@ -2864,7 +2900,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
         convScore: c.score||0, rankScore: c._rankScore||c.score||0, isExit: !!c._isExit
       };
     });
-    const bears = dedup(FD.CONV.filter(c=>c.dir==="BEAR" && wlTabFilter(c) && capFilterOk(c) && passesCuratedGate(c))).slice(0,20).map(c=>{
+    const bears = dedup(FD.CONV.filter(c=>c.dir==="BEAR" && wlTabFilter(c) && capFilterOk(c) && dteFillOk(c) && passesCuratedGate(c))).slice(0,20).map(c=>{
       const ds = _extractDateSpot(c, dateMap);
       return {
         sym:c.sym, score:autoScore(c), autoScore:autoScore(c), tier:"WATCH",
@@ -3126,7 +3162,17 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
     const sorted = deduped.sort((a,b) => b.prem - a.prem);
     const tickerSeen = new Set();
     const uniqueTicker = (list) => list.filter(c => { if (tickerSeen.has(c.sym+"|"+c.dir)) return false; tickerSeen.add(c.sym+"|"+c.dir); return true; });
-    const bulls = uniqueTicker(sorted.filter(c=>c.dir==="BULL")).slice(0,20).map(c=>{
+    // ⛔ This honoured NEITHER selection until 2027-01-01: "Fill from Unusual"
+    // replaced a cap- and DTE-filtered list with an unfiltered one, so the chips
+    // above it silently stopped meaning anything the moment it was pressed. It
+    // is the same two predicates wlPopulate uses.
+    // ⚠️ It still does NOT apply the stocks-vs-indexes tab filter that
+    // wlPopulate's `wlTabFilter` applies -- a pre-existing gap, left alone here
+    // rather than widened into an untested change on the same pass.
+    const capFilterOkU = c => capFilter === "All" || wlCapCheck(c) === capFilter;
+    const dteFillOkU = c => dteInBand(c.DTE == null ? -1 : c.DTE, wlDteFilter);
+    const selectionOk = c => capFilterOkU(c) && dteFillOkU(c);
+    const bulls = uniqueTicker(sorted.filter(c=>c.dir==="BULL" && selectionOk(c))).slice(0,20).map(c=>{
       const ds = _extractDateSpot(c, dateMap);
       return {
         sym:c.sym, score:autoScore(c), autoScore:autoScore(c), tier:"WATCH",
@@ -3138,7 +3184,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
         convScore: c.score||0, rankScore: c.score||0, isExit: false
       };
     });
-    const bears = uniqueTicker(sorted.filter(c=>c.dir==="BEAR")).slice(0,20).map(c=>{
+    const bears = uniqueTicker(sorted.filter(c=>c.dir==="BEAR" && selectionOk(c))).slice(0,20).map(c=>{
       const ds = _extractDateSpot(c, dateMap);
       return {
         sym:c.sym, score:autoScore(c), autoScore:autoScore(c), tier:"WATCH",
@@ -3360,12 +3406,26 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
   // failure so a dropped request retries on the next visit rather than leaving
   // the panel permanently empty.
   const _featureFetched = useRef({});
+  // Which of those fetches have FINISHED — success or failure, hence the
+  // `.finally`. The Watchlist auto-populate waits on this, and it has to count
+  // a failure as settled: a dead thresholds endpoint must not leave every
+  // member staring at an empty Watchlist forever. A failure still clears the
+  // retry flag above, so the next visit tries again.
+  const _featureSettled = useRef(new Set());
+  const [featureSettledN, setFeatureSettledN] = useState(0);
   useEffect(() => {
     if (!FEATURE_DATA_TABS.includes(tab)) return;
+    const markSettled = (key) => {
+      if (_featureSettled.current.has(key)) return;
+      _featureSettled.current.add(key);
+      setFeatureSettledN(_featureSettled.current.size);
+    };
     const once = (key, run) => {
       if (_featureFetched.current[key]) return;
       _featureFetched.current[key] = true;
-      run().catch(() => { _featureFetched.current[key] = false; });
+      run()
+        .catch(() => { _featureFetched.current[key] = false; })
+        .finally(() => markSettled(key));
     };
     once("thresholds", () => fetch("/api/live/massive/thresholds")
       .then(r => r.ok ? r.json() : null)
@@ -3377,6 +3437,53 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       .then(r => r.ok ? r.json() : null)
       .then(data => { if (data) setTopFlowPicks(data); }));
   }, [tab]);
+
+  // ─── Watchlist auto-populate ───────────────────────────────────────────────
+  // The Watchlist opened EMPTY for every role and told the reader to click
+  // "Auto-Fill from Scanner" — a button inside the `isAdmin` block, so a member
+  // was handed an instruction they could not follow, over two empty columns.
+  // Owner, 2027-01-01: "We want to find the best ones for them, what is the
+  // point of them adding them on their own." So it builds itself, on arrival,
+  // for everyone, from the SAME ranker the button runs.
+  //
+  // ⛔ ONCE PER MOUNT, by ref. `tab` flips on every tab click and the 60s
+  // market-hours version poll hands down a fresh `FD` — a plain dep array would
+  // rebuild the list under an admin mid-curation and silently throw away their
+  // removals, tier changes and notes.
+  // ⛔ It never overwrites rows that are already there, whoever put them there.
+  // A desk list pulled from /api/watchlist/load beats the scanner, so restoring
+  // the Save button later needs no change here.
+  // ⚠️ It waits for ALL THREE feature fetches, not just the flow data, and that
+  // is the whole reason `featureSettledN` exists. `thresholds` drives
+  // `passesCuratedGate` and `topFlowPicks` drives the EXIT penalty inside the
+  // dedup ranker, so firing early builds a DIFFERENT top 20 than the button
+  // does — two people comparing screens is how you would find out.
+  // ⛔ KEYED ON THE SELECTION, not a once-per-mount boolean. The two have to be
+  // told apart because only one of them is a member action:
+  //   - the member changes Cap Filter or a DTE chip -> the key changes -> REFILL.
+  //     That is the whole point: the chips drive what gets ranked, so a stale
+  //     list under a new selection would be a lie about what they picked.
+  //   - the 60s market-hours version poll hands down a fresh `FD` -> key is
+  //     unchanged -> NOTHING. A plain dep array here would rebuild the list
+  //     under an admin mid-curation and throw away their removals and notes.
+  // A boolean latch got the first case wrong; `[FD]` in the deps gets the
+  // second wrong. The key is what distinguishes them.
+  const wlAutoKey = useRef(null);
+  useEffect(() => {
+    if (tab !== "Watchlist") return;
+    if (featureSettledN < FEATURE_FETCH_KEYS.length) return;
+    if (!FD || !(FD.CONV || []).length) return;
+    const key = capFilter + "|" + dataMode + "|" + wlDteFilter;
+    if (wlAutoKey.current === key) return;
+    const firstFill = wlAutoKey.current === null;
+    wlAutoKey.current = key;
+    // ⛔ Only the FIRST fill yields to rows that are already there -- a desk list
+    // pulled from /api/watchlist/load beats the scanner on arrival, so restoring
+    // the Save button later needs no change here. A later selection change is an
+    // explicit member action and DOES replace the list.
+    if (firstFill && (wlBull.length || wlBear.length)) return;
+    wlPopulate();
+  }, [tab, featureSettledN, FD, capFilter, dataMode, wlDteFilter, wlBull.length, wlBear.length]);
 
   // NOTE: Auto-save of "top 20 per CSV date from D.CONV" was REMOVED. It
   // pulled from the broader confirmed-cluster list (D.CONV), which mixed in
@@ -3486,7 +3593,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
       <div onClick={e=>{ if(e.target===e.currentTarget) onClose(); }}
         style={{ position:"fixed", inset:0, zIndex:9999, background:"rgba(0,0,0,0.75)",
           display:"flex", alignItems:"flex-start", justifyContent:"center", padding:"40px 16px", overflowY:"auto" }}>
-        <div style={{ width:"min(900px,96vw)", maxHeight:"90vh", overflowY:"auto",
+        <div className="of-cdetail" style={{ width:"min(900px,96vw)", maxHeight:"90vh", overflowY:"auto",
           borderRadius:12, boxShadow:"0 24px 80px rgba(0,0,0,0.9)" }}
           onClick={e=>e.stopPropagation()}>
           {content}
@@ -3497,6 +3604,20 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
     const px = getPrice(sym, cp, K, exp);
     const curOI = px ? px.oi : 0;
     const curPrice = px ? (px.mark || px.last || px.mid || 0) : 0;
+    // IV at the FILL when the tape carries it, else the contract's live IV, dimmed.
+    // flow.db wrote ImpliedVolatility='0' for every Massive-era row until the write-time
+    // solve (PR #7118) ships on flow-worker, so without the fallback this column would be
+    // a wall of dashes -- which is the clutter this panel is being cleaned of.
+    // Units differ by source: flow.db stores a FRACTION (0.45), Schwab a PERCENT (45.2).
+    // >3 means it is already a percent; nobody trades a 300%+ contract often enough to
+    // make that ambiguous, and a wrong guess here reads as 4500% and is obvious on sight.
+    const _liveIV = px?.iv || 0;
+    const ivCell = v => {
+      const n = v > 0 ? v : _liveIV;
+      if (!(n > 0)) return "\u2014";
+      return String(Math.round(n > 3 ? n : n * 100));
+    };
+    const _dte = Math.max(0, _explainComputeDTE(_explainParseExpiry(exp)));
     // Auto-fetch live price if not in cache yet
     if (!px) {
       fetch("/api/schwab/options-quotes", {
@@ -3590,6 +3711,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
             <span style={{ fontSize:16, fontWeight:900, color:P.wh }}>{sym}</span>
             <span style={{ fontSize:14, fontWeight:800, color:c }}>${K}{cp}</span>
             <span style={{ fontSize:13, fontWeight:700, color:P.wh }}>{exp}</span>
+            <span style={{ fontSize:10, fontWeight:700, color:P.dm }}>{_dte}d</span>
             <Tag c={c}>{dir}</Tag>
             {allTrades.length > 0 && <span style={{ fontSize:11, fontWeight:900, color:P.ac, background:P.ac+"18", padding:"2px 8px", borderRadius:4 }}>{fmt(totalPrem)}</span>}
             {allTrades.length > 0 && <span style={{ fontSize:10, color:P.dm }}>{allTrades.length} trades</span>}
@@ -3603,12 +3725,12 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
           <button onClick={onClose} style={{ background:"none", border:"none", color:P.dm, fontSize:18, cursor:"pointer", lineHeight:1, padding:"0 4px" }}>×</button>
         </div>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:0 }}>
-          <div style={{ borderRight:"1px solid "+P.bd, display:"flex", flexDirection:"column", height:320 }}>
+          <div style={{ borderRight:"1px solid "+P.bd, display:"flex", flexDirection:"column", height:384 }}>
             <div style={{ flex:1, minHeight:0 }}>
               {/* The user's OWN chart: stored={null} + no onStore = the global
                   chart_settings blob, so this popup renders whatever they set up
                   on /charts. density="mini" because this column is only 320px
-                  tall (see the height:320 parent above) — even the compact shell
+                  tall (see the height:384 parent above) — even the compact shell
                   left no room for candles, and ChartPane already renders its own
                   canonical timeframe bar, so the host's old TF button row (that
                   stacked a second row of buttons directly on top of it) is gone —
@@ -3652,7 +3774,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
               />
             </div>
           </div>
-          <div style={{ padding:"12px 14px", display:"flex", flexDirection:"column", height:320 }}>
+          <div style={{ padding:"12px 14px", display:"flex", flexDirection:"column", height:384 }}>
             <div style={{ display:"flex", alignItems:"center", gap:12, fontSize:10, fontWeight:700, color:P.mt, letterSpacing:1, marginBottom:6, flexShrink:0 }}>
               <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}><span style={{ width:8, height:8, borderRadius:2, background:"#ff6d00", display:"inline-block", flexShrink:0 }}>{""}</span> Vol</span>
               <span style={{ display:"inline-flex", alignItems:"center", gap:4 }}><span style={{ width:8, height:8, borderRadius:2, background:"#6ba3be", display:"inline-block", flexShrink:0 }}>{""}</span> OI</span>
@@ -3663,23 +3785,6 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
             </div>
           </div>
         </div>
-        {(()=>{
-          const nonLive=chartData.filter(d=>!d.isLive);
-          const lastOI2=nonLive.length>0?nonLive[nonLive.length-1].oi:0;
-          const liveD=curOI>0&&lastOI2>0?curOI-lastOI2:0;
-          const csvD=nonLive.length>1&&nonLive[0].oi>0&&lastOI2>0?lastOI2-nonLive[0].oi:0;
-          const delta=liveD||csvD;
-          if (!delta) return null;
-          const label=delta>0?"ADDING":"EXITING"; const col=delta>0?P.bu:P.be;
-          return (
-            <div style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:12,
-              padding:"8px 16px", borderTop:"1px solid "+P.bd, background:col+"08" }}>
-              <span style={{ fontSize:11, fontWeight:900, color:col }}>{label}</span>
-              <span style={{ fontSize:13, fontWeight:800, color:col }}>{delta>0?"+":""}{Math.abs(delta).toLocaleString()} OI</span>
-              <span style={{ fontSize:10, color:P.dm }}>{curOI>0?"live data":"csv data"}</span>
-            </div>
-          );
-        })()}
         {/* ── Strike Flow Detail ─────────────────────────────── */}
         {(()=>{
           const strikeTrades = D ? (D.clean_confirmed||[]).filter(tr => tr.S===sym && tr.CP===cp && Math.abs(tr.K-K)<0.01 && tr.E===exp).sort((a,b)=>{
@@ -3706,10 +3811,9 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
               <div style={{ maxHeight:180, overflowY:"auto" }}>
                 <table style={{ width:"100%", borderCollapse:"collapse", fontSize:10 }}>
                   <thead><tr style={{ borderBottom:"1px solid "+P.bd, position:"sticky", top:0, background:P.cd }}>
-                    {["Day","Time","Type","Side","Color","Vol","OI","Premium","Price"].map(h=>(
-                      <th key={h} style={{ padding:"3px 6px", textAlign:h==="Premium"||h==="Price"||h==="Vol"||h==="OI"?"right":"left", color:P.mt, fontSize:10, fontWeight:600 }}>{h}</th>
+                    {["Day","Time","Type","Side","Vol","OI","IV","Premium","Price"].map(h=>(
+                      <th key={h} style={{ padding:"3px 6px", textAlign:h==="Premium"||h==="Price"||h==="Vol"||h==="OI"||h==="IV"?"right":"left", color:P.mt, fontSize:10, fontWeight:600 }}>{h}</th>
                     ))}
-                    <th key="explain" className="of-explain" style={{ padding:"3px 6px", textAlign:"right", color:P.mt, fontSize:10, fontWeight:600 }}>Explain</th>
                   </tr></thead>
                   <tbody>
                     {strikeTrades.map((tr,i)=>(
@@ -3719,12 +3823,11 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                         <td style={{ padding:"3px 6px", color:P.dm, fontSize:10 }}>{tr.time||"—"}</td>
                         <td style={{ padding:"3px 6px" }}><Tag c={tc(tr.Ty)}>{tr.Ty}</Tag></td>
                         <td style={{ padding:"3px 6px" }}>{tr.Si==="AA"?<Tag c={P.ac}>AA</Tag>:tr.Si==="BB"?<Tag c={P.be}>BB</Tag>:tr.Si==="B"?<Tag c={P.sw}>BID</Tag>:<Tag c={P.mt}>A</Tag>}</td>
-                        <td style={{ padding:"3px 6px" }}><Tag c={tr.Co==="YELLOW"?P.ye:tr.Co==="MAGENTA"?P.ma:P.uc}>{tr.Co}</Tag></td>
                         <td style={{ padding:"3px 6px", textAlign:"right", color:P.dm }}>{fK(tr.V)}</td>
                         <td style={{ padding:"3px 6px", textAlign:"right", color:P.dm }}>{tr.OI>0?tr.OI.toLocaleString():"—"}</td>
+                        <td style={{ padding:"3px 6px", textAlign:"right", color:(tr.IV>0?P.dm:P.mt) }}>{ivCell(tr.IV)}</td>
                         <td style={{ padding:"3px 6px", textAlign:"right", fontWeight:700, color:premC(tr.P) }}>{fmt(tr.P)}</td>
                         <td style={{ padding:"3px 6px", textAlign:"right", fontWeight:600, color:P.ac }}>{tr.price>0?"$"+tr.price.toFixed(2):"—"}</td>
-                        <td className="of-explain" style={{ padding:"3px 6px", textAlign:"right" }}>{(px?.spot||0)>0 && <FlowExplainButton size={11} print={{ ticker:sym, cp, strike:parseFloat(K), exp:expToISO(exp), dte:Math.max(0, _explainComputeDTE(_explainParseExpiry(exp))), premium:tr.P||0, volume:Math.round(tr.V||0), oi:Math.round(tr.OI||0), side:tr.Si==="AA"?"ABOVE ASK":tr.Si==="BB"?"BELOW BID":tr.Si==="B"?"BID":tr.Si==="A"?"ASK":"", spot:px?.spot||0, order_type:tr.Ty||"", color:tr.Co||"" }} />}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -3738,32 +3841,51 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
           const tk = tickerDb.find(t=>t.s===sym);   // guarded accessor: no `D ?` needed
           if (!tk) return null;
           // Other clusters for this ticker (exclude current contract)
-          const otherClusters = (tk.c||[]).filter(c => !(c.CP===cp && Math.abs(c.K-K)<0.01 && c.E===exp));
-          // Top trades for this ticker (exclude current contract)
-          const otherTrades = (tk.t||[]).filter(t => !(t.CP===cp && Math.abs(t.K-K)<0.01 && t.E===exp)).slice(0,6);
-          if (otherClusters.length===0 && otherTrades.length===0) return null;
+          // Capped so the row FITS instead of scrolling (owner, 2027-01-01). Measured
+          // against the panel's own width: min(900px,96vw) less its 32px padding = 868px
+          // at desktop, and a card is minWidth 104 + a 4px gap, so 8 is the ceiling there
+          // and 7 leaves a margin. `flex:"1 0 auto"` spends the spare width on the cards
+          // rather than leaving the row ragged (7 cards land at ~120px each).
+          // ⛔⛔ 104, NOT the 92 this started at, and the cap is 7, NOT 8, because the
+          // cards cannot go below 10px type: `--text-xs` in tokens.css is a design-system
+          // FLOOR and `flowPalette.tokens.test.js` scans this file for it. 9px text fit
+          // nine cards, passed every guard written here, and broke that rail in CI. The
+          // type floor sets the card width, and the card width sets the cap -- in that
+          // order. Do not "reclaim" the row by stepping the type back down.
+          // ⚠️ The row KEEPS overflowX:auto behind this. A narrow window still overflows
+          // -- at a 700px viewport only ~5 fit -- and a cap is not a substitute for that.
+          const OTHER_MAX = 7;
+          const otherAll = (tk.c||[]).filter(c => !(c.CP===cp && Math.abs(c.K-K)<0.01 && c.E===exp));
+          const otherClusters = otherAll.slice(0, OTHER_MAX);
+          // Nothing is hidden silently: the count of what the cap dropped is shown.
+          const otherHidden = otherAll.length - otherClusters.length;
+          // The per-print expansion of other flow was removed (owner, 2027-01-01: the cards
+          // are wanted, the table under them was clutter). The guard went with it: it used to
+          // also admit otherTrades, which after the removal could render a header over
+          // nothing whenever a ticker had loose prints but no other graded cluster.
+          if (otherClusters.length===0) return null;
           return (
             <div style={{ borderTop:"1px solid "+P.bd, padding:"10px 16px" }}>
               <div style={{ fontSize:10, fontWeight:700, color:P.mt, letterSpacing:1.5, textTransform:"uppercase", marginBottom:8 }}>
                 Other Flow for {sym}
               </div>
               {otherClusters.length>0 && (
-                <div style={{ display:"flex", flexWrap:"wrap", gap:6, marginBottom:otherTrades.length>0?10:0 }}>
+                <div style={{ display:"flex", flexWrap:"nowrap", gap:4, overflowX:"auto", paddingBottom:4 }}>
                   {otherClusters.map((cl,i)=>{
                     const clC = cl.D==="BULL"?P.bu:cl.D==="BEAR"?P.be:P.dm;
                     const gc = GRADE_COLORS[cl.grade]||P.mt;
                     return (
                       <div key={i} onClick={e=>{e.stopPropagation(); fetchContractHistory(cl.S,cl.CP,cl.K,cl.E); setSelectedItem({sym:cl.S,cp:cl.CP,K:cl.K,exp:cl.E}); if(onClose) onClose();}}
-                        style={{ background:P.al, border:"1px solid "+P.bd, borderRadius:6, padding:"6px 10px", cursor:"pointer",
-                          borderLeft:"3px solid "+clC, minWidth:120, transition:"border-color 0.15s" }}
+                        style={{ background:P.al, border:"1px solid "+P.bd, borderRadius:6, padding:"5px 8px", cursor:"pointer",
+                          borderLeft:"3px solid "+clC, minWidth:104, flex:"1 0 auto", flexShrink:0, transition:"border-color 0.15s" }}
                         onMouseEnter={e=>e.currentTarget.style.borderColor=P.ac}
                         onMouseLeave={e=>e.currentTarget.style.borderColor=P.bd}>
-                        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8, marginBottom:2 }}>
-                          <span style={{ fontSize:11, fontWeight:800, color:clC }}>${cl.K}{cl.CP}</span>
+                        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:5, marginBottom:1 }}>
+                          <span style={{ fontSize:10, fontWeight:800, color:clC }}>${cl.K}{cl.CP}</span>
                           <Tag c={gc}>{cl.grade}</Tag>
                         </div>
                         <div style={{ fontSize:10, fontWeight:700, color:P.wh }}>{cl.E}</div>
-                        <div style={{ display:"flex", gap:6, alignItems:"center", marginTop:3 }}>
+                        <div style={{ display:"flex", gap:4, alignItems:"center", marginTop:2 }}>
                           <span style={{ fontSize:10, fontWeight:800, color:cl.H>=5?P.ac:cl.H>=3?P.ye:P.dm }}>{cl.H}x</span>
                           <span style={{ fontSize:10, fontWeight:700, color:premC(cl.P) }}>{fmt(cl.P)}</span>
                           {cl.clean && <span style={{ fontSize:10, color:P.bu, fontWeight:700 }}>CLEAN</span>}
@@ -3771,36 +3893,14 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       </div>
                     );
                   })}
+                  {otherHidden > 0 && (
+                    <div title={`${otherHidden} more contract${otherHidden>1?"s":""} with flow, not shown`}
+                      style={{ display:"flex", alignItems:"center", padding:"5px 8px", flexShrink:0,
+                        fontSize:10, fontWeight:700, color:P.dm, whiteSpace:"nowrap" }}>
+                      +{otherHidden} more
+                    </div>
+                  )}
                 </div>
-              )}
-              {otherTrades.length>0 && (
-                <table style={{ width:"100%", borderCollapse:"collapse", fontSize:10 }}>
-                  <thead><tr style={{ borderBottom:"1px solid "+P.bd }}>
-                    {["Exp","Strike","C/P","Type","Side","Color","Vol","Premium"].map(h=>(
-                      <th key={h} style={{ padding:"3px 6px", textAlign:"left", color:P.mt, fontSize:10, fontWeight:600 }}>{h}</th>
-                    ))}
-                  </tr></thead>
-                  <tbody>
-                    {otherTrades.map((tr,i)=>{
-                      const trC = tr.CP==="C"?P.bu:P.be;
-                      return (
-                        <tr key={i} onClick={e=>{e.stopPropagation(); fetchContractHistory(tr.S,tr.CP,tr.K,tr.E); setSelectedItem({sym:tr.S,cp:tr.CP,K:tr.K,exp:tr.E}); if(onClose) onClose();}}
-                          style={{ borderBottom:"1px solid "+P.bd+"10", textAlign:"center", cursor:"pointer" }}
-                          onMouseEnter={e=>e.currentTarget.style.background=P.ac+"08"}
-                          onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
-                          <td style={{ padding:"3px 6px", fontWeight:800, color:P.wh }}>${tr.K}</td>
-                          <td style={{ padding:"3px 6px" }}><Tag c={trC}>{tr.CP}</Tag></td>
-                          <td style={{ padding:"3px 6px", fontWeight:700, color:P.wh }}>{tr.E}</td>
-                          <td style={{ padding:"3px 6px" }}><Tag c={tc(tr.Ty)}>{tr.Ty}</Tag></td>
-                          <td style={{ padding:"3px 6px" }}>{tr.Si==="AA"?<Tag c={P.ac}>AA</Tag>:tr.Si==="BB"?<Tag c={P.be}>BB</Tag>:tr.Si==="B"?<Tag c={P.sw}>BID</Tag>:<Tag c={P.mt}>A</Tag>}</td>
-                          <td style={{ padding:"3px 6px" }}><Tag c={tr.Co==="YELLOW"?P.ye:tr.Co==="MAGENTA"?P.ma:P.uc}>{tr.Co}</Tag></td>
-                          <td style={{ padding:"3px 6px", color:P.dm }}>{fK(tr.V)}</td>
-                          <td style={{ padding:"3px 6px", fontWeight:700, color:premC(tr.P) }}>{fmt(tr.P)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
               )}
             </div>
           );
@@ -9583,6 +9683,16 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
           const renderItem = (item, idx, side) => {
             const key = side+"-"+idx;
             const isEditing = wlEditing===key;
+            // ⛔ THE ROW CLICK BELONGS TO THE DETAIL, NOT THE EDITOR (2026-12-31). It used
+            // to toggle `wlEditing` for EVERY reader: this tab's only isAdmin gate guarded
+            // the Discord push block, so a member could open score/tier/notes, change a
+            // tier, and have `wlSave()` POST into `require_flow_admin`
+            // (watchlist_router.py) → 403 → swallowed by `.catch(()=>{})`. It looked saved
+            // until the next reload. Editing is now the admin-only Edit button, and the
+            // row opens `renderDetailPanel` — the same contract detail Market Read, Search
+            // and Top Flow open, so there is one detail surface on this page, not two.
+            const isDetail = !!selectedItem && selectedItem.sym===item.sym && selectedItem.cp===item.cp
+              && String(selectedItem.K)===String(item.strike) && selectedItem.exp===item.exp;
             const isRemoving = wlRemoving===key;
             const setList = side==="bull"?setWlBull:setWlBear;
             const list = side==="bull"?wlBull:wlBear;
@@ -9611,15 +9721,21 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
             return (
               <div key={key} style={{ display:"flex", flexDirection:"column", gap:0 }}>
               <div style={{ display:"flex", alignItems:"flex-start", gap:8, padding:"8px 10px",
-                background:isEditing?P.ac+"08":(isRemoving?P.be+"08":P.cd), borderRadius:isRemoving?"6px 6px 0 0":6, border:"1px solid "+(isRemoving?P.be+"40":isEditing?P.ac+"40":P.bd),
+                background:isEditing?P.ac+"08":(isRemoving?P.be+"08":P.cd), borderRadius:isRemoving?"6px 6px 0 0":6, border:"1px solid "+(isRemoving?P.be+"40":isEditing?P.ac+"40":isDetail?P.bl:P.bd),
                 borderBottom:isRemoving?"none":undefined,
                 cursor:"pointer", transition:"all 0.15s" }}
-                onClick={()=>{if(!isRemoving){setWlEditing(isEditing?null:key); setWlRemoving(null);}}}>
-                {/* Quick remove ✗ */}
+                onClick={()=>{ if(isRemoving) return;
+                  fetchContractHistory(item.sym, item.cp, item.strike, item.exp);
+                  setSelectedItem(isDetail ? null : {sym:item.sym, cp:item.cp, K:item.strike, exp:item.exp});
+                  setWlRemoving(null); }}>
+                {/* Quick remove ✗ — a MUTATION, so admin only (the save it feeds is
+                    require_flow_admin). A member gets the spacer so rows stay aligned. */}
+                {isAdmin ? (
                 <button onClick={e=>{e.stopPropagation(); const n=[...list]; n.splice(idx,1); setList(n);}}
                   style={{ background:"transparent", border:"none", color:P.dm, fontSize:12, cursor:"pointer", padding:"2px 4px", lineHeight:1, flexShrink:0, opacity:0.5 }}
                   onMouseEnter={e=>e.target.style.opacity=1} onMouseLeave={e=>e.target.style.opacity=0.5}
                   title="Remove ticker"><FlowIcon name="x" size={11}/></button>
+                ) : <span style={{ width:19, flexShrink:0 }} aria-hidden="true"/>}
                 <div style={{ width:120, flexShrink:0 }}>
                   <div style={{ display:"flex", alignItems:"center", gap:4 }}>
                     <span style={{ fontSize:14, fontWeight:900, color:P.wh }}>{item.sym}</span>
@@ -9704,6 +9820,11 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:2, minWidth:50 }}>
                   <Tag c={GRADE_COLORS[item.grade]||P.mt}>{item.grade}</Tag>
                   <span style={{ fontSize:11 }}><span style={{ color:item.hits>=10?P.ac:item.hits>=5?P.ye:P.dm, fontWeight:700 }}>{item.hits}x</span> · <span style={{ color:premC(item.prem), fontWeight:800 }}>{fmt(item.prem)}</span></span>
+                  {isAdmin && !isRemoving && (
+                    <button onClick={e=>{e.stopPropagation(); setWlEditing(isEditing?null:key); setWlDetail(null);}}
+                      style={{ fontSize:10, color:isEditing?P.ac:P.dm, background:"transparent", border:"1px solid "+(isEditing?P.ac+"60":P.bd), borderRadius:3, padding:"1px 6px", cursor:"pointer", fontFamily:"inherit", fontWeight:700, marginTop:2 }}
+                      title={isEditing?"Close the editor":"Edit score, tier and notes"}>{isEditing?"Done":"Edit"}</button>
+                  )}
                   {isEditing && !isRemoving && (
                     <button onClick={e=>{e.stopPropagation(); setWlRemoving(key); setWlRemoveReason("");}}
                       style={{ fontSize:10, color:P.be, background:"transparent", border:"1px solid "+P.be+"40", borderRadius:3, padding:"1px 6px", cursor:"pointer", fontFamily:"inherit", fontWeight:700, marginTop:2 }}><FlowIcon name="x"/> Remove</button>
@@ -9769,7 +9890,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   <div style={{ width:3, height:28, background:P.ac, borderRadius:2 }}/>
                   <div>
                     <div style={{ fontSize:13, fontWeight:700, color:P.ac }}>Final Watchlist — {wlDate}</div>
-                    <div style={{ fontSize:10, color:P.dm }}>Auto-scored from flow data. Click any row to edit score, tier, and notes.</div>
+                    <div style={{ fontSize:10, color:P.dm }}>Auto-scored from flow data. Click any row for the prints behind it{isAdmin?"; Edit sets score, tier and notes.":"."}</div>
                   </div>
                 </div>
                 <div style={{ display:"flex", gap:6, flexWrap:"wrap", alignItems:"center" }}>
@@ -9780,6 +9901,17 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                       {wlDates.map(d=><option key={d} value={d}>{d}</option>)}
                     </select>
                   )}
+                  {/* The two FILLS are open to everyone (2027-01-01). They rebuild
+                      local state from the same ranker the auto-populate effect runs
+                      and issue no request -- `wlSave()` has had no caller since
+                      d2c1e4179a removed the Save button, so "they POST to
+                      require_flow_admin", the reason this block used to give, has not
+                      been true for months. A member who wants the unusual cut, or a
+                      fresh pull after the 60s poll, takes it.
+                      NOTE: Clear All stays admin-only and is NOT a copy-paste omission: a
+                      member who empties the list has no Save, no date dropdown and no
+                      second Auto-Fill habit to get it back -- they would have to guess
+                      that a reload restores it. An admin emptying it is curating. */}
                   <button onClick={wlPopulate}
                     style={{ padding:"5px 14px", borderRadius:4, border:"1px solid "+P.ac+"60", background:"transparent", color:P.ac, fontSize:10, fontWeight:700, fontFamily:"inherit", textAlign:"center", cursor:"pointer" }}>
                     ⟳ Auto-Fill from Scanner
@@ -9788,10 +9920,12 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                     style={{ padding:"5px 14px", borderRadius:4, border:"1px solid #dcbb5e60", background:"transparent", color:"#dcbb5e", fontSize:10, fontWeight:700, fontFamily:"inherit", textAlign:"center", cursor:"pointer" }}>
                     ⟳ Fill from Unusual
                   </button>
+                  {isAdmin && (
                   <button onClick={()=>{setWlBull([]);setWlBear([]);setWlRemoved([]);}}
                     style={{ padding:"5px 14px", borderRadius:4, border:"1px solid "+P.be+"40", background:"transparent", color:P.be, fontSize:10, fontWeight:700, fontFamily:"inherit", cursor:"pointer" }}>
                     <FlowIcon name="trash"/> Clear All
                   </button>
+                  )}
                   {/* Discord push — admin-only. Preview Images is the single push
                       path (renders the branded card, previews, then posts). The old
                       text-push Watchlist/Unusual buttons were retired. */}
@@ -9903,15 +10037,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 const expDate = new Date(y, parts[0]-1, parts[1]);
                 return Math.max(0, Math.round((expDate - new Date()) / 86400000));
               };
-              const dteOk = (item) => {
-                if (wlDteFilter === "All") return true;
-                const dte = getDTE(item);
-                if (dte < 0) return true;
-                if (wlDteFilter === "1-2W") return dte >= 5 && dte <= 14;
-                if (wlDteFilter === "ST") return dte < 60;
-                if (wlDteFilter === "LT") return dte >= 60 && dte < 180;
-                return dte >= 180;
-              };
+              const dteOk = (item) => dteInBand(getDTE(item), wlDteFilter);
               const filtBull = wlBull.filter(dteOk);
               const filtBear = wlBear.filter(dteOk);
               const sortedBullIdx = filtBull.map((_,i)=>i).sort((a,b)=>(filtBull[b].score||0)-(filtBull[a].score||0));
@@ -9941,7 +10067,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   </div>
                   <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
                     {filtBull.length>0 ? capBullIdx.map(i=>renderItem(filtBull[i], wlBull.indexOf(filtBull[i]),"bull")) : (
-                      <div style={{ textAlign:"center", padding:20, color:P.dm, fontSize:11 }}>{wlBull.length>0?"No bull picks in this DTE range.":"No bull picks. Click \"Auto-Fill from Scanner\" to populate."}</div>
+                      <div style={{ textAlign:"center", padding:20, color:P.dm, fontSize:11 }}>{wlBull.length>0?"No bull picks in this DTE range.":"No bull picks cleared the quality bar for this date."}</div>
                     )}
                     <div style={{ display:"flex", gap:4, marginTop:4 }}>
                       <input aria-label="Add ticker to bull watchlist" value={wlAddBull} onChange={e=>setWlAddBull(e.target.value.toUpperCase())}
@@ -9962,7 +10088,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   </div>
                   <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
                     {filtBear.length>0 ? capBearIdx.map(i=>renderItem(filtBear[i], wlBear.indexOf(filtBear[i]),"bear")) : (
-                      <div style={{ textAlign:"center", padding:20, color:P.dm, fontSize:11 }}>{wlBear.length>0?"No bear picks in this DTE range.":"No bear picks. Click \"Auto-Fill from Scanner\" to populate."}</div>
+                      <div style={{ textAlign:"center", padding:20, color:P.dm, fontSize:11 }}>{wlBear.length>0?"No bear picks in this DTE range.":"No bear picks cleared the quality bar for this date."}</div>
                     )}
                     <div style={{ display:"flex", gap:4, marginTop:4 }}>
                       <input aria-label="Add ticker to bear watchlist" value={wlAddBear} onChange={e=>setWlAddBear(e.target.value.toUpperCase())}
@@ -10032,14 +10158,11 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
             {/* Scanner Suggestions — overflow picks not yet on watchlist */}
             {FD && FD.CONV && (() => {
               const existingSyms = new Set([...wlBull.map(i=>i.sym+"|"+i.exp+"|"+i.strike), ...wlBear.map(i=>i.sym+"|"+i.exp+"|"+i.strike)]);
-              const dteOkSugg = (c) => {
-                if (wlDteFilter === "All") return true;
-                const dte = c.DTE || 0;
-                if (wlDteFilter === "1-2W") return dte >= 5 && dte <= 14;
-                if (wlDteFilter === "ST") return dte < 60;
-                if (wlDteFilter === "LT") return dte >= 60 && dte < 180;
-                return dte >= 180;
-              };
+              // ⚠️ Behaviour CHANGE, deliberate: this used `c.DTE || 0`, so a cluster
+              // with no DTE was treated as expiring today -- shown under "0-59d",
+              // hidden under "180+d". It now passes every band, matching the
+              // Watchlist's own reading. See dteInBand.
+              const dteOkSugg = (c) => dteInBand(c.DTE == null ? -1 : c.DTE, wlDteFilter);
               // 2026-07-03: same ETF/INDEX filter as bulls/bears above -
               // scanner suggestions should honor the current tab. Uses
               // component-scope isETF().
@@ -10126,6 +10249,7 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                 </div>
               </Card>
             )}
+            {selectedItem && renderDetailPanel(selectedItem.sym, selectedItem.cp, selectedItem.K, selectedItem.exp, ()=>setSelectedItem(null))}
           </div>
           );
         })()}

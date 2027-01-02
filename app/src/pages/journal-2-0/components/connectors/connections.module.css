@@ -3,7 +3,7 @@
 .lead { margin: 0 0 6px; color: var(--set-dim); font: 13px/1.5 var(--font-sans, inherit); }
 .lead + .lead { margin-top: -2px; }
 .rows { margin: 0; padding: 0; list-style: none; font: 13px/1.5 var(--font-sans, inherit); }
-.rows > * + * { border-top: 1px solid var(--set-line); }
+.rows > :where(:not(:first-child)) { border-top: 1px solid var(--set-line); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 46px; padding: 7px 0; box-sizing: border-box; }
 .who { flex: 1 1 220px; min-width: 0; }
 .name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 22px; margin: 0; color: var(--set-bright); font: 600 13px/1.5 var(--font-sans, inherit); overflow-wrap: anywhere; }
@@ -12,7 +12,7 @@
 /* A name in one long piece breaks inside the window that asks about it. */
 .asked { overflow-wrap: anywhere; }
 .note { display: block; margin: 0; color: var(--set-dim); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
-.note > * + *::before { content: '\00b7'; margin: 0 6px; color: var(--set-dim); }
+.note > :where(:not(:first-child))::before { content: '\00b7'; margin: 0 6px; color: var(--set-dim); }
 .note [data-level='2'], .said[data-level='2'] { color: var(--set-warn); }
 .note [data-level='3'], .said[data-level='3'] { color: var(--set-bad); }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

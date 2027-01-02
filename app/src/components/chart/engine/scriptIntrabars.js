@@ -22,14 +22,34 @@ const CALLS = /\bbar\s*\.\s*intrabars\s*\(/
 const SESSIONS_IN = { D: 1, W: 5, M: 23 }
 const minutes = (tf) => (/^[1-9][0-9]*$/.test(String(tf)) ? Number(tf) : null)
 
+const FIRST_ARG = /\bbar\s*\.\s*intrabars\s*\(\s*(?:(['"])(\w+)\1|bar\s*\.\s*input\s*\.\s*([A-Za-z_$][\w$]*)\s*[,)]|)/g
+/** ⭐⭐ (2027-01-01) WHICH MINUTES ITS SETTINGS ARE ON, or null when its calls do not say. "Use 1 minute" is a setting over ['1', '5',
+ *  '15'], and every option was fetched and waited for: a year of 1-minute bars for a chart set to 5. Only where every call names its
+ *  minutes as text or as one `choice` setting; any other spelling reads every one it declares, as before. */
+function chosenCodes(def, inputs) {
+  const specs = new Map((def.inputs || []).filter((x) => x && Array.isArray(x.options)).map((x) => [x.key, x]))
+  const out = new Set()
+  for (const m of String(def.compute.source).matchAll(FIRST_ARG)) {
+    if (m[2]) { out.add(m[2]); continue }
+    const spec = m[3] && specs.get(m[3])
+    if (!spec) return null
+    const at = inputs && inputs[m[3]] !== undefined && inputs[m[3]] !== null ? inputs[m[3]] : spec.default
+    out.add(String(at))
+  }
+  return out
+}
+
 /** The minute codes this program reads inside the bars of a `chartTf` chart: declared, below the chart, and the program does call
- *  `bar.intrabars` (one that declares '5' for `bar.tf` reads no minutes on a daily chart, so none are fetched for it). */
-export function scriptMinuteCodes(def, chartTf) {
+ *  `bar.intrabars` (one that declares '5' for `bar.tf` reads no minutes on a daily chart, so none are fetched for it). With a
+ *  setting that picks them (`inputs`, else its default), the picked ones alone. */
+export function scriptMinuteCodes(def, chartTf, inputs = null) {
   const c = def && def.compute
   if (!c || c.kind !== 'script' || !CALLS.test(String(c.source || ''))) return []
   const own = minutes(chartTf)
   if (own === null && !SESSIONS_IN[chartTf]) return []
-  return scriptReadsOf(def).timeframes.filter((t) => SCRIPT_INTRABAR_MINUTES.includes(t) && (own === null || Number(t) < own))
+  const chosen = chosenCodes(def, inputs)
+  return scriptReadsOf(def).timeframes.filter((t) => SCRIPT_INTRABAR_MINUTES.includes(t) && (own === null || Number(t) < own)
+    && (!chosen || chosen.has(t)))
 }
 
 /** How many store bars cover `barCount` chart bars (the store's day is 16 hours long), never above what the bars route answers. */
@@ -47,7 +67,7 @@ export function scriptMinuteWindows(instances, defOf, chartTf, barCount) {
   const best = new Map()
   for (const inst of Array.isArray(instances) ? instances : []) {
     if (!inst || inst.hidden === true) continue
-    for (const code of scriptMinuteCodes(typeof defOf === 'function' ? defOf(inst.defId) : null, chartTf)) {
+    for (const code of scriptMinuteCodes(typeof defOf === 'function' ? defOf(inst.defId) : null, chartTf, inst.inputs)) {
       const tf = lowerTfSourceOf(code)
       best.set(tf, Math.max(best.get(tf) || 0, scriptMinuteDepth(code, chartTf, barCount)))
     }
@@ -69,8 +89,8 @@ export function mergeWindows(a, b) {
 
 /** null when the program reads no minutes here; `{pending: true}` while they load; else `{sig}`, which changes when they do. Bars the
  *  store does not hold are settled, never a wait without end: each chart bar then reads []. */
-export function scriptMinuteSupply(def, lowerTf, chartTf) {
-  const codes = scriptMinuteCodes(def, chartTf)
+export function scriptMinuteSupply(def, lowerTf, chartTf, inputs = null) {
+  const codes = scriptMinuteCodes(def, chartTf, inputs)
   if (!codes.length) return null
   const parts = []
   for (const src of new Set(codes.map(lowerTfSourceOf))) {

@@ -681,6 +681,15 @@ def test_m18_no_more_is_left_of_the_sales_than_there_were():
     assert left(**whole) == whole
 
 
+def test_m18_sales_below_zero_make_no_margin():
+    left = lambda **row: (asof_money.impossible(row), row)[1]
+    fund = {"gross_margin": 51.4, "op_margin": -57.8, "net_margin": 169.7, "net_margin_chg_1y": 12.0, "gross_margin_chg_1y": 3.0}    # Rithm Property in June 2024
+    assert left(**fund, ps=-5.8, revenue_ps=-1.81, asset_turnover=-0.05, roe=-3.0) == {"revenue_ps": -1.81, "asset_turnover": -0.05, "roe": -3.0}
+    assert left(**fund, asset_turnover=-0.05) == {"asset_turnover": -0.05} and left(**fund, revenue_ps=-1.81) == {"revenue_ps": -1.81}
+    sold = {**fund, "revenue_ps": 0.0, "asset_turnover": 0.0}
+    assert left(**sold) == sold
+
+
 NEWEST = 20261228
 LARGE = {asof_money.SHARES: 1000.0, asof_money.LARGE: 1}
 SMALL = {asof_money.SHARES: 1000.0}
@@ -878,7 +887,7 @@ def test_m20_what_these_companies_were_worth(ticker, session, splits, price, wor
     ("CHT", 20080616, [], 969.68), ("CHT", 20100615, [(20110107, 0.8)], 775.74), ("CIG", 20080616, [(20090514, 1.25), (20100430, 1.1), (20120514, 1.25)], 853.02),
     ("CIG", 20090514, [], 620.38), ("CIG.C", 20080616, [], 496.3), ("CIG.C", 20190614, [], 1458.75), ("CIG", 20220518, [(20220519, 1.3)], 2201.37), ("LU", 20230616, [], 2290.8),
     ("LU", 20240416, [], 573.05), ("LU", 20261023, [], None), ("PBR", 20080616, [], 4387.04), ("PBR-A", 20220215, [], 6522.1), ("SKM", 20180615, [], 641.97),
-    ("SKM", 20211126, [], 640.44), ("SKM", 20211129, [], 391.644), ("SKM", 20231229, [], 382.86), ("SKM", 20240102, [], None), ("VIV", 20110615, [], 1123.88), ("VIV", 20100615, [], 505.84),
+    ("SKM", 20211126, [], 640.44), ("SKM", 20211129, [], 640.44), ("SKM", 20211130, [], 391.644), ("CIG", 20140110, [], 962.67), ("CIG", 20140113, [], 1258.84), ("SKM", 20231229, [], 382.86), ("SKM", 20240102, [], None), ("VIV", 20110615, [], 1123.88), ("VIV", 20100615, [], 505.84),
     ("BCE", 20070615, [], 806.6), ("BCE", 20120615, [], 772.6), ("RDDT", 20240322, [], 159.0), ("RDDT", 20241115, [], 176.4), ("STGW", 20060616, [], 24.3),
     # receipts of 60 home shares, then of 12; of 275, until they were one share each
     ("NVA", 20250916, [("2025-10-29", 5.0)], 33.36), ("NVA", 20251103, [("2025-10-29", 5.0)], 33.52), ("MOB", 20240415, [], 5.479), ("MOB", 20251208, [], 11.97),
@@ -1350,9 +1359,15 @@ def test_m27_the_file_of_covers():
     # each side of the day on which a ticker went over to another company, and a company under its former ticker
     ("IR", 20181005, 199, []), ("CZR", 20160110, 46.79, []), ("CZR", 20181124, 77.39, []), ("CZR", 20200704, 98.53, []), ("WES", 20160117, 218.9, []), ("ACH", 20080216, 42.23, []),
     ("ACH", 20180807, 62.11, []), ("ACH", 20261218, 2.564, []),
+    # its split of December 2026 was in the count twice; from its own offering on, and to the day before a merger
+    ("ACP", 20200511, 13.07, []), ("ACP", 20210527, 18.91, []), ("ACP", 20261124, 125.5, []), ("SBRA", 20100818, 75.18, []), ("SBRA", 20100909, 75.18, []), ("MYN", 20260206, 38.31, []),
     # days under a former ticker that had no size, or one off the covers (Cree, ZAIS Financial, Ambac, Westport, Glowpoint, Ritter, Communications Systems)
     ("WOLF", 20101014, 108.46, []), ("RC", 20130301, 7.971, []), ("OSG", 20160701, 45.08, []), ("AETR", 20161101, 110.11, []), ("TWAV", 20150302, 37.77, []), ("FFR", 20161101, 10.73, []),
     ("SUNE", 20160301, 8.761, []), ("AVX", 20210802, 14.98, []), ("FIEE", 20210811, 45.83, []), ("RIOT", 20120713, 7.7165, []), ("MF", 20240912, 27.0, []),
+    # before its receipts took in half as many again (July 2009) it had a fifth fewer than today, which the rule for receipts (PART) had put on those days
+    ("RIO", 20060103, 337.5, []), ("RIO", 20071003, 324.3, []), ("RIO", 20090701, 321.3, []),
+    # its first weeks after going public had half of its shares
+    ("ONCO", 20220321, 11.639, []),
 ])
 def test_m27_a_count_that_had_left_its_line(ticker, day, millions, splits):
     assert asof_money.reported(ticker, day, splits) == pytest.approx(millions * 1e6, rel=0.02)
@@ -1673,5 +1688,5 @@ def test_m8_the_scan_and_the_count_go_by_the_right_size(past, monkeypatch):
     assert got["DHR"]["market_cap"] == pytest.approx(241.3 * 0.727 * B) and got["DHR"]["ps"] == pytest.approx(241.3 * 0.727 / 30)
     found, _, _ = match_days._found(match_days.asked(big), DAY, [DAY])
     assert sorted(found) == sorted(got) and "FIVE" not in got
-    assert match_days.VERSION == 6                                                          # days counted before go by the old sizes
+    assert match_days.VERSION == 7                                                          # days counted before go by the old sizes
 

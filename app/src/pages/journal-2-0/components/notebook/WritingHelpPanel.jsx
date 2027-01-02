@@ -5,6 +5,7 @@ import { INSIDE_ANSWER_SENTENCE, draftParagraphs } from '../../lib/writingHelp'
 import {
   WRITING_HELP_CHOICES, WRITING_HELP_LANGUAGES, streamWritingHelp,
 } from '../../lib/writingHelpStream'
+import { useReloadHold } from '../../../../lib/useReloadHold'
 import styles from './WritingHelpPanel.module.css'
 
 const CHOICES = WRITING_HELP_CHOICES.map((c) => ({ value: c.id, label: c.label }))
@@ -41,6 +42,7 @@ export default function WritingHelp({ slot, editor, noteId, capture, onAccept, o
   const [choiceId, setChoiceId] = useState(CHOICES[0].value)
   const [lang, setLang] = useState(LANGUAGES[0].value)
   const [status, setStatus] = useState('idle')   // idle | writing | ready | error
+  useReloadHold(status === 'writing' || status === 'ready', 'a draft in the notebook')      // stored nowhere until it is accepted
   const [draft, setDraft] = useState('')
   const [meta, setMeta] = useState(null)
   const [error, setError] = useState('')
@@ -105,6 +107,7 @@ export default function WritingHelp({ slot, editor, noteId, capture, onAccept, o
       onStart: setMeta, onDelta: setDraft,
     })
     if (ac.signal.aborted || res.aborted) return
+    if (res.notNow) { clear(); return }
     if (!res.ok) { fail(res.error); return }
     setDraft(res.text)
     setMeta({ model: res.model, action: res.action, instruction: res.instruction })

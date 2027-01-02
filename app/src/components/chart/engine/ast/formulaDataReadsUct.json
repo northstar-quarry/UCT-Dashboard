@@ -5716,7 +5716,7 @@
       "field": "eps_surprise_last",
       "period": null,
       "venue": "bars",
-      "words": "the earnings surprise of the newest report, in percent (EPS surprise: reported EPS against the consensus), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "words": "the earnings surprise of the newest report only, in percent (EV-FWP-D0 is every past report's; EPS surprise: reported EPS against the consensus), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -6354,7 +6354,7 @@
       "field": "sales_surprise_last",
       "period": null,
       "venue": "bars",
-      "words": "the revenue surprise in percent of the newest earnings report: reported revenue against the analyst consensus (sales surprise, revenue beat), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
+      "words": "the revenue surprise in percent of the newest earnings report only (EV-FWS-D0 is every past report's): reported revenue against the analyst consensus (sales surprise, revenue beat), the chart symbol's own screener value, as UCT's screener held it for that session (the nightly screener build, which lands around 03:00 the next morning, or the history backfill's point-in-time rebuild of that day), each session's value first drawn on the NEXT session's bar, the session it became public, and never earlier",
       "charts": [
         "D"
       ]
@@ -6552,7 +6552,18 @@
       "field": "SECTOR:ETF",
       "period": null,
       "venue": "bars",
-      "words": "the closing price of the SPDR sector fund (XLK, XLF, ...) of the chart symbol's own sector, the sector as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back); a stock that changed sector reads its old sector's fund before the change",
+      "words": "the closing price of the SPDR sector fund (XLK, XLF, ...) of the chart symbol's own sector, the sector as UCT recorded it that session (recorded each evening from the day the record began, never today's membership carried back); a stock that changed sector reads its old sector's fund before the change. It has no values before the record began: to compare a stock with its sector fund over months on a chart read SECTOR:FUND",
+      "charts": [
+        "D"
+      ]
+    },
+    {
+      "ticker": "SECTOR:FUND",
+      "family": "uct_universe_symbol",
+      "field": "SECTOR:FUND",
+      "period": null,
+      "venue": "bars",
+      "words": "the closing price of the SPDR sector fund (XLK, XLF, ...) of the chart symbol's own sector on every bar: the sector as UCT recorded it that session, and on the bars before UCT began recording the first one it recorded, assumed to have held then (say so in the reply)",
       "charts": [
         "D"
       ]

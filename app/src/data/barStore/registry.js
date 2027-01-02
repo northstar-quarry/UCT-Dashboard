@@ -177,6 +177,8 @@ export function createRegistry({
    * page at its bar budget (a list and three or four tickers fill it) the next landing dropped it before all others (AAP's
    * answer took AAPL's out, a letter before Enter). No eviction takes an idle entry of a name a lane is on. One name a lane,
    * EXPECT_MS after it was last told at most; then its entries are idle ones like any other.
+   * (2027-01-01) Lane 'date' (components/chart/dateWarm `draft`) names one KEY instead, the window of the date typed: no other entry
+   * of that ticker is kept for it, the window of a date typed before it neither.
    */
   const expected = new Map()
   function _expectedSyms() {
@@ -299,7 +301,7 @@ export function createRegistry({
     for (const [key, e] of entries) {
       const p = parseKey(key)
       if (e.subs.size) (shown ??= new Set()).add(p?.sym)
-      if (e.refs === 0 && e.subs.size === 0 && !coming?.has(p?.sym)) idle.push({ key, e, sym: p?.sym, daily: isDateTf(p?.tf), rank: 1 })
+      if (e.refs === 0 && e.subs.size === 0 && !coming?.has(p?.sym) && !coming?.has(key)) idle.push({ key, e, sym: p?.sym, daily: isDateTf(p?.tf), rank: 1 })
     }
     // (each entry ranked once per pass, never inside the sort's comparator: a full registry evicts on every landing now)
     const gone = new Set()
@@ -381,7 +383,7 @@ export function createRegistry({
       return end
     },
     refs(key) { return entries.get(key)?.refs ?? 0 },
-    /** `sym` is the name `lane` is about to open: its rows stay for EXPECT_MS (`expected`). */
+    /** `sym` is the name (or the one key) `lane` is about to open: its rows stay for EXPECT_MS (`expected`). */
     expect(lane, sym) { expected.set(lane, { sym, until: _clockMs() + EXPECT_MS }) },
     /** Where `sym`'s intraday series starts, as the server stated it (`{ own, from }`, seriesStart.js), or null. */
     seriesStart(sym) { return seriesStarts.size() ? seriesStarts.get(sym) : null },

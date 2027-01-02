@@ -411,7 +411,7 @@ def test_a_build_that_also_reads_a_longer_series_says_which_choice_is_short(monk
     src = ("indicator({ data: ['US:A200', 'NYSE:A200', 'NASDAQ:A200', 'UCTA200'], compute(bar) {\n"
            "  const ids = { US: 'US:A200', 'UCT universe': 'UCTA200' }; return { x: bar.data(ids[bar.input.uni] ?? 'US:A200') } } })")
     line = dsv.data_start_line(src, dt.date(2026, 12, 18))
-    assert line == ("UCT's data for this starts on 20 Mar 2026 for UCTA200 only: that choice draws nothing before then, "
+    assert line == ("UCT's data for this starts on 20 Mar 2026 for its own % of Stocks Above 200-Day MA only: that choice draws nothing before then, "
                     "and the others go back further.")
     from api.services import reply_claims
     assert reply_claims.DOOR_LINE.search(line)                      # still one of the door's own lines

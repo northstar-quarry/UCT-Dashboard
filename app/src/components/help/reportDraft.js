@@ -11,6 +11,7 @@
 //    the host calls it when the member changes (HelpHost.jsx) and the sign-out says so on the window (below).
 //    A report waiting to be sent and a picture still uploading go with them (reportOutbox.js clearOutbox), and so
 //    does the picture an open panel holds, with its boxes (pictureKeeper.js dropPictures).
+import { addReloadCheck } from '../../lib/reloadHolds'
 import { dropPictures } from './pictureKeeper'
 import { dropRecordings } from './recording/recordingKeeper'
 import { clearOutbox } from './reportOutbox'
@@ -22,6 +23,8 @@ const flights = new Map()   // kind -> the promise of a send that has not answer
 let unseen = []             // receipts of sends that answered with no panel there to show them, oldest first
 let epoch = 0               // goes up when everything is dropped: a send still out then belongs to nobody here
 const replies = new Map()   // conversation id -> the reply the member was writing in the panel (Conversations.jsx)
+// the page never reloads itself over these (lib/quietReload.js), the panel open or closed
+addReloadCheck(() => (flights.size || replies.size || [...drafts.values()].some((d) => d.text && !d.untyped) ? 'a report not sent yet' : null))
 
 /** context/AuthContext.jsx fires this on the window as a member signs out. It is in the entry and may not import this
  *  file, so it spells the name out; AuthContext.reportPanel.test.jsx holds the two equal. */

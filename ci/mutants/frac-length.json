@@ -6,8 +6,8 @@
    "id": "FL1",
    "mutant": "the length is rounded, not cut",
    "file": "app/src/components/chart/engine/ast/pine.js",
-   "from": "? cNum(Math.trunc(v)) : null\n}",
-   "to": "? cNum(Math.round(v)) : null\n}",
+   "from": "? carryParam(cNum(Math.trunc(v)), node, true) : null\n}",
+   "to": "? carryParam(cNum(Math.round(v)), node, true) : null\n}",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/engine/runtime/__tests__/fracLength.test.js",
    "expectRed": "vw-hist-frac-length"
   },

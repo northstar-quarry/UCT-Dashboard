@@ -3443,7 +3443,7 @@ def _register_all() -> None:
         parameters={
             "text": {"type": "string"},
             "emotion": {"type": "string"},
-            "date": {"type": "string"},
+            "date": {"type": "string", "description": "Date string — 'today' (when left out), 'yesterday', or YYYY-MM-DD."},
         },
         contexts=["global"],
         wants_user=True,

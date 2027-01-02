@@ -228,10 +228,19 @@ _COUNT_SAID = re.compile(r"\ball\s+(\d+|" + "|".join(_NUMBER_WORDS) + r")\s+(?:o
                          r"(?:\w+\s+)?(?:conditions|rules|checks|criteria|requirements|tests)\b", re.I)
 
 
+#: conditions gathered some other way than a chain of `and`: a list asked whether all hold, or a score counted up
+_GATHERED = re.compile(r"\.\s*(?:filter|every|some|reduce)\s*\(|\barray\.(?:every|some|sum)\b|\bscore\b|"
+                       r"(?:\+=|\+)\s*\(?[^;\n]{0,80}\?\s*1(?:\.0)?\s*:\s*0\b", re.I)
+
+
 def _most_conditions(code: str) -> int:
     """The most conditions the program ever requires together: every `and` / `&&` of it composed into one chain (a
-    variable built of a chain and used in another counts its whole). 0 when it joins none. Quoted text joins nothing."""
+    variable built of a chain and used in another counts its whole). 0 when it joins none. Quoted text joins nothing.
+    ⭐⭐ (2027-01-01, edit_followup-009 of a fresh run) 0 too when it gathers them another way: seven rules in a list, all asked to
+    hold, were counted as the four `&&` beside them, and the reply's own true first sentence was taken out."""
     text = re.sub(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`[^`]*`", '""', code)
+    if _GATHERED.search(text):
+        return 0
     joins = len(re.findall(r"&&|\band\b", text))
     return joins + 1 if joins else 0
 
@@ -361,6 +370,20 @@ def cut_carryover(text: Any) -> Any:
             joined = first[0].upper() + first[1:] + "".join(sep + x for sep, x in rest[1:])
             kept.append(joined if joined.endswith((".", "!", "?")) else joined + ".")
     return " ".join(kept)
+
+
+#: (2027-01-01, stats_table-003 of a fresh run) "Only about a year of daily bars is loaded here": nothing the writer is given says how
+#: long the history in hand is, and the chart held five years
+_LOADED_LENGTH = re.compile(r"\b(?:only|just)\s+(?:about\s+|around\s+|roughly\s+|some\s+)?(?:an?|one|two|three|\d+)\s+(?:\w+\s+)?"
+                            r"(?:years?|months?|weeks?|days?|bars?|sessions?)\b[^.;]{0,50}\b(?:is|are)\s+(?:loaded|in\s+hand|held)\b", re.I)
+
+
+def cut_loaded_length(text: Any) -> Any:
+    """``text`` without a sentence that states how much history the chart has loaded: the writer is never told, so it is a guess.
+    A build's own window ("counts only the last year of bars") is not that claim and stays."""
+    if not isinstance(text, str) or not _LOADED_LENGTH.search(text):
+        return text
+    return " ".join(s.strip() for s in _sentences(text) if not _LOADED_LENGTH.search(s))
 
 
 def repair_note(claims: List[Dict[str, str]]) -> str:
@@ -663,6 +686,31 @@ def title_keeps_name(name: str, before: List[Dict[str, Any]], after_keys: "set[s
     return None
 
 
+_TITLE_JOINT = re.compile(r"(\s+\+\s+|\s*,\s+(?:and\s+)?|\s+&\s+|\s+and\s+)", re.I)
+
+
+def _title_without(title: str, gone: Sequence[Mapping[str, Any]]) -> str:
+    """(2027-01-01, multi_part-023: "CMF + A/D line" with the A/D line dropped was retitled "A/D average + CMF (scaled) + CMF
+    zero (scaled)") THE TITLE LESS THE PARTS THAT ARE GONE: each joined part all of whose words are a gone output's. "" when
+    the title is one part, no part is gone, or nothing would be left: the drawn outputs then name it."""
+    words = lambda s: set(re.findall(r"[a-z0-9%]+", str(s or "").lower()))  # noqa: E731
+    bits = _TITLE_JOINT.split(title)
+    parts, joints = bits[::2], bits[1::2]
+    lost = [words(o.get("label")) for o in gone]
+    keep = [i for i, p in enumerate(parts) if not any(words(p) and words(p) <= w for w in lost)]
+    if not keep or len(keep) == len(parts):
+        return ""
+    return "".join((joints[i - 1] if n else "") + parts[i] for n, i in enumerate(keep)).strip()
+
+
+def _title_of_drawn(drawn: Sequence[Mapping[str, Any]]) -> str:
+    """What is drawn, as a title: at most two lines of it (a guide, a band or a second reading of a named one is no part)."""
+    words = [set(re.findall(r"[a-z0-9%]+", str(o.get("label") or o.get("key") or "").lower())) for o in drawn]
+    named = [o for i, o in enumerate(drawn) if str(o.get("type") or "").lower() not in _JS_DERIVED_TYPES
+             and not any(words[j] and words[j] < words[i] for j in range(len(drawn)) if j != i)] or list(drawn)
+    return " + ".join(o["label"] or o["key"] for o in (named if len(named) <= 2 else named[:2]))
+
+
 def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str, *, message: Any = None,
                     earlier: Any = None, trace: Optional[Dict[str, Any]] = None) -> "tuple[str, str]":
     """``(source, name)`` of an edited JS program whose title follows the edit: (1) each number in the title and the name
@@ -698,7 +746,8 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str, 
             # an output the title named is gone (the turn replaced the subject): the title becomes what is drawn
             # (2026-12-30) a figure in the legend or a table is not drawn: it is no part of the name while a line is
             drawn = [o for o in after if str(o.get("type") or "line").lower() not in _JS_UNDRAWN_TYPES] or after
-            joined = " + ".join(o["label"] or o["key"] for o in drawn)
+            gone = [o for o in before if o["key"] not in after_keys]
+            joined = _title_without(name.strip() or title, gone) or _title_of_drawn(drawn)
         else:
             # every line it named is still drawn: a DERIVED new line keeps the title, a PEER line is appended to it
             kept = [o for o in after if o["key"] in before_keys]
@@ -733,6 +782,34 @@ def synced_title_js(prior_source: Any, prior_name: Any, source: str, name: str, 
     return source, name
 
 
+_LAST_BAR_ONLY = re.compile(r"\bif\s*\(\s*!\s*\w+\s*\.\s*isLast\s*(?:\|\|[^{};]*)?\)\s*(?:\{\s*)?return\b")
+_LAST_BAR_BLOCK = re.compile(r"\bif\s*\(\s*\w+\s*\.\s*isLast\s*(?:&&[^{};|]*)?\)\s*\{")
+
+
+def _block_end(text: str, open_at: int) -> int:
+    """Where the brace block opened at ``open_at`` closes (the end of the text when it does not)."""
+    depth = 0
+    for i in range(open_at, len(text)):
+        depth += (text[i] == "{") - (text[i] == "}")
+        if depth == 0:
+            return i
+    return len(text)
+
+
+def _every_bar_text(text: str) -> str:
+    """⭐⭐ (2027-01-01, session_seasonal-005 of a fresh run: a table written once, on the newest bar, was said to take 339,300,000
+    steps) ``text`` without what runs on the newest bar alone: the block of ``if (bar.isLast) {...}``, and what follows a
+    ``if (!bar.isLast) return`` of `compute`'s own body."""
+    for m in reversed(list(_LAST_BAR_BLOCK.finditer(text))):
+        text = text[:m.end()] + text[_block_end(text, m.end() - 1):]
+    body_at = re.search(r"\bcompute\s*\([^)]*\)\s*\{", text)
+    for m in _LAST_BAR_ONLY.finditer(text, body_at.end()) if body_at else ():
+        between = text[body_at.end():m.start()]
+        if between.count("{") == between.count("}"):         # compute's own statement, not one inside a loop or a helper
+            return text[:m.start()]
+    return text
+
+
 def js_loop_iterations(source: Any) -> int:
     """The largest estimated loop iterations per bar of a nest of ``for`` loops whose bounds the program writes (a
     number, an input's default through ``bar.input.x``, or a ``const``), nesting read off the braces."""
@@ -741,7 +818,7 @@ def js_loop_iterations(source: Any) -> int:
     known: Dict[str, float] = {k: float(v) for k, v in js_defaults(source).items()}
     for k, v in _JS_CONST.findall(source):
         known.setdefault(k, float(v))
-    text = re.sub(r"\bbar\.input\.", "", re.sub(r"//[^\n]*", "", source))
+    text = re.sub(r"\bbar\.input\.", "", _every_bar_text(re.sub(r"//[^\n]*", "", source)))
     worst, depth, stack = 0.0, 0, []              # stack: (brace depth the loop's body opened at, iterations)
     i = 0
     while i < len(text):
@@ -1116,7 +1193,7 @@ DOOR_LINE = re.compile(
     r"It\s+draws\s+in\s+its\s+own\s+pane\b|Not\s+built\s+yet\b|What\s+it\s+draws\b|"
     # (2026-12-12) `door_self_verify.verified_line` / `data_start_line`, `pine_authoring.UNCHECKED_LINE`
     r"On\s+the\s+(?:last\s+\d+\s+\S+\s+bars|newest\s+bar),|UCT's\s+data\s+for\s+this\s+starts\b|Check\s+a\s+few\s+of\s+its\s+marks\b|"
-    r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings\s+removed\s+by\s+this\s+change\b|"
+    r"I\s+couldn't\s+test\s+this\s+one\s+on\b|Settings?\s+removed\s+by\s+this\s+change\b|"
     r"It\s+is\s+calculated\s+on\s+up\s+to\s+the\s+newest\b|"            # (2026-12-19) `SPAN_LINE`, below
     r"UCT\s+holds\s+[^.]*,\s+so\s+(?:that|those)\s+\w+\s+can\s+be\s+added\b|"   # (2026-12-19, dev ask M024) `data_catalogue.CHOICE_LINE`
     r"It\s+draws\s+from\s+the\s+latest\s+earnings\s+report\s+only\b)", re.I)   # (2026-12-12) `door_self_verify.SELF_CHECK_UNFINISHED_LINE`
@@ -1240,6 +1317,10 @@ def run_drawn(record: Any) -> Dict[str, int]:
     return out
 
 
+#: (2027-01-01, state_machine-030) the check's own line that the drawings met no bar here (`door_self_verify`: `drawings-none`)
+_NONE_DREW_SAID = re.compile(r"\bdraws? nothing on any of these bars\b", re.I)
+
+
 def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mapping[str, int]] = None,
                  ran: Optional[frozenset] = None) -> List[Dict[str, Any]]:
     """Each drawn thing the reply CLAIMS (not offers, denies or asks) that the build does not declare (``visuals``), or
@@ -1249,6 +1330,9 @@ def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mappi
     try:
         if not isinstance(reply, str) or not reply.strip() or (visuals is None and not drawn):
             return out
+        # ⚰️ A rule no bar of this chart met drew no label, so the sentence that says what the rule IS was cut, and the reply
+        # opened on "That day's gain must also be ...". When the reply already says nothing drew here, a zero is no lie.
+        told = bool(_NONE_DREW_SAID.search(reply))
         from api.services import reply_voice              # noqa: PLC0415
         for sentence in reply_voice.sentences(reply):
             s = sentence.strip()
@@ -1272,7 +1356,7 @@ def drawn_claims(reply: Any, visuals: Optional[frozenset], drawn: Optional[Mappi
                     # the run's zero settles it only when the drawing family is all that backs the claim (a label
                     # claim over a marker with text is drawn by the marker, which the run counts elsewhere)
                     only = (visuals & backers) if visuals is not None else frozenset({kind})
-                    if drawn and drawn.get(kind) == 0 and kind in _RUN_FAMILIES and only <= {kind}:
+                    if not told and drawn and drawn.get(kind) == 0 and kind in _RUN_FAMILIES and only <= {kind}:
                         out.append({"sentence": s, "start": m.start(), "end": m.end(), "kind": kind,
                                     "why": f"draws no {kind.replace('_', ' ')} on this chart"})
                         break
@@ -2187,7 +2271,7 @@ def legend_claims(reply: Any, lane: Optional[str], built: Any) -> List[Dict[str,
 
 
 #: (2026-12-13) a sentence that places something in the legend
-_IN_LEGEND = re.compile(r"\b(?:in|on)\s+the\s+legend\b|\blegend\s+(?:shows?|reads?|lists?|gives?|carries)\b", re.I)
+_IN_LEGEND = re.compile(r"\b(?:in|on)\s+the\s+legend\b|\blegend\s+(?:(?:also|now|then)\s+)?(?:shows?|reads?|lists?|gives?|carries)\b", re.I)
 _LABEL_STOP = frozenset({"the", "and", "for", "with", "line", "value", "values", "days", "bars", "level", "count", "total",
                          "totals", "this", "that", "from"})
 

@@ -65,11 +65,14 @@ describe('MetricsDashboard', () => {
   it.each([[3, '3 option trades have no share size and are not in it.'], [1, '1 option trade has no share size and is not in it.'], [0, null]])(
     'results by size, with %s option trades: says which trades are not in the table', async (optionTrades, words) => {
       prefs.value = JSON.stringify({ cards: ['size_buckets'], kpis: [] })
-      const bucket = (label, pnl) => ({ label, trades: 2, pnl, winRate: 0.5 })
+      const bucket = (label, pnl) => ({ label, trades: 2, pnl, winRate: 0.5, winCount: 1, lossCount: 1 })
       const buckets = [bucket('< $1,000', 10), bucket('$1,000-$2,000', 20), bucket('$2,000-$3,000', -5), bucket('> $3,000', 40)]
       metrics = { ...METRICS, metrics: { size_buckets: { trades: 8, buckets, optionTrades } }, custom: [] }
       open()
-      expect(within(await screen.findByRole('table', { name: 'Results by size at entry' })).getAllByRole('row')).toHaveLength(5)
+      const table = await screen.findByRole('table', { name: 'Results by size at entry' })
+      expect(within(table).getAllByRole('row')).toHaveLength(5)
+      expect(within(table).getAllByRole('row').slice(1).map((r) => r.lastElementChild.textContent)).toEqual(Array(4).fill('1 of 2'))
+      expect(screen.getAllByText(/^Too few/)).toHaveLength(1)
       if (words) expect(screen.getByText(words)).toBeInTheDocument()
       else expect(screen.queryByText(/no share size/)).toBeNull()
     })
@@ -77,7 +80,7 @@ describe('MetricsDashboard', () => {
   it('shows the chosen cards and KPIs from one request, with the page’s filters', async () => {
     await shown()
     expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Consistency', 'Payoff and Kelly', 'My KPIs'])
-    expect(figures(card('Consistency'))).toMatchObject({ 'Days with a gain': '75% (9 of 12)', 'Best day': '+$900.00', 'Worst day': '-$300.00', 'From your best day': '40%' })
+    expect(figures(card('Consistency'))).toMatchObject({ 'Profitable days': '75% (9 of 12)', 'Day-to-day swing': '$210.50', 'Best day': '+$900.00', 'Worst day': '-$300.00', 'From your best day': '40%' })
     expect(figures(card('My KPIs'))).toEqual({ edge: '42.5' })
     const reads = asked.filter((u) => !u.includes('/registry'))
     expect(reads).toHaveLength(1)
@@ -96,7 +99,7 @@ describe('MetricsDashboard', () => {
     await shown()
     expect(screen.getByText('Kelly needs 20 wins and losses. You have 8.')).toBeInTheDocument()
     const box = figures(card('Payoff and Kelly'))
-    expect(box).toMatchObject({ 'Win rate': '6 of 8', 'Average win': '+$200.00', 'Average loss': '-$100.00', Payoff: '2.00' })
+    expect(box).toMatchObject({ 'Win rate': '6 of 8', 'Average win': '+$200.00', 'Average loss': '-$100.00', 'Payoff ratio': '2.00' })
     expect(box).not.toHaveProperty('Kelly')
     expect(within(card('Payoff and Kelly')).getByText('Too few to judge')).toBeInTheDocument()
   })
@@ -122,6 +125,42 @@ describe('MetricsDashboard', () => {
     await shown()
     expect(screen.getByText(words)).toBeInTheDocument()
     expect(screen.getByText('Monday')).toBeInTheDocument()
+  })
+
+  const times = (over) => {
+    prefs.value = JSON.stringify({ cards: ['consistency', 'time_intel'], kpis: [] })
+    metrics = { ...METRICS, metrics: { ...METRICS.metrics, time_intel: {
+      byHour: [{ hour: 14, trades: 13, pnl: 90, winRate: 0.5833, winCount: 7, lossCount: 5 }], byWeekday: [{ weekday: 'Mon', trades: 8, pnl: 90, winRate: 0.625, winCount: 5, lossCount: 3 }],
+      holdBuckets: [{ bucket: 'same day', trades: 8, pnl: 90, avgR: 0.4 }, { bucket: '>30d', trades: 0, pnl: 0, avgR: null }], hourUnknown: 0, holdUnknown: 0, ...over,
+    } } }
+  }
+  const row = (name) => [...screen.getByRole('rowheader', { name }).closest('tr').children].map((c) => c.textContent)
+
+  it('time of day and week: three lists, each with its name over it also where the other headings are gone', async () => {
+    times()
+    await shown()
+    const tables = ['By hour closed', 'By weekday', 'By time held'].map((name) => screen.getByRole('table', { name }))
+    expect(tables.map((t) => [t.querySelector('th').textContent, t.hasAttribute('data-titled')])).toEqual([['Hour closed, New York', true], ['Weekday', true], ['Time held', true]])
+    expect(row('2 PM')).toEqual(['2 PM', '+$90.00', '13', '58%'])
+    expect(row('Monday')).toEqual(['Monday', '+$90.00', '8', '5 of 8'])      // under ten there is no percent to go by
+    expect(screen.queryByText(/not in the hours|under time held|nothing by/)).toBeNull()
+  })
+
+  it.each([
+    [{ holdUnknown: 1 }, '1 trade has no opening day and is not under time held.'],
+    [{ holdUnknown: 1, hourUnknown: 2 }, '2 trades have no time of exit and are not in the hours. 1 trade has no opening day and is not under time held.'],
+    [{ holdUnknown: 8, holdBuckets: [] }, 'No opening day was logged, so there is nothing by time held.'],
+  ])('a trade in none of the groups of time held is counted out loud: %o', async (over, words) => {
+    times(over)
+    await shown()
+    expect(screen.getByText(words)).toBeInTheDocument()
+  })
+
+  it('fees: the result after them has the one name it has everywhere', async () => {
+    prefs.value = JSON.stringify({ cards: ['consistency', 'fees_drag'], kpis: [] })
+    metrics = { ...METRICS, metrics: { ...METRICS.metrics, fees_drag: { trades: 20, totalFees: 40, feesPerTrade: 2, feesVsGrossProfit: 0.05, netPnl: 760, feeFreePnl: 800 } } }
+    await shown()
+    expect(figures(screen.getByText('Fees paid').closest('section'))).toMatchObject({ 'Net P&L': '+$760.00', 'P&L without them': '+$800.00' })
   })
 
   it('masks every amount in privacy mode, a KPI made of dollars too', async () => {

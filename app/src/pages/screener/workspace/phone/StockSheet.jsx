@@ -3,7 +3,7 @@
 // in another widget may not be on the list: its row is asked for, and until there is one only its chart is shown.
 import { useEffect, useState } from 'react'
 import { useFlagged } from '../../../../hooks/useFlagged'
-import useRealtimePrices from '../../../../hooks/useRealtimePrices'
+import useListPrices from '../../focus/useListPrices'
 import ChartPane from '../../focus/ChartPane'
 import PhoneChartSheet from '../../focus/PhoneChartSheet'
 import { fetchRow } from '../../focus/stockRow'
@@ -35,7 +35,7 @@ export default function StockSheet({ bus, pressed, open, onClose, listInFront })
     fetchRow(lone, COLUMNS).then(got => { if (here) setAsked({ ticker: lone, row: got.row || null }) }, () => { if (here) setAsked({ ticker: lone, row: null }) })
     return () => { here = false }
   }, [lone])
-  const { prices } = useRealtimePrices(lone ? [lone] : NO_STOCK)
+  const prices = useListPrices(lone ? [lone] : NO_STOCK)
   const { toggle, isFlagged } = useFlagged()
   const watch = useWatchlistTarget()
   const [said, setSaid] = useState(null) // { ticker, text }

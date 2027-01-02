@@ -83,6 +83,7 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     ("dark-pool blocks", r"\bdark[\s-]*pool\s+(?:prints?|blocks?|trades?)\b", "EV-FDB-D0"),
     ("options-flow prints", r"\bflow\s+prints?\b|\b(?:options?|call|put)\s+sweeps?\b|\bunusual\s+options\s+activity\b", "EV-FPR-D0"),
     ("the options chain", r"\boptions?\s+chains?\b", "EV-FCH-D0"),
+    ("a stock's first trading day", r"\bipo(?:'?s|ed)?\b|\bwent\s+public\b|\b(?:listing|ipo|first\s+trading)\s+(?:date|day)\b", "EV-FID-D0"),
     ("the next earnings date", r"earnings[\s-]+(?:calendar|dates?|schedule)|(?:next|upcoming|scheduled|forward)[\s-]+"
      r"earnings[\s-]+(?:dates?|reports?|calendar)", "EV-FND-D0"),
     ("the consensus estimate for the next quarter", r"estimates?\b[^.]{0,40}\b(?:next|upcoming|coming|current)\W+"
@@ -105,7 +106,8 @@ CLAIMS: Tuple[Tuple[str, str, str], ...] = (
     # archive (`screener_series.READS`): a reply saying UCT has no IV rank, no beat streak or no forward P/E is false
     ("IV rank and IV percentile", r"\biv[\s-]+(?:rank|percentile)|implied[\s-]+volatility[\s-]+(?:rank|percentile)",
      "SCR:IV_RANK"),
-    ("the earnings surprise", r"(?:earnings|eps)[\s-]+surprises?", "SCR:EPS_SURPRISE_LAST"),
+    ("the revenue surprise of each report", r"(?:revenue|sales)[\s-]+(?:surprises?|estimates?)", "EV-FWS-D0"),
+    ("the earnings surprise", r"(?:earnings|eps)[\s-]+surprises?", "EV-FWP-D0"),
     ("the earnings beat streak", r"beat[\s-]+streaks?|consecutive[\s-]+(?:earnings[\s-]+)?beats", "SCR:EPS_BEAT_STREAK"),
     ("insider buying clusters", r"insider[\s-]+(?:buying[\s-]+)?clusters?|cluster(?:ed)?[\s-]+insider[\s-]+buy",
      "SCR:INSIDER_CLUSTER_DAYS"),
@@ -1636,7 +1638,7 @@ READ_CAVEATS: Tuple[Tuple[Tuple[str, ...], Tuple[str, ...], str], ...] = (
     (("EV-FIV-D0",), (r"2026-09-30",),
      "Implied volatility is the at-the-money value UCT's options log records at each close, so its history begins "
      "when that log did (2026-09-30)."),
-    (("EV-FIN-D0",), (r"180\s+days",),
+    (("EV-FIN-D0", "EV-FIB-D0", "EV-FIS-D0"), (r"180\s+days",),
      "Insider activity is read from SEC Form 4 filings, each counted the session after it was filed, over the last "
      "180 days of filings UCT holds."),
     (("EV-FSI-D0",), (r"(?:7|seven)(?:th)?\s+business\s+day",),
