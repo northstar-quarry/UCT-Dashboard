@@ -1802,8 +1802,11 @@ def _just_failed(sym: str, tf: str) -> bool:
     return index_live.coming(index_live.held(INDEX_MAP[sym][0]), now)
 
 
-#: The live price stands in for Yahoo over this many candles at the most (`_live_to_now`).
-CARRY_CANDLES = 2
+#: The live price stands in for Yahoo on a copy at most this many of its candles old, and at most this many seconds (`_live_to_now`).
+#: An open chart's is never older: one of 1 minute is read again at every candle's end, every other one each `_TTL`.
+CARRY_CANDLES, CARRY_S = 2, 600
+#: ...unless Yahoo gave nothing when it was asked, this long ago at the most. An open chart has it asked every `FAILED_AGAIN_S`.
+FAILED_LATELY_S = 120
 
 
 def _live_to_now(sym: str, tf: str, entry: dict, now: float) -> bool:
@@ -1812,15 +1815,16 @@ def _live_to_now(sym: str, tf: str, entry: dict, now: float) -> bool:
     behind the answer.
     ⚰️ 2026-12-31: whoever opened an index chart after a candle had ended waited for Yahoo's answer, up to four seconds. With the live
     price on, one answer of every candle of an open chart would have waited for it, and its price stood still.
-    ⛔ Not for a copy older than `CARRY_CANDLES` of its candles, which an open chart's never is: a candle made of prices has no volume
-    until Yahoo's is in. That picture is worth the wait, unless Yahoo gave nothing when it was last asked. ⛔ Nor for VIX's from before the
-    open: it trades until 9:15, and the end of its night would be missing."""
+    ⛔ Not for an old copy (`CARRY_CANDLES`): what is made of prices has no volume until Yahoo's is in. That picture is worth the wait,
+    unless there is nothing to wait for (`FAILED_LATELY_S`). ⛔ Nor for VIX's from before the open: it trades until 9:25, and the end of
+    its night would be missing."""
     try:
         from api.services import index_live
         if index_live.mode() != "on" or entry.get("proxy") is True:         # (an ETF in the index's place gets no live price)
             return False
         yahoo_sym, saved = INDEX_MAP[sym][0], float(entry.get("saved_at") or 0)
-        if now - saved > CARRY_CANDLES * _INTRADAY_STEP_S[tf] and f"{sym}_{tf}" not in _refresh_failed_at:
+        if (now - saved > min(CARRY_CANDLES * _INTRADAY_STEP_S[tf], CARRY_S)
+                and now - _refresh_gave_up_at.get(f"{sym}_{tf}", 0.0) > FAILED_LATELY_S):
             return False
         minutes = index_live.held(yahoo_sym)
         if not index_live.coming(minutes, now) or (yahoo_sym == "^VIX" and saved < index_live.session_of(now)[0]):
