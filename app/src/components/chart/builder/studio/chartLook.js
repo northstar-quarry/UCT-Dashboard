@@ -17,6 +17,7 @@
 // ⛔ ONLY THE CHART, AND NEVER THEIR ACCOUNT: the picture is of the chart's own element, its amounts masked by the report
 // picture's own mask; a chart that draws the member's trades or a position is not pictured at all.
 // ⛔ The server says when (`look` on the answer): off there, this does nothing.
+import { PRIVATE_MARKS } from '../../../a11y/privateMarks'
 import { askLook } from '../authoring/lookClient'
 
 export const LOOKING_LINE = 'Checking how it looks on your chart…'
@@ -28,7 +29,6 @@ export const UNDO_FIX = 'Undo this fix'
 export const LOOK_WAIT = Object.freeze({ EVERY_MS: 400, STILL_MS: 1200, MOST_MS: 25_000, MIN_WIDTH: 360 })
 
 const PLOT = '[data-guide="chart.plot"]'
-const PRIVATE = '[data-report-amounts], [data-private], [data-private-chart], [data-report-private]'
 
 /** Licensed text a program may print on the chart (`door_look._LICENSED`, the same words). */
 const LICENSED = /headline|transcript|\bnews\b/i
@@ -52,7 +52,7 @@ export function chartElement(anchor) {
   if (!anchor || typeof anchor.querySelector !== 'function') return null
   const plot = typeof anchor.matches === 'function' && anchor.matches(PLOT) ? anchor : anchor.querySelector(PLOT)
   const el = plot && plot.parentElement
-  if (!el || el.closest(PRIVATE) || el.querySelector(PRIVATE)) return null
+  if (!el || el.closest(PRIVATE_MARKS) || el.querySelector(PRIVATE_MARKS)) return null
   const r = el.getBoundingClientRect()
   return r.width >= LOOK_WAIT.MIN_WIDTH && r.height > 120 ? el : null
 }

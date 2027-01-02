@@ -105,7 +105,7 @@ def test_a_repair_is_kept_only_when_the_look_at_it_is_clean_or_clearly_better():
 
 
 # -- the door ------------------------------------------------------------------------------------------------------
-PNG = {"media_type": "image/png", "data": base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 40).decode()}
+DOOR_PNG = {"media_type": "image/png", "data": base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 40).decode()}
 
 
 @pytest.fixture
@@ -124,7 +124,7 @@ def door(monkeypatch):
         return {"reply": state["answers"].pop(0), "usd": 0.05, "input": 1, "output": 1}
     monkeypatch.setattr(look, "_ask", ask)
     monkeypatch.setattr(demand, "note_learning", lambda ask_, **k: state["learnt"].append(k))
-    state["send"] = lambda **more: look.answer("m1", {"image": PNG, "message": "a strip", "reply": "It reads 5.", "source": "indicator({})",
+    state["send"] = lambda **more: look.answer("m1", {"image": DOOR_PNG, "message": "a strip", "reply": "It reads 5.", "source": "indicator({})",
                                                       "turns": [], "chart": {"sym": "SPY", "tf": "D"}, "follow_up": False, "after": None, **more})
     return state
 
@@ -162,7 +162,7 @@ def test_what_is_learnt_is_the_kind_and_the_cause_never_the_picture(door):
     door["answers"] = [answer(fault(kind="reply untrue")), "x"]
     door["send"]()
     (row,) = door["learnt"]
-    assert row["kind"] == "seen_fault" and row["built"] == "markers" and PNG["data"] not in repr(row)
+    assert row["kind"] == "seen_fault" and row["built"] == "markers" and DOOR_PNG["data"] not in repr(row)
     from api.services import indicator_demand as demand
     assert "seen_fault" in demand.TROUBLE_KINDS and "seen_fault" in demand.LEARNING_TROUBLE_KINDS
 
@@ -195,7 +195,7 @@ def test_a_look_is_paid_by_the_house_and_not_out_of_the_members_allowance(monkey
     got = {}
     monkeypatch.setattr(script_reply, "_reply_call", lambda *a, **k: got.update(k) or {"reply": answer(), "usd": 0.0})
     monkeypatch.setenv("DOOR_LOOK_DAILY_USD", "3")
-    look.look(PNG, message="m", reply="r", source="indicator({})", turns=[], chart={}, trace={})
+    look.look(DOOR_PNG, message="m", reply="r", source="indicator({})", turns=[], chart={}, trace={})
     assert got["user_id"] == look.HOUSE and got["cap_usd"] == 3.0
 
 

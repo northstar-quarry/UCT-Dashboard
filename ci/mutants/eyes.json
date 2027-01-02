@@ -51,7 +51,7 @@
       "id": "EY-6",
       "mutant": "a chart with the member's trades is pictured",
       "file": "app/src/components/chart/builder/studio/chartLook.js",
-      "from": "if (!el || el.closest(PRIVATE) || el.querySelector(PRIVATE)) return null",
+      "from": "if (!el || el.closest(PRIVATE_MARKS) || el.querySelector(PRIVATE_MARKS)) return null",
       "to": "if (!el) return null",
       "rail": "cd app && npx vitest run src/components/chart/builder/studio/chartLook.test.js",
       "expectRed": "anything private on or around it is not pictured"
