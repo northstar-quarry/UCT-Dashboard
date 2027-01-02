@@ -1,5 +1,6 @@
 // Where "Today" starts: a stock that has not traded yet, and a broker's prior mark that is not the one of the session before.
 import { describe, expect, it } from 'vitest'
+import { standAt } from '../../testing/clock'
 import { mergeLiveQuote } from '../liveQuoteMerge.js'
 import { brokerLiveSummary, closeBeforeFor, currentPriceFor, dayPctAt, dayPctFor, extendedSessionSplit, knownCloseBefore, marksAreOf, openedTodayFill, priceNow, sessionOf, todayReferenceFor, vintageLabel } from './calculations.js'
 
@@ -126,6 +127,17 @@ describe('before the open, and after the close', () => {
     const got = extendedSessionSplit([held()], { AAA: row }, { cash: 1000, optionMarketValue: 500, optionsToday: 300, todayIso: FRIDAY })
     expect(got).toMatchObject({ regularDollar: 370, extDollar: 10 })
     expect(got.regularPct).toBeCloseTo(370 / (1000 + 1020 + 500 - 370), 10)
+  })
+})
+
+describe('a coin that was sold in the evening', () => {
+  standAt('2026-12-18T23:00:00Z')
+  it.each([1035, 1100, 900])('its whole way stands in the day, as that of one held, and what it does after its sale is nobody\'s (now %d)', (now) => {
+    const AAA = { price: 103, prev_close: 100, day_close: 103, ext_price: 103.5, ext_session: 'post_market', market_session: 'post_market' }
+    // as the server writes it (api/services/crypto_rows.py): `day_close` is its price of now
+    const BTCUSD = { asset_class: 'crypto', price: now, prev_close: 1000, day_close: now, market_session: 'regular', ext_price: null, ext_session: null }
+    const sold = [{ symbol: 'BTCUSD', side: 'Long', shares: 1, from: null, fromAt: null, fromDay: null, to: 1035, at: Date.UTC(2026, 11, 18, 22) / 1000, day: FRIDAY }]
+    expect(extendedSessionSplit([held()], { AAA, BTCUSD }, { todayIso: FRIDAY, sold })).toMatchObject({ regularDollar: 30 + 35, extDollar: 5 })
   })
 })
 

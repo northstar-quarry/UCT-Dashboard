@@ -186,6 +186,17 @@ def test_a_dividend_put_into_more_shares_is_a_purchase(broker):  # noqa: F811
     assert [(p["shares"], p["price"]) for p in of(broker)["opened"][row]] == [(1, 99.0)]
 
 
+@pytest.mark.parametrize("name, kind, counts", [("BTCUSD", "crypto", True), ("BTC", "crypto", False), ("BTC-USD", "crypto", False),
+                                                ("BTC", "et", True), ("BTC", None, True)])
+def test_a_coin_counts_only_under_the_name_of_its_pair(broker, name, kind, counts):  # noqa: F811
+    """Most brokers write "BTC", and that is the ticker of a fund as well. The pages have a price for the fund and for the pair, and none for the bare name."""
+    row = hold(broker, name, 0.6)
+    its = {"symbol": {"symbol": name, **({"type": {"code": kind, "description": "..."}} if kind else {})}}
+    books(broker, record("r1", "BUY", 0.5, 94000.0, at(WED, "10:00")) | its, record("r2", "SELL", 0.1, 95000.0, at(WED, "11:00")) | its)
+    got = of(broker)
+    assert ([p["shares"] for p in got["opened"].get(row, [])], [p["shares"] for p in got["closed"]]) == (([0.5], [0.1]) if counts else ([], []))
+
+
 @pytest.mark.parametrize("trade, sides", [(False, []), (True, ["Short"])])
 def test_bought_without_a_row_is_a_short_one_only_where_there_was_one(broker, trade, sides):  # noqa: F811
     """Between the record and the row there are seconds, and a holding can be missing from the broker's list."""

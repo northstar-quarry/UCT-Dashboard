@@ -5,6 +5,8 @@
 // inbox fallback, 24h staleness gate, destination named in the toast) must be
 // byte-identical after the destination moved into the registry.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { renderHook, waitFor } from '@testing-library/react'
+import useSWR from 'swr'
 import { sendCaptureToJournal } from './sendToJournal'
 import { CAPTURE_TARGETS, targetsFor, freshLastNote } from './captureTargets'
 
@@ -47,6 +49,16 @@ describe('default target preserves the shipped door behaviour', () => {
     expect(journalCalls()[0].url).toBe('/api/j2/notes/n1/embeds')
     // …and the durability warm still fires for a chart capture.
     expect(H.calls.some((c) => c.url === '/api/bars/warm')).toBe(true)
+  })
+
+  it('(2027-01-02) the note stands open beside the chart: it is read again, with the capture in it', async () => {
+    localStorage.setItem('uct.jw.lastNote', JSON.stringify({ id: 'n1', ts: Date.now(), title: 'Tuesday' }))
+    const read = vi.fn(async () => H.calls.length)
+    const { result } = renderHook(() => useSWR('/api/j2/notes/n1', read))
+    await waitFor(() => expect(result.current.data).toBe(0))
+    await sendCaptureToJournal('chart', CAP, { label: 'AMD' })
+    await waitFor(() => expect(result.current.data).toBeGreaterThan(0))
+    expect(read).toHaveBeenCalledTimes(2)
   })
 
   it('a STALE last note (>24h) is skipped for the inbox — captures never bury', async () => {

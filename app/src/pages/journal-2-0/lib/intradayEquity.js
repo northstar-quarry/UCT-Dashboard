@@ -69,8 +69,10 @@ export function madeAfter(bell, { positions, sold = [], prices, session, preferB
   for (const c of sold) {
     const snap = prices?.[c.symbol], start = soldFrom(c, snap, session)
     if (start == null) continue   // in no "Today" any more
-    // A coin sold on the weekend starts at London's close, which came after the bell.
-    const from = c.fromAt >= bell || (snap?.asset_class === 'crypto' && c.day > session) ? start : snap?.day_close
+    // A coin has no close at the bell: its row's `day_close` is its price of now. Sold when London's day had turned it starts there, which came after the
+    // bell; sold before that, nobody knows what of it was made since.
+    const coin = snap?.asset_class === 'crypto', turned = coin && new Date(c.at * 1000).toISOString().slice(0, 10) > session
+    const from = c.fromAt >= bell || turned ? start : coin ? null : snap?.day_close
     if (c.day >= session && c.at >= bell && from > 0) made += way(c) * (c.to - from)
   }
   for (const p of positions) {

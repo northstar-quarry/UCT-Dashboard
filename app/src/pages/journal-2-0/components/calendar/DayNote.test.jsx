@@ -96,7 +96,7 @@ const user = { id: 'member-1' }
 function open(date, { strict = false, store = new Map(), ...props } = {}) {
   const Around = strict ? StrictMode : ({ children }) => children
   return render(<Around><AuthContext.Provider value={{ user }}><SWRConfig value={{ provider: () => store, dedupingInterval: 0 }}>
-    <MemoryRouter initialEntries={[`/calendar/${date}`]}><Nav /><Where />
+    <MemoryRouter initialEntries={[`/calendar/${date}`]}><Nav /><Where /><input aria-label="Add a rule" />
       <Routes><Route path="/calendar/:date" element={<Page {...props} />} /><Route path="*" element={<p>elsewhere</p>} /></Routes>
     </MemoryRouter></SWRConfig></AuthContext.Provider></Around>)
 }
@@ -643,6 +643,25 @@ describe('a note others can read', () => {
     await takes()
   })
 
+  it('(2027-01-02) ...and who went on to another field meanwhile is not taken out of it', async () => {
+    const s = shared()
+    s.on.move = (sent) => (sent.pressed ? null : s.reply({ state: 'shared', note: null }))
+    open(PAST)
+    await press('Write')
+    await takes()
+    const free = holdReload('a note being saved')
+    await press('Add to the note')
+    const rule = screen.getByLabelText('Add a rule')
+    act(() => rule.focus())
+    await pass(200)
+    free()
+    await waitFor(() => expect(nb.opened).toHaveLength(2))
+    expect(document.activeElement).toBe(rule)
+    await takes()
+    expect(document.activeElement).toBe(rule)
+    expect(inEditor()).toEqual(['a', 'Pre-market prep', 'Watch NVDA over 450', 'Stop 441', ''])
+  })
+
   it('...and when it cannot send them, nothing moves and it stays open', async () => {
     const s = shared()
     s.on.move = (sent) => (sent.pressed ? null : s.reply({ state: 'shared', note: null }))
@@ -1187,6 +1206,19 @@ describe('while it is written in', () => {
     expect(await screen.findByRole('button', { name: 'Write about this day' })).toBeInTheDocument()
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Note' })))
     expect(card()).not.toHaveAttribute('data-day-note')
+  })
+
+  it('(2027-01-02) ...and who is in another field by then stays there', async () => {
+    const s = serve({ [PAST]: { note: { id: 'n1', title: PAST, lines: [text('a')] } } })
+    open(PAST)
+    await press('Write')
+    await takes()
+    delete s.days[PAST].note
+    act(() => screen.getByLabelText('Add a rule').focus())
+    await act(async () => { last().back({ trashed: 'n1' }) })
+    expect(await screen.findByRole('button', { name: 'Write about this day' })).toBeInTheDocument()
+    await pass(100)
+    expect(document.activeElement).toBe(screen.getByLabelText('Add a rule'))
   })
 
   it('a link to another note opens it in the Notebook, and "back" comes here again', async () => {

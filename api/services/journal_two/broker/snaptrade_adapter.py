@@ -78,6 +78,13 @@ def extract_symbol(act: dict) -> str | None:
     return None
 
 
+def is_coin(act: dict) -> bool:
+    """A coin, by the kind that SnapTrade gives with the name. The name does not tell: it is the broker's own, mostly "BTC", and that is a fund as well."""
+    sym = act.get("symbol")
+    kind = sym.get("type") if isinstance(sym, dict) else None
+    return str((kind.get("code") if isinstance(kind, dict) else kind) or "").lower() == "crypto"
+
+
 def normalize_date(act: dict) -> str | None:
     """Return an ISO-UTC string the FIFO layer can sort lexically. Date-only
     inputs anchor at midnight Z."""

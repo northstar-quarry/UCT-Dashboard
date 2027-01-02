@@ -33,6 +33,8 @@ import { buildExtensions } from '../../journal-2-0/lib/tiptap'
 import {
   noteContentGuardOptions, isUnreadable, replaceDocument, useUnreadableNote,
 } from '../../journal-2-0/lib/noteContentGuard'
+import { noteIsLocked } from '../../journal-2-0/lib/lockedNote'
+import { declaredNotebookSchema } from '../../journal-2-0/lib/notebookSchema'
 import { conflictedCopyTitle } from '../../journal-2-0/lib/offline/noteCopy'
 import UnreadableNoteNotice from '../../journal-2-0/lib/UnreadableNoteNotice'
 import {
@@ -131,6 +133,10 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
     onUpdate: () => scheduleRef.current(),
   }, [])
   const unreadable = useUnreadableNote(editor)
+  // ⛔ (2027-01-02) The member's own lock. The server takes the words all the same and leaves it to the editor (lib/lockedNote.js), and this one
+  // did not look: a locked note could be written in from the board.
+  const locked = noteIsLocked(note)
+  useEffect(() => { if (editor && !isUnreadable(editor)) editor.setEditable(!locked, false) }, [editor, locked])
 
   // Ref-latched (updated in an effect, not during render) so the frozen onUpdate
   // closure + the setTimeout always run against the LATEST editor/update.
@@ -154,34 +160,41 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
       forgetSteps(editor)
       if (editor.isFocused) editor.commands.setTextSelection(Math.min(at, editor.state.doc.content.size))
     }
-    commitRef.current = () => {
+    commitRef.current = (leaving = false) => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
       saveTimer.current = null
       if (!editor || isUnreadable(editor)) return queue.current
-      // Read now: an editor that is being closed is empty by the time its turn comes.
-      const mine = { title: titleRef.current, bodyJson: editor.getJSON() }
+      // Read now: an editor that is being closed is empty by the time its turn comes, and of a closed one there is what was asked for last.
+      const mine = (editor.isDestroyed && asked.current) || { title: titleRef.current, bodyJson: editor.getJSON() }
       asked.current = mine
       const upTo = edits.current.made
       const send = async () => {
         try {
-          baseRef.current = (await update({ ...mine, baseUpdatedAt: baseRef.current.updatedAt })) || baseRef.current
+          baseRef.current = (await update({ ...mine, baseUpdatedAt: baseRef.current.updatedAt }, { leaving })) || baseRef.current
           unanswered.current = []
         } catch (e) {
           if (!e?.status || e.status >= 500) unanswered.current = [...unanswered.current.filter((v) => !sameWords(v, mine)), mine].slice(-20)
           throw e
         }
       }
-      const changed = async () => {
+      // `more`: how often it is sent again on top of a note that has the same words. It can be changed once more meanwhile (its folder, a tag), and
+      // a page that is older than the note's form is refused every time: then the words become a copy too.
+      const changed = async (more = 3) => {
         const { note: newest } = await askNotes(`/${note.id}`)
         if (sameWords(newest, mine)) { baseRef.current = newest; return }
-        if ([baseRef.current, ...unanswered.current].some((v) => sameWords(newest, v))) { baseRef.current = newest; await send(); return }
+        if (more && [baseRef.current, ...unanswered.current].some((v) => sameWords(newest, v))) {
+          baseRef.current = newest
+          try { await send() } catch (e) { if (e?.status !== 409) throw e; await changed(more - 1) }
+          return
+        }
         // No letter may fall between the copy and the newest version.
         const open = !editor.isDestroyed && editor.isEditable
         if (open) { editor.setEditable(false, false); setCopying(true) }
         try {
           const last = open ? { title: titleRef.current, bodyJson: editor.getJSON() } : asked.current
+          const own = !sameWords(last, baseRef.current)   // a letter that was typed and taken back leaves nothing to keep
           const copy = { ...last, title: conflictedCopyTitle(last.title), folderId: newest.folderId || null }
-          if (!copies.current.some((c) => sameWords(c, copy)) || !await copyIsThere(copy)) {
+          if (own && (!copies.current.some((c) => sameWords(c, copy)) || !await copyIsThere(copy))) {
             copies.current.push(copy)
             await askNotes('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(copy) })
           }
@@ -189,11 +202,11 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
           saveTimer.current = null
           edits.current.saved = edits.current.made
           if (open) takeInRef.current(newest)
-          setChangedElsewhere(true)
+          if (own) setChangedElsewhere(true)
           refresh?.()
         } finally {
           if (open) setCopying(false)
-          if (open && !isUnreadable(editor)) editor.setEditable(true, false)
+          if (open && !isUnreadable(editor)) editor.setEditable(!noteIsLocked(baseRef.current), false)
         }
       }
       queue.current = queue.current.then(async () => {
@@ -204,8 +217,8 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
           if (edits.current.saved === edits.current.made) setStatus('saved')
         } catch (e) {
           setStatus('failed')
-          // The line is down, or the server restarts. A note that is gone or too long stays refused.
-          if ((!e?.status || e.status >= 500) && !saveTimer.current && !editor.isDestroyed) later(AGAIN_MS)
+          // The line is down, or the server restarts: also when the note was closed meanwhile. A note that is gone or too long stays refused.
+          if ((!e?.status || e.status >= 500) && !saveTimer.current) later(AGAIN_MS)
         }
       })
       return queue.current
@@ -223,15 +236,28 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
   }, [note, editor])
   useEffect(() => {
     const look = () => { if (document.visibilityState !== 'hidden' && !unsaved()) refresh?.() }
+    // ⛔ (2027-01-02) The page is put away, perhaps for good: what waits for its save goes now. Closing the tab within 0.8 seconds lost the last words.
+    const away = (e) => { if (saveTimer.current && (e.type === 'pagehide' || document.visibilityState === 'hidden')) commitRef.current(true) }
     window.addEventListener('focus', look)
+    window.addEventListener('pagehide', away)
     document.addEventListener('visibilitychange', look)
-    return () => { window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look) }
+    document.addEventListener('visibilitychange', away)
+    return () => {
+      window.removeEventListener('focus', look)
+      window.removeEventListener('pagehide', away)
+      document.removeEventListener('visibilitychange', look)
+      document.removeEventListener('visibilitychange', away)
+    }
   })
+  useEffect(() => { declaredNotebookSchema() }, [])   // a save names it, and the last one of a page cannot wait for it
 
   // What is not saved goes now, on unmount / note switch (this instance is per-note): also when a save is on its way, it may fail.
   useEffect(() => () => {
     if (saveTimer.current || unsaved()) commitRef.current()
   }, [])
+
+  const says = status === 'saving' ? 'Saving…' : status === 'failed' ? 'Not saved' : locked ? 'Locked' : null
+  const toUnlock = says === 'Locked' ? 'Unlock it in the Journal to write in it' : undefined
 
   const notice = changedElsewhere && (
     <div className={styles.changedElsewhere} role="status">
@@ -248,7 +274,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
         <div className={styles.editorScroll} onClick={() => editor?.chain().focus().run()}>
           <input
             className={styles.uEdTitle}
-            readOnly={unreadable || copying}
+            readOnly={unreadable || copying || locked}
             value={title}
             onChange={e => onTitle(e.target.value)}
             onClick={e => e.stopPropagation()}
@@ -264,11 +290,11 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
           <button type="button" className={styles.uFootBtn} onClick={onBack}>
             <UIcon name="chevronLeft" size={12} gold={false} /> Notes
           </button>
-          <span className={`${styles.uSaved}${status === 'saved' ? ' ' + styles.uSavedOn : ''}`} aria-live="polite">
-            {status === 'saving' ? 'Saving…' : status === 'failed' ? 'Not saved' : status === 'saved' ? <><UIcon name="check" size={11} gold={false} /> Saved</> : ''}
+          <span className={`${styles.uSaved}${!says && status === 'saved' ? ' ' + styles.uSavedOn : ''}`} title={toUnlock} aria-live="polite">
+            {says ?? (status === 'saved' ? <><UIcon name="check" size={11} gold={false} /> Saved</> : '')}
           </span>
           <span className={styles.spacer} />
-          {!unreadable && (
+          {!unreadable && !locked && (
             <button type="button" className={styles.uFootBtn} title="Insert a block (same as typing /)"
               onClick={() => editor?.chain().focus().insertContent('/').run()}>/ Insert</button>
           )}
@@ -286,7 +312,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
       {notice}
       <input
         className={styles.editorTitle}
-        readOnly={unreadable || copying}
+        readOnly={unreadable || copying || locked}
         value={title}
         onChange={e => onTitle(e.target.value)}
         placeholder="Untitled note"
@@ -299,7 +325,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
       </div>
       <div className={styles.editorFoot}>
         <button type="button" className={styles.footBack} onClick={onBack}>‹ Notes</button>
-        <span className={styles.saveStatus}>{status === 'saving' ? 'Saving…' : status === 'failed' ? 'Not saved' : status === 'saved' ? 'Saved ✓' : ''}</span>
+        <span className={styles.saveStatus} title={toUnlock}>{says ?? (status === 'saved' ? 'Saved ✓' : '')}</span>
         <a className={styles.editLink} href={journalUrl} target="_blank" rel="noreferrer">
           <UIcon name="link" size={12} /> Open in Journal
         </a>

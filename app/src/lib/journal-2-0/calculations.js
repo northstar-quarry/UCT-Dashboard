@@ -11,6 +11,7 @@
  */
 
 import { closeTime, isTradingDay } from '../marketClock/sessionCalendar.js'
+import { isPairShaped } from '../pairShape.js'
 import { serverNow } from '../serverClock.js'
 import { activeStop, hasNoRealStop, isStop } from './stops.js'
 
@@ -552,10 +553,11 @@ const madeByEnded = (mark, prices, todayIso) => {
 export const soldAndGone = (sold, positions) => (sold || []).filter((c) =>
   !(positions || []).some((p) => p?.source === 'broker' && p.symbol === c.symbol && !Array.isArray(p.openedInSession)))
 
-/** The stocks whose prices "Today" needs: what is held, and the close before of what was sold or came and went through an option. */
+/** The stocks whose prices "Today" needs: what is held, and the close before of what was sold or came and went through an option. And of every coin sold:
+ *  only its row says that its day is London's. One bought and sold on a Saturday stood in "Today" until Monday night without it. */
 export const symbolsOfToday = (positions, accounts, optionMarks) => [...new Set([
   ...(positions || []).map((p) => p?.symbol),
-  ...(accounts || []).flatMap((a) => (a?.closedInSession || []).filter((c) => c.from == null || c.at * 1000 >= closeTime(c.fromDay)).map((c) => c.symbol)),
+  ...(accounts || []).flatMap((a) => (a?.closedInSession || []).filter((c) => c.from == null || c.at * 1000 >= closeTime(c.fromDay) || isPairShaped(c.symbol)).map((c) => c.symbol)),
   ...Object.values(optionMarks || {}).map((m) => m?.ended && m.symbol),
 ].filter(Boolean))].sort()
 
@@ -839,7 +841,8 @@ export const extendedSessionSplit = (positions, prices, opts = {}) => {
   for (const c of gone) {
     const signed = c.side === 'Short' ? -c.shares : c.shares
     // Sold after the bell it was there at the close: its day ends at that close, and the evening is from there to its sale.
-    const late = c.at >= bell, here = c.from === c.start && c.fromAt >= bell ? c.start : late ? c.snap?.day_close : c.to
+    // ⛔ (2027-01-02) Not so a coin. It has no close at the bell, its row's `day_close` is its price of now, and "today" went on with it after its sale.
+    const late = c.at >= bell && c.snap?.asset_class !== 'crypto', here = c.from === c.start && c.fromAt >= bell ? c.start : late ? c.snap?.day_close : c.to
     const atBell = Number.isFinite(here) ? here : c.to
     closeValue += signed * (atBell - c.to)      // what it brought is in the cash by now
     regularDollar += signed * (atBell - c.start)

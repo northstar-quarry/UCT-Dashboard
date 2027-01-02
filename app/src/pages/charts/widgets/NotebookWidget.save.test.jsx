@@ -315,7 +315,148 @@ describe('closed while a save is on its way', () => {
   })
 })
 
+describe('closed with words that are not saved yet, and one request on the way is lost', () => {
+  const kept = () => [server.note, ...server.made].flatMap((n) => words(n.bodyJson))
+  /** From now on: the first request that `is` names finds no line. */
+  const lose = (is) => {
+    const whole = globalThis.fetch
+    let lost = false
+    vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => { if (!lost && is(url, init)) { lost = true; throw new TypeError('Failed to fetch') } return whole(url, init) }))
+  }
+  const closeAfter = async (ms) => { const view = await open(); view.type('last words'); await pass(ms); return view }
+
+  it('the reading of the newest version', async () => {
+    const view = await closeAfter(300)
+    elsewhere({ folderId: 'f2' })
+    lose((url, init) => !init.method && url.endsWith('/n1'))
+    view.unmount(); await pass(12_000)
+    expect(kept()).toContain('last words')
+  })
+
+  it('the second sending', async () => {
+    const view = await closeAfter(300)
+    elsewhere({ folderId: 'f2' })
+    const whole = at.update.getMockImplementation()
+    at.update.mockImplementationOnce(whole).mockImplementationOnce(async () => { throw new TypeError('Failed to fetch') })
+    view.unmount(); await pass(12_000)
+    expect(at.update).toHaveBeenCalledTimes(3)
+    expect(kept()).toContain('last words')
+  })
+
+  it('the making of the copy', async () => {
+    const view = await closeAfter(300)
+    elsewhere({ bodyJson: body('Plan', 'from the calendar') })
+    lose((_url, init) => init.method === 'POST')
+    view.unmount(); await pass(12_000)
+    expect(kept()).toEqual(['Plan', 'from the calendar', 'Plan', 'last words'])
+  })
+})
+
+describe('the note is changed once more while the words are sent again', () => {
+  it.each([['closed', true], ['open', false]])('its folder only: they go in (%s)', async (_how, closed) => {
+    const view = await open()
+    elsewhere({ folderId: 'f2' })
+    const whole = globalThis.fetch
+    let reads = 0
+    vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
+      const said = await whole(url, init)
+      if (!init.method && url.endsWith('/n1') && (reads += 1) === 1) elsewhere({ folderId: 'f3' })
+      return said
+    }))
+    view.type('last words'); await pass(300)
+    if (closed) view.unmount()
+    await pass(3000)
+    expect([words(server.note.bodyJson), server.note.folderId, server.made]).toEqual([['Plan', 'last words'], 'f3', []])
+  })
+
+  it('refused every time, as a page older than the note’s form is: they are kept as a copy', async () => {
+    const { page, type } = await open()
+    at.update.mockImplementation(async () => { throw Object.assign(new Error('no'), { status: 409 }) })
+    type('from the board'); await pass(1500)
+    expect(at.update).toHaveBeenCalledTimes(4)
+    expect(server.made.map((m) => words(m.bodyJson))).toEqual([['Plan', 'from the board']])
+    expect(page.textContent).toBe('Plan')
+    expect(screen.getByRole('status').textContent).toContain('This note was changed somewhere else.')
+  })
+})
+
+describe('⛔ the page is put away within 0.8 seconds', () => {
+  let seen
+  beforeEach(() => { seen = 'visible'; vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => seen) })
+  afterEach(() => { vi.restoreAllMocks() })
+  /** What the browser says, in its own order. No timer runs any more then. */
+  const put = (...events) => act(async () => {
+    for (const event of events) {
+      if (event === 'hidden') { seen = 'hidden'; document.dispatchEvent(new Event('visibilitychange')) } else window.dispatchEvent(new Event(event))
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    }
+  })
+
+  it.each([
+    ['its tab is closed', ['pagehide', 'hidden']],
+    ['it is loaded anew in Safari', ['pagehide']],
+    ['another app comes to the front on a phone', ['hidden']],
+  ])('%s: the words go at once, once, and as the last ones of a page', async (_how, events) => {
+    const { type } = await open()
+    type('last words'); await pass(300)
+    expect(at.update).not.toHaveBeenCalled()
+    await put(...events)
+    expect(at.update.mock.calls.map(([patch, how]) => [words(patch.bodyJson), how])).toEqual([[['Plan', 'last words'], { leaving: true }]])
+  })
+
+  it('with nothing to save it sends nothing, and a save on any other day is none of these', async () => {
+    const { type } = await open()
+    type('first'); await pass(900)
+    await put('pagehide', 'hidden')
+    expect(at.update.mock.calls.map(([, how]) => how)).toEqual([{ leaving: false }])
+  })
+})
+
+describe('⛔ a note its member locked', () => {
+  const closed = (page) => [page.editor.isEditable, screen.getByLabelText('Note title').readOnly]
+
+  it('takes no letter here, and says where it is unlocked', async () => {
+    server.note.locked = true
+    const { page } = await open()
+    expect(closed(page)).toEqual([false, true])
+    expect(screen.getByText('Locked').title).toBe('Unlock it in the Journal to write in it')
+  })
+
+  it('locked elsewhere with the last words still here: they are saved, then it is closed, and open again after Unlock', async () => {
+    const { page, type } = await open()
+    type('last words')
+    elsewhere({ locked: true }); await pass(900)
+    expect([words(server.note.bodyJson), server.made]).toEqual([['Plan', 'last words'], []])
+    expect(closed(page)).toEqual([false, true])
+    elsewhere({ locked: false })
+    await act(async () => { window.dispatchEvent(new Event('focus')) }); await pass(50)
+    expect(closed(page)).toEqual([true, false])
+    expect(screen.queryByText('Locked')).toBeNull()
+  })
+
+  it('locked and changed elsewhere, with other words here: a copy is made, and the newest version is shown and closed', async () => {
+    const { page, type } = await open()
+    type('from the board')
+    elsewhere({ locked: true, bodyJson: body('Plan', 'from the calendar') }); await pass(900)
+    expect(server.made.map((m) => words(m.bodyJson))).toEqual([['Plan', 'from the board']])
+    expect(page.textContent).toBe('Planfrom the calendar')
+    expect(closed(page)).toEqual([false, true])
+  })
+})
+
 describe('no copy more than is needed', () => {
+  it('a letter that was typed and taken back, in a note that was changed elsewhere: nothing of mine is there to keep', async () => {
+    const { page, type } = await open()
+    elsewhere({ bodyJson: body('Plan', 'from the calendar') })
+    type('x')
+    act(() => { fireEvent.keyDown(page, { key: 'z', code: 'KeyZ', keyCode: 90, ctrlKey: true }) })
+    expect(page.textContent).toBe('Plan')
+    await pass(900)
+    expect(server.made).toEqual([])
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(page.textContent).toBe('Planfrom the calendar')
+  })
+
   it('the copy was made and only the answer got lost: it is not made a second time', async () => {
     const { page, type } = await open()
     elsewhere({ bodyJson: body('Plan', 'from the calendar') })

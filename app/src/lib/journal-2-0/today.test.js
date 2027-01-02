@@ -86,6 +86,20 @@ describe('what was sold', () => {
     vi.setSystemTime(new Date('2026-08-23T20:00:00Z'))
     expect(soldFrom(sat, coin, '2026-08-21')).toBeNull()
   })
+  const at = (iso) => Date.parse(iso) / 1000
+  it.each([
+    ['on Saturday, seen on Saturday', '2026-08-22T20:00:00Z', '2026-08-22T21:00:00Z', '2026-08-21', 1030, 60],
+    ['on Saturday, seen on Sunday', '2026-08-22T20:00:00Z', '2026-08-23T17:00:00Z', '2026-08-21', 1090, 0],
+    ['on Saturday, seen on Monday', '2026-08-22T20:00:00Z', '2026-08-24T15:00:00Z', '2026-08-24', 1125, 0],
+    ['on Sunday, seen on Sunday', '2026-08-23T17:00:00Z', '2026-08-23T20:00:00Z', '2026-08-21', 1090, 10],
+    ['on Sunday, seen on Monday', '2026-08-23T17:00:00Z', '2026-08-24T15:00:00Z', '2026-08-24', 1125, 0],
+  ])('a coin bought on Saturday and sold %s: its price is asked for, for only its row says that its day is London\'s', (_how, soldAt, now, session, before, made) => {
+    vi.setSystemTime(new Date(now))
+    const coin = sold({ symbol: 'BTCUSD', shares: 1, from: 1040, fromAt: at('2026-08-22T17:00:00Z'), fromDay: '2026-08-24', to: 1100, at: at(soldAt), day: '2026-08-24' })
+    const account = { balanceSource: 'broker', brokerCash: 500, closedInSession: [coin] }, asked = symbolsOfToday([], [account], null)
+    const row = { asset_class: 'crypto', price: 1110, prev_close: before, day_close: 1110 }
+    expect(brokerLiveSummary(account, [], [], Object.fromEntries(asked.map((s) => [s, row])), session, null).today).toBe(made)
+  })
   it('only an account that a broker keeps is asked', () => {
     const c = cases['all sold'], sum = (o) => brokerLiveSummary({ ...c.account, ...o }, [], [], c.prices, c.session, {}).today
     expect([sum(), sum({ balanceSource: 'manual' }), sum({ closedInSession: undefined })]).toEqual([200, 0, 0])

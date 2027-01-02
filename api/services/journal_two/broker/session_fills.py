@@ -27,6 +27,7 @@ from collections import Counter, deque
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from api.services import crypto_rows
 from api.services.auth_db import get_connection
 from api.services.journal_two import timeutil, trading_days
 from api.services.journal_two.broker import option_marks, snaptrade_adapter as adapter
@@ -56,8 +57,8 @@ def session_of(stamp: str | None) -> date | None:
 
 
 def _records(conn: sqlite3.Connection, user_id: str, broker_account_id: str, since: date) -> tuple[list[dict], list[dict]]:
-    """The shares bought and sold since then, oldest first: [{symbol, units (below 0 for a sale), price, fee, date, stored}]. And the options that were
-    exercised or assigned since then."""
+    """The shares bought and sold since then, oldest first: [{symbol, coin, units (below 0 for a sale), price, fee, date, stored}]. And the options that
+    were exercised or assigned since then."""
     from api.services.journal_two.broker import reconstruct      # it imports half the folder
     rows = conn.execute(
         "SELECT raw_json, created_at FROM j2_broker_activities WHERE user_id = ? AND broker_account_id = ? AND occurred_at >= ? "
@@ -75,7 +76,7 @@ def _records(conn: sqlite3.Connection, user_id: str, broker_account_id: str, sin
     part = adapter.partition(acts)
     fills = part["equity_fills"] + adapter.share_income(acts, part["equity_fills"])[0]
     fills.sort(key=lambda f: (timeutil.place_in_day(f.date, -1 if f.action == "Buy" else 1), f.action != "Buy", f.row))      # fifo.py's order
-    return [{"symbol": f.symbol, "units": f.shares if f.action == "Buy" else -f.shares, "price": f.price, "fee": f.fee / f.shares,
+    return [{"symbol": f.symbol, "coin": adapter.is_coin(acts[f.row - 1]), "units": f.shares if f.action == "Buy" else -f.shares, "price": f.price, "fee": f.fee / f.shares,
              "date": f.date, "stored": stored[f.row - 1]} for f in fills if f.shares > 0 and f.price > 0], [
         e for e in part["option_events"] if e["eventKind"] in ("option_exercise", "option_assignment") and e["contracts"] and session_of(e["date"])]
 
@@ -178,6 +179,9 @@ def of_accounts(conn: sqlite3.Connection, user_id: str) -> dict[str, dict[str, A
                              "JOIN j2_accounts a ON a.id = b.j2_account_id AND a.user_id = b.user_id WHERE b.user_id = ?", (user_id,)).fetchall():
         mine = out.setdefault(link["j2_account_id"], {"opened": {}, "closed": []})
         records, ends = _records(conn, user_id, link["id"], since)
+        # ⛔ (2027-01-02) A coin comes under the name its broker has for it, mostly "BTC", and that is the ticker of a fund: 0.1 of it sold at $95,000
+        # counted from the fund's close, as +$9,495.80. So its fills say nothing here, unless its name is that of its pair, whose price we have.
+        records = [f for f in records if not f["coin"] or crypto_rows.pair_shaped(f["symbol"])]
         by_symbol: dict[str, list[dict]] = {f["symbol"]: [] for f in records if (session_of(f["date"]) or date.min) >= since}
         taken = Counter()      # shares that an option took: more than were held, and there was a short holding that no trade tells of
         for f in records:

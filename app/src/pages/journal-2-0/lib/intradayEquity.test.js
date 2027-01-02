@@ -47,12 +47,15 @@ describe('what "Today" has in it from after the close', () => {
   })
 })
 
+/** A coin's row as the server writes it (api/services/crypto_rows.py): `day_close` is its price of now. */
+const coin = (price, prev_close) => ({ asset_class: 'crypto', price, prev_close, day_close: price, market_session: 'regular', ext_price: null, ext_session: null })
+
 describe('a coin that was bought on Friday evening and sold on Saturday, on Sunday', () => {
   standAt('2026-12-20T17:00:00Z')
   it('is in no "Today" any more, and so the line does not stand lower at Friday\'s close for it', () => {
     const at = (iso) => Date.parse(iso) / 1000
-    const sold = [{ symbol: 'BTC', side: 'Long', shares: 10, from: 100, fromAt: at('2026-12-18T23:00:00Z'), fromDay: '2026-12-18', to: 120, at: at('2026-12-19T17:00:00Z'), day: '2026-12-21' }]
-    const prices = { BTC: { asset_class: 'crypto', price: 120, prev_close: 119, day_close: null } }
+    const sold = [{ symbol: 'BTCUSD', side: 'Long', shares: 10, from: 100, fromAt: at('2026-12-18T23:00:00Z'), fromDay: '2026-12-18', to: 120, at: at('2026-12-19T17:00:00Z'), day: '2026-12-21' }]
+    const prices = { BTCUSD: coin(120, 119) }
     expect(madeAfter(at('2026-12-18T21:00:00Z'), { positions: [], sold, prices, session: '2026-12-18' })).toBe(0)
   })
 })
@@ -60,13 +63,26 @@ describe('a coin that was bought on Friday evening and sold on Saturday, on Sund
 describe('a coin that was sold on Saturday, on Saturday', () => {
   standAt('2026-12-19T17:30:00Z')
   const at = (iso) => Date.parse(iso) / 1000
-  const prices = { BTC: { asset_class: 'crypto', price: 121, prev_close: 119, change_pct: 1.7, day_close: null } }
+  const prices = { BTCUSD: coin(121, 119) }
   it.each([
     ['held for long', { from: null, fromAt: null, fromDay: null }],
     ['bought on Friday evening', { from: 100, fromAt: at('2026-12-18T23:00:00Z'), fromDay: '2026-12-18' }],
   ])('%s: it counts from London\'s close on Friday, as in "Today"', (_how, o) => {
-    const sold = [{ symbol: 'BTC', side: 'Long', shares: 10, to: 120, at: at('2026-12-19T17:00:00Z'), day: '2026-12-21', ...o }]
+    const sold = [{ symbol: 'BTCUSD', side: 'Long', shares: 10, to: 120, at: at('2026-12-19T17:00:00Z'), day: '2026-12-21', ...o }]
     expect(madeAfter(at('2026-12-18T21:00:00Z'), { positions: [], sold, prices, session: '2026-12-18' })).toBeCloseTo(10, 6)
+  })
+  it('sold at 19:30 on Friday, when it was Saturday in London, it does so too, wherever it stands by now', () => {
+    const sold = [{ symbol: 'BTCUSD', side: 'Long', shares: 10, from: null, fromAt: null, fromDay: null, to: 120, at: at('2026-12-19T00:30:00Z'), day: '2026-12-18' }]
+    for (const now of [120, 130, 90]) expect(madeAfter(at('2026-12-18T21:00:00Z'), { positions: [], sold, prices: { BTCUSD: coin(now, 119) }, session: '2026-12-18' })).toBeCloseTo(10, 6)
+  })
+})
+
+describe('a coin that was sold on Friday at 17:00, that evening', () => {
+  standAt('2026-12-18T23:00:00Z')
+  it('nobody knows what it had made by the close, and nothing is taken off the line for it, wherever it stands by now', () => {
+    const at = (iso) => Date.parse(iso) / 1000
+    const sold = [{ symbol: 'BTCUSD', side: 'Long', shares: 10, from: null, fromAt: null, fromDay: null, to: 120, at: at('2026-12-18T22:00:00Z'), day: '2026-12-18' }]
+    for (const now of [120, 130, 90]) expect(madeAfter(at('2026-12-18T21:00:00Z'), { positions: [], sold, prices: { BTCUSD: coin(now, 119) }, session: '2026-12-18' })).toBe(0)
   })
 })
 

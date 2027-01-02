@@ -240,6 +240,7 @@ export default function DayNote({ date, toCome = false, options = '' }) {
     if (now.busy) return
     now.busy = true
     now.wrote = true
+    const from = document.activeElement
     try {
       if (now.live) {
         // "Add to the note" while it is open: its editor is closed first, or it would save over what the server adds. What was written in
@@ -255,7 +256,9 @@ export default function DayNote({ date, toCome = false, options = '' }) {
         setBusy(true); setWhy(null); setOpenId(null); setEditor(null); setShown(false); setStage(locked ? 'quiet' : 'field')
       })
       const caret = field.current ?? heading.current
-      caret.focus()   // inside the press: an iPhone opens its keyboard only then
+      // Inside the press: an iPhone opens its keyboard only then. Who went on to another field while the open note was waited for keeps it.
+      const has = document.activeElement
+      if (has === from || has === document.body || caret.closest('section').contains(has)) caret.focus()
       // Words that this device still holds go along, but into a note that others can read only on the member's own yes. Of a day that
       // could not be read nobody knows who can.
       const mine = field.current && (pressed || (note !== undefined && !note?.shared)) ? notThereYet(takeWords(account, date), atServer) : ''
@@ -311,7 +314,7 @@ export default function DayNote({ date, toCome = false, options = '' }) {
     Object.assign(at.current, { live: null, ready: null })
     setOpenId(null); setEditor(null); setShown(false); setStage(null); setWhy(null); setMoved(null)
     refresh((held) => held && { ...held, note: null })
-    requestAnimationFrame(() => heading.current?.focus())
+    requestAnimationFrame(() => { if (document.activeElement === document.body) heading.current?.focus() })   // who is in another field by then stays there
   }
 
   const latest = useRef(null)
