@@ -287,8 +287,19 @@ def gap_touches_rth(last_t: int, expected_start: int, tf: str) -> bool:
     return False
 
 
+def _finite(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _bucket_end(fr: Frontier, tf: str, session: str) -> float:
+    """The end of the bucket ``fr`` expects to be served (of its own day, or of the last one before the day's first)."""
+    return next((e for d in (fr.session_day, prev_trading_day(fr.session_day)) for s, e in day_buckets(d, tf, session)
+                 if s == fr.expected_start), math.inf)
+
+
 def check_tail(now: int, tf: str, last_t: int, *, session: str = "eth", thin: bool = False,
-               grace: int = 90, tail_status: Optional[str] = None) -> Verdict:
+               grace: int = 90, tail_status: Optional[str] = None,
+               verified_through: Optional[float] = None) -> Verdict:
     """The tail is within ONE bucket of the expected frontier.
 
     Tolerances (WARN, never an alert) are the legitimate quiet cases: a thin name; an
@@ -299,7 +310,12 @@ def check_tail(now: int, tf: str, last_t: int, *, session: str = "eth", thin: bo
     print after 18:09 ET Friday, so its 1/5/15/30m charts were complete and the monitor held six
     alerts open all weekend. ⛔ A missing REGULAR-session bucket stays a FAIL even when
     "verified": a provider that answers nothing for everyone would mark every tail verified,
-    and the monitor must not go blind to that."""
+    and the monitor must not go blind to that.
+
+    A regular-hours chart (``session=rth``) says ``current`` there: the server judges it against the last REGULAR
+    bucket, while its answer goes on to 20:00 and is judged here to the end. So the proof itself counts as well:
+    ``verified_through`` at or past the end of the expected bucket (2027-01-01: ONON's last print of the year was at
+    17:55, and its 60m regular chart held an alert open all holiday)."""
     fr = frontier(now, tf, session, grace)
     upper = fr.developing_start if fr.developing_start is not None else fr.expected_start
     if last_t > max(upper, fr.expected_start):
@@ -309,7 +325,8 @@ def check_tail(now: int, tf: str, last_t: int, *, session: str = "eth", thin: bo
         return Verdict(PASS, f"lag={lag}bkt")
     lag_min = (fr.expected_start - last_t) // 60
     detail = f"lag={lag}bkt/{lag_min}min last={et_str(last_t)} expected>={et_str(fr.expected_start)}"
-    if tail_status == "verified" and not gap_touches_rth(last_t, fr.expected_start, tf):
+    proven = tail_status == "verified" or (_finite(verified_through) and verified_through >= _bucket_end(fr, tf, session))
+    if proven and not gap_touches_rth(last_t, fr.expected_start, tf):
         return Verdict(WARN, detail + " (provider-verified: no prints outside regular hours)")
     ph = phase_at(now)
     if thin:

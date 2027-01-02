@@ -82,7 +82,7 @@
     overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   }
   .rail.rail .railInner > * { flex: none; background: transparent; border-radius: 0; }
-  .rail.rail .railInner > * + * { border-top: 1px solid var(--border); }
+  .rail.rail .railInner > :where(:not(:first-child)) { border-top: 1px solid var(--border); }
 }
 @media (max-width: 1100px) { .railInner { grid-template-columns: minmax(0, 1fr); } }
 .empty {

@@ -8,6 +8,7 @@ vi.mock('../../../components/community/ShareToFloor', () => ({ default: () => <b
 // /api/auth/preferences fetch that would shift the fetch-call assertions below.
 vi.mock('../../../hooks/usePreferences', () => ({ default: () => ({ prefs: {}, setPref: vi.fn() }), parsePref: (v, d) => d }))
 import AiSearchWidget, { AnswerBody } from './AiSearchWidget'
+import { reloadHolds } from '../../../lib/reloadHolds'
 
 // Plain JSON mock — has no .body stream, so run() falls back to the
 // single-shot endpoint (which this same mock also serves).
@@ -104,6 +105,34 @@ describe('AiSearchWidget', () => {
     // personal, position-aware turn.
     expect(screen.queryByRole('button', { name: /share to floor/i })).toBeNull()
     expect(screen.queryByText(/retained de-identified/i)).toBeNull()
+  })
+
+  it('the page does not reload itself while an answer is written, or stands here: the board comes back without it (lib/quietReload.js)', async () => {
+    const s = controllableSseStream()
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, body: s.stream })
+    const { unmount } = render(<AiSearchWidget />)
+    expect(reloadHolds()).toEqual([])
+    const box = screen.getByLabelText('Ask anything about the markets')
+    fireEvent.change(box, { target: { value: 'am i overexposed' } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    s.push({ type: 'meta', personal: true })
+    await screen.findByText(/your positions/i)
+    expect(reloadHolds()).toEqual(['an answer in the AI search'])
+    s.push({ type: 'final', personal: true, answer: 'Up 4% today.', citations: [] })
+    s.close()
+    await screen.findByText(/Up 4% today/)
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200 })    // then it is stored, a moment later
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith('/api/ai-search/threads', expect.anything()), { timeout: 3000 })
+    await new Promise((r) => { setTimeout(r, 20) })
+    expect(reloadHolds()).toEqual(['an answer in the AI search'])
+    unmount()
+    expect(reloadHolds()).toEqual([])
+  })
+
+  it('an old answer shown to read only holds nothing: what shows it keeps it', () => {
+    render(<AiSearchWidget chrome={false} readOnly initialThread={[{ id: 1, q: 'what moved', answer: 'Semis led.', citations: [] }]} />)
+    expect(screen.getByText(/Semis led/)).toBeTruthy()
+    expect(reloadHolds()).toEqual([])
   })
 
   it('429 shows the friendly limit notice, not the red error', async () => {

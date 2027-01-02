@@ -50,7 +50,7 @@ import { isTradingDay } from '../../lib/marketClock/sessionCalendar'
 import { pairCandidate } from '../../lib/cryptoPairs'
 import { ACTION, parseKey, isDateTf, isIntradayTf, DEV_SRC, dateLabelToUnix } from './types'
 import { bucketOf, bucketEnd, liveGapStart, provenTo, tickAdmission } from './reducer'
-import { dayLiveOn, dayOpensOn, liveSoonOn, shortProofOn, wholeFirstOn } from './liveSoonSwitch'
+import { dayLiveOn, dayOpensOn, liveSoonOn, renewOn, shortProofOn, wholeFirstOn } from './liveSoonSwitch'
 
 /** Client↔exchange clock margin for the fold's volume anchor (one minute). */
 export const FOLD_SKEW_MARGIN_S = 60
@@ -530,6 +530,8 @@ export function createLiveFeed({
       unsub = stream.subscribe(p.sym, sTf, {
         session: sSess,
         soon: liveSoonOn(),   // (2026-12-29) a chart's candle: its pair never waits for the other charts' changes to settle
+        renew: renewOn,       // (2026-12-31) ...and its connection is replaced before the host ends it (asked when it is due)
+        keeps: true,
         ...(early ? { early: true } : {}),
         onBar: (data) => {
           const b = data?.bar
@@ -610,6 +612,7 @@ export function createLiveFeed({
       off.push(stream.subscribe(p.sym, streamTf(p), {
         session: streamSession(p, session),
         ahead: true,
+        keeps: true,
         onBar: (data) => {
           const a = attached.get(key)
           if (a) { b.joined = a.joined; b.left = a.later?.at(-1).t ?? null; return }   // (the chart's own subscription lands it)

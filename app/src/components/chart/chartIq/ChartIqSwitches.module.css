@@ -21,7 +21,7 @@
 
 /* a group of rows: a lighter card, hairlines between rows, no boxes inside boxes */
 .card { background: #1a1b1f; border-radius: 9px; overflow: hidden; }
-.card > * + * { border-top: 1px solid #26282c; }
+.card > :where(:not(:first-child)) { border-top: 1px solid #26282c; }
 .row {
   display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 10px; box-sizing: border-box; width: 100%;
 }

@@ -9,6 +9,8 @@
 //      changes its target meanwhile
 //   W6 the switch off (liveSoonSwitch 'uct.liveSoon' = '0'): an ordinary subscriber, nothing is wanted; the real pool then
 //      waits for the quiet, as it did before
+//   W7 (2026-12-31) a chart brings the question whether its connection is replaced before the host ends it (renewOn), a row ahead
+//      does not; it is a question, not an answer: a page left alone for hours hears the server's kill
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { keyOf } from './types'
@@ -46,6 +48,16 @@ describe('the chart on screen wants its live candle', () => {
     store.live.attach(K('NVDA'), { session: 'rth', pushOnly: true })
     expect(stream.subsOf('TSLA:5').map((c) => c.soon)).toEqual([true])
     expect(stream.subsOf('NVDA:5').map((c) => !!c.soon)).toEqual([false])
+  })
+
+  it('W7 a chart brings the question whether its connection is kept up, not the answer; a row ahead brings none', () => {
+    const { store, stream } = world()
+    sub(store, K('TSLA'), {})
+    store.live.attach(K('NVDA'), { session: 'rth', pushOnly: true })
+    const [asks] = stream.subsOf('TSLA:5').map((c) => c.renew)
+    expect([asks(), stream.subsOf('NVDA:5').map((c) => c.renew)]).toEqual([true, [undefined]])
+    switchOff()
+    expect(asks(), 'the same subscription, asked later').toBe(false)
   })
 
   it('W2 shown: wanted once; hidden: only when it is shown', () => {

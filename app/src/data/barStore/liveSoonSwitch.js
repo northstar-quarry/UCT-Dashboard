@@ -24,6 +24,11 @@
 // ⭐ (2027-01-01) AND A FIFTH, OFF BY DEFAULT: the running candle of a daily, weekly or monthly chart goes on from what the page holds, and
 // takes what a later answer knows more of (liveFeed header, "THE RUNNING DAY KEEPS UP"). Per browser: localStorage 'uct.dayLive' = '1', from the
 // next page load. It rides on the first too.
+//
+// ⭐ (2026-12-31) AND A SIXTH: a live connection is replaced before the servers' host ends it at 15 minutes, and one lost all the same
+// is asked for again within a second (lib/barsStreamManager `_renew`, LOST_*). ON by default; per browser: localStorage
+// 'uct.liveRenew' = '0' goes back to the host's cut and the five seconds after it, from the next page load. It rides on the first too,
+// and the pool ASKS it each time (a chart's subscription carries the question): a page left alone for hours hears the server's kill.
 import { chartSpeedKilled, cookieKillsChartSpeed } from '../../lib/chartSpeed'
 
 export const LIVE_SOON_KEY = 'uct.liveSoon'
@@ -31,6 +36,7 @@ export const WHOLE_FIRST_KEY = 'uct.wholeFirst'
 export const SHORT_PROOF_KEY = 'uct.shortProof'
 export const DAY_OPENS_KEY = 'uct.dayOpens'
 export const DAY_LIVE_KEY = 'uct.dayLive'
+export const RENEW_KEY = 'uct.liveRenew'
 export const KILL_REREAD_MS = 60_000
 
 let _on = null       // this page's answer (null: not read yet)
@@ -78,5 +84,12 @@ export function dayLiveOn() {
   return _dayLive && liveSoonOn()
 }
 
+let _renew = null    // and for the sixth
+/** Is a live connection replaced before the host ends it? Never throws. */
+export function renewOn() {
+  if (_renew === null) { try { _renew = globalThis.localStorage?.getItem(RENEW_KEY) !== '0' } catch { _renew = true } }
+  return _renew && liveSoonOn()
+}
+
 /** Tests: a new page load. */
-export function __resetLiveSoonForTests() { _on = null; _readAt = 0; _whole = null; _short = null; _day = null; _dayLive = null }
+export function __resetLiveSoonForTests() { _on = null; _readAt = 0; _whole = null; _short = null; _day = null; _dayLive = null; _renew = null }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Pop, Choice } from './ScanPopover'
 import UIcon from '../../../components/ui/UIcon'
+import { useReloadHold } from '../../../lib/useReloadHold'
 import { countScan, createScan, updateScan, refreshScanLibrary, minePick, parseAmount, showAmount } from './scanLibrary'
 import styles from './ScanBuilder.module.css'
 
@@ -178,6 +179,7 @@ function ValueEditor({ row, m, metaByKey, comparable, onChange }) {
 }
 
 export default function ScanBuilder({ meta, initial = null, onCancel, onSaved }) {
+  useReloadHold(true, 'a scan being built')                              // lib/quietReload.js: until it is saved it is in this page only
   const metaByKey = useMemo(() => Object.fromEntries((meta?.filters || []).map((f) => [f.key, f])), [meta])
   const catLabel = useMemo(() => Object.fromEntries((meta?.categories || []).map((c) => [c.key, c.label])), [meta])
   const comparable = meta?.comparable_fields || []

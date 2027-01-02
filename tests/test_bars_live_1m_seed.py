@@ -88,6 +88,45 @@ def test_a_member_urgent_repair_always_goes_before_the_seed_and_the_seed_is_pace
     assert bls._next1() == "MEMBER"                            # a member's read never waits behind the seed
 
 
+#: A member opens a 1m chart: the read on the leader itself, or one a follower tells it about.
+OPENS = {"leader": lambda sym: bls.covered(sym, "1"), "follower": lambda sym: bls.want_from_follower(sym.lower(), "1")}
+
+
+@pytest.mark.parametrize("where", OPENS)
+def test_a_member_who_opens_a_ticker_of_the_seed_does_not_wait_for_its_turn(seeded, monkeypatch, where):
+    """(2027-01-01) Its name was "queued" already, so the read changed nothing: until its turn came, up to 17 minutes after a new socket, every
+    read of it went to the vendor."""
+    _push(m1=[], wm=M(10, 4) * 1000)
+    bls.seed1_step()
+    monkeypatch.setattr(bls, "SEED1_RATE_PER_MIN", 1.0)        # one seed a minute
+    assert bls._seed1 == ["HOT1", "AAPL", "TOP1", "TOP2"] and bls._next1() == "HOT1"
+    assert bls._next1() is bls._SEED_WAIT
+    bls._m1_wakeup.clear()
+    for _ in range(2):                                         # (asked twice: once in the queue)
+        OPENS[where]("TOP2")
+    assert bls._m1_wakeup.is_set() and bls._urgent1 == ["TOP2"] and bls._seed1 == ["AAPL", "TOP1"]
+    assert bls._next1(allow_seed=False) == "TOP2" and bls._queued1 == {"AAPL", "TOP1"}
+    OPENS[where]("TOP2")
+    OPENS[where]("HOT1")
+    assert bls._urgent1 == [] and bls._repairing1 == {"HOT1", "TOP2"}, "in hand: not queued once more"
+    OPENS[where]("NEW")                                        # (neither in the seed nor covered before)
+    assert bls._urgent1 == ["NEW"] and bls._queued1 == {"AAPL", "TOP1", "NEW"}, "a new socket finds it queued: not a second time"
+    bls._covered1.add("AAPL")
+    OPENS[where]("AAPL")
+    assert bls._urgent1 == ["NEW"], "covered: nothing to do"
+
+
+@pytest.mark.parametrize("where", OPENS)
+def test_a_member_goes_before_the_tickers_covered_before_a_new_socket(seeded, where):
+    _push(m1=[], wm=M(10, 4) * 1000)
+    bls._covered1.update({"AAA", "MMM", "ZZZ"})
+    _push(m1=[], wm=M(10, 5) * 1000, epoch=E2, seq=1)          # a new socket uncovers everything
+    assert bls._recover1 == ["AAA", "MMM", "ZZZ"] and bls._queued1 == {"AAA", "MMM", "ZZZ"}
+    OPENS[where]("ZZZ")
+    assert [bls._next1() for _ in range(3)] == ["ZZZ", "AAA", "MMM"]
+    assert bls._next1() is None and bls._queued1 == set()
+
+
 def test_the_pass_covers_the_seed_and_records_the_covered_history(seeded, monkeypatch, tmp_path):
     _push(m1=[], wm=M(10, 4) * 1000)
     monkeypatch.setattr(bls, "SEED1_RATE_PER_MIN", 1e9)

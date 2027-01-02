@@ -10,6 +10,7 @@ const shot = vi.hoisted(() => ({
 vi.mock('./shot/pageShot', () => shot)
 
 import { __resetSheetHistory } from '../mobile/useSheetHistory'
+import { reloadHolds } from '../../lib/reloadHolds'
 import { TOO_MANY_LINE } from '../../lib/supportLimits'
 import ReportPanel from './ReportPanel'
 import { getDraft, pictureRemoved, resetDrafts, sendSettler, setPictureRemoved, unseenReceipt } from './reportDraft'
@@ -318,6 +319,23 @@ describe('⛔ offline: a report waits, in memory, and goes once', () => {
     // a panel that is open hears the answer itself
     expect(heard.filter(Boolean)).toEqual([{ kind: 'problem', result: settle.mock.calls[0][0] }])
     stop()
+  })
+
+  // (2027-01-01) the page must not reload itself over it (lib/quietReload.js)
+  it('the page does not reload itself while a report waits, nor while its picture is on its way', async () => {
+    const HELD = ['a report on its way']
+    let stand
+    server({ upload: () => new Promise((done) => { stand = () => done(stored()) }) })
+    expect(reloadHolds()).toEqual([])
+    goOffline()
+    queueReport(report({ picture: aPicture() }), sendSettler('problem'))
+    await tick()
+    expect(reloadHolds()).toEqual(HELD)
+    await goOnline()
+    await tick()
+    expect([waitingReport('problem'), uploadState(TOKEN).state, reloadHolds()]).toEqual([null, 'sending', HELD])
+    stand(); await tick()
+    expect([uploadState(TOKEN)?.state ?? null, reloadHolds()]).toEqual(['sent', []])
   })
 
   it('with no event it is tried every 30 s once the browser says it is online', async () => {

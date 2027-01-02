@@ -136,7 +136,7 @@ select.select { cursor: pointer; }
   background: var(--set-card);
 }
 .list:empty, .reportList:empty { display: none; }
-.list > * + *, .reportList > * + * { box-shadow: inset 0 1px 0 var(--set-line); }
+.list > :where(:not(:first-child)), .reportList > :where(:not(:first-child)) { box-shadow: inset 0 1px 0 var(--set-line); }
 
 .listItem {
   display: flex;

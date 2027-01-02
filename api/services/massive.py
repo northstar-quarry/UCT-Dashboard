@@ -136,20 +136,26 @@ def budget() -> dict:
 _client = None
 
 # Shared httpx session — persistent TCP connections.
-# read=25s: historical bar responses can be large (8000 daily bars ≈ 500 KB
-# compressed); 8s was timing out on Massive for full-universe fetches.
-# connect=3s: fast fail on DNS/TCP failure.
-# max_connections=30: more headroom when multiple tickers load simultaneously.
+# ⛔ THE LIMITS BELOW ARE FOR A CONNECTION THAT HAS DIED, NOT FOR A SLOW ANSWER. They hold for every call that names no
+# limit of its own (`_own_limit`). `read` is the longest SILENCE between two pieces of an answer, not the length of the
+# answer; `pool` is the wait for one of the 60 connections. From 2026-05-01 to 2027-01 such a call had no limit at all
+# (`_get` handed httpx `timeout=None`, which means "never"), so one that the vendor never answered kept its thread, its
+# ticker's lock and whatever waited for it until the next restart. The limits written here in that time (3 / 25 / 5 /
+# 10 s) were never in force: taken over as they stood, a busy minute's slow handshake or a wait for a free connection
+# would turn into empty answers and blank charts. So they are wide, and `connect` + `read` still end before whoever waits in
+# another process gives up (ingest_runtime.SEED_CHILD_LIMIT_S), so that a helper reports the silence and is not ended for it.
 _http = httpx.Client(
-    # Doubled max_connections to 60 + pool wait to 10s. With Phase 4 + browser
-    # loading multiple charts × multiple TFs simultaneously, the previous
-    # 30-connection limit was getting exhausted under load, causing
-    # _fetch_intraday_massive to silently fail with PoolTimeout (caught by
-    # blanket except → return []) → /api/bars empty → blank charts.
-    timeout=httpx.Timeout(connect=3.0, read=25.0, write=5.0, pool=10.0),
+    # 60 connections: with 30 they ran out when a browser loaded several charts in several timeframes at once.
+    timeout=httpx.Timeout(connect=15.0, read=40.0, write=15.0, pool=60.0),
     limits=httpx.Limits(max_keepalive_connections=30, max_connections=60),
     headers={"Accept": "application/json"},
 )
+
+
+def _own_limit(timeout):
+    """What to hand httpx for a caller's `timeout`: its own number, or the client's limits for a caller that names none.
+    ⛔ httpx reads an explicit `timeout=None` as NO limit, never as "the client's"."""
+    return httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
 
 
 class _MassiveRestClient:
@@ -165,7 +171,7 @@ class _MassiveRestClient:
             raise RuntimeError("MASSIVE_API_KEY not set in environment")
 
     def _get(self, url: str, timeout: float = None) -> dict:
-        resp = _http.get(url, timeout=timeout)  # None = use client-level timeout (read=25s)
+        resp = _http.get(url, timeout=_own_limit(timeout))
         resp.raise_for_status()
         return resp.json()
 
@@ -211,7 +217,7 @@ class _MassiveRestClient:
 
         url = f"{_REST_BASE}{path}"
         try:
-            resp = _http.get(url, timeout=timeout)
+            resp = _http.get(url, timeout=_own_limit(timeout))
         except Exception as exc:
             # TERM-022: an exception's text can carry the request URL, and the URL
             # carries `apiKey=` -- the key must never reach an error message.

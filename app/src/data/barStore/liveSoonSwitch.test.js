@@ -2,7 +2,7 @@
 // server's chart-speed kill over any key, and a page left open hears that kill too.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { CHART_SPEED_COOKIE, __resetChartSpeedForTests } from '../../lib/chartSpeed'
-import { dayLiveOn, dayOpensOn, liveSoonOn, shortProofOn, wholeFirstOn, DAY_LIVE_KEY, DAY_OPENS_KEY, LIVE_SOON_KEY, SHORT_PROOF_KEY, WHOLE_FIRST_KEY, KILL_REREAD_MS, __resetLiveSoonForTests } from './liveSoonSwitch'
+import { dayLiveOn, dayOpensOn, liveSoonOn, renewOn, shortProofOn, wholeFirstOn, DAY_LIVE_KEY, DAY_OPENS_KEY, LIVE_SOON_KEY, RENEW_KEY, SHORT_PROOF_KEY, WHOLE_FIRST_KEY, KILL_REREAD_MS, __resetLiveSoonForTests } from './liveSoonSwitch'
 
 const kill = () => { document.cookie = `${CHART_SPEED_COOKIE}=0; path=/` }
 const clear = () => { document.cookie = `${CHART_SPEED_COOKIE}=; max-age=0; path=/` }
@@ -87,5 +87,27 @@ describe('the running day keeps up (2027-01-01): off until a browser asks for it
     expect(dayLiveOn()).toBe(true)
     kill(); vi.setSystemTime(Date.now() + KILL_REREAD_MS)
     expect(dayLiveOn()).toBe(false)
+  })
+})
+
+describe('the connection that is replaced before the host ends it (2026-12-31)', () => {
+  it.each([[null, true], ['1', true], ['0', false]])('the key %j -> %s, alone', (v, on) => {
+    if (v !== null) localStorage.setItem(RENEW_KEY, v)
+    expect([renewOn(), liveSoonOn(), shortProofOn(), wholeFirstOn()]).toEqual([on, true, true, true])
+  })
+
+  it('storage refused: on', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('refused') })
+    expect(renewOn()).toBe(true)
+  })
+
+  it('off with the early joining off, and under the server\'s kill, on a page left alone for hours too', () => {
+    localStorage.setItem(LIVE_SOON_KEY, '0')
+    expect(renewOn()).toBe(false)
+    localStorage.clear(); newPageLoad()
+    expect(renewOn()).toBe(true)
+    vi.setSystemTime(Date.now() + 6 * 3_600_000); expect(renewOn()).toBe(true)
+    kill(); vi.setSystemTime(Date.now() + KILL_REREAD_MS)
+    expect(renewOn()).toBe(false)
   })
 })

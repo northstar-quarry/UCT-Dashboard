@@ -138,6 +138,74 @@ describe('developing bars: leading edge, then one dispatch per animation frame',
     expect(got).toEqual({ rth: [1.1], eth: [1.1, 1.2] })
   })
 
+  // (2027-01-01) a list row the mouse passed: its newest candle came within the gap, the row was left, and at the gap's end nobody was there
+  /** Readers of AAPL 1m, one of MSFT 1m; each has had the first of two candles, the second waits for the gap. */
+  function waiting(readers) {
+    const got = { other: [] }, off = {}
+    for (const [name, opts] of Object.entries(readers)) {
+      got[name] = []
+      off[name] = bars.subscribe('AAPL', '1', { onBar: (d) => { got[name].push(d.bar.c); opts.told?.(off[name], got[name]) }, keeps: opts.keeps })
+    }
+    bars.subscribe('MSFT', '1', { onBar: (d) => got.other.push(d.bar.c) })
+    bars._flushRebuild()
+    const es = MockES.instances.at(-1), dev = (s, c) => es._emit('bar', { sym: s, tf: '1', bar: { t: 1, o: 1, h: 1, l: 1, c, v: 1 } })
+    es._open()
+    for (const c of [1.1, 1.2]) { dev('AAPL', c); dev('MSFT', c) }
+    for (const a of Object.values(got)) expect(a).toEqual([1.1])
+    return { got, off, dev }
+  }
+
+  it('a reader that keeps what it is told takes along what waits; the others of the pair keep the page\'s pace', () => {
+    const { got, off, dev } = waiting({ store: { keeps: true }, head: {} })
+    off.store()
+    expect(got, 'the header still reads the pair: its gap goes on').toEqual({ store: [1.1, 1.2], head: [1.1], other: [1.1] })
+    off.store()
+    expect(got.store, 'left twice: nothing').toEqual([1.1, 1.2])
+    vi.advanceTimersByTime(300)
+    dev('AAPL', 1.3)
+    expect(got, 'nothing is told twice, and nothing to one that left').toEqual({ store: [1.1, 1.2], head: [1.1, 1.2, 1.3], other: [1.1, 1.2] })
+  })
+
+  it('...and when it is the last one: nobody is left, and only this pair', () => {
+    const { got, off, dev } = waiting({ store: { keeps: true } })
+    off.store()
+    expect(got).toEqual({ store: [1.1, 1.2], other: [1.1] })
+    dev('AAPL', 1.3); dev('AAPL', 1.4)
+    off.store()
+    vi.advanceTimersByTime(300)
+    expect(got).toEqual({ store: [1.1, 1.2], other: [1.1, 1.2] })
+  })
+
+  it('one that left while nothing waited is told nothing when it leaves again later', () => {
+    const { got, off, dev } = waiting({ store: { keeps: true }, head: {} })
+    vi.advanceTimersByTime(300)
+    off.store()
+    dev('AAPL', 1.3); dev('AAPL', 1.4)
+    off.store()
+    vi.advanceTimersByTime(300)
+    expect(got).toEqual({ store: [1.1, 1.2], head: [1.1, 1.2, 1.3, 1.4], other: [1.1, 1.2] })
+  })
+
+  it('CONTROL a reader that draws is told nothing when it leaves, last one or not: its chart may show another ticker by then', () => {
+    const { got, off } = waiting({ one: {}, two: {} })
+    off.one(); off.two()
+    vi.advanceTimersByTime(300)
+    expect(got).toEqual({ one: [1.1], two: [1.1], other: [1.1, 1.2] })
+  })
+
+  it.each([['the last one of its pair', {}], ['beside another one', { head: {} }]])('a reader that leaves again while it is told what waits, %s, is told once', (_name, more) => {
+    const { got, off } = waiting({ store: { keeps: true, told: (leave, had) => { if (had.length > 1) leave() } }, ...more })
+    off.store()
+    vi.advanceTimersByTime(300)
+    expect(got).toEqual({ store: [1.1, 1.2], other: [1.1, 1.2], ...(more.head ? { head: [1.1, 1.2] } : {}) })
+  })
+
+  it('a reader that leaves while it is told at the gap\'s end breaks nothing', () => {
+    const { got } = waiting({ one: { told: (leave, had) => { if (had.length === 2) leave() } }, two: {} })
+    vi.advanceTimersByTime(300)
+    expect(got).toEqual({ one: [1.1, 1.2], two: [1.1, 1.2], other: [1.1, 1.2] })
+  })
+
   it('each pair has its own leading edge', () => {
     const a = []; const b = []
     bars.subscribe('AAPL', '1', { onBar: (d) => a.push(d.bar.c) })

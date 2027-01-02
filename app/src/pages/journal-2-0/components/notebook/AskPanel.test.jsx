@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import AskPanel from './AskPanel'
+import { reloadHolds } from '../../../../lib/reloadHolds'
 
 // ─────────────────────────────────────────────────────────────────────────
 // WAVE K SLICE 6 — the one Ask surface.
@@ -80,6 +81,25 @@ describe('the scope that was searched is always legible', () => {
   it('the question input is labelled', async () => {
     await ask()
     expect(screen.getByLabelText(/your question about/i)).toBeTruthy()
+  })
+})
+
+describe('the page does not reload itself over an answer that is stored nowhere (lib/quietReload.js)', () => {
+  it('from the question on, and for as long as the answer stands here', async () => {
+    const HELD = ['an answer in the notebook']
+    global.fetch = vi.fn(() => new Promise(() => {}))
+    render(<AskPanel scope="note" target="n1" autoOpen />)
+    expect(reloadHolds()).toEqual([])
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'margins?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    await waitFor(() => expect(reloadHolds()).toEqual(HELD))
+    cleanup()
+    expect(reloadHolds()).toEqual([])
+    await ask()
+    await screen.findByRole('button', { name: 'Ask' })          // (the answer is whole)
+    expect(reloadHolds()).toEqual(HELD)
+    cleanup()
+    expect(reloadHolds()).toEqual([])
   })
 })
 
