@@ -337,8 +337,8 @@ export function oneHeight(columns) {
 /** The placement of a part under the candles whose plots are all histograms of one height: the thin strip. Any other: itself. */
 export function stripPlacement(placement, def, columnOf) {
   if (!placement || !placement.scaleOptions || !(def && def.partOf && def.partOf.part === 'under')) return placement
-  const plots = def.plots || []
-  if (!plots.length || plots.some((p) => !p || p.style !== 'histogram')) return placement
+  const plots = (def.plots || []).filter((p) => p && p.hidden !== true)   // (a colour for each bar is a hidden plot beside it)
+  if (!plots.length || plots.some((p) => p.style !== 'histogram')) return placement
   return oneHeight(plots.map((p) => columnOf(p.key)))
     ? { ...placement, scaleOptions: { ...placement.scaleOptions, scaleMargins: { ...STRIP_SCALE_MARGINS } } } : placement
 }

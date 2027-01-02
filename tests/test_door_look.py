@@ -74,3 +74,18 @@ def test_CONTROL_a_program_the_sandbox_refused_is_told_so():
     from api.services import script_js_conversation as sj
     *_, last = sj._messages("a strip", None, {"source": "indicator({})", "errors": ["x is not defined"], "round": 1})
     assert "it failed: (1) x is not defined" in last["content"][0]["content"]
+
+
+def test_a_change_leaves_the_look_of_what_was_there_before_it():
+    old = look.parse(answer(fault(kind="hides the chart", new=False)))
+    assert look.of_build(old) and look.of_build(old, follow_up=True) == []
+    for f in (fault(kind="hides the chart", new=True), fault(kind="hides the chart"), fault(kind="wrong", new=False)):
+        assert look.of_build(look.parse(answer(f)), follow_up=True)
+
+
+def test_a_repair_is_kept_only_when_the_look_at_it_is_clean_or_clearly_better():
+    bad, mild = look.parse(answer(fault(sure=90), fault(sure=80))), look.parse(answer(fault(sure=62)))
+    assert look.better(bad, []) and look.better(bad, mild)
+    assert look.better(bad, look.parse(answer(fault(kind="reply untrue", sure=95))))
+    assert not look.better(bad, bad) and not look.better(mild, bad) and not look.better(mild, mild)
+    assert not look.better(bad, None)

@@ -266,7 +266,10 @@ describe("pane: 'under', the foot of the price chart", () => {
     }
   })
   it('the chart writes the thin band for it, read from the column it computed', () => {
-    registry.installUserDefinitions([doc(UNDER('price').replace('bar.index % 6', '1'), 'u_understrip4')])
+    // as a ribbon is written: a colour on every bar, which is a hidden plot beside the columns
+    registry.installUserDefinitions([doc(UNDER('price').replace("type: 'histogram'", "type: 'histogram', barColor: true")
+      .replace('return { s: bar.index % 6 }', "return { s: { value: 1, color: bar.close > 105 ? '#00ff00' : '#ff0000' } }"), 'u_understrip4')])
+    expect(registry.getDefinition('u_understrip4~under').plots.length).toBeGreaterThan(1)
     const instances = expandPaneParts([{ instanceId: 'm', defId: 'u_understrip4', inputs: {}, hidden: false }], registry.getDefinition)
     const fake = createFakeChart()
     const binder = createBinder({ chart: fake.chart, LWC: fake.LWC })
