@@ -1811,7 +1811,7 @@ _IN_PART = "in_part"
 _PUT_BY = "put_by_"
 
 
-def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None, page_max=None) -> dict:
+def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None) -> dict:
     """The EXACT statement `run_scan` executes, plus what describes its rows.
 
     Split out of `run_scan` for ONE reason: the rollback guarantee has to be
@@ -1956,8 +1956,7 @@ def build_scan_sql(spec, overlay=None, *, user_id=None, conn=None, page_max=None
     # before it, and there the rank owns the order, as it always has.
     in_rank = bool(rank) and sort.get("in_rank") is True
     page = max(int(spec.get("page", 1)), 1)
-    # `page_max` is for a caller of our own that wants a whole list in one statement: what a page asks for never reaches it.
-    page_size = min(max(int(spec.get("page_size", 50)), 1), page_max or _MAX_PAGE)
+    page_size = min(max(int(spec.get("page_size", 50)), 1), _MAX_PAGE)
     offset = (page - 1) * page_size
 
     cols_req = spec.get("columns")
@@ -2562,12 +2561,11 @@ def premarket_block(conn, overlay):
     return {"state": "premarket", "session": ext, "as_of": as_of}
 
 
-def run_scan(spec, user_id=None, user=None, conn=None, overlay=None, page_max=None):
+def run_scan(spec, user_id=None, user=None, conn=None, overlay=None):
     """One screen's rows. ``conn`` / ``overlay`` let a caller running several screens for one
     page (:func:`run_scan_batch`) open ONE connection and decide the overlay ONCE, exactly as
     ``preview_count`` does for the count batch. Omitted, this opens its own connection and
-    decides its own overlay, as it always has; passing them changes no answer.
-    ``page_max``: how many rows one page may hold, for a caller of our own (`screen_promote.screen_tickers`)."""
+    decides its own overlay, as it always has; passing them changes no answer."""
     spec = spec or {}
     # TEMPORARY (2026-09-05) -- natural-load contention attribution. See
     # api/services/screener/contention_trace_temp.py. `reset_stages()` is a
@@ -2582,7 +2580,7 @@ def run_scan(spec, user_id=None, user=None, conn=None, overlay=None, page_max=No
             # they cannot disagree about which values are being served.
             with contention_trace_temp.stage("build_dynamic_plan"):
                 plan = build_scan_sql(spec, overlay if overlay is not None else _overlay(conn, user),
-                                      user_id=user_id, conn=conn, page_max=page_max)
+                                      user_id=user_id, conn=conn)
             with contention_trace_temp.stage("sql_execute_fetch"):
                 rows = conn.execute(plan["sql"], plan["params"]).fetchall()
             # 🔴 THE DATE MUST DESCRIBE THE ROWS BEING SERVED, so the SAME `where`,
@@ -2760,6 +2758,23 @@ def run_scan_batch(specs, user_id=None, user=None):
 MAX_ROW_TICKERS = 25
 _ROW_TICKER_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
 _ROW_TICKER_MAX_LEN = 12
+
+
+def tickers_of(spec, limit: int, user_id=None, user=None) -> tuple:
+    """A screen's first ``limit`` tickers in its own order, how many stocks it holds in all, and its snapshot's date: what
+    :func:`run_scan` answers page by page, for a caller that needs the names and nothing beside them.
+
+    ⛔ ONE SCAN, AND EVERY NAME IN ONE ROW. Until 2027-01-02 this was pages of 500: each page the whole screen worked out again
+    with every column of the table, and 2,000 rows handed over on their own, each waiting for its turn beside busy threads.
+    "New today" asks it for every list a member opens: one answer in ten took 2.3 s or more (production, 2027-01-01). One
+    statement is also one moment: between two pages the live prices could move a stock from the one to the other."""
+    with snapshot_db.connect() as conn:
+        plan = build_scan_sql({**(spec or {}), "columns": ["ticker"], "also": None, "page": 1, "page_size": 1}, _overlay(conn, user),
+                              user_id=user_id, conn=conn)
+        most = limit if plan["every_row"] < 0 else min(limit, plan["every_row"])
+        names = conn.execute(f"SELECT json_group_array(ticker) FROM ({plan['sql']})", [*plan["head_params"], most, 0]).fetchone()[0]
+        snap = snapshot_db.describe_rows(conn, plan["where"], plan["describe_params"], from_sql=plan["from_sql"], date_expr=plan["date_expr"])
+        return json.loads(names), list_total(conn, plan, snap["rows"]), snap["snapshot_date"]
 
 
 def row_tickers(raw) -> list:

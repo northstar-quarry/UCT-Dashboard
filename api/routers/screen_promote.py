@@ -52,18 +52,9 @@ class PromoteIn(BaseModel):
 
 
 def screen_tickers(spec: dict, user: dict, limit: int) -> tuple[list[str], int, str | None]:
-    """The screen's first ``limit`` tickers in its own order, how many stocks it holds in all, and the snapshot's date.
-
-    ⛔ ONE SCAN, AND THE TICKER ALONE. Until 2027-01-02 it turned pages of 500, and each page is the whole screen worked out
-    again, with every column of the view: five times for a list of some 2,000 stocks, 2.3 s and more of a member's wait for
-    "New today" (production, 2027-01-01, one answer in ten). One statement is also one moment: between two pages the live
-    prices could move a stock from the one to the other, and it was missed."""
+    """The screen's first ``limit`` tickers in its own order, how many stocks it holds in all, and the snapshot's date."""
     from api.services.screener import query as scr_query
-    res = scr_query.run_scan({**(spec or {}), "columns": ["ticker"], "also": None, "page": 1, "page_size": limit},
-                             user_id=user.get("id"), user=user, page_max=limit)
-    names = ((r.get("ticker") or "").strip().upper() for r in res.get("rows") or [])
-    out = list(dict.fromkeys(t for t in names if t))
-    return out, int(res.get("total") or len(out)), res.get("snapshot_date")
+    return scr_query.tickers_of(spec, limit, user_id=user.get("id"), user=user)
 
 
 @router.get("/api/screener/to-watchlist", dependencies=[Depends(_armed)])
