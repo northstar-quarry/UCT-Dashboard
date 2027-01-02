@@ -51238,6 +51238,17 @@
    "reused": [
     "NVDA"
    ]
+  },
+  {
+   "id": "cloud/53320148411-1/LIVE-stay-reloadtry",
+   "at": "2027-01-02T15:50:24+00:00",
+   "source": "cloud",
+   "tickers": [
+    "NVDA"
+   ],
+   "reused": [
+    "NVDA"
+   ]
   }
  ]
 }
