@@ -384,6 +384,7 @@ describe('anchorDate → framing wire', () => {
     const pressW = async () => {
       const h = render(<StockChart sym="AAPL" tf="D" barsOverride={FIXTURE_BARS} />)
       await waitFor(() => expect(endsAtPresent(lastRange())).toBe(true), { timeout: 3000 })
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))   // (the member moves a DRAWN view: until then the asked one counts, `askedView`)
       spy.last = { from: LAST_IDX - 200, to: LAST_IDX + 10 }
       h.rerender(<StockChart sym="AAPL" tf="W" barsOverride={NEWER} />)
       await waitFor(() => expect(Math.abs(width(lastRange()) - OUT_W)).toBeLessThan(1), { timeout: 3000 })
