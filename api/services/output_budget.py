@@ -16,6 +16,7 @@ Deterministic: `is_heavy` reads the request words and the size of the script bei
 """
 from __future__ import annotations
 
+import os
 import re
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -316,6 +317,16 @@ def _in_statements(word: str, stated: str) -> bool:
     return re.search(r"\b" + re.escape(word.rstrip("s")) + r"(?:e?s)?\b", stated) is not None
 
 
+#: ⭐⭐ (2027-01-02, every stored answer of eleven runs read, 501 turns: this guess was said five times and was wrong five times, over
+#: builds that had the part: "no centered windows", "Wilder smoothing", "tell me") the guess by name is switched OFF. What a writer
+#: lists itself is still said, and what it leaves out in silence is read by the reviewer (`door_review`), program against words.
+BY_NAME_ENV = "DOOR_UNBUILT_BY_NAME"
+
+
+def by_name_on() -> bool:
+    return (os.environ.get(BY_NAME_ENV) or "off").strip().lower() in ("1", "on", "true", "yes")
+
+
 def unbuilt_parts(asked: Any, source: Any, reply: Any = None) -> List[str]:
     """⭐⭐ (2026-12-13, failure study M9: wild-005 built 7 of ~22 parts and said nothing of the rest) THE PARTS OF A BIG ASK
     THE BUILD DOES NOT NAME AT ALL. Each part of the ask (its separators, `_PART_SPLIT`) whose every content word (four
@@ -371,7 +382,7 @@ def next_parts(result: Dict[str, Any], answer: Any, with_line: Any, asked: Any =
     (`unbuilt_parts`), on the same line and the same press."""
     parts = later_parts(answer)
     own = bool(parts)                              # the writer's own list, or the door's by name
-    if not parts and isinstance(answer, Mapping) and not answer.get("not_built"):
+    if not parts and by_name_on() and isinstance(answer, Mapping) and not answer.get("not_built"):
         from api.services import door_reply_facts      # noqa: PLC0415 -- (2026-12-22) the writer's own words count too
         parts = unbuilt_parts(asked, answer.get("source"), door_reply_facts.said_of_parts(result.get("reply"), answer))
         parts = door_reply_facts.named_parts_only(parts, asked)   # never a fragment of pasted code, nor half of a pair

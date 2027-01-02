@@ -1214,8 +1214,17 @@ def check_level_view(meta: Mapping[str, Any], columns: Mapping[str, Any],
     return out
 
 
-def _label_chars(spec: Mapping[str, Any]) -> int:
+def _label_chars(spec: Mapping[str, Any], outputs: Any = None, columns: Any = None, marked: Sequence[int] = ()) -> int:
+    """How many characters a mark's words are. ``text`` may name another output (a JavaScript build's own form): the chart then
+    writes that output's number, so the widest one written on ``marked`` is counted, never the length of the output's name."""
     text = spec.get("text")
+    named = outputs.get(text) if isinstance(outputs, Mapping) and isinstance(text, str) else None
+    if isinstance(named, Mapping):
+        col = list((columns or {}).get(text) or [])
+        places = named.get("decimals") if isinstance(named.get("decimals"), int) else None
+        wide = [len(f"{float(col[i]):.{places}f}" if places is not None and 0 <= places <= 8 else _fact_number(float(col[i])))
+                for i in marked if i < len(col) and isinstance(col[i], (int, float)) and math.isfinite(col[i])]
+        return max(wide, default=0) + (NUMBER_LABEL_CHARS if spec.get("textFrom") else 0)
     n = len(text) if isinstance(text, str) else 0
     return n + (NUMBER_LABEL_CHARS if spec.get("textFrom") else 0)
 
@@ -1233,8 +1242,13 @@ BUBBLE_MARK_SHAPES = frozenset({"labelUp", "labelDown"})
 
 def chart_sets_mark_text_apart(spec: Mapping[str, Any]) -> bool:
     """Does the chart itself keep this output's mark texts off each other? Only a shape it is known to draw with its own
-    glyphs: a mark whose shape is not told (an older check, a missing field) is counted as overlapping, as before."""
-    shape = spec.get("shape")
+    glyphs: a mark whose shape is not told (an older check, a missing field) is counted as overlapping, as before.
+    (2027-01-02) The library's own shapes too, where they are declared smaller than normal: the chart draws those itself
+    (`markerPrimitive.js::sizedSide`), so their words are set apart like any other."""
+    shape, size = spec.get("shape"), spec.get("size")
+    if shape in LIBRARY_MARK_SHAPES and (size in ("tiny", "small") or (
+            isinstance(size, (int, float)) and not isinstance(size, bool) and 0 < size < 1)):
+        return True
     return isinstance(shape, str) and bool(shape) and shape not in LIBRARY_MARK_SHAPES and shape not in BUBBLE_MARK_SHAPES
 
 
@@ -1261,11 +1275,11 @@ def check_labels_overlap(meta: Mapping[str, Any], columns: Mapping[str, Any]) ->
     for key, spec in _outputs(meta).items():
         if spec.get("type") != "marker" or spec.get("hidden"):
             continue
-        chars = _label_chars(spec)
-        if chars <= 0:
-            continue
         col = list(columns.get(key) or [])
         first = max(0, len(col) - VIEW_BARS)
+        chars = _label_chars(spec, _outputs(meta), columns, [i for i in _fired(col) if i >= first])
+        if chars <= 0:
+            continue
         width = (chars * LABEL_CHAR_PX + LABEL_PAD_PX) / BAR_SPACING_PX
         side = spec.get("position") if isinstance(spec.get("position"), str) else "aboveBar"
         sides.setdefault(side, []).extend((i, width, key, spec) for i in _fired(col) if i >= first)
@@ -4278,6 +4292,8 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
             if daily:
                 # (2026-12-12, multi_timeframe-016) a daily value changes once a session: the same on these few is no fault
                 v.findings = [f for f in v.findings if f.code != "plots-flat"]
+        from api.services import door_run_reading      # (2027-01-02) its lines' figures, for a question (`door_formula_reading`)
+        v.reading = door_run_reading.text(meta, cols, rows, None, tf)
         v.ran = True
     except Exception:                                  # noqa: BLE001 -- a check never breaks a turn
         logger.exception("[self-verify] the %s check failed", lane)

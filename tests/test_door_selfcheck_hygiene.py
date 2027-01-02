@@ -199,7 +199,8 @@ BIG = ("RSI 14, MACD histogram, bollinger bands, keltner channel, stochastic osc
 BUILT = "indicator({ name: 'Momentum set', outputs: { rsi: {}, macd: {}, bb: {} }, compute(bar) { /* bollinger, stochastic */ } })"
 
 
-def test_a_big_ask_built_in_part_lists_what_the_program_names_nowhere():
+def test_a_big_ask_built_in_part_lists_what_the_program_names_nowhere(monkeypatch):
+    monkeypatch.setenv("DOOR_UNBUILT_BY_NAME", "on")
     parts = output_budget.unbuilt_parts(BIG, BUILT)
     assert "keltner channel" in parts and "ichimoku cloud" in parts
     assert not any("bollinger" in p or "stochastic" in p for p in parts)

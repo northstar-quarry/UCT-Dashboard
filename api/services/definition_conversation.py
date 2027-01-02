@@ -21570,6 +21570,11 @@ def _converse_turn(message: Any, *, user_id: Any, view: Any, authoring: Any,
     if output_budget.is_heavy(message, None, len(_outs) if isinstance(_outs, (list, dict)) else 0, turns):
         notes = {**notes, "output_budget": output_budget.budget_note()}
         trace["output_budget"] = True
+    from api.services import door_formula_reading      # (2027-01-02) a question: what the formula on the bench reads
+    figures = door_formula_reading.notes(message, view, chart, working)
+    if figures:
+        notes = {**notes, **figures}
+        trace[door_formula_reading.TRACE] = True
     from api.services import worked_examples
     carried = worked_examples.for_turn(message, view, admin=admin, asked=examples)
     content = user_turn(request_text, {**notes, "worked_examples": carried} if carried else notes,
