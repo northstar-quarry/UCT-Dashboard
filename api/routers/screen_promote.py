@@ -6,9 +6,9 @@ WATCHLIST: the only path was flagging rows one by one. This takes the whole
 result set -- in the order the screen shows it, up to `MAX_SYMBOLS` -- into a
 new list or one the member already owns.
 
-⛔ The rows come from `query.run_scan` with the CALLER's id (a `list` filter
-resolves the caller's own watchlists), the same function /api/screener/scan
-runs, so the list holds exactly what the screen showed. Nothing is invented.
+⛔ The names come from `query.tickers_of` with the CALLER's id (a `list` filter
+resolves the caller's own watchlists): the statement /api/screener/scan runs,
+so the list holds exactly what the screen showed. Nothing is invented.
 ⛔ A list LINKED to a source (TERM-077) is refused with that feature's own
 sentence, via the watchlists router's own guard.
 DARK: `SCREENER_PROMOTE_ENABLED` (default off). Off: both routes 404.
@@ -27,7 +27,6 @@ router = APIRouter()
 
 FLAG = "SCREENER_PROMOTE_ENABLED"
 MAX_SYMBOLS = 500
-PAGE = 500
 
 
 def is_enabled() -> bool:
@@ -53,23 +52,9 @@ class PromoteIn(BaseModel):
 
 
 def screen_tickers(spec: dict, user: dict, limit: int) -> tuple[list[str], int, str | None]:
+    """The screen's first ``limit`` tickers in its own order, how many stocks it holds in all, and the snapshot's date."""
     from api.services.screener import query as scr_query
-    spec = {**(spec or {}), "page_size": PAGE}
-    out: list[str] = []
-    total, snapshot, page = 0, None, 1
-    while len(out) < limit:
-        res = scr_query.run_scan({**spec, "page": page}, user_id=user.get("id"), user=user)
-        rows = res.get("rows") or []
-        total = res.get("total") or total
-        snapshot = snapshot or res.get("snapshot_date")
-        for r in rows:
-            t = (r.get("ticker") or "").strip().upper()
-            if t and t not in out:
-                out.append(t)
-        if len(rows) < PAGE or len(out) >= total:
-            break
-        page += 1
-    return out[:limit], int(total or len(out)), snapshot
+    return scr_query.tickers_of(spec, limit, user_id=user.get("id"), user=user)
 
 
 @router.get("/api/screener/to-watchlist", dependencies=[Depends(_armed)])

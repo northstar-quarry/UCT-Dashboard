@@ -2690,6 +2690,23 @@ def run_scan(spec, user_id=None, user=None, conn=None, overlay=None):
             "rank": rank_receipt, **({} if whole is None else {"whole": whole})}
 
 
+def tickers_of(spec, limit: int, user_id=None, user=None) -> tuple:
+    """A screen's first ``limit`` tickers in its own order, how many stocks it holds in all, and its snapshot's date: what
+    :func:`run_scan` answers page by page, for a caller that needs the names and nothing beside them.
+
+    ⛔ ONE SCAN, AND EVERY NAME IN ONE ROW. Until 2027-01-02 this was pages of 500: each page the whole screen worked out again
+    with every column of the table, and 2,000 rows handed over on their own, each waiting for its turn beside busy threads.
+    "New today" asks it for every list a member opens: one answer in ten took 2.3 s or more (production, 2027-01-01). One
+    statement is also one moment: between two pages the live prices could move a stock from the one to the other."""
+    with snapshot_db.connect() as conn:
+        plan = build_scan_sql({**(spec or {}), "columns": ["ticker"], "also": None, "page": 1, "page_size": 1}, _overlay(conn, user),
+                              user_id=user_id, conn=conn)
+        most = limit if plan["every_row"] < 0 else min(limit, plan["every_row"])
+        names = conn.execute(f"SELECT json_group_array(ticker) FROM ({plan['sql']})", [*plan["head_params"], most, 0]).fetchone()[0]
+        snap = snapshot_db.describe_rows(conn, plan["where"], plan["describe_params"], from_sql=plan["from_sql"], date_expr=plan["date_expr"])
+        return json.loads(names), list_total(conn, plan, snap["rows"]), snap["snapshot_date"]
+
+
 #: How many screens one request may run, and how many rows each may bring back. A board draws up
 #: to this many Results widgets at once; a longer list pages through `/scan` as it always has.
 SCAN_BATCH_MAX = 12

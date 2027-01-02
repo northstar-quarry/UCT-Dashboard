@@ -8,9 +8,9 @@ each subscribed spec its own nightly membership snapshot and diffs it.
 
 THE RULES (each one is a test in tests/test_screener_spec_alerts.py):
   * ⛔ ONE EVALUATOR. A snapshot is `screen_promote.screen_tickers(spec, ...)`
-    -- the function /api/screener/to-watchlist runs, which is `query.run_scan`
-    with the SUBSCRIBER's id -- so an alert can never mean a different set of
-    names than the screen itself shows that member.
+    -- the function /api/screener/to-watchlist runs: the scan's own statement
+    (`query.tickers_of`) with the SUBSCRIBER's id -- so an alert can never mean
+    a different set of names than the screen itself shows that member.
   * ⛔ A SESSION IS THE SCREENER SNAPSHOT'S DATE, not the wall clock. A second
     run against the same 03:00 build stores nothing new and diffs nothing, so a
     restart or a retry can never alert twice for one session.

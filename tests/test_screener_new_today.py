@@ -1,8 +1,10 @@
 """New today: the nightly screen-membership record and the diff the Focus list reads."""
 import pytest
 
+from api.routers.screen_promote import screen_tickers
 from api.services.screener import logic
 from api.services.screener import membership as M
+from api.services.screener import query, ranking
 from api.services.screener import snapshot_db as db
 
 SPEC = {"filters": [{"key": "price", "op": "gte", "min": 10}]}
@@ -162,3 +164,77 @@ def test_a_build_without_a_session_falls_back_to_the_build_before(snap):
     _build("2026-10-16", ["AAA", "BBB"], None)
     out = M.diff(SPEC)
     assert out["prev_as_of"] == "2026-10-15" and out["entered"] == ["BBB"]
+
+
+# ── the whole list in one scan (2027-01-02) ────────────────────────────────
+
+def _by_pages(spec, user, limit):
+    """What `screen_tickers` did until then: a scan for every 500 stocks, with every column of the table."""
+    out, total, snapshot, page = [], 0, None, 1
+    while len(out) < limit:
+        res = query.run_scan({**spec, "page_size": 500, "page": page}, user_id=user.get("id"), user=user)
+        total, snapshot = res["total"] or total, snapshot or res["snapshot_date"]
+        out += [r["ticker"] for r in res["rows"] if r["ticker"] not in out]
+        if len(res["rows"]) < 500 or len(out) >= total:
+            break
+        page += 1
+    return out[:limit], total, snapshot
+
+
+@pytest.fixture
+def wide(snap):
+    """1,300 stocks: many at one price, every fifth without a change for the day, in seven groups."""
+    db.upsert_rows([_row(f"T{i:04d}", "2027-01-01", price=10.0 + i % 7, chg_pct_1d=None if i % 5 == 0 else (i * 37 % 101) / 10 - 5,
+                         industry=f"Industry {i * 13 % 7}", dollar_vol_30d=2e7, market_cap=1e9 + i % 11) for i in range(1300)])
+
+
+_ANY = {"filters": [{"key": "price", "op": "gte", "min": 10}]}
+_BY_CHANGE = {"criteria": [{"key": "chg_pct_1d", "weight": 1}]}
+_TOP = {**_ANY, "rank": {**_BY_CHANGE, "top_n": ranking.MAX_TOP_N}}
+_SCREENS = {
+    "the usual order": _ANY,
+    "ties": {**_ANY, "sort": {"key": "price", "dir": "asc"}},
+    "two keys": {**_ANY, "sort": {"key": "price", "dir": "desc", "then": {"key": "chg_pct_1d", "dir": "asc"}}},
+    "by change": {**_ANY, "sort": {"key": "chg_pct_1d", "dir": "desc"}},
+    "by group": {**_ANY, "sort": {"key": "group_chg_1d", "dir": "desc"}},                # without groups it would be "by change"
+    "ranked": {**_ANY, "rank": _BY_CHANGE},
+    "the top of a ranking": _TOP,
+    "the top in another order": {**_TOP, "sort": {"key": "price", "dir": "asc", "in_rank": True}},
+    "part of a ranking": {**_TOP, "only": [{"key": "price", "op": "gte", "min": 14}]},
+    "either or": {"filters": [], "logic": {"any": [{"key": "price", "op": "gte", "min": 15}, {"key": "chg_pct_1d", "op": "gte", "min": 1}]}},
+    "columns of its own": {**_ANY, "view": "performance", "columns": ["chg_pct_1d", "market_cap"], "also": ["price"]},
+    "nobody": {"filters": [{"key": "price", "op": "gte", "min": 999}]},
+}
+
+
+def test_one_scan_answers_what_page_after_page_did(wide):
+    got = {}
+    for name, spec in _SCREENS.items():
+        for limit in (M.TOO_WIDE + 1, 700, 1):
+            want = _by_pages(spec, {}, limit)
+            assert screen_tickers(spec, {}, limit) == want, (name, limit)
+            got.setdefault(name, want)
+    # the cases are what they are called: pages really turned, and an order is really another one
+    assert got["ties"][1] == 1300 and 500 < got["either or"][1] < 1300 and got["nobody"] == ([], 0, None)
+    assert 0 < len(got["part of a ranking"][0]) < len(got["the top of a ranking"][0]) == ranking.MAX_TOP_N
+    assert len({tuple(got[n][0]) for n in ("the usual order", "ties", "two keys", "by change", "by group", "the top of a ranking",
+                                               "the top in another order")}) == 7
+
+
+def test_the_names_come_in_one_row_and_for_the_member_who_asked(wide, monkeypatch):
+    """However many they are: a row each would wait for its turn beside busy threads."""
+    steps, who, connect, overlay, plan = [], [], db.connect, query._overlay, query.build_scan_sql
+
+    def traced(*a, **k):
+        conn = connect(*a, **k)
+        conn.row_factory = lambda cur, row: steps.append(1) or db.sqlite3.Row(cur, row)
+        return conn
+    monkeypatch.setattr(db, "connect", traced)
+    monkeypatch.setattr(query, "_overlay", lambda conn, user: who.append(user) or overlay(conn, user))
+    monkeypatch.setattr(query, "build_scan_sql", lambda spec, *a, **k: who.append(k["user_id"]) or plan(spec, *a, **k))
+    member = {"id": "u1"}
+
+    assert len(screen_tickers(_ANY, member, 2001)[0]) == 1300
+
+    assert who == [member, "u1"]
+    assert len(steps) < 60, len(steps)
