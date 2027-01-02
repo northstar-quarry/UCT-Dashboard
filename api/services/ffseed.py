@@ -4239,6 +4239,7 @@ def _pinned(step: Callable[[], object]) -> None:
 def _loop() -> None:
     time.sleep(_BOOT_DELAY)
     from api.services import ffseed_eth_older
+    ffseed_eth_older.use_cut_pass()        # (2027-01-02, FFSEED_ETH_OLDER=1) the pages of a read this worker's restart cut off
     ffseed_eth_older.start_dry()           # (2026-12-30, FFSEED_ETH_OLDER=dry; off by default) its comparison, once a process
     while True:
         _pinned(_loop_once)

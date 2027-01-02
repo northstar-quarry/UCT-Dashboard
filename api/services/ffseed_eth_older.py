@@ -37,7 +37,9 @@ THE COPY (`Kept.record`, asked by `ffseed_eth.read_part`).
 
 THE FILES. `<DATA_DIR>/ffseed_eth_older/<session>.db` (the reads) and `<session>.e.db` (from the e packs), SQLite, the
 newest session of each. Written as `.part` and renamed when the pass has ended: a build sees a whole file or none. A pass
-the process did not live through goes on from its `.part`. No build uses a file older than KEPT_DAYS: what bars-api corrects
+the process did not live through goes on from its `.part`; with no start left to go on with it, and no file of an older
+read in use, what it had kept is put in use at the next start of the builder loop (`use_cut_pass`: it commits block by
+block, each page whole). No build uses a file older than KEPT_DAYS: what bars-api corrects
 in a page after it was read reaches the copy with the next read, so the list of starts must name one every third week.
 
 THE PASS (`run_due`, the last work of a turn of the builder loop). FFSEED_ETH_OLDER_READ: a list of `<UTC start>/all` and
@@ -125,6 +127,8 @@ ORDER = ("5", "60", "15", "30", "1")
 READ_FIRST = ("60", "15", "5", "30", "1")
 #: the lake's name of an extended series (the others are the timeframe's own)
 LAKE_SERIES = {"60": "60e"}
+#: the file of a pass that has not ended, by its name
+CUT = re.compile(r"\d{4}-\d\d-\d\d\.db\.part")
 #: the facts of a record in a pack's trailer
 FACTS = ("bars", "first", "last", "crc", "body", "pscale", "vscale")
 
@@ -824,6 +828,38 @@ def run_due(*, now: Callable[[], float] = time.time, sleep: Callable[[float], No
     except Exception:  # noqa: BLE001 - today's packs are out already: nothing here matters to them
         log.exception("[ffseed-eth-older] the pass failed (what it kept stays; the next turn goes on from there)")
         return out
+
+
+def use_cut_pass(*, now: Callable[[], float] = time.time) -> Optional[dict]:
+    """(2027-01-02) The pages of a pass its process did not live through (this worker was replaced while it read), put in
+    use. Once, at the start of the builder loop, before its first build: until then they lie in the pass's `.part`, which no
+    build reads. They are left as `run_read` leaves those of a pass that had to stop, so only where no other file of the
+    reads is in use, and only when no start is due that would go on with them. Returns what the file holds, or None.
+    Never raises."""
+    try:
+        if mode() != "on" or _files("") or _open_starts(now()):
+            return None
+        cut = sorted(x for x in (os.listdir(_dir()) if os.path.isdir(_dir()) else ()) if CUT.fullmatch(x))
+        if not cut:
+            return None
+        session = date.fromisoformat(cut[-1][:10])
+        part = path_of(session) + ".part"
+        store = Store(part, session, write=True)          # (to write: SQLite takes back first what the process had not committed)
+        try:
+            out = store.counts()
+            store.note(ended=now(), stopped="cut")
+            store.commit()
+        finally:
+            store.close()
+        if not out["kept"]:
+            return None
+        os.replace(part, path_of(session))
+        log.warning("[ffseed-eth-older] the pass through %s was cut with its process: the %d pages it had kept are in use "
+                    "from here; %s", session, out["kept"], json.dumps(out, sort_keys=True))
+        return out
+    except Exception:  # noqa: BLE001 - without them the packs are the worker's own rows
+        log.exception("[ffseed-eth-older] what a cut pass had kept could not be put in use")
+        return None
 
 
 # --------------------------------------------------------------------------------------------
