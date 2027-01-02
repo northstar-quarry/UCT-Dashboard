@@ -1,0 +1,284 @@
+"""The day's first candle of an index chart (`index_bars._first_candle`).
+
+Production, 2026-12-31: the SPX and the NDX chart that stood open showed yesterday's last candle until the answer of 9:32:30. Yahoo had
+today's first price long before, but the copy stored a moment before it came counted as fresh for its whole TTL (two to five minutes).
+Now a copy that holds nothing of the session that runs is read again:
+  F1 in the request, for every intraday timeframe, from memory and from disk, and only while it lacks the session;
+  F2 at most once in 15 seconds, whatever came of it, and once for all who ask at the same moment;
+  F3 a vendor that hangs, fails or has nothing yet: the stored copy comes back after a second at the most;
+  F4 a follower reads the leader's copy again, and never asks the vendor;
+  F5 not while the index's live price comes: that one draws the candle.
+"""
+import datetime as dt
+import threading
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
+from types import SimpleNamespace
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from api import index_bars
+from api.services import bars_api_roles as roles
+from api.services import index_live
+
+ET = ZoneInfo("America/New_York")
+WED, HALF, FRIDAY_OFF, SATURDAY = (2026, 12, 30), (2026, 12, 24), (2027, 1, 1), (2027, 1, 2)
+STEP = {"1": 60, "5": 300, "15": 900, "30": 1800, "60": 3600}
+
+
+def at(hms, day=WED):
+    return dt.datetime(*day, *map(int, hms.split(":")), tzinfo=ET).timestamp()
+
+
+def row(t, c=100.0):
+    return {"t": int(t), "o": c, "h": c + 1, "l": c - 1, "c": c, "v": 0}
+
+
+def before(tf, day=WED):
+    """The last three candles of the session before `day`'s (2026-12-29 for WED: its last one ends at 16:00)."""
+    last = at("15:30:00" if tf == "60" else "16:00:00", day) - 86400 - (0 if tf == "60" else STEP[tf])
+    return [row(last - 2 * STEP[tf]), row(last - STEP[tf]), row(last)]
+
+
+@pytest.fixture
+def v(monkeypatch, tmp_path):
+    from api.services.cache import cache
+    clock = SimpleNamespace(now=at("9:30:40"))
+
+    class Clock:
+        time = staticmethod(lambda: clock.now)
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+    monkeypatch.setattr(index_bars, "time", Clock())
+    monkeypatch.setattr(index_bars, "_DISK_DIR", str(tmp_path))
+    for name in ("_opening_asks", "_refresh_failed_at", "_refresh_gave_up_at"):
+        monkeypatch.setattr(index_bars, name, {})
+    monkeypatch.delenv("INDEX_LIVE_PRICE_ENABLED", raising=False)
+    kicked = []
+    monkeypatch.setattr(index_bars, "_kick_bg_refresh", lambda s, tf: kicked.append((s, tf)))
+    w = SimpleNamespace(clock=clock, asked=[], kicked=kicked, has=at("9:30:30"), opens=at("9:30:00"), does=None)
+
+    def yahoo(sym, tf, info=None):
+        w.asked.append((sym, tf, clock.now))
+        if w.does:
+            w.does()
+        return before(tf) + ([row(w.opens, 200.0)] if clock.now >= w.has else [])
+
+    monkeypatch.setattr(index_bars, "_fetch_full_series", yahoo)
+
+    def put(saved, tf="5", sym="SPX", rows=None, where="memory"):
+        entry = {"saved_at": saved, "series": rows or before(tf), "proxy": False}
+        cache.invalidate(f"idxbars_{sym}_{tf}")
+        if where == "memory":
+            cache.set(f"idxbars_{sym}_{tf}", entry, ttl=3600)
+        else:
+            index_bars._save_disk(sym, tf, entry["series"], False, saved_at=saved)
+
+    w.put = put
+    w.get = lambda tf="5", sym="SPX": index_bars.fetch_index_bars(sym, tf, bars=50)
+    w.today = lambda tf="5", sym="SPX": w.get(tf, sym)["bars"][-1]["t"] >= w.opens
+    keys = [f"idxbars_{s}_{tf}" for s in ("SPX", "NDX", "RUT", "VIX") for tf in (*STEP, "D")]
+    for k in keys:
+        cache.invalidate(k)
+    yield w
+    for _when, ask in index_bars._opening_asks.values():       # nothing may still run when the store is the real one again
+        if not ask.done() and not isinstance(ask, Told):
+            ask.exception(timeout=20)
+    for k in keys:
+        cache.invalidate(k)
+
+
+class Told(Future):
+    """An ask that is answered when the test says so; it notes how long each request would have waited for it."""
+    def __init__(self):
+        super().__init__()
+        self.waits = []
+
+    def result(self, timeout=None):
+        self.waits.append(timeout)
+        return super().result(timeout=0)
+
+
+# -- F1: what is asked, and when ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("where", ["memory", "disk"])
+@pytest.mark.parametrize("tf", list(STEP))
+def test_F1_the_answer_holds_todays_first_candle_as_soon_as_the_vendor_has_it(v, tf, where):
+    v.put(at("9:30:07"), tf, where=where)                  # stored seven seconds after the open: nothing of today in it
+    got = v.get(tf)                                        # 9:30:40, well inside its TTL
+    assert got["bars"][-1]["t"] == at("9:30:00"), "the chart still ends with yesterday although the vendor has today"
+    assert got["bars"][-1]["c"] == 200.0 and got["refresh_state"] == "fresh" and got["refreshed_at"] == at("9:30:40")
+    assert [a[:2] for a in v.asked] == [("SPX", tf)]
+    v.clock.now = at("9:30:58")
+    assert v.today(tf) and len(v.asked) == 1               # it holds the session now: as ever
+
+
+def test_F1_a_copy_past_its_ttl_waits_for_it_too(v):
+    v.put(at("9:25:30"))
+    v.clock.now = at("9:31:00")
+    assert v.today() and len(v.asked) == 1 and v.kicked == []
+
+
+@pytest.mark.parametrize("now, saved, why", [
+    ("9:29:59", "9:26:00", "the session has not begun"),
+    ("9:30:20", "9:30:07", "13 seconds old"),
+    ("9:33:00", "9:32:00", "stored when the vendor surely had it: it has nothing"),
+    ("16:00:00", "9:31:59", "the session is over"),
+])
+def test_F1_not_asked(v, now, saved, why):
+    v.clock.now = at(now)
+    assert not index_bars._lacks_the_open("SPX", "5", before("5"), at(saved), v.clock.now), why
+    if now != "16:00:00":
+        v.put(at(saved))
+        v.get()
+        assert v.asked == [], why
+
+
+@pytest.mark.parametrize("now, saved", [("9:30:22", "9:30:07"), ("9:30:00", "9:29:45"), ("9:33:00", "9:31:59"), ("15:59:59", "9:31:59")])
+def test_F1_asked(v, now, saved):
+    assert index_bars._lacks_the_open("SPX", "5", before("5"), at(saved), at(now))
+    assert not index_bars._lacks_the_open("SPX", "5", before("5") + [row(at("9:30:00"))], at(saved), at(now))   # the session is in it
+    assert not index_bars._lacks_the_open("SPX", "D", before("5"), at(saved), at(now))
+    assert not index_bars._lacks_the_open("SPX", "5", [], at(saved), at(now))
+    assert not index_bars._lacks_the_open("SPX", "5", before("5"), None, at(now))
+
+
+@pytest.mark.parametrize("sym", ["RUT", "VIX"])
+def test_F1_those_the_vendor_sends_a_quarter_of_an_hour_late(v, sym):
+    lacks = lambda saved, now: index_bars._lacks_the_open(sym, "5", before("5"), at(saved), at(now))
+    assert not lacks("9:30:07", "9:44:59")                 # it cannot be there yet
+    assert lacks("9:44:07", "9:45:00") and lacks("9:46:39", "9:47:00")
+    assert not lacks("9:46:40", "9:47:00")
+    v.has = at("9:45:20")
+    v.put(at("9:44:07"), sym=sym)
+    v.clock.now = at("9:45:25")
+    assert v.today(sym=sym) and len(v.asked) == 1
+
+
+def test_F1_days_without_a_session_and_a_half_day(v):
+    lacks = lambda day, now="9:30:40": index_bars._lacks_the_open("SPX", "5", before("5", day), at("9:30:07", day), at(now, day))
+    assert not lacks(FRIDAY_OFF) and not lacks(SATURDAY)
+    assert lacks(HALF) and lacks(HALF, "12:59:59") and not lacks(HALF, "13:00:00")
+
+
+# -- F2: how often --------------------------------------------------------------------------------------------------------
+
+def test_F2_once_in_fifteen_seconds_until_the_vendor_has_it(v):
+    v.has = at("9:31:06")                                  # as late as it was ever seen
+    v.put(at("9:29:50"))
+    seen = {}
+    for s in range(0, 120, 3):                             # one of many charts asks every three seconds
+        v.clock.now = at("9:30:00") + s
+        seen[s] = v.today()
+    times = [a[2] - at("9:30:00") for a in v.asked]
+    assert times == [6, 21, 36, 51, 66], times
+    assert [s for s in seen if not seen[s]] == list(range(0, 66, 3))
+
+
+@pytest.mark.parametrize("fails", ["empty", "raises"])
+def test_F2_a_vendor_that_fails_is_asked_no_more_often_and_the_stored_chart_comes_back(v, monkeypatch, fails):
+    def nothing(sym, tf, info=None):
+        v.asked.append((sym, tf, v.clock.now))
+        if fails == "raises":
+            raise RuntimeError("no")
+        return []
+
+    monkeypatch.setattr(index_bars, "_fetch_full_series", nothing)
+    v.put(at("9:29:50"))
+    for s in range(6, 60, 3):
+        v.clock.now = at("9:30:00") + s
+        got = v.get()
+        assert [b["t"] for b in got["bars"]] == [b["t"] for b in before("5")]
+        assert got["refresh_state"] == "failed"
+    assert [a[2] - at("9:30:00") for a in v.asked] == [6, 21, 36, 51]
+
+
+def test_F2_fifty_charts_at_once_are_one_question(v):
+    gate = threading.Barrier(50)
+    v.does = lambda: time.sleep(0.3)
+    v.put(at("9:30:07"))
+
+    def chart(_):
+        gate.wait(20)
+        return v.today()
+
+    with ThreadPoolExecutor(50) as many:
+        answers = list(many.map(chart, range(50)))
+    assert len(v.asked) == 1, f"{len(v.asked)} questions for one candle"
+    assert answers == [True] * 50
+
+
+def test_F2_every_index_and_timeframe_has_its_own_question(v):
+    for sym, tf in (("SPX", "5"), ("SPX", "15"), ("NDX", "5")):
+        v.put(at("9:30:07"), tf, sym)
+        assert v.today(tf, sym)
+    assert [a[:2] for a in v.asked] == [("SPX", "5"), ("SPX", "15"), ("NDX", "5")]
+
+
+# -- F3: a vendor that hangs --------------------------------------------------------------------------------------------------
+
+def test_F3_nobody_waits_longer_than_a_second_and_later_ones_not_at_all(v, monkeypatch):
+    asks = []
+
+    def submit(_job):
+        asks.append(Told())
+        return asks[-1]
+
+    monkeypatch.setattr(index_bars, "_opening_pool", SimpleNamespace(submit=submit))
+    v.put(at("9:30:07"))
+    got = v.get()                                          # 9:30:40: the ask begins, and hangs
+    assert got["bars"][-1]["t"] < v.opens and got["refreshed_at"] == at("9:30:07")
+    assert index_bars.REFRESH_WAIT_S == 1.0 and asks[0].waits == [1.0]
+    v.clock.now = at("9:30:40") + 0.75
+    v.get()
+    assert asks[0].waits == [1.0, 0.25]                    # a second after the ask BEGAN
+    for hms in ("9:30:42", "9:31:10", "9:33:00"):
+        v.clock.now = at(hms)
+        assert not v.today()
+    assert asks[0].waits[2:] == [0.0, 0.0, 0.0] and len(asks) == 1      # while it runs: no wait, and no second one
+    asks[0].set_result(False)                              # it gave up: the next request asks again
+    v.get()
+    assert len(asks) == 2 and asks[1].waits == [1.0]
+
+
+def test_F3_the_real_wait_ends_while_the_vendor_still_hangs(v):
+    go_on = threading.Event()
+    v.does = lambda: go_on.wait(30)
+    v.put(at("9:30:07"))
+    try:
+        began = time.monotonic()
+        got = v.get()
+        took = time.monotonic() - began
+        assert got["bars"][-1]["t"] < v.opens and 0.5 < took < 8, took
+    finally:
+        go_on.set()
+    index_bars._opening_asks["SPX_5"][1].result(20)        # the answer came late: it is stored, and the next chart has it
+    assert v.today() and len(v.asked) == 1
+
+
+# -- F4: several processes ------------------------------------------------------------------------------------------------------
+
+def test_F4_a_follower_reads_the_leaders_copy_again_and_never_asks_itself(v, monkeypatch):
+    monkeypatch.setattr(roles, "_role", "follower")
+    v.put(at("9:30:07"), where="disk")
+    with pytest.raises(roles.LeaderOnly):                  # the leader's has nothing of today either: the leader answers
+        v.get()
+    assert v.asked == [] and index_bars._opening_asks == {}
+    index_bars._save_disk("SPX", "5", before("5") + [row(v.opens, 200.0)], False, saved_at=at("9:30:35"))
+    got = v.get()                                          # its own memory copy is the old one
+    assert got["bars"][-1]["t"] == v.opens and got["refreshed_at"] == at("9:30:35") and v.asked == []
+
+
+# -- F5: with the live price -------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("mode, comes, asked", [("1", True, 0), ("1", False, 1), ("watch", True, 1)])
+def test_F5_not_while_the_live_price_draws_it(v, monkeypatch, mode, comes, asked):
+    monkeypatch.setenv("INDEX_LIVE_PRICE_ENABLED", mode)
+    monkeypatch.setattr(index_live, "coming", lambda minutes, now: comes)
+    monkeypatch.setattr(index_live, "fold", lambda *a: None)
+    v.put(at("9:30:07"))
+    v.get()
+    assert len(v.asked) == asked
