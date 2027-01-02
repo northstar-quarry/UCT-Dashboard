@@ -95,7 +95,7 @@ describe('F1b the views (review of #2922, F1; the typed-Enter dry run)', () => {
   })
   it('nothing to mirror, or nothing that may be: null', () => {
     expect(mirrorFrameFor(pinned(160), pinned(160))).toBe(null)
-    expect(mirrorFrameFor(pinned(80, 0, { replay: { mode: true } }), pinned(160))).toBe(null)
+    expect(mirrorFrameFor(pinned(80, 0, { replay: { mode: true, playing: true } }), pinned(160))).toBe(null)
     expect(mirrorFrameFor(pinned(80, 0, { priceAuto: false }), pinned(160))).toBe(null)
   })
   // (review of #2932) the same width, but the hidden chart is no longer where the switch would pin its symbol NOW: the
@@ -129,7 +129,7 @@ describe('F1b the views (review of #2922, F1; the typed-Enter dry run)', () => {
     expect(mirrorFrameFor(pinned(160), pinned(160, 1), R)).toBe(null)
     expect(mirrorFrameFor(pinned(160), { ...pinned(160, 1), pinReserve: 0, plotWidthPx: null }, R)).toBe(null)
     expect(mirrorFrameFor(pinned(160), { ...pinned(160, 1), pinReserve: 0, priceAuto: false }, R)).toBe(null)
-    expect(mirrorFrameFor(pinned(160, 0, { replay: { mode: true } }), { ...pinned(160, 1), pinReserve: 0 }, R)).toBe(null)
+    expect(mirrorFrameFor(pinned(160, 0, { replay: { mode: true, playing: true } }), { ...pinned(160, 1), pinReserve: 0 }, R)).toBe(null)
     // CONTROL: without it the chart that reads at its pin is left alone
     expect(mirrorFrameFor(pinned(160), { ...pinned(160), pinReserve: 0 })).toBe(null)
   })
@@ -139,7 +139,7 @@ describe('F1b the views (review of #2922, F1; the typed-Enter dry run)', () => {
     expect(mirrorFrameFor(pinned(160), pinned(160, 1))).toBe(null)
     expect(mirrorFrameFor(pinned(160), { ...pinned(160, 1), pinReserve: 0, plotWidthPx: null })).toBe(null)
     expect(mirrorFrameFor(pinned(160), { ...pinned(160, 1), pinReserve: 0, priceAuto: false })).toBe(null)
-    expect(mirrorFrameFor(pinned(160, 0, { replay: { mode: true } }), { ...pinned(160, 1), pinReserve: 0 })).toBe(null)
+    expect(mirrorFrameFor(pinned(160, 0, { replay: { mode: true, playing: true } }), { ...pinned(160, 1), pinReserve: 0 })).toBe(null)
   })
 })
 
@@ -192,7 +192,7 @@ describe('F5 the view MODE (owner, 2026-11-27: instant scanning zoomed out 2014-
     ['view-lock', meta({ fromRight: 152, toRight: -8 }), locked({ fromRight: 152, toRight: -8 })],   // the front's was reset
     ['view-frame', locked(atLock), locked({ fromRight: 2800, toRight: -200 })],                      // not where the lock puts it
     ['view-short', locked(atLock), locked(atLock, { rows: 2000 })],                                  // its history does not reach the frame's left edge
-    ['replay', locked(atLock), locked(atLock, { replay: { mode: true } })],                          // a bar-by-bar replay is running
+    ['replay', locked(atLock), locked(atLock, { replay: { mode: true, playing: true } })],                          // a bar-by-bar replay is running
   ])('refuses %s', (why, f, sh) => { expect(viewParity(f, sh, D)).toBe(why) })
   // ⭐ (2026-11-28) 'view-short' IS THE LAST CHECK: a short hidden chart that differs in anything else answers THAT
   // difference, so a 'view-short' means shortness was the only one (useDoubleBuffer flips a proved-whole short shadow on it)
@@ -200,7 +200,7 @@ describe('F5 the view MODE (owner, 2026-11-27: instant scanning zoomed out 2014-
     ['view-frame', locked(atLock), locked({ fromRight: 2800, toRight: -200 }, { rows: 2000 })],
     ['view-lock', locked(atLock), meta(atLock, { rows: 2000 })],
     ['view-lock', locked(atLock), locked(atLock, { rows: 2000 }, { ...lock, anchorFrac: 0.9 })],
-    ['replay', locked(atLock), locked(atLock, { rows: 2000, replay: { mode: true } })],
+    ['replay', locked(atLock), locked(atLock, { rows: 2000, replay: { mode: true, playing: true } })],
   ])('a short hidden chart that also differs answers %s, never view-short', (why, f, sh) => { expect(viewParity(f, sh, D)).toBe(why) })
   it('a lock captured on another timeframe does not frame the switch (the pin does), but the hidden chart must still hold it', () => {
     const wk = { ...lock, tf: 'W' }

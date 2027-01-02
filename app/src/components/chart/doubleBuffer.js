@@ -30,7 +30,7 @@ import { afterPaint } from '../../utils/afterPaint'
 import { whenInputQuiet, noteTransitionStarved, transitionsStarve, __resetTransitionStarveForTests } from './boardVisibility'
 import { isDesktopApp } from '../../lib/desktopBridge'
 import { samePictureRefusal, noteSamePicture, samePictureStats, samePictureWhy, __resetSamePictureStatsForTests } from './samePicture'
-import { pressHandScaleOn } from './pressSwitch'
+import { pressHandScaleOn, pressReplayDayOn } from './pressSwitch'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
@@ -401,11 +401,11 @@ export function symbolSession(front, shadow, memberExt) {
  * ⭐ (review of #2922, F3) THE SHADOW PROVES WHAT IT SHOWS: its chart REPORTS every pass it committed (chart/layerPaint.js:
  * the symbol, its resolved timeframe and session, and the very bars array it handed the library), and the flip asks the
  * store what that array would be NOW. Nothing is inferred from when a render happened.
- * @param {{sym, tf, ext, settings, cutoff}} want  what the front would show now: the symbol pressed to; the front chart's
+ * @param {{sym, tf, ext, settings, cutoff, shown}} want  what the front would show now: the symbol pressed to; the front chart's
  *   OWN last report's timeframe and session (its resolved values); the pane's stored settings (identity: the board hands
- *   both layers the same object); the widget's replay cutoff (change-date mode), or null
+ *   both layers the same object); the widget's replay cutoff (change-date mode), or null, and the day its step bar shows (`shown`)
  * @param {{sym, tf, ext, bars, settings, cutoff}|null} report  the shadow chart's last committed pass (`settings`: the
- *   widget's settings when it reported; `cutoff`: the replay cutoff it drew under)
+ *   widget's settings when it reported; `cutoff`: the replay cutoff it drew under; `shown`: the day it cut its bars at)
  * @param {(report) => any} barsNow  the bars array the store's base snapshot of that key gives NOW (null: none)
  * @param {() => string} view  'ok', or why the two charts' views differ (F1: viewParity)
  * @returns {{flip: boolean, why: string}}  (`same`: chart/samePicture was asked: true when this flip stands on it, else why
@@ -425,6 +425,10 @@ export function flipDecision(want, report, barsNow, view) {
   // (owner, 2026-11-27; it was F6's refusal of any replay) change-date mode: the hidden chart drew under the front's
   // cutoff, or it shows other bars than the switch would (StockChart cuts every bar after it; intraday reads its window)
   if ((want.cutoff || null) !== (report.cutoff || null)) return { flip: false, why: 'cutoff' }
+  // ⛔ (2027-01-02) ...AND CUT AT THE SAME CANDLE. The step bar moves the day SHOWN (`shown`) while the day the bars were loaded to stands: a
+  // hidden chart one step behind was made from the very same array, so the proof of the bars below cannot tell it from the right one, and
+  // it would show one candle too many (the next day, in a replay) or too few.
+  if (want.cutoff && (want.shown || want.cutoff) !== (report.shown || report.cutoff)) return { flip: false, why: 'cutoff' }
   // (owner, 2026-11-27) the date the member went to (the date box's anchor, `date|width`): drawn under the same one
   if ((want.anchor || null) !== (report.anchor || null)) return { flip: false, why: 'anchor' }
   if (report.sym !== want.sym) return { flip: false, why: 'sym' }
@@ -490,7 +494,14 @@ const _same = (a, b) => (a == null && b == null) || (Number.isFinite(a) && Numbe
 function viewBlocked(m, price = true) {
   if (!m || !m.frame || !Number.isFinite(m.frame.fromRight) || !Number.isFinite(m.frame.toRight)) return 'view-unknown'
   if (price && m.priceAuto === false) return 'view-price'
-  if (m.replay && (m.replay.on || m.replay.mode)) return 'replay'   // a bar-by-bar replay is running on that chart
+  // A replay that PLAYS moves the day shown several times a second: no hidden chart keeps up with it, and a press there is the full redraw.
+  // ⭐ (2027-01-02, `uct.press.replayDay`) ONE THAT STANDS IS NO REASON. `mode` was the old bar-by-bar replay's word when this line was written
+  // (2026-11-27, the day change-date mode was made instant on the owner's word: the cutoff rule in flipDecision); since the step bar
+  // (2026-12-08) the front's chart says it of change-date mode itself, and every press in one was the full redraw again (95 of the 925 refusals
+  // of 2026-12-31, all of them the front's: a hidden chart holds no step bar). What must be alike is asked where the rest of it is: the
+  // day the bars were loaded to and the candle they are cut at (flipDecision), the view and its replay lock (viewParity).
+  const r = m.replay
+  if (r && (r.on || r.playing || (r.mode && !pressReplayDayOn()))) return 'replay'
   return null
 }
 /** ⭐ (2027-01-02, `uct.press.handScale`) A PRICE SCALE DRAGGED BY HAND IS NOT CARRIED TO THE NEXT CHART; ITS PROPORTIONS ARE. A press that
@@ -584,6 +595,9 @@ export function viewParity(front, shadow, ctx = {}) {
   // until the last press, left there by the member: the same width, the same lock) is not the picture of the way back to it. Asked before its rows
   // are: 'view-short' is the last answer.
   else if (shadow.frame.toRight > 0.5) return 'view-frame'
+  // (2027-01-02) A STEP OF THE REPLAY KEEPS EACH CHART'S VIEW: its newest candle walks toward the edge, the hidden chart's as well. The switch
+  // pins the next ticker's again; until the mirror has done so with the hidden chart, its picture stands some candles off that.
+  else if (front.replay?.mode && pinFrameFor(front, shadow, spanOf(front.frame))) return 'view-frame'
   if (shortOf(shadow)) return 'view-short'
   return 'ok'
 }
