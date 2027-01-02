@@ -173,7 +173,7 @@ def live_passes() -> list[dict]:
                         "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": [], "tool": "day_watch.mjs"})
     # (2027-01-02) QUIET NAMES LEFT FOR TEN MINUTES AND OPENED AGAIN (day_watch.mjs, `quiet`), with the running day's switch and without it by the same clock;
     # and the four standing charts over the close: the official close, range and volume after the auction. And six minutes of the first as a trial
-    names = "--names=CLFD,LWAY,NATH,UTMD,HIFS,CASS,KO"
+    names = "--names=DIOD,PDFS,REFI,HY,AMUU,QBTX,KO"   # (22 to 48 of 70 minutes with a trade on 12-28, 12-30 and 12-31, 14:35 to 15:45Z; the last is the one that stands while they are away)
     for what, when, first, gone in (("quiet", "--until=2027-01-04T15:44:00Z", "--first=2027-01-04T14:36:00Z", "--gone=600"), ("quiettry", "--minutes=8", "", "--gone=240")):
         for tf, slow in (("D", "--slow=1500"), ("W", "")):
             for side, ls in (("", ""), ("-on", "--ls=uct.dayLive=1")):
