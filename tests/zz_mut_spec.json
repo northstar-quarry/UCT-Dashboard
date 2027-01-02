@@ -1,0 +1,102 @@
+[
+ {
+  "name": "a chart's mark is taken after the reading",
+  "file": "api/index_bars.py",
+  "old": "    mark = _mark_of(_disk_path(sym, tf))       # (before it is read: one stored meanwhile is read the next time)\n    disk = _load_disk(sym, tf)\n",
+  "new": "    disk = _load_disk(sym, tf)\n    mark = _mark_of(_disk_path(sym, tf))\n",
+  "tests": [
+   "tests/test_index_quarter_hours_live.py"
+  ]
+ },
+ {
+  "name": "the day's candle: the mark is taken after the reading",
+  "file": "api/index_bars.py",
+  "old": "        mark = _mark_of(_disk_path(sym, tf))   # (before it is read)\n        entry = _load_disk(sym, tf)\n",
+  "new": "        entry = _load_disk(sym, tf)\n        mark = _mark_of(_disk_path(sym, tf))\n",
+  "tests": [
+   "tests/test_index_quarter_hours_live.py"
+  ]
+ },
+ {
+  "name": "a chart's copy has no mark",
+  "file": "api/index_bars.py",
+  "old": "        cache.set(mkey, dict(disk, loaded_at=now, mark=mark), ttl=max(ttl, 60))\n",
+  "new": "        cache.set(mkey, dict(disk, loaded_at=now), ttl=max(ttl, 60))\n",
+  "tests": [
+   "tests/test_index_quarter_hours_live.py"
+  ]
+ },
+ {
+  "name": "the day's candle: its copy has no mark",
+  "file": "api/index_bars.py",
+  "old": "        entry = dict(entry, loaded_at=now, mark=mark)\n",
+  "new": "        entry = dict(entry, loaded_at=now)\n",
+  "tests": [
+   "tests/test_index_quarter_hours_live.py"
+  ]
+ },
+ {
+  "name": "nobody looks for another copy",
+  "file": "api/index_bars.py",
+  "old": "    if mark and _mark_of(mark[0]) not in (mark, None):\n        return None\n",
+  "new": "",
+  "tests": [
+   "tests/test_index_quarter_hours_live.py"
+  ]
+ },
+ {
+  "name": "read anew at every question",
+  "file": "api/index_bars.py",
+  "old": "    if mark and _mark_of(mark[0]) not in (mark, None):\n        return None\n",
+  "new": "    if mark and True:\n        return None\n",
+  "tests": [
+   "tests/test_index_quarter_hours_live.py"
+  ]
+ },
+ {
+  "name": "no copy on disk is another one",
+  "file": "api/index_bars.py",
+  "old": "    if mark and _mark_of(mark[0]) not in (mark, None):\n        return None\n",
+  "new": "    if mark and _mark_of(mark[0]) != mark:\n        return None\n",
+  "tests": [
+   "tests/test_index_quarter_hours_live.py"
+  ]
+ },
+ {
+  "name": "only within the day",
+  "file": "api/index_bars.py",
+  "old": "    if mark and _mark_of(mark[0]) not in (mark, None):\n        return None\n",
+  "new": "    if mark and tf not in (\"D\", \"W\", \"M\") and _mark_of(mark[0]) not in (mark, None):\n        return None\n",
+  "tests": [
+   "tests/test_index_quarter_hours_live.py"
+  ]
+ },
+ {
+  "name": "only day, week and month",
+  "file": "api/index_bars.py",
+  "old": "    if mark and _mark_of(mark[0]) not in (mark, None):\n        return None\n",
+  "new": "    if mark and tf in (\"D\", \"W\", \"M\") and _mark_of(mark[0]) not in (mark, None):\n        return None\n",
+  "tests": [
+   "tests/test_index_quarter_hours_live.py"
+  ]
+ },
+ {
+  "name": "the leader drops its own too",
+  "file": "api/index_bars.py",
+  "old": "    if not _roles.is_follower():\n        return mem\n    mark = mem.get(\"mark\")\n",
+  "new": "    mark = mem.get(\"mark\")\n    if not _roles.is_follower() and (not mark or _mark_of(mark[0]) in (mark, None)):\n        return mem\n",
+  "tests": [
+   "tests/test_index_quarter_hours_live.py"
+  ]
+ },
+ {
+  "name": "control: the same written otherwise",
+  "file": "api/index_bars.py",
+  "old": "    if mark and _mark_of(mark[0]) not in (mark, None):\n        return None\n",
+  "new": "    if mark and _mark_of(mark[0]) is not None and _mark_of(mark[0]) != mark:\n        return None\n",
+  "tests": [
+   "tests/test_index_quarter_hours_live.py"
+  ],
+  "survives": true
+ }
+]
