@@ -40,6 +40,11 @@
 //     range and the larger volume (`_olderDay`), and the fold goes on from that.
 //   Volume is still never counted twice, and less of it is lost: a frame that says when its newest trade was needs no whole minute of margin
 //   (`_heldOf`). ⛔ Only where the page knows the server's clock: a PC a minute slow would count a minute the base has.
+//   * ⛔ (2027-01-02, review of #7204) THE LAST VISIT'S CANDLE IS AS OLD AS ITS LAST FRAME, AND A MINUTE AS NEW AS ITS OWN END. A quiet name's chart opened again
+//     after half an hour hears its newest minute told again, stamped with the moment it is SENT. That minute was over when the chart came back, so it was
+//     taken for older than the candle and set no price, but its stamp became the candle's: the price of the last visit stood, over the server's answer too,
+//     until the next trade; in the evening in place of the official close. Now a candle the stream made takes the price of every minute from its own last
+//     one on (`from`), and no stamp from a minute that is later than the end of it (`priceRev`).
 
 import * as barsStream from '../../lib/barsStreamManager'
 import * as candleFeed from '../../lib/realtimeCandle'
@@ -186,8 +191,9 @@ function _heldOf(st, m, anchor) {
 
 /**
  * Pure D/W/M fold step. `st` = {base, anchor, cut, minutes: Map<t, {h,l,c,v,held}>, rev}; `anchor` =
- * foldAnchor(arrival of the base), `cut` = its arrival + FOLD_CUT_MARGIN_MS (null: the anchor alone). Returns the frame to
- * dispatch (or null); mutates `st`.
+ * foldAnchor(arrival of the base), `cut` = its arrival + FOLD_CUT_MARGIN_MS (null: the anchor alone), `from` = the first minute
+ * that may set the price of a base the stream made (null: the server's, by the anchor), `keeps`: `uct.dayLive`. Returns the
+ * frame to dispatch (or null); mutates `st`.
  * @param {object} st
  * @param {{t:number,o:number,h:number,l:number,c:number,v:number,ts?:number|null}} m   a 1m bar (unix s); `ts`: its newest trade (ms)
  * @param {string} tf
@@ -199,7 +205,8 @@ export function foldMinute(st, m, tf, rev) {
   const anchor = finite(st.anchor) ? st.anchor : Infinity   // no anchor ⇒ never add volume
   // A minute that ended before the base arrived adds nothing the base lacks except, at
   // most, an extreme the cache missed — H/L only; its close is older than the base's.
-  const closeFrom = anchor - 60 - FOLD_SKEW_MARGIN_S
+  // (Of a base the stream made, what is older ended before the base's own last frame: `from`.)
+  const closeFrom = st.from ?? anchor - 60 - FOLD_SKEW_MARGIN_S
   st.minutes.set(m.t, { h: m.h, l: m.l, c: m.c, v: m.v, held: _heldOf(st, m, anchor), closes: m.t >= closeFrom })
   let h = st.base.h, l = st.base.l, v = st.base.v, c = st.base.c, lastT = -Infinity
   for (const [t, x] of st.minutes) {
@@ -209,7 +216,9 @@ export function foldMinute(st, m, tf, rev) {
     if (x.closes && t > lastT) { lastT = t; c = x.c }
   }
   st.rev = Math.max(st.rev ?? -Infinity, finite(rev) ? rev : -Infinity)
-  return { t_s: st.base.t, bar: { t: st.base.t * 1000, o: st.base.o, h: Math.max(h, c), l: Math.min(l, c), c, v, final: false }, rev: finite(st.rev) ? st.rev : null }
+  const bar = { t: st.base.t * 1000, o: st.base.o, h: Math.max(h, c), l: Math.min(l, c), c, v, final: false }
+  if (st.keeps && finite(rev)) return { t_s: st.base.t, bar, rev, priceRev: Math.min(rev, (m.t + 60) * 1000 - 1) }
+  return { t_s: st.base.t, bar, rev: finite(st.rev) ? st.rev : null }
 }
 
 /**
@@ -493,12 +502,14 @@ export function createLiveFeed({
     // whether or not push is on, so the tick fallback folds the same period bar).
     if (isDateTf(p.tf)) {
       const keepsUp = dayLiveOn()
-      a.fold = { base: null, anchor: null, cut: null, minutes: new Map(), rev: null, dayVol0: null, hwm: null, day0: null, def0: null, vBase: null,
+      a.fold = { base: null, anchor: null, cut: null, from: null, keeps: keepsUp, minutes: new Map(), rev: null, dayVol0: null, hwm: null, day0: null, def0: null, vBase: null,
         own: false, left: null }   // (its own frame is landing; the candle as that left it)
       // a candle the fold goes on from: the server's own, or (`keepsUp`) what the stream has made of it since
       const stands = (d) => !!d && !d.ticked && (d.src === DEV_SRC.SERVER || (keepsUp && d.src === DEV_SRC.PUSH))
       const rebase = (d) => {
-        a.fold.base = d; a.fold.anchor = foldAnchor(now()); a.fold.minutes = new Map()
+        const made = d.src === DEV_SRC.PUSH && finite(d.rev) ? d.rev : null   // (the stream's own: when its last frame was sent)
+        a.fold.base = d; a.fold.anchor = foldAnchor(Math.max(now(), made ?? -Infinity)); a.fold.minutes = new Map()
+        a.fold.from = made == null ? null : Math.floor(made / 60000) * 60
         a.fold.cut = keepsUp && clockSure() ? stampNow() + FOLD_CUT_MARGIN_MS : null
         a.fold.dayVol0 = _dayVol(p.sym); a.fold.hwm = a.fold.dayVol0; a.fold.day0 = etDay(now()); a.fold.def0 = _feedDef(p.sym, now()); a.fold.vBase = null
       }
