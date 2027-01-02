@@ -11,7 +11,11 @@
 // None of these flips, so each of them lost the ticker typed next:
 //   K5 (red first) Extended Hours, a control of the host in the strip above, and the bare header itself
 //   K6 (red first) a chart type picked in its menu; the button that opened it keeps the keyboard while the menu is there (CONTROL)
-//   K7 CONTROL     what stands below the chart, and a dialog that stays open after the press, keep it
+//   K7 CONTROL     what stands below the chart, and a menu that stays open after the press, keep it
+//   K8             a dialog the host opens: while it is there the chart takes nothing, not even when the pressed row goes; closed, it does (red first)
+//   K9 (red first) a row of the ticker's own menu, which is only hidden when it closes
+import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { render, cleanup, fireEvent, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
@@ -209,5 +213,41 @@ describe('...and so does every other press of the mouse above the chart', () => 
     press(star)
     await wait(600)
     expect([!!menuOf(), document.activeElement === region, asked.mock.calls.length]).toEqual([true, false, 0])
+  })
+
+  it('K8 a dialog: nothing while it is there, the chart when it has closed (red first)', async () => {
+    function Host() {
+      const [step, setStep] = useState(0)
+      return (<>
+        <button type="button" data-testid="open" onClick={() => setStep(1)}>Open</button>
+        {step > 0 && createPortal(<div role="dialog" aria-modal="true">
+          {step === 1 ? <button key="a" type="button" data-testid="next" onClick={() => setStep(2)}>Next</button>
+            : <button key="b" type="button" data-testid="done" onClick={() => setStep(0)}>Done</button>}
+        </div>, document.body)}
+      </>)
+    }
+    const { region, asked, getByTestId } = mount({ slots: { top: <Host /> } })
+    press(getByTestId('open'))
+    await wait(300)
+    press(getByTestId('next'))   // (its row goes away with the press, the dialog stays)
+    await wait(600)
+    expect([!!getByTestId('done'), document.activeElement === document.body, asked.mock.calls.length]).toEqual([true, true, 0])
+    press(getByTestId('done'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(region))
+    typed('N')
+  })
+
+  it("K9 (red first) a row of the ticker's own menu", async () => {
+    const { region, container, asked } = mount({ slots: { identityDragClass: 'drag', symbolActions: <><button type="button" data-testid="stays">Show funds</button><button type="button" data-close-menu="" data-testid="closes">Open AAPU</button></> } })
+    const caret = container.querySelector('[data-guide="chart.symbolActions"]')
+    expect(caret, 'NON-VACUITY: the ticker has its menu').toBeTruthy()
+    press(caret)
+    press(document.querySelector('[data-testid="stays"]'))
+    await wait(600)
+    expect([document.querySelector('[data-symbol-actions-menu]').hidden, asked.mock.calls.length], 'still open').toEqual([false, 0])
+    press(document.querySelector('[data-testid="closes"]'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(region))
+    expect(document.querySelector('[data-symbol-actions-menu]').hidden).toBe(true)
+    typed('a')
   })
 })

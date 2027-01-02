@@ -12,10 +12,12 @@
 //   ⛔ After the paint: `focus()` forces a layout, and the frame the member waits on does not pay for it.
 //   ⛔ Only from the control that was pressed, or from nowhere: what a flip carried, and a field or a dialog the member went to meanwhile, stay.
 //   ⛔ A control pressed with the keyboard keeps it: whoever goes along the row with Tab stays in the row.
-//   ⛔ What the press opened keeps it as long as it is open: a button that says `aria-expanded`, a menu or a dialog that is still there.
+//   ⛔ What is open keeps it: a button that says `aria-expanded`; the menu the press stood in, the whole of it, not the row (a row may go and the
+//      menu stay; the ticker's own menu is never taken out of the page, only `hidden`); and any dialog, asked where the chart's keys ask (modalOpen).
 //   ⛔ Beside and below the chart (the indicator studio, the notices) nothing changes.
 import { HIDDEN_LAYER_SELECTOR } from './boardLayer'
 import { afterPaint } from '../../utils/afterPaint'
+import isModalOpen from '../../utils/modalOpen'
 
 /**
  * @param {HTMLElement|null} region  the chart's region, which hears a typed ticker
@@ -45,6 +47,9 @@ export function keysAfterPress(e, region, front = null) {
   const own = e.currentTarget.contains(at)   // (no: in a portal, a menu's row or a dialog's button)
   if (own && (region.contains(at) || !(region.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_PRECEDING))) return
   const from = at.closest('button, a, [tabindex]')
-  const give = () => { if (own ? from?.getAttribute('aria-expanded') !== 'true' : !at.isConnected) keysToChart(region, from, front) }
-  afterPaint(() => { if (own || !at.isConnected) give(); else afterPaint(give) })   // (the timeframes' menu closes one frame after its pick)
+  let menu = at
+  while (!own && menu.parentElement && !menu.parentElement.contains(region)) menu = menu.parentElement
+  const open = () => (own ? from?.getAttribute('aria-expanded') === 'true' : menu.isConnected && !menu.hidden)
+  const give = () => { if (!open() && !isModalOpen()) keysToChart(region, from, front) }
+  afterPaint(() => { if (!own && open()) afterPaint(give); else give() })   // (the timeframes' menu closes one frame after its pick)
 }
