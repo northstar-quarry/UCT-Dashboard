@@ -30,6 +30,7 @@ import { afterPaint } from '../../utils/afterPaint'
 import { whenInputQuiet, noteTransitionStarved, transitionsStarve, __resetTransitionStarveForTests } from './boardVisibility'
 import { isDesktopApp } from '../../lib/desktopBridge'
 import { samePictureRefusal, noteSamePicture, samePictureStats, samePictureWhy, __resetSamePictureStatsForTests } from './samePicture'
+import { pressHandScaleOn } from './pressSwitch'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
@@ -336,7 +337,7 @@ export function lockedFlipPair(ctx) {
 }
 const intradayPair = lockedFlipPair
 function lockedTfParity(front, shadow, ctx = {}) {
-  const b = viewBlocked(front) || viewBlocked(shadow)
+  const b = pressBlocked(front, shadow)
   if (b) return b
   // the lock the front keeps through the switch is the lock the shown chart must hold after the flip
   if (!sameLocks(front, shadow)) return 'view-lock'
@@ -359,15 +360,19 @@ function lockedTfParity(front, shadow, ctx = {}) {
  * lock: the front's lock (copied: the chart keeps it through a timeframe switch) at the pin the switch would give it
  * (tfPinFrameFor). null when it is already there, or nothing may be mirrored (no lock, a replay lock, a date, a hand-set
  * price scale, a running replay, the pin unknown).
+ * (`uct.press.handScale`) a hand-set price scale is no bar: `vert: true` asks the hidden chart to put its own as the switch leaves it
+ * (StockChart restoreView), and only when it does not stand so already.
  */
 export function tfMirrorFrameFor(front, shadow, ctx = {}) {
-  if (viewBlocked(front) || viewBlocked(shadow)) return null
+  const hand = handScale(front, shadow)
+  if (viewBlocked(front, !hand) || viewBlocked(shadow, !hand)) return null
   if (!lockedTfPress(front, shadow)) return null
+  const stands = !hand || scaleStands(front, shadow)
   if (!intradayPair(ctx) || shadow.pinReserve > 0 || (front.pinReserve > 0 && lockedFlipTf(ctx.fromTf))) return null   // refused (lockedTfParity): nothing to prepare
   const want = tfPinFrameFor(front, shadow)
   if (!want) return null
-  if (sameLocks(front, shadow) && atFrame(shadow, want)) return null
-  return { fromRight: want.fromRight, toRight: want.toRight, activeRange: null, locked: true, lock: { ...lockOf(front) }, replayLock: null }
+  if (stands && sameLocks(front, shadow) && atFrame(shadow, want)) return null
+  return { fromRight: want.fromRight, toRight: want.toRight, activeRange: null, locked: true, lock: { ...lockOf(front) }, replayLock: null, ...(stands ? {} : { vert: true }) }
 }
 /** (2027-01-01, `uct.press.tfShort`) Does the hidden chart of a TIMEFRAME press stand at the pin the ordinary switch gives it (tfPinFrameFor, and the
  *  slot kept for a day, week or month still developing)? Asked of one whose rows are fewer than the view (useDoubleBuffer `decide`): with no view
@@ -479,11 +484,35 @@ export function flipDecision(want, report, barsNow, view) {
 const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 0.5
 const spanOf = (f) => f.fromRight - f.toRight
 const _same = (a, b) => (a == null && b == null) || (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-6)
-function viewBlocked(m) {
+/** What overrides a chart's frame whatever its locks. `price` false: the price scale is judged apart (`scaleStands`). */
+function viewBlocked(m, price = true) {
   if (!m || !m.frame || !Number.isFinite(m.frame.fromRight) || !Number.isFinite(m.frame.toRight)) return 'view-unknown'
-  if (m.priceAuto === false) return 'view-price'
+  if (price && m.priceAuto === false) return 'view-price'
   if (m.replay && (m.replay.on || m.replay.mode)) return 'replay'   // a bar-by-bar replay is running on that chart
   return null
+}
+/** ⭐ (2027-01-02, `uct.press.handScale`) A PRICE SCALE DRAGGED BY HAND IS NOT CARRIED TO THE NEXT CHART; ITS PROPORTIONS ARE. A press that
+ *  changes the symbol or the timeframe lets go of the dragged range and fits the next rows (StockChart updateChart: the pin off, `autoScale`
+ *  on) between the margins the view lock holds (`top` / `bottom`: a drag of the price axis writes them, they outlive a reload), or the
+ *  chart's own. So the front's scale says nothing about the next picture; the hidden chart must stand as that press would leave it. Until
+ *  then every press of a member who had once dragged the scale was the normal switch (357 of the 925 refusals of 2026-12-31).
+ *  Only where both charts say how their scales stand (`vert`, StockChart getDateMeta). A DATE press keeps the front's symbol and timeframe,
+ *  and with them the dragged range: dateViewParity asks as before. */
+const handScale = (front, shadow) => !!(front && front.vert && shadow && shadow.vert) && pressHandScaleOn()
+/** Does the hidden chart's price scale stand as such a press leaves it? `next`: the margins the front's lock gives the next chart, or null. */
+function scaleStands(front, shadow) {
+  const v = shadow.vert
+  const want = front.vert.next
+  if (v.auto !== true || v.pinned) return false
+  if (!want) return v.held == null
+  return v.held != null && _same(v.held.top, want.top) && _same(v.held.bottom, want.bottom) && _same(v.top, want.top) && _same(v.bottom, want.bottom)
+}
+/** viewBlocked, asked of both charts of a symbol or timeframe press. */
+function pressBlocked(front, shadow) {
+  const hand = handScale(front, shadow)
+  const b = viewBlocked(front, !hand) || viewBlocked(shadow, !hand)
+  if (b || !hand || scaleStands(front, shadow)) return b
+  return !front.anchor && !sameLocks(front, shadow) ? 'view-lock' : 'view-price'
 }
 /** The view lock a chart holds (StockChart userLockedViewRef, as getDateMeta reads it back), or null. */
 const lockOf = (m) => (m.frame.locked && m.frame.lock ? m.frame.lock : null)
@@ -527,9 +556,10 @@ const sameAnchor = (a, b) => (!a && !b) || (!!a && !!b && a.date === b.date && _
 const shortOf = (m) => Number.isFinite(m.rows) && m.frame.fromRight > m.rows - 1 + 0.5
 /** 'ok' when the normal switch from the front's view would frame the symbol as the hidden chart shows it: the same
  *  locks, at the frame they give it (or, with none framing it, the same width), its history covering that frame; nothing
- *  that overrides the frame on either (a hand-set price scale, a running replay). `ctx.tf`: the front chart's timeframe. */
+ *  that overrides the frame on either (a running replay; a hand-set price scale, unless the hidden chart's stands as the switch leaves
+ *  it: `scaleStands`). `ctx.tf`: the front chart's timeframe. */
 export function viewParity(front, shadow, ctx = {}) {
-  const b = viewBlocked(front) || viewBlocked(shadow)
+  const b = pressBlocked(front, shadow)
   if (b) return b
   // (owner, 2026-11-27) THE DATE THE MEMBER WENT TO frames every switch before any lock or pin (StockChart
   // anchorOwnsFrame): each chart frames its OWN rows at it (a prop both layers get), and reads back the frame it gives
@@ -627,16 +657,20 @@ function pinFrameFor(front, shadow, w, restate = false) {
  * after its pass, the pin, and stood at 4.845 once the library had drawn, where nothing moved it again (the mirror never
  * frames the front). Stating the pin again, after the pass, is what that draw then applies. Still null when the pin is
  * not known or nothing may be mirrored.
+ * (`uct.press.handScale`) `vert: true` in the frame: the hidden chart's price scale does not stand as the switch would leave it
+ * (`scaleStands`), and StockChart restoreView puts it so. Never said when it stands already.
  */
 export function mirrorFrameFor(front, shadow, ctx = {}) {
   const restate = ctx.restate === true
-  if (viewBlocked(front) || viewBlocked(shadow)) return null
+  const hand = handScale(front, shadow)
+  if (viewBlocked(front, !hand) || viewBlocked(shadow, !hand)) return null
   // (owner, 2026-11-27) never over a date anchor: each chart frames its own symbol at it (the prop both layers get)
   if (front.anchor || shadow.anchor) return null
-  const locksAlike = sameLocks(front, shadow)
+  const stands = !hand || scaleStands(front, shadow)
+  const locksAlike = stands && sameLocks(front, shadow)
   const l = lockOf(front)
   const modeOf = (f) => ({ fromRight: f.fromRight, toRight: f.toRight, activeRange: null, locked: !!l, lock: l ? { ...l } : null,
-    replayLock: front.replayLock ? { ...front.replayLock } : null })
+    replayLock: front.replayLock ? { ...front.replayLock } : null, ...(stands ? {} : { vert: true }) })
   const lf = lockFrameFor(front, ctx.tf)
   if (lf && lf.refuse) return null
   if (lf) {
@@ -660,7 +694,7 @@ export function viewDetail(front, shadow, ctx = {}) {
     fromRight: r1(m.frame?.fromRight), toRight: r1(m.frame?.toRight), locked: !!m.frame?.locked,
     lock: m.frame?.lock ? { anchorFrac: r1(m.frame.lock.anchorFrac), width: r1(m.frame.lock.width), tf: m.frame.lock.tf ?? null } : null,
     replayLock: m.replayLock || null, rows: m.rows ?? null, plotWidthPx: r1(m.plotWidthPx), pinReserve: m.pinReserve ?? null,
-    anchor: m.anchor || null, priceAuto: m.priceAuto ?? null,
+    anchor: m.anchor || null, priceAuto: m.priceAuto ?? null, ...(m.vert ? { vert: m.vert } : {}),
   })
   let lf = null
   try { lf = front && front.frame ? lockFrameFor(front, ctx.tf) : null } catch { lf = null }

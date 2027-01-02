@@ -6625,6 +6625,12 @@ function StockChartBody({
     } catch { /* */ }
     return null
   }
+  // The margins the view lock puts on the price scale of the chart a switch draws next, or null: its own default. The rule of updateChart's
+  // "APPLY-ONLY view lock" (none on a surface that carries no placement); the two are held together by StockChart.handScale.test.jsx.
+  const lockedMargins = () => {
+    const l = userLockedViewRef.current
+    return !exactDateRange && carryDragPlacement && userViewLockedRef.current && l && l.top != null ? { top: l.top, bottom: l.bottom } : null
+  }
   // Restore a persisted lock on mount so a refresh keeps the user's view.
   if (viewLockKey && !userViewLockedRef.current && userLockedViewRef.current === null) {
     const _saved = readViewLock()
@@ -23239,13 +23245,19 @@ function StockChartBody({
     } catch { /* noop */ }
     // ⭐ UCT Agent's Auto-scale read-back: the price scale fits the bars only when no hand-set pin, no locked vertical
     // placement, and the scale itself is on autoScale. Unreadable → left out (the Agent reports it unavailable).
-    let priceAuto
+    // `vert` (2027-01-02, `uct.press.handScale`): how the scale stands, for the double buffer (chart/doubleBuffer.js scaleStands): on autoScale,
+    // pinned to a dragged range, the margins a lock put on it, the library's own now, and those the next symbol's chart would get.
+    let priceAuto, vert
     try {
       const o = mainPriceScale()?.options?.()
-      if (o && typeof o.autoScale === 'boolean') priceAuto = o.autoScale && !priceManualRef.current && vertMarginsRef.current == null
+      if (o && typeof o.autoScale === 'boolean') {
+        const held = vertMarginsRef.current
+        priceAuto = o.autoScale && !priceManualRef.current && held == null
+        vert = { auto: o.autoScale, pinned: !!priceManualRef.current, held: held ? { ...held } : null, top: o.scaleMargins?.top ?? null, bottom: o.scaleMargins?.bottom ?? null, next: lockedMargins() }
+      }
     } catch { /* disposed */ }
     return {
-      firstMs, lastMs, rightMs, activeRange, atDefaultView, frame, priceAuto,
+      firstMs, lastMs, rightMs, activeRange, atDefaultView, frame, priceAuto, vert,
       // the plot's width (px): the right margin the newest candle is pinned at scales with it (chart/rightMargin.js); the
       // double buffer's zoom mirror re-pins a hidden chart at a new width with it (chart/doubleBuffer.js mirrorFrameFor)
       plotWidthPx: (() => { try { return plotWidthOf(chartRef.current, containerRef.current) } catch { return null } })(),
@@ -23341,6 +23353,17 @@ function StockChartBody({
           // leave the lock frame alone on the hidden chart's next retarget
           userViewMovedRef.current = true
         } else if (!rl) { replayViewLockedRef.current = false; replayLockedViewRef.current = null }
+      }
+      // (2027-01-02, `uct.press.handScale`) the mirror, over a hand-set price scale: put as a symbol switch leaves it (updateChart's zoomKey
+      // branch): the dragged range gone, the next fit between the margins of the lock just taken, or the chart's own. A frame without the
+      // word (UCT Agent's Undo) leaves the scale as it is.
+      if (f.vert) {
+        priceManualRef.current = false; priceManualRangeRef.current = null
+        vertMarginsRef.current = lockedMargins()
+        mainPriceScale()?.applyOptions({
+          autoScale: true,
+          scaleMargins: vertMarginsRef.current || _mainMargins(paneLayoutRef.current, axisResetMarginsRef.current.top, axisResetMarginsRef.current.bottom),
+        })
       }
     } catch { /* noop */ }
   }
