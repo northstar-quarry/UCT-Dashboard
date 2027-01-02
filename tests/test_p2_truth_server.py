@@ -562,7 +562,7 @@ def test_PROMPT_INJECTION_in_a_name_cannot_touch_the_system_prompt_or_the_tool(c
     client = model([emits(ok), emits(ok)])
     conv.converse("make it 80", user_id="u1", view=benign)
     conv.converse("make it 80", user_id="u1", view=hostile,
-                  snippets=[{"role": "assistant", "text": INJECTION}],
+                  snippets=[{"role": "assistant", "text": INJECTION}], earlier=[INJECTION],
                   authoring={"assumptions": [{"text": INJECTION}], "openQuestions": []})
     a, b = client.calls
     assert sys_text(a) == sys_text(b) == conv.system_prompt()

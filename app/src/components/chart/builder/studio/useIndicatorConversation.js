@@ -31,7 +31,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { readback, isDirty } from '../authoring'
 import { scriptTakesBench, steppedAside } from '../authoring/authoringState'
-import { converseTurn, transcriptSnippets } from '../authoring/converseClient'
+import { converseTurn, earlierAsks, transcriptSnippets } from '../authoring/converseClient'
 import { companionBesideBench, currentScriptOf, withEarlier, scriptOfEntry, NEW_INDICATOR_KIND, NEW_INDICATOR_LINE } from '../authoring/workingScript'
 import { withoutOffer } from '../authoring/builtInOffer'
 import { writeSession, clearSession, holdInDock, releaseDock } from '../authoring/conversationSessions'
@@ -97,8 +97,10 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   const [allowanceLeft, setAllowanceLeft] = useState(null)
   /** (2027-01-02) the last answer the server asks a picture of: its program, until the turn that gave it is taken. */
   const lookWanted = useRef(null)
+  /** (2027-01-02) what the member asked before the recent turns, sent with every call of a turn. */
+  const earlierRef = useRef([])
   const converseTracked = useCallback(async (args) => {
-    const r = await converse(args)
+    const r = await converse(earlierRef.current.length ? { ...args, earlier: earlierRef.current } : args)
     lookWanted.current = r && r.ok && r.look === true && r.turn === 'js' && r.script ? r.script.source : null
     if (r && typeof r.allowanceLeft === 'number') setAllowanceLeft(r.allowanceLeft)
     else if (r && r.gate === 'cost:user') setAllowanceLeft(0)
@@ -247,6 +249,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     const before = stateRef.current
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
     const snippets = asNew ? [] : transcriptSnippets(transcriptRef.current)
+    earlierRef.current = asNew ? [] : earlierAsks(transcriptRef.current)
     // ⭐⭐ (2026-12-02) the WORKING SCRIPT this follow-up changes, while no formula is on the bench (`workingScript.js`)
     // ⭐ (2026-12-06, diag fc76b4b class V) ...or a COMPANION split off beside the bench, whatever the bench holds
     const working = currentScriptOf(transcriptRef.current)
@@ -317,6 +320,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     }
     const base = undoTurn(cur, gateCtx).state
     const snippets = transcriptSnippets(transcriptRef.current)
+    earlierRef.current = earlierAsks(transcriptRef.current)
     say({ role: 'member', text: choice.label, flip: true })
     const ctl = typeof AbortController === 'function' ? new AbortController() : null
     abortRef.current = ctl

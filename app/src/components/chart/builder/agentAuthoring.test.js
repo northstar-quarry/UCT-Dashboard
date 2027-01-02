@@ -62,6 +62,14 @@ beforeEach(() => {
   try { sessionStorage.removeItem(STORAGE_KEY) } catch { /* */ }
 })
 
+it('⭐ (2027-01-02) what was asked before the recent turns is carried with every later turn', async () => {
+  const said = [], ctx = ctxOf({ converse: async (args) => { said.push(args.earlier); return scripted([])(args) } })
+  const ref = openDraft({ create: true, chartRef: 'w-amd' }, ctxOf()).draftRef
+  for (let i = 1; i <= 5; i += 1) await draftTurn(ref, `what is thing ${i}`, { expectedRevision: 0 }, ctx)
+  expect(said[0], 'CONTROL: nothing earlier on the first turn').toBeUndefined()
+  expect(said[4]).toEqual(['what is thing 1'])
+})
+
 describe('⭐ the member script — one draft, one lineage, never rebuilt from chat', () => {
   it('Create RSI 28 → add its 5-period MA → make the RSI blue → Undo that → Save → add to AMD and NVDA', async () => {
     const o = openDraft({ create: true, chartRef: 'w-amd' }, ctxOf())

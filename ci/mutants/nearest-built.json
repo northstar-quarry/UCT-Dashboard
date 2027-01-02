@@ -122,8 +122,8 @@
       "id": "NB-14",
       "mutant": "the signal named never leaves the window",
       "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
-      "from": "onClick={() => addStandIn(standIn, offer)}",
-      "to": "onClick={() => addStandIn(standIn)}",
+      "from": "addStandIn(standIn, offer))",
+      "to": "addStandIn(standIn))",
       "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/studio/alertOffer.studio.test.jsx",
       "expectRed": "is one press: saved once"
     },

@@ -71,9 +71,9 @@ SYM_PICKED = (SYM_FIXED.replace("inputs: { len:", "inputs: { bench: { type: 'sym
               .replace("symbols: ['SPY'],\n", "").replace("bar.symbol('SPY')", "bar.symbol(bar.input.bench)"))
 
 
-def test_THE_FINDING_a_fixed_symbol_made_a_symbol_setting():
-    got = dln.found(SYM_FIXED, SYM_PICKED, "let me choose the benchmark")
-    assert got == [{"word": "SPY", "setting": "Benchmark", "names": ["Ratio to SPY", "Close / SPY"]}]
+def test_a_symbol_made_a_setting_keeps_its_ticker_in_the_name():
+    """(2027-01-02) `numberSettings.js::nameAtSettings` writes the ticker the member picks into the name."""
+    assert dln.found(SYM_FIXED, SYM_PICKED, "let me choose the benchmark") == []
 
 
 @pytest.mark.parametrize("why,before,after,message,earlier", [

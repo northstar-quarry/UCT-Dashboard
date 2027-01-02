@@ -775,9 +775,10 @@ def recent_turns_text(turns: Any) -> str:
     """The conversation's recent turns as DATA beside the request ('' when there are none)."""
     rows = [t for t in (turns or []) if isinstance(t, Mapping) and t.get("role") in ("member", "assistant")
             and isinstance(t.get("text"), str) and t["text"].strip()][-RECENT_TURNS_MAX:]
+    from api.services import conversation_memory      # (2027-01-02) and what the member asked before them
     if not rows:
-        return ""
-    return ("\n\n<recent_turns>" + dc.escape_json([{"role": t["role"], "text": t["text"]} for t in rows])
+        return conversation_memory.text()
+    return (conversation_memory.text() + "\n\n<recent_turns>" + dc.escape_json([{"role": t["role"], "text": t["text"]} for t in rows])
             + "</recent_turns> The conversation so far, oldest first: read the request in its light."
             + (ANSWER_RULE if rows[-1]["role"] == "assistant" and "?" in rows[-1]["text"] else ""))
 

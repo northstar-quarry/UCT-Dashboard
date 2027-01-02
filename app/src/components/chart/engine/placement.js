@@ -318,6 +318,8 @@ export const UNDER_SCALE_MARGINS = Object.freeze({ top: 0.8, bottom: 0 })
 /** ⭐ (2027-01-02) …AND A STRIP OF STATE IS THIN. Columns that are all one height say nothing by it: the colour is the reading (a
  *  market ribbon, a weather strip). Drawn as tall as volume bars they stood over the candles on a fifth of the chart. */
 export const STRIP_SCALE_MARGINS = Object.freeze({ top: 0.955, bottom: 0 })
+/** (2027-01-02) The pixels such a strip takes of a price pane this tall: what stands at the pane's foot (the 3M / 6M / YTD bar) stands above it. */
+export const footStripPx = (priceHeight) => (priceHeight > 0 ? Math.round(priceHeight * (1 - STRIP_SCALE_MARGINS.top)) + 2 : 0)
 
 /** Is every column of these one height (nothing drawn and 0 aside)? False with no value at all. */
 export function oneHeight(columns) {

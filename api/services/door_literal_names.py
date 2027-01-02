@@ -8,7 +8,8 @@ kept it in others; the grades named the kept word each time.
 `found` reads the program before and after the edit, with no model call. It reports a word when ALL of these hold:
 
 * the edited program has a selectable setting the old one did not have: a ``choice`` with two or more options, or a
-  ``symbol``. Its WORD is what the default picks: a symbol's default; for a choice, the one word of the default's text
+  ``symbol``. (2027-01-02: a symbol is left out. The chart writes the ticker the member picked into the name itself,
+  `numberSettings.js::nameAtSettings`.) Its WORD is what the default picks: for a choice, the one word of the default's text
   that no other option's text holds ('NYSE' of 'NYSE' / 'Nasdaq', of 'NYSE advancing issues' / 'Nasdaq advancing
   issues'), else the default's whole text. An option that is a UCT data read ('ADVN.NY') is read by its catalog name
   ("NYSE advancing issues", `data_registry.vocabulary`), never by guessing at its code;
@@ -108,7 +109,7 @@ def _words(text: str) -> List[str]:
 def _picked(setting: Dict[str, Any]) -> "tuple[Optional[str], List[str]]":
     """``(the word the default picks, the other options' words)``, or ``(None, [])`` when it picks no one word."""
     if setting["type"] == "symbol":
-        return (setting["default"] or None), []
+        return None, []            # (2027-01-02) the chart writes the picked ticker into the name itself
     texts = {o.lower(): _text(o) for o in setting["options"]}
     if setting["type"] != "choice" or len(texts) < 2 or setting["default"].lower() not in texts:
         return None, []

@@ -2297,6 +2297,7 @@ var __readCols = Object.create(null);
 var __readsPending = false;
 var __readEnds = Object.create(null);   // (2026-12-22) symbol -> how many daily bars came before each bar's own day (__dvDaysAt)
 var __readsSupplied = null;   // {symbols, timeframes} the host supplies this run, or null (a check run: every read is null)
+var __readFast = Object.create(null);   // __readAt's columns, by symbol, timeframe, field and periods back
 function __readCol(sym, tf, field, back) {
   // (2026-12-20) back "now": the day the bar is inside (a Deepvue daily read on an intraday chart, scriptReads.js::READ_INSIDE)
   var key = sym + "|" + tf + "|" + field + (back === "now" ? "|now" : back === "raw" ? "|raw" : back > 0 ? "|" + back : "");
@@ -2384,7 +2385,17 @@ function __readAt(sym, tf, src, back) {
   if (__readsSupplied === null) return null;
   src = src === undefined ? "close" : src;
   back = back || 0;
-  if (__READ_FIELDS.indexOf(src) >= 0) return __num(__readCol(sym, tf, src, back)[__i]);
+  // (2027-01-02, 200 weeks of highs and lows on 5,000 days: 5.2 s, most of it spelling a key on each of two million reads)
+  // a column already read is found by its parts, never by a key spelled again
+  var fast = __readFast[sym], held = fast && (fast = fast[tf]) && (fast = fast[src]) && fast[back];
+  if (held) { var hv = held[__i]; return typeof hv === "number" && isFinite(hv) ? hv : null; }
+  if (__READ_FIELDS.indexOf(src) >= 0) {
+    held = __readCol(sym, tf, src, back);
+    fast = __readFast[sym] || (__readFast[sym] = Object.create(null));
+    fast = fast[tf] || (fast[tf] = Object.create(null));
+    (fast[src] || (fast[src] = Object.create(null)))[back] = held;
+    return __num(held[__i]);
+  }
   if (src !== "hl2" && src !== "hlc3" && src !== "ohlc4") throw new Error("bar.symbol / bar.tf read open, high, low, close, volume, hl2, hlc3 or ohlc4, not '" + src + "'");
   var hi = __num(__readCol(sym, tf, "high", back)[__i]), lo = __num(__readCol(sym, tf, "low", back)[__i]), cl = __num(__readCol(sym, tf, "close", back)[__i]);
   if (hi === null || lo === null || cl === null) return null;
@@ -2416,10 +2427,13 @@ function __intrabars(code, src, opts) {
     return op[j] === null ? null : (op[j] + x + lo[j] + cl[j]) / 4;
   });
 }
+var __tfSeen = Object.create(null);
 function __tfOf(tf, who) {
   if (tf === undefined || tf === null || tf === "") return "";
+  if (typeof tf === "string" && __tfSeen[tf] === __tfs) return tf;     // as it is declared, and found before in this list
   var f = String(tf).trim().toUpperCase();
   if (__tfs.indexOf(f) < 0) throw new Error(who + " reads the timeframe '" + f + "', which is not declared in the indicator's timeframes list");
+  if (f === tf) __tfSeen[f] = __tfs;
   return f;
 }
 // ⭐⭐ (2026-11-30, gap #2) DRAWINGS: labels, boxes, lines and tables, each keyed by an id THE SCRIPT gives. A call with an
