@@ -13506,10 +13506,10 @@ function StockChartBody({
     // Invalidation: overwritten on every pass that finds a painted series; a black frame
     // (series emptied, prevPaintBarsRef null) leaves the last painted frame's geometry, which
     // is still the view the member last saw; a chart recreate resets lastBarCountRef → no read.
-    // ⛔ (2027-01-02) THE VIEW THIS CHART ASKED FOR AND THE LIBRARY HAS NOT DRAWN YET (`askedView`, chart/windowedChart.js), or null. A
-    // pass that runs before that draw (the server's answer a few ms after the saved copy, on a busy page) must not take the library's
-    // report for the member's view: on a chart that has drawn no row yet it is the library's own start view, and the chart kept it, zoomed
-    // in, through every later ticker. Everywhere below "the view before this pass" is this one while there is one.
+    // ⛔ (2027-01-02) BEFORE THIS CHART'S FIRST DRAW: THE VIEW IT ASKED FOR (`askedView`, chart/windowedChart.js); null ever after. A pass
+    // that runs before that draw (the server's answer a few ms after the saved copy, on a busy page) must not take the library's report
+    // for the member's view: it is the library's own start view, and the chart kept it, zoomed in, through every later ticker. Everywhere
+    // below "the view before this pass" is this one while there is one.
     let _undrawn = null
     try { _undrawn = chartRef.current?.window?.askedView?.() || null } catch { /* a double */ }
     if (prevPaintBarsRef.current && lastBarCountRef.current > 0) {
