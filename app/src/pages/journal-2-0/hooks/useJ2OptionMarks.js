@@ -47,7 +47,7 @@ export default function useJ2OptionMarks(opts = {}) {
   const { data, error, isLoading } = useMobileSWR(url, fetcher, {
     refreshInterval: 15000,
     marketHoursOnly: true,
-    revalidateOnFocus: false,
+    revalidateOnFocus: true,      // like the accounts: a computer opened at 9:30 PM had the morning's prices beside them for minutes
   })
 
   return {

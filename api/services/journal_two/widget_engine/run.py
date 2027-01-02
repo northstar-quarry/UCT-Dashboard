@@ -344,6 +344,9 @@ _OPTION_WORDS_STAMP = _words_stamp("j2_option_strategies", "rowid account_id und
 _CHECKINS_STAMP = "SELECT COUNT(*), MAX(created_at) FROM j2_note_checkins WHERE user_id = ?"
 # the newest edit too: a note emptied again is no note any more, and its row stays
 _DAY_NOTES_STAMP = "SELECT COUNT(*), MAX(updated_at) FROM j2_day_notes WHERE user_id = ?"
+# and the note of a day in the Notebook, since it says "written about" too (calendar.noted_days)
+_DAILY_NOTES_STAMP = ("SELECT COUNT(*), MAX(updated_at), COUNT(deleted_at), MAX(deleted_at) FROM j2_notes"
+                      " WHERE user_id = ? AND daily_date IS NOT NULL")
 # Wave 10 (Task 10.4): the notes source reads the member's notes, folders, note kinds and property
 # definitions. Folders and kinds have no `updated_at`, so their stamp is a digest of the rows
 # themselves (ordered by id): a renamed or moved folder, or a renamed kind, moves it (fix round 1,
@@ -444,7 +447,7 @@ def data_stamp(conn: sqlite3.Connection, user_id: str, source_key: str,
     trades = many((_TRADES_STAMP, _TRADE_WORDS_STAMP, _EXCURSIONS_STAMP, _ADHERENCE_STAMP, _PLAN_LINKS_STAMP, _ACCOUNTS_STAMP,
                    _CLOSED_OPTIONS_STAMP, _OPTION_WORDS_STAMP))
     if source_key == "trading_days":
-        days = trades + "|d|" + many((_STRATEGIES_STAMP, _CHECKINS_STAMP, _DAY_NOTES_STAMP))
+        days = trades + "|d|" + many((_STRATEGIES_STAMP, _CHECKINS_STAMP, _DAY_NOTES_STAMP, _DAILY_NOTES_STAMP))
         if wplan.uses_tools(plan):
             days += "|" + routines() + "|" + trackers()
         return days

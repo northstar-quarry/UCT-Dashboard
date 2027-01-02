@@ -90,8 +90,8 @@ def test_daily_note_in_the_notebook_is_named_not_read_out():
     out = vjt.get_my_daily_note(date="today", user_id=uid)
     assert out["narration"] == f"Your note for {day} is in your Notebook. Open it there to read it."
     assert (out["ok"], out["empty"], out["in_notebook"]) == (True, True, True)
-    j2_calendar.upsert_day_notes(uid, day, {"prepNotes": "Wait for the open."})        # what the day's page holds is read out
-    assert vjt.get_my_daily_note(date="today", user_id=uid)["narration"] == "Prep: Wait for the open."
+    j2_calendar.upsert_day_notes(uid, day, {"prepNotes": "Wait for the open."})        # words that are not in the note yet are read out
+    assert vjt.get_my_daily_note(date="today", user_id=uid)["narration"] == "Prep: Wait for the open. The rest of your note is in your Notebook."
 
 
 # ── Weekly review (empty user) ─────────────────────────────────────────────

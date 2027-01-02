@@ -21,7 +21,7 @@ import { regimeWord } from '../lib/blocks/regimeWords'
 import { stopInProfit } from '../../../lib/journal-2-0'
 import { buildWidgetEmbedAttrs } from '../lib/widgetEmbedCore'
 import { settleNoteWrite } from '../lib/offline/settleNoteWrite'
-import { todayET } from '../lib/calendar'
+import { lastTradeDay, todayET } from '../lib/calendar'
 import useJ2SelectedAccount from '../hooks/useJ2SelectedAccount'
 import useAccountNote from '../hooks/useAccountNote'
 import useEntryGuards from '../hooks/useEntryGuards'
@@ -120,6 +120,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
     const entry = Number(entryPrice)
     if (!(entry > 0)) return { field: 'entryPrice', words: 'Enter the entry price.' }
     if (!entryDate) return { field: 'entryDate', words: 'Enter the entry date.' }
+    if (entryDate > lastTradeDay()) return { field: 'entryDate', words: 'The entry can’t be after today.' }
     if (stopPrice === '') return null
     const stop = Number(stopPrice)
     if (!(stop >= 0)) return { field: 'stopPrice', words: 'A stop can’t be below zero.' }
@@ -280,7 +281,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
       <FormRow>
         <NumberField label="Stop price" money value={stopPrice} onChange={(v) => { setStopPrice(v); setStopTyped(true) }} wrong={wrong?.field === 'stopPrice'}
           hint={moved ? 'This stop locks in profit. To see R, add your first stop later in Edit.' : [!stopTyped && stopPrice !== '' && stopHint(defaultStop, side, prefill), target != null && `Target at ${settings.defaultRMultipleTarget}R: $${/* privacy: price */ target.toFixed(2)}.`].filter(Boolean).join(' ')} />
-        <TextField label="Entry date" needed type="date" value={entryDate} onChange={setEntryDate} max={todayET()} wrong={wrong?.field === 'entryDate'} />
+        <TextField label="Entry date" needed type="date" value={entryDate} onChange={setEntryDate} max={lastTradeDay()} wrong={wrong?.field === 'entryDate'} />
       </FormRow>
       <div>
         <SetupField typed value={setup} setups={settings?.setups ?? []} onChange={setSetup} />

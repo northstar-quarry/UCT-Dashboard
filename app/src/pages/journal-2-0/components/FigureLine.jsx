@@ -17,7 +17,7 @@ export function Stat({ name, lead = false, children, ...rest }) {
   )
 }
 
-/** What a figure is out of, smaller, beside it. */
-export function Beside({ children }) {
-  return <span className={s.beside}>{children}</span>
+/** What a figure is out of, smaller, beside it. `under`: a few words about it, on a line of their own. */
+export function Beside({ children, under = false }) {
+  return <span className={under ? `${s.beside} ${s.under}` : s.beside}>{children}</span>
 }

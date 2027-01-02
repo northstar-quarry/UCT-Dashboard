@@ -189,6 +189,25 @@ def test_equity_drawdown_kpis(db_conn):
     assert kpis["currentDrawdown"] == -150
 
 
+def test_the_longest_drawdown_is_counted_in_days_of_the_calendar(db_conn):
+    """It counted the days with a closed trade: two losing days a month apart were "2 days"."""
+    from api.services.journal_two.analytics import get_analytics
+    _add_user(db_conn, "u1", "u1@x.com")
+    aid = _add_account(db_conn, "u1", starting_balance=100_000)
+
+    def after(day, pnl):
+        _add_trade(db_conn, "u1", account_id=aid, exit_date_iso=f"{day}T18:00:00Z", pnl=pnl, result="Win" if pnl > 0 else "Loss")
+        k = get_analytics("u1", account_id=aid, conn=db_conn)["equity"]["kpis"]
+        return k["longestUnderwaterDays"], k["longestUnderwaterFrom"], k["longestUnderwaterTo"]
+
+    assert after("2026-03-02", -50) == (1, "2026-03-01", None)              # below where it began, from its first trade on
+    assert after("2026-03-04", 150) == (3, "2026-03-01", "2026-03-04")
+    assert after("2026-03-09", -200) == (5, "2026-03-04", None)             # from the last high, not from the first loss
+    assert after("2026-04-10", -100) == (37, "2026-03-04", None)
+    assert after("2026-04-13", 300) == (40, "2026-03-04", "2026-04-13")     # back at the very same high
+    assert after("2026-04-20", -10) == (40, "2026-03-04", "2026-04-13")     # a shorter one since then changes nothing
+
+
 # ─── Performance section ──────────────────────────────────────────────────────
 
 

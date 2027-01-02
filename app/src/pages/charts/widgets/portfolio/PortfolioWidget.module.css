@@ -80,6 +80,7 @@
 .root button.tile:hover { border-color: color-mix(in srgb, var(--pf-ink) 24%, transparent); }
 .tile small { display: block; font-size: calc(10.5px * var(--pf-s)); font-weight: 600; opacity: 0.9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile i { font-style: normal; font-weight: 500; opacity: 0.8; }
+.tile small[data-since] { white-space: normal; }
 .tile b { display: block; font-size: calc(15px * var(--pf-s)); font-weight: 700; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ranges { display: flex; gap: 12px; }
 .root .ranges button { font-size: calc(11px * var(--pf-s)); font-weight: 600; color: var(--pf-soft, var(--text-muted)); }

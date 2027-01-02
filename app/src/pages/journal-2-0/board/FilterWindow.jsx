@@ -1,23 +1,15 @@
 // The board's one filter: side, symbol, and what the member tagged their trades with. Every widget on the board that
 // reads trades follows it (filters.js). With them two days of the member's own, for which the bar's date menu has no name.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import useSWR from 'swr'
 import LoadFailed from '../components/LoadFailed'
-import { DEFS_URL, getJson } from '../lib/builtWidgets'
+import useUsedTags from '../hooks/useUsedTags'
 import { ownDays, ownRange, rangeDays } from '../lib/rangeDays'
 import { todayET } from '../lib/tradingDay'
 import { CLEARED, LISTS, SIDES, SYMBOL_MOST, cleanSymbol, filterCount, toggled, viewOf } from './filters'
 import { Choice, Panel, Tick } from './panelKit'
+import { apartWords } from './apartWords'
 import s from './Board.module.css'
 
-// A read that failed is an error, never an empty list: until 2026-12-31 a member with fifty tagged trades was told on a weak connection
-// that they had not used a setup yet. No answer at all is the connection's fault, and a TypeError is how LoadFailed knows.
-async function vocabulary(url) {
-  const got = await getJson(url)
-  if (!got.ok) throw got.status ? new Error(got.code) : new TypeError(got.code)
-  return Array.isArray(got.data.values) ? got.data.values.filter(v => typeof v === 'string') : []
-}
-const useWords = list => useSWR(`${DEFS_URL}/vocabulary?field=${list.field}`, vocabulary, { revalidateOnFocus: false })
 const YOURS = { setups: 'your setups', mistakes: 'your mistake tags', emotions: 'your feeling tags' }
 const [SETUPS, MISTAKES, FEELINGS] = LISTS
 const NONE = Object.freeze([])
@@ -74,8 +66,8 @@ function Dates({ range, api }) {
   )
 }
 
-/** `dated`: something on the board follows dates. `atDates`: opened for them, by "Custom dates" in the bar. */
-export default function FilterWindow({ settings, api, onClose, opener, dated = false, atDates = false }) {
+/** `dated`: something on the board follows dates. `apart`: the names of what keeps its own. `atDates`: opened for them, by "Custom dates" in the bar. */
+export default function FilterWindow({ settings, api, onClose, opener, dated = false, apart = NONE, atDates = false }) {
   const stored = settings.symbol || ''
   const [symbol, setSymbol] = useState(stored)
   // It can also be cleared from the bar or from a widget: the box says what is set.
@@ -83,12 +75,12 @@ export default function FilterWindow({ settings, api, onClose, opener, dated = f
   if (stored !== seen) { setSeen(stored); setSymbol(stored) }
   const commit = () => { const v = cleanSymbol(symbol); setSymbol(v); api.setSetting('symbol', v || undefined) }
   const count = filterCount(settings)
-  const reads = [[SETUPS, useWords(SETUPS)], [MISTAKES, useWords(MISTAKES)], [FEELINGS, useWords(FEELINGS)]]
+  const reads = [[SETUPS, useUsedTags(SETUPS.field)], [MISTAKES, useUsedTags(MISTAKES.field)], [FEELINGS, useUsedTags(FEELINGS.field)]]
   return (
     <Panel title="Filter this board" onClose={onClose} opener={opener} testId="board-filters" start={atDates ? 'input[type="date"]' : undefined}
       foot={<><button type="button" className={s.quiet} disabled={!count} onClick={() => Object.entries(CLEARED).forEach(([k, v]) => api.setSetting(k, v))}>Clear filters</button>
         <button type="button" className={s.quiet} onClick={() => { commit(); onClose() }}>Done</button></>}>
-      <p className={s.wNote}>{FILTER_HINT}</p>
+      <p className={s.wNote}>{FILTER_HINT}{dated && apart.length > 0 && ` ${apartWords(apart)}`}</p>
       <div className={s.card}>
         <div className={s.field}>
           <span className={s.fieldText}>Symbol</span>

@@ -619,7 +619,9 @@ function FolderNode({
   // (`expandedFolderNotes`, honestly complete up to the server's own cap);
   // fall back to the page-derived guess only for the brief window between
   // expanding and that fetch resolving.
-  const folderNotes = expandedFolderNotes[node.id] ?? pageNotes
+  // The folder of the days has the newest first, as in that answer (notes_for_folders).
+  const folderNotes = expandedFolderNotes[node.id] ??
+    (!node.parentId && /^daily( notes)?$/i.test(node.name) ? [...pageNotes].reverse() : pageNotes)
   // A folder is expandable when it holds subfolders OR notes — so a subfolder
   // that contains only notes still gets a disclosure arrow (matches the folder
   // tree the user asked for).

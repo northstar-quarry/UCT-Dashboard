@@ -419,6 +419,14 @@ describe('touch: the grip stands beside its block, never on it', () => {
     left = 40
     caret(ed, at(ed, 'wire'))
     expect(ends()).toBe(40)
+    // In the card of the Calendar's day there is no wide margin: the grip ends where the text begins, with its sign at that end.
+    left = 54
+    ed.view.dom.parentElement.setAttribute('data-day-note', '')
+    caret(ed, at(ed, 'stops'))
+    expect([grip().style.left, ends(), grip().hasAttribute('data-in-card')]).toEqual(['10px', 54, true])
+    ed.view.dom.parentElement.removeAttribute('data-day-note')
+    caret(ed, at(ed, 'wire'))
+    expect([ends(), grip().hasAttribute('data-in-card')]).toEqual([48, false])
     // The width is read right after it was reset. With "reduce motion" on, every change is a very short transition, and it would read the
     // one before: the grip was 44px wide again at every second look.
     expect(fs.readFileSync('src/pages/journal-2-0/lib/noteContent.css', 'utf8')).toMatch(/\.uctBlockHandle \{[^}]*\btransition: none;/)

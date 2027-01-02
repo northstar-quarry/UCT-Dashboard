@@ -135,6 +135,17 @@ describe('AddTradeModal', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/can’t be before the entry/)
   })
 
+  it.each([['2126-04-10', '2126-04-10', 'The entry can’t be after today.'], ['2026-04-10', '2126-04-10', 'The exit can’t be after today.']])('bought %s, sold %s: %s', (entry, exit, words) => {
+    const onSave = vi.fn()
+    render(<AddTradeModal settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
+    const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    fireEvent.change(screen.getByPlaceholderText('e.g. NVDA'), { target: { value: 'NVDA' } })
+    fill('Shares *', '10'); fill(/^Entry price/, '100'); fill(/^Exit price/, '110'); fill('Entry date *', entry); fill('Exit date *', exit)
+    fireEvent.click(screen.getByRole('button', { name: 'Save trade' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(words)
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
   // 02:30 AM for 02:30 PM on a day trade: the server refused it, and the form said "try again" on every press (until 2026-12-31).
   it('an exit time before the entry time on the same day is said at its field; on another day it is fine', async () => {
     const onSave = vi.fn().mockResolvedValue({})

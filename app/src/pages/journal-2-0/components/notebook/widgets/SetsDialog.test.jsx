@@ -132,11 +132,12 @@ describe('SetsDialog', () => {
   it('an unreadable value says so and offers nothing to change', async () => {
     install({ readOk: false })
     render(<SetsDialog onClose={() => {}} />)
-    expect(await screen.findByRole('status')).toHaveTextContent(/your chart sets/)
+    const again = await screen.findByRole('button', { name: 'Try again' })       // "Loading your chart sets…" stands there first
+    expect(screen.getByRole('status')).toHaveTextContent(/your chart sets/)
     expect(screen.getByRole('button', { name: 'New chart set' })).toBeDisabled()
     // ...and asking again is one press away
     install()
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(again)
     expect(await screen.findByText('Semis')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'New chart set' })).toBeEnabled()
   })

@@ -17,9 +17,12 @@
 // its toast surface (hosts differ — header chip, workspace-level, page-level).
 // A line that says nothing was saved is one of captureLines.js: that is how a caller tells.
 
+import { mutate } from 'swr'
+
 import { chartsLinkUrl } from '../../../lib/chartDeepLink'
 
 import { CAPTURE_FAILED, COPY_BLOCKED } from './captureLines'
+import { noteReadKey } from './noteReadKey'
 import { settleNoteWrite } from './offline/settleNoteWrite'
 
 const LAST_NOTE_KEY = 'uct.jw.lastNote'
@@ -62,6 +65,7 @@ async function appendToNote(noteId, attrs) {
   // capture. `settleNoteWrite` never throws — a capture must not fail because
   // bookkeeping did.
   await settleNoteWrite(noteId, res)
+  mutate(noteReadKey(noteId))      // (2027-01-02) it may stand open in the small editor beside the chart: without the capture on its screen, its next save is refused
   return true
 }
 

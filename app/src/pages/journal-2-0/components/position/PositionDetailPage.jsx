@@ -37,7 +37,7 @@ import { optionToRow } from '../../lib/openBook'
 import { optionClosedToRow } from '../../lib/optionCalcs'
 import { positionChoices } from '../../lib/positionChoices'
 import { yourPositionModel, statsModel, analystModel } from '../../lib/positionDetail'
-import { dayPctFor, money, moneySigned, percent } from '../../../../lib/journal-2-0'
+import { dayPctAt, money, moneySigned, percent, priceNow } from '../../../../lib/journal-2-0'
 import { symbolKey } from '../../../../lib/journal-2-0/scope'
 import BackLink from '../BackLink'
 import HoldingsList from '../HoldingsList'
@@ -164,7 +164,7 @@ export default function PositionDetailPage() {
 
   const { positions, refresh: refreshPositions, error: positionsError, failed: noPositions } = useJ2Positions()
   const { trades, refresh: refreshTrades, error: tradesError, failed: noTrades } = useJ2Trades()
-  const { accountId, account: selectedAccount } = useJ2SelectedAccount()
+  const { accountId, account: selectedAccount, accounts } = useJ2SelectedAccount()
   const accountNames = useAccountNames()
   // Same batch endpoint + hook PortfolioAttentionBanner uses on Open positions
   // (Attention Signal Propagation V1) — reused verbatim, never a new
@@ -210,7 +210,7 @@ export default function PositionDetailPage() {
 
   // Same mark preference the hero and holdings rows use — a detail page that
   // priced off the other vendor would disagree with the row you clicked.
-  const preferBrokerMarks = useBrokerMarkPreference(selectedAccount)
+  const preferBrokerMarks = useBrokerMarkPreference(selectedAccount, { accounts, positions })
   const positionModels = useMemo(
     () => symPositions
       .map((p) => yourPositionModel(p, live, accountSize, todayIso, preferBrokerMarks))
@@ -218,13 +218,17 @@ export default function PositionDetailPage() {
     [symPositions, live, accountSize, todayIso, preferBrokerMarks],
   )
   const stats = useMemo(
-    () => statsModel(snapshot?.metrics, barsData?.bars),
-    [snapshot, barsData],
+    () => statsModel(snapshot?.metrics, barsData?.bars, live),
+    [snapshot, barsData, live],
   )
   const analyst = useMemo(() => analystModel(grades), [grades])
 
-  const price = useAnimatedNumber(live?.price)   // slides on ticks, snaps on load
-  const changePct = dayPctFor(live, todayIso)
+  // The price of "Your position" below and of the row this page was opened from. ⛔ (2027-01-02) At night, with the broker read after the close, the
+  // head said "$103.50 +3.50% today" over a position that stood at $102.00 and had made +2.00%.
+  const ofBroker = preferBrokerMarks ? symPositions.find((q) => Number.isFinite(q.brokerPrice)) : null
+  const now = ofBroker ? ofBroker.brokerPrice : priceNow(live)
+  const price = useAnimatedNumber(now)   // slides on ticks, snaps on load
+  const changePct = dayPctAt(now, ofBroker, live, todayIso, Boolean(ofBroker))
   // Until the company is known its feed answers with the symbol itself, which the page already says.
   const company = snapshot?.name && snapshot.name.toUpperCase() !== sym ? snapshot.name : null
   const back = <div className={p.top}><BackLink fallback={TRADES} /></div>

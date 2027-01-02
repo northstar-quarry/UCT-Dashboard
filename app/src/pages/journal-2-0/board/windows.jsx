@@ -8,7 +8,7 @@ import { MAX_BOARDS, MAX_NAME, MAX_TITLE, MAX_WIDGETS, isDocked, isFloating, isP
 import UIcon from '../../../components/ui/UIcon'
 import { UPDOWN_PALETTES } from '../../../lib/displayPrefs'
 import { FIGURES, figuresOf, figuresPatch } from './results'
-import { GROUPS, RANGES, TYPES as TYPE_SIZES, canLeave, searchWidgets, shelfOf, widgetDef, widgetIcon, widgetTitle } from './widgetRegistry'
+import { GROUPS, RANGES, TYPES as TYPE_SIZES, canLeave, searchWidgets, shelfOf, widgetDef, widgetIcon, widgetTitle, withOwnDates } from './widgetRegistry'
 import { kindOfType } from './families'
 import { SAVED_GROUP, SAVED_TYPE } from './parts'
 import { LOOK_FROM_OPTIONS, LOOK_KEYS, OPEN_ON, SESSION_NAMES, isCustom, lookOf, stored } from './workspaceSettings'
@@ -625,7 +625,7 @@ function Customize({ open, onTab, onClose, opener, children, here }) {
  *  widget never opens in a window of its own. */
 export default function Windows({ open, onClose, onTab, boards, board, api, dated, card, widget, look, pair, onPair, here, phone, touch, onBuild, onGhost, onShow, onPop, popped, onMove, onAddTab, onFloat, onArrows }) {
   const at = { onClose, opener: open.opener }
-  if (open.kind === 'filters') return <FilterWindow settings={boards.settings} api={api} dated={dated} atDates={open.id === 'dates'} {...at} />
+  if (open.kind === 'filters') return <FilterWindow settings={boards.settings} api={api} dated={dated} apart={withOwnDates(board?.widgets || [])} atDates={open.id === 'dates'} {...at} />
   if (open.kind === 'picker' && open.into) {
     const into = board.widgets.find(w => w.id === open.into) || null
     return (

@@ -31,9 +31,13 @@ import useJ2NoteFolders from '../../journal-2-0/hooks/useJ2NoteFolders'
 import { buildFolderTree } from '../../journal-2-0/components/notebook/FolderSidebar'
 import { buildExtensions } from '../../journal-2-0/lib/tiptap'
 import {
-  noteContentGuardOptions, isUnreadable, useUnreadableNote,
+  noteContentGuardOptions, isUnreadable, replaceDocument, useUnreadableNote,
 } from '../../journal-2-0/lib/noteContentGuard'
+import { noteIsLocked } from '../../journal-2-0/lib/lockedNote'
+import { declaredNotebookSchema } from '../../journal-2-0/lib/notebookSchema'
+import { conflictedCopyTitle } from '../../journal-2-0/lib/offline/noteCopy'
 import UnreadableNoteNotice from '../../journal-2-0/lib/UnreadableNoteNotice'
+import LoadFailed from '../../journal-2-0/components/LoadFailed'
 import {
   mergeNotebookWidgetSettings, notebookWidgetStyleVars, notebookDefaultsForTheme,
 } from './notebookWidgetSettings'
@@ -45,6 +49,32 @@ import { useUctHeaderSlotAlways, useUctControlsSlot, useUctRowIsSub } from '../u
 // LOCAL PREVIEW fakes (dev only, only while the local account has no notes) — remove before shipping.
 
 const AUTOSAVE_MS = 800
+const AGAIN_MS = 10_000      // a save that did not get through is tried again
+const EMPTY_BODY = { type: 'doc', content: [] }
+/** What the Notebook's own page says (CHANGED_ELSEWHERE_MESSAGE there; NotebookWidget.save.test.jsx holds the two together). */
+const CHANGED_ELSEWHERE = 'This note was changed somewhere else. Your version is kept as a separate note, marked “(conflicted copy)”.'
+
+const sameWords = (a, b) => (a.title || '').trim() === (b.title || '').trim()   // the server trims a title
+  && JSON.stringify(a.bodyJson || EMPTY_BODY) === JSON.stringify(b.bodyJson || EMPTY_BODY)
+
+async function askNotes(path, init) {
+  const res = await fetch(`/api/j2/notes${path}`, { credentials: 'include', ...init })
+  if (!res.ok) throw Object.assign(new Error(`${res.status}`), { status: res.status })
+  return res.json()
+}
+
+/** The server can have made a copy and only its answer got lost. */
+async function copyIsThere(copy) {
+  const { notes = [] } = await askNotes('?sort=created&limit=10')
+  for (const { id, title } of notes) if (title === copy.title && sameWords((await askNotes(`/${id}`)).note, copy)) return true
+  return false
+}
+
+/** No Undo leads back over this moment: after a newer version was taken in, it would put the old text over the newest words. */
+function forgetSteps(editor) {
+  const steps = editor.state.plugins.find((plugin) => plugin.key === 'history$')
+  if (steps) editor.view.dispatch(editor.state.tr.setMeta(steps, { historyState: steps.spec.state.init() }))
+}
 
 function fmtWhen(iso) {
   if (!iso) return ''
@@ -65,66 +95,203 @@ class EditorBoundary extends Component {
 // live editor once it's loaded (so the title/body init synchronously — no state-sync
 // effect). Keyed on noteId by the caller, so switching notes remounts cleanly.
 function NoteEditor({ noteId, journalUrl, onBack, board = false, meta = null }) {
-  const { note, update } = useJ2Note(noteId)
-  if (!note) return <div className={styles.empty}>Loading…</div>
-  return <NoteEditorInner note={note} update={update} journalUrl={journalUrl} onBack={onBack} board={board} meta={meta} />
+  const { note, error, update, refresh } = useJ2Note(noteId)
+  // (2027-01-02) One read that failed left "Loading…" standing for good: nothing asks again by itself (shouldRetryOnError is off).
+  if (!note) return !error ? <div className={styles.empty}>Loading…</div> : (
+    <div className={styles.notRead}>
+      <LoadFailed what="this note" error={error} onRetry={refresh} />
+      {!board && <button type="button" className={styles.footBack} onClick={onBack}>‹ Notes</button>}
+    </div>
+  )
+  return <NoteEditorInner note={note} update={update} refresh={refresh} journalUrl={journalUrl} onBack={onBack} board={board} meta={meta} />
 }
 
 // The live, editable note — the Notebook's TipTap editor + autosave of title + body.
 // `board` (the /charts UCT frame): the title in the display face with the note's folder
 // path + last edit under it, and the footer as ‹ Notes · Saved · / Insert · Open in Journal.
-function NoteEditorInner({ note, update, journalUrl, onBack, board = false, meta = null }) {
+//
+// (2027-01-02) Every save names the version of the note it came from. Before, this editor sent its whole copy however old it
+// was, and words written since in the Notebook or on the Calendar's day were gone. Now the server refuses an old copy: when only
+// the folder or a tag had changed it is sent again, else the member's version becomes a note of its own and the newest is shown.
+// And with nothing unsaved here, a newer version is taken in as soon as it is there.
+function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = false, meta = null }) {
   const [title, setTitle] = useState(note.title || '')
-  const [status, setStatus] = useState('')   // '' | 'saving' | 'saved'
+  const [status, setStatus] = useState('')   // '' | 'saving' | 'saved' | 'failed'
+  const [changedElsewhere, setChangedElsewhere] = useState(false)
   const titleRef = useRef(note.title || '')
   const saveTimer = useRef(null)
   const scheduleRef = useRef(() => {})
   const commitRef = useRef(async () => {})
+  const takeInRef = useRef(() => {})
+  const baseRef = useRef(note)               // the version the words on screen came from
+  const edits = useRef({ made: 0, saved: 0 })
+  const asked = useRef(null)                 // the newest words a save was asked for: an editor that is closed can be read no more
+  const copies = useRef([])                  // the copies that were asked for
+  const queue = useRef(Promise.resolve())    // one save at a time: two at once would name the same version, and the second be refused
+  const unanswered = useRef([])              // what was sent and got no answer: the server may have it all the same
+  const [copying, setCopying] = useState(false)   // the copy is being made: neither the title nor the text takes a letter
 
   const editor = useEditor({
     extensions: buildExtensions(),
     // ⛔ S1/H14: content this bundle cannot read LOCKS the editor instead of
-    // opening it empty -- this widget's save sends the body with NO baseline,
-    // so an empty stand-in would overwrite the note outright.
+    // opening it empty: saved over the note, an empty stand-in would blank it.
     ...noteContentGuardOptions(),
-    content: note.bodyJson || { type: 'doc', content: [] },
+    content: note.bodyJson || EMPTY_BODY,
     onUpdate: () => scheduleRef.current(),
   }, [])
   const unreadable = useUnreadableNote(editor)
+  // ⛔ (2027-01-02) The member's own lock. The server takes the words all the same and leaves it to the editor (lib/lockedNote.js), and this one
+  // did not look: a locked note could be written in from the board.
+  const locked = noteIsLocked(note)
+  const lockedNow = useRef(false)            // for a copy that is being made when the lock comes or goes
+  useEffect(() => { lockedNow.current = locked; if (editor && !isUnreadable(editor)) editor.setEditable(!locked, false) }, [editor, locked])
 
   // Ref-latched (updated in an effect, not during render) so the frozen onUpdate
   // closure + the setTimeout always run against the LATEST editor/update.
   useEffect(() => {
     scheduleRef.current = () => {
       if (isUnreadable(editor)) return        // S1: a locked note saves nothing
+      edits.current.made += 1
       setStatus('saving')
-      if (saveTimer.current) clearTimeout(saveTimer.current)
-      saveTimer.current = setTimeout(() => commitRef.current(), AUTOSAVE_MS)
+      later(AUTOSAVE_MS)
     }
-    commitRef.current = async () => {
-      if (!editor) return
-      try {
-        await update({ title: titleRef.current, bodyJson: editor.getJSON() })
-        setStatus('saved')
-      } catch { setStatus('') }
+    const later = (ms) => {
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+      saveTimer.current = setTimeout(() => commitRef.current(), ms)
+    }
+    takeInRef.current = (newest) => {
+      baseRef.current = newest
+      titleRef.current = newest.title || ''
+      setTitle(titleRef.current)
+      const at = editor.state.selection.from
+      if (!replaceDocument(editor, newest.bodyJson || EMPTY_BODY, { emitUpdate: false })) return
+      forgetSteps(editor)
+      if (editor.isFocused) editor.commands.setTextSelection(Math.min(at, editor.state.doc.content.size))
+    }
+    commitRef.current = (leaving = false) => {
+      if (saveTimer.current) clearTimeout(saveTimer.current)
+      saveTimer.current = null
+      if (!editor || isUnreadable(editor)) return queue.current
+      // Read now: an editor that is being closed is empty by the time its turn comes, and of a closed one there is what was asked for last.
+      const mine = (editor.isDestroyed && asked.current) || { title: titleRef.current, bodyJson: editor.getJSON() }
+      asked.current = mine
+      const upTo = edits.current.made
+      const send = async () => {
+        try {
+          baseRef.current = (await update({ ...mine, baseUpdatedAt: baseRef.current.updatedAt }, { leaving })) || baseRef.current
+          unanswered.current = []
+        } catch (e) {
+          if (!e?.status || e.status >= 500) unanswered.current = [...unanswered.current.filter((v) => !sameWords(v, mine)), mine].slice(-20)
+          throw e
+        }
+      }
+      // `more`: how often it is sent again on top of a note that has the same words. It can be changed once more meanwhile (its folder, a tag), and
+      // a page that is older than the note's form is refused every time: then the words become a copy too.
+      const changed = async (more = 3) => {
+        const { note: newest } = await askNotes(`/${note.id}`)
+        if (sameWords(newest, mine)) { baseRef.current = newest; return }
+        if (more && [baseRef.current, ...unanswered.current].some((v) => sameWords(newest, v))) {
+          baseRef.current = newest
+          try { await send() } catch (e) { if (e?.status !== 409) throw e; await changed(more - 1) }
+          return
+        }
+        // No letter may fall between the copy and the newest version.
+        const open = !editor.isDestroyed      // closed by a lock too: the letters typed just before it stand only here
+        if (open) { editor.setEditable(false, false); setCopying(true) }
+        try {
+          const last = open ? { title: titleRef.current, bodyJson: editor.getJSON() } : asked.current
+          const own = !sameWords(last, baseRef.current)   // a letter that was typed and taken back leaves nothing to keep
+          const copy = { ...last, title: conflictedCopyTitle(last.title), folderId: newest.folderId || null }
+          if (own && (!copies.current.some((c) => sameWords(c, copy)) || !await copyIsThere(copy))) {
+            copies.current.push(copy)
+            await askNotes('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(copy) })
+          }
+          if (saveTimer.current) clearTimeout(saveTimer.current)
+          saveTimer.current = null
+          edits.current.saved = edits.current.made
+          if (open) takeInRef.current(newest)
+          if (own) setChangedElsewhere(true)
+          refresh?.()
+        } finally {
+          if (open) setCopying(false)
+          if (open && !isUnreadable(editor)) editor.setEditable(!lockedNow.current, false)
+        }
+      }
+      queue.current = queue.current.then(async () => {
+        if (edits.current.saved >= upTo) return           // kept as a copy meanwhile
+        try {
+          try { await send() } catch (e) { if (e?.status !== 409) throw e; await changed() }
+          edits.current.saved = Math.max(edits.current.saved, upTo)
+          if (edits.current.saved === edits.current.made) setStatus('saved')
+        } catch (e) {
+          setStatus('failed')
+          // The line is down, or the server restarts: also when the note was closed meanwhile. A note that is gone or too long stays refused.
+          if ((!e?.status || e.status >= 500) && !saveTimer.current) later(AGAIN_MS)
+        }
+      })
+      return queue.current
     }
   })
 
   const onTitle = (v) => { setTitle(v); titleRef.current = v; scheduleRef.current() }
 
-  // Flush any pending save on unmount / note switch (this instance is per-note).
+  // A newer version, and nothing unsaved here: show it.
+  const unsaved = () => edits.current.saved < edits.current.made
+  useEffect(() => {
+    if (!editor || unsaved() || !(note.updatedAt > baseRef.current.updatedAt)) return
+    if (sameWords(note, baseRef.current)) baseRef.current = note
+    else takeInRef.current(note)
+  }, [note, editor, copying])
+  useEffect(() => {
+    const look = () => { if (document.visibilityState !== 'hidden' && !unsaved()) refresh?.() }
+    // ⛔ (2027-01-02) The page is put away, perhaps for good: what waits for its save goes now. Closing the tab within 0.8 seconds lost the last words.
+    const away = (e) => { if (saveTimer.current && (e.type === 'pagehide' || document.visibilityState === 'hidden')) commitRef.current(true) }
+    window.addEventListener('focus', look)
+    window.addEventListener('pagehide', away)
+    document.addEventListener('visibilitychange', look)
+    document.addEventListener('visibilitychange', away)
+    return () => {
+      window.removeEventListener('focus', look)
+      window.removeEventListener('pagehide', away)
+      document.removeEventListener('visibilitychange', look)
+      document.removeEventListener('visibilitychange', away)
+    }
+  })
+  useEffect(() => { declaredNotebookSchema() }, [])   // a save names it, and the last one of a page cannot wait for it
+
+  // What is not saved goes now, on unmount / note switch (this instance is per-note): also when a save is on its way, it may fail.
   useEffect(() => () => {
-    if (saveTimer.current) { clearTimeout(saveTimer.current); commitRef.current() }
+    if (saveTimer.current || unsaved()) commitRef.current()
   }, [])
+
+  // ⛔ (2027-01-02) A press into the empty space under the text goes on at its end. The caret went where it had stood last, and in a note that was
+  // just opened that is before the first letter. A selection that was drawn in the text and let go down there still has the keyboard: it stays.
+  const goOn = (e) => {
+    if (!editor) return
+    const below = editor.isEditable && !editor.view.hasFocus() && e.clientY > editor.view.dom.getBoundingClientRect().bottom
+    if (below) editor.view.dispatch(editor.state.tr)   // TipTap's TrailingNode: an empty line after a chart that stands last, or the next letter would replace the chart
+    editor.chain().focus(below ? 'end' : null).run()
+  }
+
+  const says = status === 'saving' ? 'Saving…' : status === 'failed' ? 'Not saved' : locked ? 'Locked' : null
+  const toUnlock = says === 'Locked' ? 'Unlock it in the Journal to write in it' : undefined
+
+  const notice = changedElsewhere && (
+    <div className={styles.changedElsewhere} role="status">
+      <span>{CHANGED_ELSEWHERE}</span>
+      <button type="button" className={board ? styles.uFootBtn : styles.footBack} onClick={() => setChangedElsewhere(false)}>OK</button>
+    </div>
+  )
 
   if (board) {
     return (
       <div className={styles.editorPane}>
         {unreadable && <UnreadableNoteNotice editor={editor} />}
-        <div className={styles.editorScroll} onClick={() => editor?.chain().focus().run()}>
+        {notice}
+        <div className={styles.editorScroll} onClick={goOn}>
           <input
             className={styles.uEdTitle}
-            readOnly={unreadable}
+            readOnly={unreadable || copying || locked}
             value={title}
             onChange={e => onTitle(e.target.value)}
             onClick={e => e.stopPropagation()}
@@ -140,11 +307,11 @@ function NoteEditorInner({ note, update, journalUrl, onBack, board = false, meta
           <button type="button" className={styles.uFootBtn} onClick={onBack}>
             <UIcon name="chevronLeft" size={12} gold={false} /> Notes
           </button>
-          <span className={`${styles.uSaved}${status === 'saved' ? ' ' + styles.uSavedOn : ''}`} aria-live="polite">
-            {status === 'saving' ? 'Saving…' : status === 'saved' ? <><UIcon name="check" size={11} gold={false} /> Saved</> : ''}
+          <span className={`${styles.uSaved}${!says && status === 'saved' ? ' ' + styles.uSavedOn : ''}`} title={toUnlock} aria-live="polite">
+            {says ?? (status === 'saved' ? <><UIcon name="check" size={11} gold={false} /> Saved</> : '')}
           </span>
           <span className={styles.spacer} />
-          {!unreadable && (
+          {!unreadable && !locked && (
             <button type="button" className={styles.uFootBtn} title="Insert a block (same as typing /)"
               onClick={() => editor?.chain().focus().insertContent('/').run()}>/ Insert</button>
           )}
@@ -159,22 +326,23 @@ function NoteEditorInner({ note, update, journalUrl, onBack, board = false, meta
   return (
     <div className={styles.editorPane}>
       {unreadable && <UnreadableNoteNotice editor={editor} />}
+      {notice}
       <input
         className={styles.editorTitle}
-        readOnly={unreadable}
+        readOnly={unreadable || copying || locked}
         value={title}
         onChange={e => onTitle(e.target.value)}
         placeholder="Untitled note"
         aria-label="Note title"
       />
-      <div className={styles.editorScroll} onClick={() => editor?.chain().focus().run()}>
+      <div className={styles.editorScroll} onClick={goOn}>
         {editor
           ? <EditorContent editor={editor} className={styles.editorBody} />
           : <div className={styles.empty}>Loading…</div>}
       </div>
       <div className={styles.editorFoot}>
         <button type="button" className={styles.footBack} onClick={onBack}>‹ Notes</button>
-        <span className={styles.saveStatus}>{status === 'saving' ? 'Saving…' : status === 'saved' ? 'Saved ✓' : ''}</span>
+        <span className={styles.saveStatus} title={toUnlock}>{says ?? (status === 'saved' ? 'Saved ✓' : '')}</span>
         <a className={styles.editLink} href={journalUrl} target="_blank" rel="noreferrer">
           <UIcon name="link" size={12} /> Open in Journal
         </a>

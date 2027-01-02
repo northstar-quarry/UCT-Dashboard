@@ -13,6 +13,7 @@
 .words { display: flex; align-items: baseline; min-width: 0; color: var(--set-dim); font-size: 13px; }
 .words > :where(:not(:first-child))::before { content: '\00b7'; margin: 0 7px; }
 .acts { display: flex; align-items: center; gap: 2px; flex: none; margin-left: auto; margin-right: -8px; }
+.acts > .btn:last-child { margin-right: 8px; }   /* it has a ground: that ends where the words of the others end */
 .act {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0 8px; flex: none;
   border: 0; border-radius: 6px; background: none; color: var(--set-text); font: 500 12.5px var(--font-sans, inherit); white-space: nowrap; cursor: pointer;
@@ -111,6 +112,8 @@
 @media (max-width: 1024px) {
   .act { min-width: var(--tap-min); height: var(--tap-min); }
   .acts { margin-right: -12px; }
+  .acts > .btn:last-child { margin-right: 12px; }
+  .acts > a:last-child { margin-right: 4px; }   /* words have 8 px of room in front of their edge, a sign in its square 12 and more */
   .btn { min-width: var(--tap-min); min-height: var(--tap-min); }
   .foldBtn { min-height: var(--tap-min); }
   .back { display: inline-flex; align-items: center; min-height: var(--tap-min); }

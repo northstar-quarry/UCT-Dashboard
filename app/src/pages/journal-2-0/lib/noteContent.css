@@ -753,6 +753,7 @@ mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, tra
   /* Its width is read right after it was reset (blockHandle.js): with "reduce motion" on, a transition would still show the one before. */
   transition: none;
 }
+.uctBlockHandle[data-in-card] { width: 18px; }   /* the card's margin */
 .uctBlockHandle[hidden] { display: none; }
 .uctBlockHandle:hover { color: var(--set-bright); background: var(--set-raised); }
 .uctBlockHandle:focus-visible { outline: 2px solid var(--set-ring); outline-offset: 1px; }
@@ -806,6 +807,7 @@ mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, tra
     min-height: var(--tap-min);
     min-width: var(--tap-min);
   }
+  .uctBlockHandle[data-in-card] { justify-content: flex-end; }   /* 44px to press, the sign beside the text */
   .ProseMirror .uctWebEmbedOpen {
     display: inline-flex;
     align-items: center;

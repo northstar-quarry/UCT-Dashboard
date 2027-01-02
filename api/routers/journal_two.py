@@ -24,7 +24,7 @@ import logging
 import hmac
 import os
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -457,8 +457,9 @@ def get_data_version(user: dict = Depends(get_current_user)) -> dict[str, Any]:
 @router.get("/settings")
 def get_settings(user: dict = Depends(get_current_user)) -> dict[str, Any]:
     """Read the current user's Journal 2.0 settings, seeding defaults on
-    first read (spec §5)."""
-    return settings_service.get_settings(user["id"])
+    first read (spec §5). The page asks here while "All accounts" is chosen (hooks/useJ2Settings.js), and this row is from before there
+    were accounts: until 2027-01-02 it offered no setup and no tag to a member who keeps them on an account."""
+    return {**settings_service.get_settings(user["id"]), **accounts_service.words_of_all_accounts(user["id"])}
 
 
 @router.put("/settings")
@@ -484,11 +485,16 @@ def list_positions(
 ) -> dict[str, Any]:
     """All open positions for the current user (spec §7).
     Optional ?account_id= filters to one account; omit for All Accounts."""
-    return {
-        "positions": positions_service.list_open_positions(
-            user["id"], account_id=account_id,
-        ),
-    }
+    positions = positions_service.list_open_positions(
+        user["id"], account_id=account_id,
+    )
+    # Which shares of a holding were bought in the session shown: "Today" counts those from their fill. Without it, from the close before.
+    try:
+        from api.services.journal_two.broker import session_fills
+        session_fills.annotate_positions(user["id"], positions)
+    except Exception:
+        logger.warning("what was bought in the session could not be worked out", exc_info=True)
+    return {"positions": positions}
 
 
 @router.get("/positions/attention")
@@ -1472,6 +1478,17 @@ def trading_day_backfill_route(
     return trading_day_backfill.run_backfill(force=force)
 
 
+@router.post("/admin/opening-words")
+def opening_words_route(
+    step: Literal["count", "give", "take-back"] = "count",
+    user: dict = Depends(require_admin),
+) -> dict[str, Any]:
+    """Admin-only. Trades closed by hand before 2027-01-01 lost what was written at their opening: say how many, put it back on those
+    without a word of their own, or undo that. Answers with numbers only. Nothing is written unless `step` says so."""
+    from api.services.journal_two import opening_words
+    return opening_words.STEPS[step]()
+
+
 @router.post("/admin/regime-backfill")
 def regime_backfill_route(
     limit: int | None = None,
@@ -1587,6 +1604,12 @@ def list_accounts(user: dict = Depends(get_current_user)) -> dict[str, Any]:
         live_cash.annotate_accounts(user["id"], accounts)
     except Exception:
         pass
+    # What was sold in the session shown is in no open position any more, and "Today" needs it. The same rule: without it, the plain list.
+    try:
+        from api.services.journal_two.broker import session_fills
+        session_fills.annotate_accounts(user["id"], accounts)
+    except Exception:
+        logger.warning("what was sold in the session could not be worked out", exc_info=True)
     return {"accounts": accounts}
 
 
@@ -2588,15 +2611,38 @@ def daily_note_endpoint(
 
 
 @router.get("/notes/daily")
-def daily_note_glance_endpoint(date: str = Query(...), user: dict = Depends(get_current_user)) -> dict[str, Any]:
+def daily_note_glance_endpoint(
+    date: str = Query(...), full: int = Query(0, ge=0, le=1), user: dict = Depends(get_current_user),
+) -> dict[str, Any]:
     """`?date=YYYY-MM-DD` (the client sends `todayET()`): the first lines of that day's note for the Journal's "Today's
-    note" card, `{note: {id, title, lines, updatedAt} | null}`. It reads; only the POST above makes a note.
+    note" card, `{note: {id, title, lines, updatedAt} | null}`. `&full=1`: all of it, for the Calendar's day. `old` stands in the
+    answer only while words wait in the Calendar's own row of that day (calendar.words_waiting). It reads; only the POSTs write.
     ⛔ Declared above every `/notes/{note_id}` route, like the POST."""
     from api.services.journal_two import note_daily
     try:
-        return {"note": note_daily.daily_note_glance(user["id"], date)}
+        out: dict[str, Any] = {"note": note_daily.daily_note_glance(user["id"], date, full=full == 1)}
     except note_daily.DailyNoteError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    old = calendar_service.words_waiting(user["id"], date)
+    return {**out, "old": old} if old else out
+
+
+@router.post("/notes/daily/move")
+def daily_note_move_endpoint(
+    payload: dict[str, Any] | None = Depends(_json(dict[str, Any] | None)),
+    user: dict = Depends(get_current_user),
+) -> dict[str, Any]:
+    """`{date, pressed?}`: put the words that still wait in the Calendar's row of that day at the end of the day's note
+    (note_daily.add_calendar_words says what each `state` means). Sent by the press on "Write" and by nothing else: looking at a day
+    writes nothing. `pressed: true` = the member said yes to a note that others can read.
+    ⛔ Declared above every `/notes/{note_id}` route."""
+    from api.services.journal_two import note_daily
+    body = payload or {}
+    try:
+        out = note_daily.add_calendar_words(user["id"], body.get("date"), pressed=body.get("pressed") is True)
+    except note_daily.DailyNoteError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {**out, "note": _servable_note(out["note"]) if out["note"] else None}
 
 
 @router.get("/notes/today")
@@ -4916,30 +4962,45 @@ def get_track_record_link(user: dict = Depends(get_current_user)) -> dict[str, A
 
 
 @router.post("/track-record-link")
-def create_track_record_link(user: dict = Depends(get_current_user)) -> dict[str, Any]:
-    """Mint (or ROTATE — old link dies) the caller's public track-record token."""
+def create_track_record_link(options: bool = False, user: dict = Depends(get_current_user)) -> dict[str, Any]:
+    """Mint (or ROTATE — old link dies) the caller's public track-record token. `options`: a first link counts finished option
+    trades too; a new link for a page that is there keeps what the page counts."""
     from api.services.journal_two import public_profile
-    return public_profile.create_or_rotate(user["id"])
+    return public_profile.create_or_rotate(user["id"], options=options)
+
+
+@router.patch("/track-record-link")
+def change_track_record_link(options: bool, user: dict = Depends(get_current_user)) -> dict[str, Any]:
+    """Count the caller's finished option trades on their public page, or leave them out. The link stays as it is."""
+    from api.services.journal_two import public_profile
+    out = public_profile.set_options(user["id"], options)
+    if out is None:
+        raise HTTPException(status_code=404, detail="There is no public link")
+    return out
 
 
 @router.delete("/track-record-link")
 def revoke_track_record_link(user: dict = Depends(get_current_user)) -> dict[str, Any]:
     from api.services.journal_two import public_profile
     public_profile.revoke(user["id"])
-    return {"enabled": False, "token": None, "createdAt": None}
+    return public_profile.NO_LINK
 
 
 @router.get("/public/track-record/{token}")
-def public_track_record(token: str) -> dict[str, Any]:
+def public_track_record(token: str, response: Response) -> dict[str, Any]:
     """PUBLIC (no auth): the far end of a track-record share link — the token
     IS the credential (screener/notebook share posture). Unknown, revoked,
     and kill-switched (J2_TRACK_RECORD_ENABLED=0) all 404 identically.
     Payload carries display name + stats + dollars + recent trades (owner
-    decision 2026-08-22) and NEVER email/account ids/broker names."""
+    decision 2026-08-22) and NEVER email/account ids/broker names. Nobody
+    on the way may keep a copy: a link that was turned off, or a trade taken
+    off the page, is gone at the next look."""
     from api.services.journal_two import public_profile
+    no_copy = {"Cache-Control": "no-store, private"}
     out = public_profile.track_record(token)
     if out is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail="Not found", headers=no_copy)
+    response.headers.update(no_copy)
     return out
 
 
@@ -5065,13 +5126,37 @@ def put_calendar_day_notes(
     """Upsert reflection notes / attachments / rules-checklist for a day."""
     from datetime import date as Date
     try:
-        Date.fromisoformat(date)
+        date = Date.fromisoformat(date).isoformat()     # "20260105" is that day too, not a row of its own
     except ValueError:
         raise HTTPException(status_code=400, detail="date must be YYYY-MM-DD")
     try:
         return calendar_service.upsert_day_notes(user["id"], date, payload)
     except calendar_service.DayNotesValidationError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/calendar/day/{date}/words")
+def post_calendar_day_words(
+    date: str,
+    payload: dict[str, Any] = Depends(_json(dict[str, Any])),
+    user: dict = Depends(get_current_user),
+) -> dict[str, Any]:
+    """`{text}`: words that were typed for a day before its note could take them (the editor was still loading and the member left).
+    They wait on the day (calendar.waiting_words) and go into the note the next time its member writes there. A route of its own: an
+    older server would answer 200 to a key it does not know, and the words would be gone."""
+    from datetime import date as Date
+    try:
+        day = Date.fromisoformat(date).isoformat()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="date must be YYYY-MM-DD")
+    text = payload.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise HTTPException(status_code=400, detail="text must be words")
+    try:
+        calendar_service.append_day_words(user["id"], day, text, once=True)
+    except calendar_service.DayNotesValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True}
 
 
 @router.post("/calendar/day/{date}/attachments")

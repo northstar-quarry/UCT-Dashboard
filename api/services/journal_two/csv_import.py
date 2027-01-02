@@ -212,7 +212,17 @@ def _require_date(value: str, label: str, row: int, errors: list[ParseError]) ->
         errors.append(
             ParseError(row, f"{label} must be ISO date YYYY-MM-DD (got '{v}')")
         )
+    elif _has_not_come(at):
+        errors.append(ParseError(row, f"{label} is in the future (got '{v}')"))
+        return None
     return at
+
+
+def _has_not_come(at: str) -> bool:
+    """A slip of the year would put a result into a month to come. The forms refuse it too (timeutil.not_come_yet)."""
+    from api.services.journal_two.timeutil import compute_trading_day_et, not_come_yet
+
+    return not_come_yet(compute_trading_day_et(at))
 
 
 def _ends_before(entry: str, out: str) -> bool:
@@ -751,6 +761,8 @@ def _parse_trade_level(fmt: str, headers: list[str], rows: list[list[str]]) -> P
         exit_date = _parse_dt(exit_raw)
         if exit_date is None:
             errors.append(ParseError(i, f"close/exit date unparseable (got '{exit_raw}')"))
+        elif _has_not_come(exit_date):
+            errors.append(ParseError(i, f"exit_date is in the future (got '{exit_raw}')"))
 
         if entry_date and exit_date and exit_date < entry_date:
             errors.append(ParseError(i, "exit date cannot be before entry date"))

@@ -26,7 +26,7 @@ from typing import Any
 
 from api.services.auth_db import get_connection
 from api.services.journal_two.filters import FilterSpec, strategies_where
-from api.services.journal_two.timeutil import ET, compute_trading_day_et, is_over
+from api.services.journal_two.timeutil import ET, compute_trading_day_et, is_over, not_come_yet
 from api.services.journal_two.trade_refs import comes_back, forget, trade_ref_for_row, with_closing_words
 
 
@@ -313,6 +313,8 @@ def _validate_create_payload(payload: dict[str, Any]) -> dict[str, Any]:
         raise OptionValidationError("max 8 legs per strategy")
 
     entry_iso = entry_dt.astimezone(timezone.utc).isoformat()
+    if not_come_yet(compute_trading_day_et(entry_iso)):
+        raise OptionValidationError("entry_date cannot be in the future")
     legs = [_validate_leg(leg, i, compute_trading_day_et(entry_iso)) for i, leg in enumerate(raw_legs)]
 
     # Single-underlying rule: nothing to check (we store underlying once
@@ -821,6 +823,8 @@ def close_strategy(
         bought, sold = compute_trading_day_et(opened(strategy_row)), compute_trading_day_et(exit_dt.astimezone(timezone.utc).isoformat())
         if status != "expired" and bought and sold and sold < bought:
             raise OptionValidationError("exitDate cannot be before entryDate")
+        if not_come_yet(sold):
+            raise OptionValidationError("exitDate cannot be in the future")
 
         legs = conn.execute(
             "SELECT * FROM j2_option_legs WHERE strategy_id = ? "

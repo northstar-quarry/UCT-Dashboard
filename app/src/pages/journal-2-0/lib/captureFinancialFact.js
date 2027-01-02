@@ -5,7 +5,10 @@
 // one" resolution from captureTargets.js rather than the full destination
 // picker CaptureMenu offers widgets — there is no comment/target choice to
 // make here, just "where does this go."
+import { mutate } from 'swr'
+
 import { forgetLastNote, freshLastNote } from './captureTargets'
+import { noteReadKey } from './noteReadKey'
 import { settleNoteWrite } from './offline/settleNoteWrite'
 
 const LAST_NOTE_KEY = 'uct.jw.lastNote'
@@ -67,6 +70,7 @@ export async function capturePriceToNotebook(ticker, gone = null) {
     // reads to the offline queue as a stranger's write and forks the member's
     // note against their own saved price.
     await settleNoteWrite(noteId, insertRes)
+    mutate(noteReadKey(noteId))      // it may stand open beside this (captureTargets.js)
     return `${ticker} price captured to Notebook`
   } catch {
     return 'Capture failed — try again'
@@ -102,6 +106,7 @@ export async function captureConsensusToNotebook(ticker, gone = null) {
     if (insertRes.status === 404 && !gone) return await captureConsensusToNotebook(ticker, noteId)
     if (!insertRes.ok) return 'Capture failed — try again'
     await settleNoteWrite(noteId, insertRes)
+    mutate(noteReadKey(noteId))
     return `${ticker} analyst consensus captured to Notebook`
   } catch {
     return 'Capture failed — try again'

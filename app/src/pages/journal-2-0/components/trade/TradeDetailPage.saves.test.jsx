@@ -15,7 +15,8 @@ vi.mock('../../../../context/AuthContext', async () => {
 })
 const account = vi.hoisted(() => ({ id: 'a1' }))
 vi.mock('../../hooks/useJ2SelectedAccount', () => ({ default: () => ({ accountId: account.id, account: null, accounts: [], isAllAccounts: account.id == null }) }))
-vi.mock('../../hooks/useJ2Settings', () => ({ default: () => ({ settings: { setups: ['VCP', 'Flag'], mistakeTags: ['late', 'fomo', 'chased'], emotionTags: ['calm'] } }) }))
+const WORDS = vi.hoisted(() => ({ setups: ['VCP', 'Flag'], mistakeTags: ['late', 'fomo', 'chased'], emotionTags: ['calm'] }))
+vi.mock('../../hooks/useJ2Settings', () => ({ default: () => ({ settings: WORDS }) }))
 vi.mock('./TradeScreenshots', () => ({ default: () => null }))
 vi.mock('../notebook/LinkedNotesPanel', () => ({ default: () => null }))
 vi.mock('../EntryContextCard', () => ({ default: () => null }))
@@ -43,6 +44,7 @@ beforeEach(() => {
     const path = String(url).split('?')[0]
     const id = /^\/api\/j2\/trades\/([^/]+)$/.exec(path)?.[1]
     if (path === '/api/j2/trades') return answer({ trades: Object.values(server) })
+    if (path === '/api/j2/accounts/a7/settings') return answer(WORDS)      // these trades are of another account than the one chosen
     if (id && init.method === 'PATCH') {
       const change = JSON.parse(init.body)
       sent.push([id, change])
@@ -241,7 +243,7 @@ describe('moving on while something is still being saved', () => {
     let release
     const patch = globalThis.fetch
     globalThis.fetch = vi.fn((url, init) => { if (init?.method === 'PATCH' && sent.length === 1) release ||= hold(); return patch(url, init) })
-    fireEvent.click(screen.getByRole('button', { name: 'Late' })); fireEvent.click(screen.getByRole('button', { name: 'FOMO' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Late' })); fireEvent.click(screen.getByRole('button', { name: 'FOMO' }))
     await waitFor(() => expect(sent).toHaveLength(2))                 // the first is saved and the trade is read again; the second is on its way
     await act(async () => { await new Promise((r) => { setTimeout(r, 20) }) })
     expect(screen.getByRole('button', { name: 'FOMO' })).toHaveAttribute('aria-pressed', 'true')

@@ -117,6 +117,24 @@ def test_assignment_closes_strategy(env):
     assert s["pnl_dollar"] == 200.0
 
 
+@pytest.mark.parametrize("ending, status", [("option_expiration", "expired"), ("option_exercise", "closed"), ("option_assignment", "assigned")])
+def test_an_index_option_ends_with_its_cash(env, ending, status):
+    """Until 2027-01-02 an SPX call that ended $12.50 in the money was a loss of all that was paid for it: no shares come that could hold the rest."""
+    evs = [_ev("option_trade", "buy", "open", 2, 5.0, "2026-06-18T14:00:00Z", underlying="SPXW"),
+           {**_ev(ending, None, None, 2, None, "2026-06-19T20:00:00Z", underlying="SPXW"), "settledCash": 2500.0}]
+    oro.reconstruct_options("u1", "ba", env["j2"], evs)
+    [s] = _strategies()
+    assert (s["status"], s["pnl_dollar"]) == (status, 1500.0)
+
+
+def test_an_index_option_that_was_sold_pays_its_cash(env):
+    evs = [_ev("option_trade", "sell", "open", 1, 5.0, "2026-06-18T14:00:00Z", underlying="SPXW"),
+           {**_ev("option_assignment", None, None, 1, None, "2026-06-19T20:00:00Z", underlying="SPXW"), "settledCash": -1250.0}]
+    oro.reconstruct_options("u1", "ba", env["j2"], evs)
+    [s] = _strategies()
+    assert (s["status"], s["pnl_dollar"]) == ("assigned", -750.0)
+
+
 def test_open_strategy_when_not_closed(env):
     evs = [_ev("option_trade", "buy", "open", 1, 4.0, "2026-04-01")]
     out = oro.reconstruct_options("u1", "ba1", env["j2"], evs)
@@ -324,3 +342,11 @@ def test_closed_strategies_carry_the_trading_day_spine(env):
     by_close = {r["closed_at"]: r["trading_day_et"] for r in rows.values()}
     assert by_close["2026-08-27T00:00:00Z"] == "2026-08-27"   # date-only: keep the date
     assert by_close["2026-08-27T00:30:00Z"] == "2026-08-26"   # real ts: ET day
+
+
+def test_a_trade_keeps_the_name_it_was_given():
+    """The next rebuild finds a trade by its name. Made in another way every option trade would be a new one, without what is written on it."""
+    s = {"underlying": "NVDA", "strike": 200.0, "expiration": "2027-02-19", "contractType": "call", "strategy_type": "long_call",
+         "entry_date": "2026-12-01T15:30:00+00:00", "closed_at": None, "qty": 2.0, "entry_price": 5.0, "exit_price": None, "status": "open"}
+    made_before = ["bkopt:fe1a35e5cf2b586b29f1f8cdc013101954a8eb80", "bkopt:491aac2daf7a51d9244ccb2d4fa0da74fc87825c"]
+    assert list(oro._names("link1", s, (0, 12))) == [oro._fingerprint("link1", s, n) for n in (0, 12)] == made_before

@@ -21,20 +21,30 @@ the body and property values at CREATION only; opening the day's note again
 never re-applies it over the member's words. A template deleted since makes a
 plain daily note and says so (`templateMissing`) — Today must always work.
 
+Since 2027-01-02 it is the ONE note of a day: the Calendar's day shows it and opens it
+in place. Words that came to the Calendar another way wait there (calendar.waiting_words)
+until the member writes on that day; `add_calendar_words` then puts them at the end of
+the note. It only ever adds.
+
 ⛔ Nothing here writes `j2_notes` directly: the insert is `notes.create_note`
-(with its day and properties, in one write — no later revision to land) and the
-trashed-holder release is `notes.release_trashed_daily_date`. The note-write
-rails (doorEnumeration) read notes.py, and this keeps every write where they look.
+(with its day and properties, in one write — no later revision to land), the move's
+change is `notes.update_note`, and the trashed-holder release is
+`notes.release_trashed_daily_date`. The note-write rails (doorEnumeration) read
+notes.py, and this keeps every write where they look.
 """
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
+from collections import Counter
 from datetime import date
 from typing import Any, Callable
 
 from api.services.auth_db import get_connection
+
+logger = logging.getLogger(__name__)
 
 #: The folder a member's daily notes go in when they have none yet (simplify pass 2, A3: was "Daily", which sat
 #: right under the panel row "Daily brief").
@@ -156,28 +166,138 @@ def _glance_lines(body: Any) -> list[dict[str, Any]]:
     return out
 
 
-def daily_note_glance(user_id: str, raw_date: Any) -> dict[str, Any] | None:
-    """The day's note as a card shows it: `{id, title, lines, updatedAt}`, or None when there is none. A plain read: it
-    never makes the note, its folder or anything else. A bad day raises DailyNoteError, as the door itself would."""
-    from api.services.journal_two import notes as notes_service
+#: The Calendar's day shows the whole note, up to a length nobody writes on one day.
+WHOLE_LINES = 400
 
-    iso = parse_day(raw_date).isoformat()
+
+def _words(content: Any, titles: dict[str, str]) -> list[str]:
+    """What is written in one paragraph, heading, caption or block of code, one entry for each line of it. A link to another note reads as
+    that note's title: the link itself holds none."""
+    from api.services.journal_two import note_citation_text as ct, notes as notes_service
+
+    pieces: list[list[dict[str, Any]]] = [[]]
+    for node in content if isinstance(content, list) else []:
+        if not isinstance(node, dict):
+            continue
+        kind = ct.node_type(node)
+        attrs = node.get("attrs") if isinstance(node.get("attrs"), dict) else {}
+        if kind == "hardBreak":
+            pieces.append([])
+        elif kind == "noteLink":
+            pieces[-1].append({"type": "text", "text": titles.get(str(attrs.get("noteId")), "linked note")})
+        else:
+            pieces[-1].append(node)
+    read = (notes_service.extract_plain_text({"type": "doc", "content": [{"type": "paragraph", "content": p}]}) for p in pieces)
+    return [line for text in read for line in (" ".join(raw.split()) for raw in text.splitlines()) if line]
+
+
+def _whole_lines(body: Any, titles: dict[str, str] | None = None, limit: int = WHOLE_LINES) -> tuple[list[dict[str, Any]], bool]:
+    """Everything that stands in a stored body, in reading order, for the Calendar's day, and whether there is more than `limit` of it. Each
+    line is `{kind, text}`: `heading` (with `level`), `text`, `task` (with `done`), `item` (with `n` in a numbered list), `image` (with
+    `src`, and the `width` and `align` its member gave it), `rule`, or `block` for what has no words of its own here (a chart, a file). A row
+    of a table is one line, and its pictures stand under it. An explicit stack, as in `_glance_lines`."""
+    from api.services.journal_two import note_citation_text as ct, notes as notes_service
+
+    titles = titles or {}
+    out: list[dict[str, Any]] = []
+    stack: list[tuple[Any, dict[str, Any] | None]] = [(body, None)]
+    while stack and len(out) <= limit:
+        node, sign = stack.pop()
+        if not isinstance(node, dict):
+            continue
+        kind = ct.node_type(node)
+        attrs = node.get("attrs") if isinstance(node.get("attrs"), dict) else {}
+        children = node.get("content") if isinstance(node.get("content"), list) else []
+        if ct._is_textblock(node):
+            level = attrs.get("level")
+            plain = {"kind": "heading", "level": level if level in (1, 2, 3) else 3} if kind == "heading" else {"kind": "text"}
+            for text in _words(children, titles):
+                # The sign of a list stands at the first line of its item. Its later paragraphs are plain text.
+                out.append({**(sign or plain), "text": text})
+                if sign:
+                    sign.clear()
+        elif kind == "tableRow":
+            inside = [_whole_lines(cell, titles, limit)[0] for cell in children]
+            cells = [" ".join(line["text"] for line in lines if line["kind"] != "image").strip() for lines in inside]
+            if any(cells):
+                out.append({"kind": "text", "text": " \u00b7 ".join(c for c in cells if c)})
+            out.extend(line for lines in inside for line in lines if line["kind"] == "image" or line == {"kind": "block", "text": ""})
+        elif kind in ct._LEAF_TYPES:
+            src = attrs.get("src")
+            if kind == "horizontalRule":
+                out.append({"kind": "rule", "text": ""})
+            elif kind == "image" and isinstance(src, str) and re.match(r"(https?:)?/", src):
+                wide, place = attrs.get("width"), attrs.get("align")
+                out.append({"kind": "image", "src": src, "text": str(attrs.get("alt") or ""),
+                            **({"width": wide} if isinstance(wide, int) and place != "full" else {}),
+                            **({"align": place} if place in ("center", "right", "full") else {})})
+            elif kind != "tableOfContents":
+                said = " ".join(notes_service.extract_plain_text({"type": "doc", "content": [node]}).split())
+                out.append({"kind": "block", "text": "" if re.fullmatch(r"\[[a-z -]+\]", said) else said.strip("[]")})
+        else:
+            first = attrs.get("start") if isinstance(attrs.get("start"), int) else 1
+            signs: list[dict[str, Any] | None] = [sign] * len(children)
+            if kind == "bulletList":
+                signs = [{"kind": "item"} for _ in children]
+            elif kind == "orderedList":
+                signs = [{"kind": "item", "n": first + i} for i in range(len(children))]
+            elif kind == "taskItem":
+                signs = [{"kind": "task", "done": attrs.get("checked") is True}] * len(children)
+            stack.extend(reversed(list(zip(children, signs))))
+    return out[:limit], len(out) > limit
+
+
+def _linked_ids(body: Any) -> list[str]:
+    ids, stack = [], [body]
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, dict):
+            continue
+        attrs = node.get("attrs")
+        if node.get("type") == "noteLink" and isinstance(attrs, dict):
+            ids.append(attrs.get("noteId"))
+        children = node.get("content")
+        stack.extend(children if isinstance(children, list) else [])
+    return ids
+
+
+def daily_note_glance(user_id: str, raw_date: Any, *, full: bool = False) -> dict[str, Any] | None:
+    """The day's note as a card shows it: `{id, title, lines, updatedAt}`, or None when there is none. A plain read: it
+    never makes the note, its folder or anything else. A bad day raises DailyNoteError, as the door itself would.
+
+    `full` (the Calendar's day): every line (`_whole_lines`), and `locked`, `shared` (somebody else can read it), `named` (the member gave it
+    a title of its own) and `more` (it is longer than what is sent)."""
+    from api.services.journal_two import note_publish, notes as notes_service
+    from api.services.journal_two.note_personal_api import stored_doc
+
+    day = parse_day(raw_date)
+    iso = day.isoformat()
     conn = get_connection()
     try:
         note_id = notes_service.find_daily_note_id(user_id, iso, conn)
         if note_id is None:
             return None
-        row = conn.execute("SELECT title, body_json, updated_at FROM j2_notes WHERE id = ? AND user_id = ?",
+        row = conn.execute("SELECT title, body_json, updated_at, locked FROM j2_notes WHERE id = ? AND user_id = ?",
                            (note_id, user_id)).fetchone()
+        if row is None:
+            return None
+        body = stored_doc(row["body_json"])
+        said = {"id": note_id, "title": row["title"], "updatedAt": row["updated_at"]}
+        if not full:
+            return {**said, "lines": _glance_lines(body)}
+        linked = notes_service.resolve_note_link_targets(user_id, _linked_ids(body), conn=conn)
+        shared = note_publish.others_can_read(conn, user_id, note_id)
     finally:
         conn.close()
-    if row is None:
-        return None
     try:
-        body = json.loads(row["body_json"] or "null")
-    except (TypeError, ValueError, RecursionError):
-        body = None
-    return {"id": note_id, "title": row["title"], "lines": _glance_lines(body), "updatedAt": row["updated_at"]}
+        lines, more = _whole_lines(body, {i: n["title"] for i, n in linked.items()})
+    except RecursionError:
+        lines, more = [], True
+    if body is None:
+        lines = [{"kind": "block", "text": "This note can\u2019t be read right now."}]
+    title = (row["title"] or "").strip()
+    return {**said, "lines": lines, "locked": bool(row["locked"]), "shared": shared,
+            "named": title not in ("", iso, daily_title(day)), "more": more}
 
 
 def _answer(user_id: str, note_id: str, conn: sqlite3.Connection, *, created: bool, missing: bool) -> dict[str, Any]:
@@ -284,4 +404,94 @@ def open_daily_note(user_id: str, raw_date: Any, template_id: Any = None, *,
             conn.rollback()
         raise
     finally:
+        conn.close()
+
+
+# ── The Calendar's words (2027-01-02) ────────────────────────────────────────
+
+def _block(kind: str, text: str, **attrs: Any) -> dict[str, Any]:
+    return {"type": kind, **({"attrs": attrs} if attrs else {}), "content": [{"type": "text", "text": text}]}
+
+
+def add_calendar_words(user_id: str, raw_date: Any, *, pressed: bool = False) -> dict[str, Any]:
+    """Put what still waits in the Calendar's texts of a day at the END of the day's note, once, and make the note when there is none. It only
+    adds: each part under its own heading, one paragraph for each line. Answers `{state, note}`:
+
+      done                          the words are in the note (`note` is all of it, as saved)
+      nothing                       nothing waited, or every line stands in the note already
+      locked, unreadable, full      this note cannot take them
+      shared                        somebody else can read this note, and its member has not said yes to that (`pressed`)
+      busy                          the database was busy
+
+    In every state but the first two the words wait on. What is remembered (calendar.remember_moved) and the note are ONE transaction, so a
+    crash leaves both or none, and of two presses at once the second waits at the lock and then finds nothing. The note gets no account:
+    deleting an account with its data deletes the notes that carry it, and a day belongs to the member."""
+    from api.services.journal_two import calendar as day_rows, note_publish, notes as notes_service
+    from api.services.journal_two.note_personal_api import _is_empty_paragraph, stored_doc
+
+    day = parse_day(raw_date)
+    iso = day.isoformat()
+
+    def said(state: str, note: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {"state": state, "note": note}
+
+    conn = get_connection()
+    try:
+        notes_service._begin_immediate(conn)
+        row = conn.execute("SELECT * FROM j2_day_notes WHERE user_id = ? AND date = ?", (user_id, iso)).fetchone()
+        waiting = day_rows.waiting_words(row) if row else []
+        if not waiting:
+            return said("nothing")
+        note_id = notes_service.find_daily_note_id(user_id, iso, conn)
+        doc: dict[str, Any] = {}
+        held = None
+        if note_id:
+            held = conn.execute("SELECT body_json, updated_at, locked FROM j2_notes WHERE id = ? AND user_id = ?",
+                                (note_id, user_id)).fetchone()
+            if held["locked"]:
+                return said("locked")
+            if not pressed and note_publish.others_can_read(conn, user_id, note_id):
+                return said("shared")
+            read = stored_doc(held["body_json"])
+            if read is None:
+                return said("unreadable")
+            doc = read
+        content = list(doc.get("content") or [])
+        if len(content) == 1 and _is_empty_paragraph(content[0]):
+            content = []
+        # A part that its member has copied into the note by hand stands there already. A heading or a rule to tick with the same words is
+        # not that, and neither is a line that an earlier press has put there: said again, it is said twice. Only words of the page's own
+        # field (`notes`) come twice when nothing but an answer got lost.
+        there = Counter(line["text"] for line in _whole_lines({"type": "doc", "content": content}, limit=100_000)[0] if line["kind"] in ("text", "item"))
+        pressed_in = Counter(" ".join(line.split()) for column, _key, _heading in day_rows.DAY_PARTS for line in day_rows._lines(row[f"moved_{column}"]))
+        by_hand = there - pressed_in
+        blocks: list[dict[str, Any]] = []
+        for _column, key, heading, lines in waiting:
+            if not all(" ".join(line.split()) in (there if key == "notes" else by_hand) for line in lines):
+                blocks += [_block("heading", heading, level=2), *(_block("paragraph", line) for line in lines)]
+        day_rows.remember_moved(conn, user_id, iso, waiting)
+        if not blocks:
+            conn.commit()
+            return said("nothing")
+        if held is not None:
+            rule = [{"type": "horizontalRule"}] if content else []
+            # It commits both, as its last step. The note as it was goes into its History.
+            return said("done", notes_service.update_note(
+                user_id, note_id, {"bodyJson": {**doc, "type": "doc", "content": [*content, *rule, *blocks]}},
+                conn=conn, expected_updated_at=held["updated_at"], force_version=True))
+        notes_service.release_trashed_daily_date(user_id, iso, conn)
+        note = notes_service.create_note(
+            user_id, {"title": daily_title(day), "folderId": _daily_folder_id(user_id, conn), "bodyJson": {"type": "doc", "content": blocks}},
+            conn=conn, daily_date=iso, made=(row["created_at"], row["updated_at"]), commit=False)
+        conn.commit()
+        notes_service._log_notebook_event(user_id, "notebook_note_created")
+        return said("done", note)
+    except notes_service.NoteValidationError as e:
+        return said("full" if str(e) == notes_service.TOO_LONG_BODY_DETAIL else "unreadable")
+    except sqlite3.OperationalError:
+        logger.exception("[calendar] the words of a day could not be put into its note now")
+        return said("busy")
+    finally:
+        if conn.in_transaction:
+            conn.rollback()
         conn.close()

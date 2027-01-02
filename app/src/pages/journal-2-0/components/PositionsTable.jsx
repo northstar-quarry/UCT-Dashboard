@@ -77,11 +77,14 @@ export default function PositionsTable({ positions, prices, preferBrokerMarks = 
   const { chips } = useThesisChips(symbols)
   const notes = thesisChipsEnabled()
 
+  // Where the Side column has no room, or is not wanted, a short still says that it is one: a loss with the price falling made no sense.
+  const sided = columns.some((c) => c.key === 'side')
   const cell = (key, { of: p, is }) => {
     if (key !== 'symbol') return is[key] == null ? <NoFigure why={missing(key, p, is)} /> : figure(key, is[key], p)
     const chip = notes && !p.isOption ? chips[p.symbol] : null
+    const short = !sided && /^short/i.test(p.side || '')
     const name = <Link className={t.name} to={positionPage(p)} title="Open the position" data-row-key={String(p.id)}>{p.symbol}</Link>
-    return chip ? <span className={t.named}>{name}<ThesisChip chip={chip} currentPrice={is.current} /></span> : name
+    return chip || short ? <span className={t.named}>{name}{short && <span className={t.way}>Short</span>}{chip && <ThesisChip chip={chip} currentPrice={is.current} />}</span> : name
   }
   return (
     <BookTable

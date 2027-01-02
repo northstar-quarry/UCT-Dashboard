@@ -38,12 +38,13 @@ describe('the preset boards', () => {
     expect(slots.reduce((n, w) => n + w.w * w.h, 0)).toBe(COLS * SCREEN_ROWS)
   })
   // A tablet held upright (820 wide) is the narrowest screen that draws a third of a board as a third: a column is 67px there,
-  // the card's "…" and edges take 52 and a letter about 6.6 (measured 2026-12-28, "Days by weekday" was cut off).
+  // the card's "…" and edges take 62 and a letter about 6.6 (measured 2026-12-28, "Days by weekday" was cut off). A short name still takes
+  // 44 (a finger), and the last 18 of the row fade out (2027-01-01: "Hold time" stood in the fade).
   it('gives tabs that share a slot names that fit side by side on a tablet', () => {
     const tight = PRESETS.flatMap(p => p.widgets.map((host, i) => {
       const names = [host, ...p.widgets.filter(w => w.tabOf === i)].map(w => w.title || WIDGETS[w.type].name)
-      const need = names.reduce((n, name) => n + name.length * 6.6 + 16, 0)
-      return names.length > 1 && need > host.w * 67 - 52 ? `${p.id}: ${names.join(' | ')}` : null
+      const need = names.reduce((n, name) => n + Math.max(44, name.length * 6.6 + 16), 18)
+      return names.length > 1 && need > host.w * 67 - 62 ? `${p.id}: ${names.join(' | ')}` : null
     }).filter(Boolean))
     expect(tight).toEqual([])
   })

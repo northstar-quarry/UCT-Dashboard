@@ -1004,6 +1004,8 @@ export default function NoteEditorPage({
   // Audit 2026-11-05, S5 (B11): the MAIN pane's editor names the browser tab after its note; the
   // side pane of a split view does not (one tab, one title). NotebookTab passes it.
   ownsDocumentTitle = false,
+  // The Calendar's day page (components/calendar/DayNote.jsx): called with the editor once words may go into it.
+  onReady = null,
 }) {
   const { note, isLoading, error: loadError, update, refresh, patchTags } = useJ2Note(noteId)
   // ⭐ Follow-up D, fix round 1: did THIS mount see the note arrive from the network? Only a mount
@@ -3955,17 +3957,22 @@ export default function NoteEditorPage({
   // racing the restore's write with a stale baseline. Waiting for
   // `saveStatus` to leave `'saving'` means the insert's autosave always reads
   // `lastSavedRef.current.updatedAt` AFTER the restore has updated it.
+  //
+  // ⛔ M6: `!locked` — an answer for a locked note WAITS for Unlock, as a
+  // capture does. Taken while locked, it was refused and gone.
+  const canTake = recoveryDecidedFor === noteId && note?.id === noteId
+    && !pendingDraft && hydratedRef.current && saveStatus !== 'saving' && !locked
   usePendingAskInsert({
     noteId,
     editor,
-    // ⛔ M6: `!locked` — an answer for a locked note WAITS for Unlock, as a
-    // capture does. Taken while locked, it was refused and gone.
-    ready: recoveryDecidedFor === noteId && note?.id === noteId
-      && !pendingDraft && hydratedRef.current && saveStatus !== 'saving' && !locked,
+    ready: canTake,
     onResult: (ok) => setUploadToast(ok
       ? { message: ASK_INSERT_SUCCESS_MSG, tone: 'success' }
       : { message: "This note can't take changes right now, so the answer wasn't inserted. Ask again to get it back.", tone: 'error' }),
   })
+  // The day page waits for the same moment: what was typed there while this page loaded goes in once. Every save turns
+  // `canTake` off and on again, so the caller keeps the first call and lets the others go by.
+  useEffect(() => { if (canTake && editor) onReady?.(editor) }, [canTake, editor]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // A15 conflict reconcile: pull the fresh note, merge in any block the SERVER
   // appended that the local doc lacks, then advance the baseline so the
