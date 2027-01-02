@@ -4,6 +4,7 @@
 //   T2 the bar put up by such a press is as bright as the one taken down, and asks nothing of the browser for it
 //   T3 CONTROL: the first bar of a replay, and a bar without a seat (the phone chart): bright until it knows where the pointer is
 //   T4 the pointer over the chart or off it is told to the seat
+//   T5 the bar goes with the keyboard in it (a press, the replay's end): the keyboard is its chart's, never the page's
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, cleanup, act, fireEvent, screen } from '@testing-library/react'
 import { createReplaySeat } from './replaySeat'
@@ -75,5 +76,40 @@ describe('how bright the bar is when it comes up', () => {
     expect(seat.hot()).toBe(true)
     fireEvent.pointerLeave(screen.getByTestId('chart'))
     expect(seat.hot()).toBe(false)
+  })
+})
+
+describe('the keyboard in the bar when the bar goes', () => {
+  const Desk = ({ up = true }) => (
+    <><input aria-label="elsewhere" /><section role="region" aria-label="chart" tabIndex={0}>{up ? <ReplayStepBar label="Mar 2, 2026" /> : null}</section></>
+  )
+  const chart = () => screen.getByRole('region', { name: 'chart' })
+  it.each(['Forward one candle', 'Replay speed'])('T5 it was on "%s": its own chart has it', (name) => {
+    const { rerender } = render(<Desk />)
+    const button = screen.getByRole('button', { name: new RegExp(name) })
+    act(() => { button.focus() })
+    expect(document.activeElement, 'NON-VACUITY').toBe(button)
+    rerender(<Desk up={false} />)
+    expect(screen.queryByRole('toolbar'), 'NON-VACUITY: the bar is gone').toBe(null)
+    expect(document.activeElement).toBe(chart())
+  })
+  it('T5b CONTROL: a keyboard that is elsewhere, or on the chart already, is left alone', () => {
+    const { rerender } = render(<Desk />)
+    const box = screen.getByLabelText('elsewhere')
+    act(() => { box.focus() })
+    const told = vi.spyOn(HTMLElement.prototype, 'focus')
+    rerender(<Desk up={false} />)
+    expect(document.activeElement).toBe(box)
+    rerender(<Desk />)
+    act(() => { chart().focus() })
+    told.mockClear()
+    rerender(<Desk up={false} />)
+    expect(document.activeElement).toBe(chart())
+    expect(told).not.toHaveBeenCalled()
+  })
+  it('T5c a bar with no chart around it that takes the keyboard goes without a word', () => {
+    const { unmount } = render(<ReplayStepBar label="Mar 2, 2026" />)
+    act(() => { screen.getByRole('button', { name: 'Forward one candle' }).focus() })
+    expect(() => unmount()).not.toThrow()
   })
 })

@@ -93,7 +93,7 @@ vi.mock('../../../utils/prefetchBars', () => ({
 // state is directly observable rather than inferred.
 // (W24) `feedOf`: each feed callback's chart, by the props it holds now; `widget` / `pane`: renders of ChartWidget and of each
 // ChartPane (counted in a hook each calls once a render: useWatchlistAlerts, useThemeIndexBars)
-const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null, feed: new Set(), feedOf: new Map(), reports: [], joined: new Set(), widget: 0, pane: {}, knobs: {}, iq: null }))
+const renders = vi.hoisted(() => ({ bySym: {}, props: {}, storeBars: {}, unmounts: 0, mounts: 0, meta: null, feed: new Set(), feedOf: new Map(), reports: [], joined: new Set(), widget: 0, pane: {}, knobs: {}, iq: null, bar: false }))
 // The chart: shows its symbol, and like StockChart REPORTS each committed pass to its layer (chart/layerPaint.js) with the
 // bars the store gives its key at that commit, and publishes a date-nav API (a frame at the right edge, default zoom)
 vi.mock('../../../components/StockChart', async () => {
@@ -103,6 +103,7 @@ vi.mock('../../../components/StockChart', async () => {
   const { default: ChartIqPanel } = await import('../../../components/chart/chartIq/ChartIqPanel')
   const { ChartIqPlanCard } = await import('../../../components/chart/chartIq/ChartIqPlanCard')
   const { BoardVisibilityContext: BVC, forwardWhileCurrent } = await import('../../../components/chart/boardVisibility')
+  const { default: ReplayStepBar } = await import('../../../components/chart/ReplayStepBar')
   return {
     default: (props) => {
       const { sym, tf, onDateNavApi, replayCutoff, replayViewCutoff, anchorDate, anchorWidth } = props
@@ -148,6 +149,8 @@ vi.mock('../../../components/StockChart', async () => {
         <>
           <span data-testid="chart-sym" data-pick={pick} data-hand={hand || ''}>{sym}</span>
           {/* (W26) where the chart draws them, with the read of this layer's own ticker */}
+          {/* (W19g) the real step bar, where StockChart draws it: with a day and with controls that are on (the shown chart's alone) */}
+          {renders.bar && replayCutoff && props.replayControls?.active ? <ReplayStepBar label="day" speed={1} seat={props.replaySeat} onBack={() => {}} onForward={() => {}} onPlayPause={() => {}} onSpeed={() => {}} onExit={() => {}} /> : null}
           {renders.iq ? <><ChartIqPanel data={{ ...renders.iq, ticker: sym }} layers={{}} onLayer={() => {}} weekly={tf === 'W'} /><ChartIqPlanCard plan={renders.iq.plan} /></> : null}
         </>
       )
@@ -335,6 +338,7 @@ beforeEach(() => {
   renders.reports.length = 0
   renders.joined.clear()
   renders.iq = null
+  renders.bar = false
   paneMemo.on = false; paneMemo.calls.length = 0
   acts.funds = new Set(); acts.lev = new Set(); acts.mounts = 0; acts.unmounts = 0; acts.doors = {}
 })
@@ -392,6 +396,24 @@ test('W19f the front says that a replay is on: the press flips, at the day the s
   expect([ctlOf('BBB') !== null, ctlOf('AAA')]).toEqual([true, null])
   rerender(<Wrap doors />)
   expect([latestProps('AAA').replaySeat, latestProps('BBB').replaySeat], 'the replay ended').toEqual([null, null])
+})
+
+test('W19g the keyboard in the step bar (reached with Tab): the press that takes the bar to the other chart takes the keyboard to that chart', async () => {
+  renders.meta = inReplay
+  renders.bar = true
+  render(<Wrap doors cutoff="2006-03-15" load="2006-03-20" />)
+  await settle()
+  expect(symIn(layer('shadow')), 'NON-VACUITY: the next row is prepared').toBe('BBB')
+  const forward = within(layer('front')).getByRole('button', { name: 'Forward one candle' })
+  act(() => { forward.focus() })
+  expect(document.activeElement, 'NON-VACUITY: the keyboard is in the bar').toBe(forward)
+  act(() => { setGroup('BBB') })
+  await settle(200)
+  expect(dbm.doubleBufferStats().flips, JSON.stringify(dbm.doubleBufferStats().why)).toBe(1)
+  expect(symIn(layer('front'))).toBe('BBB')
+  expect(forward.isConnected, 'NON-VACUITY: that bar is gone').toBe(false)
+  expect(within(layer('front')).getByRole('toolbar', { name: 'Replay controls' }), 'NON-VACUITY: it is on the chart shown').toBeTruthy()
+  expect(layer('front').contains(document.activeElement), `the keyboard is on ${document.activeElement?.tagName}`).toBe(true)
 })
 
 test('W19c a replay that starts, then ends, with a hidden layer set: the controls move at once', async () => {
