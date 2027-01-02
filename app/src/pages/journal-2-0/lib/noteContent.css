@@ -807,7 +807,7 @@ mark.uct-hl-blue { background-color: color-mix(in srgb, var(--set-blue) 24%, tra
     min-height: var(--tap-min);
     min-width: var(--tap-min);
   }
-  .uctBlockHandle[data-in-card] { justify-content: flex-end; padding-right: 1px; }   /* 44px to press, the sign beside the text */
+  .uctBlockHandle[data-in-card] { justify-content: flex-end; }   /* 44px to press, the sign beside the text */
   .ProseMirror .uctWebEmbedOpen {
     display: inline-flex;
     align-items: center;

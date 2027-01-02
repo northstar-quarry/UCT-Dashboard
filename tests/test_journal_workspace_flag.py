@@ -91,7 +91,8 @@ def test_the_client_reads_the_key_the_server_sends(key):
     """One name on both sides: the auth context reads exactly the keys these flags put on the payload. (A page that meets
     an older server gets no key for the day's note, and `=== true` then draws the four boxes, which that server knows.)"""
     src = (ROOT / "app" / "src" / "context" / "AuthContext.jsx").read_text(encoding="utf-8")
-    assert f"d.{key} === true" in src
+    assert "const on = (key, set) => [key, (d) => d[key] === true, set]" in src
+    assert f"d.{key} === true" in src or f"on('{key}', " in src
 
 
 def test_the_flag_is_in_the_ledger_as_dark():

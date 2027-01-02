@@ -1786,14 +1786,6 @@ const DOOR_CLASSIFICATION = {
       + 'fork is the correct answer; nothing this tab wrote is overwritten.',
     evidence: ['api/services/journal_two/test_note_connectors_engine.py', 'tests/test_note_sync_router.py'],
   },
-  // 2027-01-02: the Calendar's day opens the day's note, and what stood in its four old boxes goes into it on a press.
-  'POST /api/j2/notes/daily/move': {
-    class: FORK,
-    why: 'adds headings and paragraphs at the end of the day\'s note: not a SERVER_APPENDED_TYPE, so another tab or '
-      + 'device with unsent words forks, never a clobber. This device is asked first (DayNote.jsx, holdsUnsentWork), and '
-      + 'while it holds unsent words the old ones stay where they are.',
-    evidence: ['tests/test_day_note_words.py'],
-  },
   // ── server-side doors with NO client (rail ⑤'s ledger + rail ②'s engine) ──────
   'api/routers/notebook_personal_api.py': {
     class: FORK,
@@ -1816,8 +1808,11 @@ const DOOR_CLASSIFICATION = {
   'api/services/journal_two/note_daily.py': {
     class: FORK,
     why: 'create-if-missing is a new note nobody holds; the personal API\'s append-to-daily appends '
-      + 'paragraphs into a note a tab may hold dirty, which forks (the same D-G1(b) shape).',
-    evidence: ['tests/test_journal_two_daily_note_router.py', 'tests/test_notebook_personal_api.py'],
+      + 'paragraphs into a note a tab may hold dirty, which forks (the same D-G1(b) shape). The words that waited in the '
+      + 'Calendar\'s old boxes (add_calendar_words) are headings and paragraphs at its end: another tab or device with unsent '
+      + 'words forks, never a clobber. This device is asked first (DayNote.jsx, holdsUnsentWork), and while it holds some '
+      + 'the old ones stay where they are.',
+    evidence: ['tests/test_journal_two_daily_note_router.py', 'tests/test_notebook_personal_api.py', 'tests/test_day_note_words.py'],
   },
   'api/services/journal_two/ai_actions.py': {
     class: FORK,
