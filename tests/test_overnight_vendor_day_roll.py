@@ -146,8 +146,10 @@ def test_overnight_row_keeps_the_closed_sessions_numbers(night):
 
 def test_outside_the_overnight_window_the_row_is_built_as_before(night, monkeypatch):
     """The control for the test above: with the window closed the same snapshot gives the
-    overnight print as `price`, which is what every night since 2026-12-06 served."""
+    overnight print as `price`, which is what every night since 2026-12-06 served. (On a trading
+    day: on a day the exchange is shut such a row is read as before the roll at any hour.)"""
     monkeypatch.setattr(lp, "_in_overnight_window", lambda now=None: False)
+    monkeypatch.setattr(lp, "is_trading_day", lambda day: True)
     row = lp._fetch_snapshots(_Client(_night_snapshot()), ["NVDA"], "post_market")["NVDA"]
     assert row["price"] == 132.12
     assert row["day_close"] is None
@@ -162,6 +164,32 @@ def test_overnight_row_without_a_proven_prior_close_is_the_last_session_row(nigh
     assert row["price"] == 132.82
     assert row["change_pct"] == 0.0
     assert row["market_closed"] is True
+
+
+def test_a_stock_with_two_share_classes_has_its_close_before_too(night, monkeypatch):
+    """The maps carry the vendor's names (BRK.B), the rows ours (BRK-B). Looked up under ours there was no close before:
+    at night and all weekend BRK-B stood at 0.00% with a `prev_close` of 0 (found 2027-01-01)."""
+    class TwoClasses(_Client):
+        def get_batch_quotes(self, tickers, *, entity_ids=None):
+            answer = super().get_batch_quotes(tickers)
+            answer.value["BRK-B"] = answer.value.pop("NVDA")
+            return answer
+
+    def row(snap, session="post_market"):
+        return lp._fetch_snapshots(TwoClasses(snap), ["BRK-B"], session)["BRK-B"]
+
+    monkeypatch.setattr(lp, "_session_closes", lambda: ({"BRK.B": 132.82}, {"BRK.B": 129.86}))
+    monkeypatch.setattr(lp, "_session_closes_day", date(2026, 12, 9))
+    traded = row(_night_snapshot())
+    assert (traded["prev_close"], traded["change"], traded["ext_price"]) == (129.86, pytest.approx(2.96), 132.12)
+
+    monkeypatch.setattr(lp, "_in_overnight_window", lambda now=None: False)               # a weekend, without a trade
+    quiet = row({**_night_snapshot(), "todaysChangePerc": 0, "todaysChange": 0, "lastTrade": {"p": 0, "t": 0}, "min": {}})
+    assert quiet["market_closed"] is True
+    assert (quiet["prev_close"], quiet["change"]) == (129.86, pytest.approx(2.96))
+    assert quiet["session_close_at"] == int(NIGHT.replace(hour=16, minute=0).timestamp())
+
+    assert row(_night_snapshot(), "pre_market")["prev_change"] == pytest.approx(2.96)     # the session before, in the chart's header
 
 
 def test_a_day_that_has_not_rolled_is_left_alone(night):

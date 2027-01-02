@@ -4443,6 +4443,17 @@
       ]
     },
     {
+      "key": "uct.liveRenew",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "A live connection replaced before the servers' host ends it, switch",
+      "files": [
+        "app/src/data/barStore/liveSoonSwitch.js"
+      ]
+    },
+    {
       "key": "uct.liveSoon",
       "store": "localStorage",
       "scope": "device-local",

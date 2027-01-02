@@ -12,11 +12,13 @@
 // crash when dragging a floated watchlist). Writing to el.style during the gesture
 // keeps the React tree — and the hosted widget — completely still while you drag.
 import { useState, useRef, useEffect, useCallback } from 'react'
+import { useReloadHold } from '../../lib/useReloadHold'
 import styles from './PeriodSortPanel.module.css'
 
 const MIN_W = 180, MIN_H = 120
 
 export default function FloatingWidgetPanel({ children, initialW = 460, initialH = 440, offset = 0, initialX = null, initialY = null, uct = false }) {
+  useReloadHold(true, 'a floating window')                               // lib/quietReload.js: what floats, and where, is kept nowhere
   const panelRef = useRef(null)
   const [box, setBox] = useState(() => ({
     // initialX/initialY (the right-click point) win when given — the panel lands

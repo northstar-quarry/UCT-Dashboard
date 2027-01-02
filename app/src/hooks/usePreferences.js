@@ -1149,6 +1149,12 @@ export function preferenceWritesOpen() {
   return (_failedWrites.size || _heldWrites.size || _adopting.size) ? 'a setting not yet saved' : null
 }
 
+// (2027-01-01, lib/quietReload.js) A page that reloads itself asks each board first whether the stored one would come back as it is shown.
+/** The Charts boards open in this window: the holders that seeded, each with its `asShown` (pages/charts/ChartsWorkspace.jsx). */
+export const openBoards = () => { pruneDeadHolders(); return [..._seedHolders.keys()] }
+/** What this window was built from, or saved last, for `key` (undefined: nothing was stored, or nothing was read yet). */
+export const savedPref = (key) => _baseVals.get(key)
+
 function queueWrite(key, task) {
   const previous = _writeChains.get(key) || Promise.resolve()
   _writesOpen++

@@ -2,9 +2,10 @@
 // outlives the panel that started it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  SIGNED_OUT_EVENT, clearDraft, getDraft, newToken, resetDrafts, seenReceipt, sendInFlight, setDraft, startSend,
+  SIGNED_OUT_EVENT, carryDraft, clearDraft, getDraft, newToken, resetDrafts, seenReceipt, sendInFlight, setDraft, setReplyDraft, startSend,
   startText, tokenFor, unseenReceipt,
 } from './reportDraft'
+import { reloadHolds } from '../../lib/reloadHolds'
 import { createPictureKeeper, openKeepers } from './pictureKeeper'
 import { addBox, emptyBoxes } from './pictureBoxes'
 
@@ -32,6 +33,44 @@ describe('newToken', () => {
   it('still gives a valid token where the browser has no crypto', () => {
     vi.stubGlobal('crypto', undefined)
     try { expect(newToken()).toMatch(/^[A-Za-z0-9_-]{32}$/) } finally { vi.unstubAllGlobals() }
+  })
+})
+
+// (2027-01-01) In memory only, the panel open or closed: the page must not reload itself over them (lib/quietReload.js).
+describe('the page does not reload itself', () => {
+  const HELD = ['a report not sent yet']
+  it('over words nobody has sent, in the report or in a reply; over what a panel was only opened with it may', () => {
+    expect(reloadHolds()).toEqual([])
+    setDraft('problem', 'The chart froze')
+    expect(reloadHolds()).toEqual(HELD)
+    clearDraft('problem')
+    setReplyDraft(7, 'It was NVDA')
+    expect(reloadHolds()).toEqual(HELD)
+    setReplyDraft(7, '')
+    expect(reloadHolds()).toEqual([])
+    carryDraft('problem', 'idea', 'From Discord report 1043: ')
+    expect([getDraft('idea').text, reloadHolds()]).toEqual(['From Discord report 1043: ', []])
+  })
+  it('while a report is on its way, and after one that did not go', async () => {
+    for (const [result, after] of [[{ receipt: { no: 1 } }, []], [{ line: 'no' }, HELD]]) {
+      const { promise, answer } = held()
+      setDraft('problem', 'The chart froze')
+      const sent = startSend('problem', () => promise)
+      expect(reloadHolds()).toEqual(HELD)
+      answer(result); await sent
+      expect(reloadHolds()).toEqual(after)
+      resetDrafts()
+    }
+  })
+  it('while one is on its way whose words are gone from the box already', async () => {
+    const { promise, answer } = held()
+    setDraft('problem', 'The chart froze')
+    const sent = startSend('problem', () => promise)
+    clearDraft('problem')
+    expect(reloadHolds()).toEqual(HELD)
+    answer({ receipt: { no: 1 } }); await sent
+    expect(reloadHolds()).toEqual([])
+    resetDrafts()
   })
 })
 

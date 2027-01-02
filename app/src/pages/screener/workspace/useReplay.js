@@ -2,10 +2,12 @@
 // It is started from Tools or from a list on a past day, and moved by the charts' own step bar.
 import { useCallback, useMemo, useState } from 'react'
 import { NO_REPLAY, replayStartedAt, replayStepped } from '../../../components/chart/replayStepper'
+import { useReloadHold } from '../../../lib/useReloadHold'
 
 /** `values` go into the board's WorkspaceContext, where the charts read them. `asking`: the dialog is open. */
 export default function useReplay(open) {
   const [at, setAt] = useState(NO_REPLAY)
+  useReloadHold(!!at.cutoff, 'a bar replay') // its day is kept nowhere else (lib/quietReload.js)
   const [playId, setPlayId] = useState(null) // the chart whose play button was pressed
   const [speed, setSpeed] = useState(1)
   const [asking, setAsking] = useState(false)

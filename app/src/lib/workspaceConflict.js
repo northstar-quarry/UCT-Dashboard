@@ -28,6 +28,8 @@ export function emitWorkspaceConflict(event) {
 export function hasWorkspaceConflict(keys) {
   return (keys || []).some(k => conflicted.has(k))
 }
+/** ...of any key at all: what is on the screen is stored nowhere, and a reload would end it (lib/quietReload.js). */
+export const anyWorkspaceConflict = () => conflicted.size > 0
 
 // ─── A BOARD REPLACED ELSEWHERE, ADOPTED (review-6504 #10; lib/boardRebase.js) ──────────────────────────────────
 // `usePreferences` refused to re-apply a stale save onto a board another window REPLACED, and kept the refused one in

@@ -156,7 +156,7 @@ def first_candle_at_once() -> bool:
 #     started beside them (nothing ever waits for a child to start). SEED_CHILD_LOSSES within a day: the threads, for that day.
 #   * It lives below this process's priority (SEED_CHILD_NICE): on a busy machine the tape comes first.
 #   * Off (the threads, rows as they come): INGEST_SEED_CHILD=0 and a restart.
-SEED_CHILD_LIMIT_S = 60.0           # the vendor client's own limits add up to ~35 s
+SEED_CHILD_LIMIT_S = 60.0           # longer than the vendor client waits for a silent answer (massive._http: 15 + 40 s)
 SEED_CHILD_LOSSES = 3
 SEED_CHILD_NICE = 5
 

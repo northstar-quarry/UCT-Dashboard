@@ -91,6 +91,7 @@ import GridGlyph from './grid/GridGlyph'
 import { parseLayoutId } from './grid/gridLayouts'
 import { chooseMainChart, locateOwnChartSettings, mainChartIdOf, mainChartKeyOf, resolveOwnChartSettingsSource, withOwnChartSettings } from '../../components/chart/pane/ownChartSettings'
 import useMultiChartState from './grid/useMultiChartState'
+import { storedAsShown } from './storedAsShown'
 import useGridAgentControl from './grid/useGridAgentControl'
 import { deviceClassOf } from './presentation/devicePresentation'
 import PopoutWindow from './popout/PopoutWindow'
@@ -153,6 +154,7 @@ import { WidgetDockContext } from './density/widgetDock'
 import './density/boardDensity.css'
 import { NO_REPLAY, replayStartedAt, replayStepped } from '../../components/chart/replayStepper'
 import { addReloadCheck } from '../../lib/reloadHolds'
+import { useReloadHold } from '../../lib/useReloadHold'
 import { initEarningsPack } from '../../lib/earningsPack'
 // ⭐ (2026-12-01, zero-network C1) the real-user interaction instrument (lib/interactionSpeed.js) through its globals,
 // never an import (it lives in the after-load beacon chunk); interactionSpeed.test pins the literals and the code.
@@ -1964,6 +1966,7 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   // only stepReplayTo moves `cutoff` (and `load`) alone.
   const [replay, setReplay] = useState(NO_REPLAY)
   const replayCutoff = replay.cutoff
+  useReloadHold(!!replayCutoff, 'a bar replay')                          // lib/quietReload.js: where it stands is kept nowhere else
   // Playback: the chart widget id whose chart drives ▶ (one chart steps; every linked chart follows the cutoff), or null.
   const [replayPlayId, setReplayPlayId] = useState(null)
   const [replaySpeed, setReplaySpeed] = useState(1)
@@ -4060,6 +4063,16 @@ function ChartsWorkspaceBoard({ boardHidden = false, routeHidden = false, routeL
   const gridSpikeRequested = isAdmin && typeof window !== 'undefined'
     && new URLSearchParams(window.location.search).has('gridspike')
   const gridMode = mc.state.mode === 'grid' || gridSpikeRequested
+  // (2027-01-01) before this page reloads itself (lib/quietReload.js): would the stored board come back as it is on the screen? Only the
+  // board in front answers, and only while it shows nothing that is kept nowhere: a maximized chart, the phone's open page. A grid that flips
+  // through a list does not either: the page that comes back asks for the list and its order anew, and may fill it with other charts.
+  const allStored = !(boardHidden || awayLive || isMobile || maxWidgetId != null || mc.maxId != null || (gridMode && mc.state.page))
+  useEffect(() => {
+    const h = seedHolderRef.current
+    if (!allStored) return undefined
+    h.asShown = (stored, saved) => storedAsShown(stored, { grid: gridMode ? mc.state : null, tickers: groupSymsStore.get(), saved })
+    return () => { h.asShown = null }
+  }, [allStored, gridMode, mc.state, groupSymsStore])
   // ⭐ SEAMLESS MODE SWITCH (owner 2026-12-23: "the transition from multi-chart to workspace … slow and clunky").
   // Under the layer keep both modes stay mounted once shown: the one behind is hidden IN PLACE (its boxes kept, so no
   // chart resizes) and paused through its board handle — the workspace's board in front exactly as a route keep pauses
