@@ -59,10 +59,11 @@ def v(monkeypatch, tmp_path):
     monkeypatch.delenv("INDEX_LIVE_PRICE_ENABLED", raising=False)
     kicked = []
     monkeypatch.setattr(index_bars, "_kick_bg_refresh", lambda s, tf: kicked.append((s, tf)))
-    w = SimpleNamespace(clock=clock, asked=[], kicked=kicked, has=at("9:30:30"), opens=at("9:30:00"), does=None)
+    w = SimpleNamespace(clock=clock, asked=[], kicked=kicked, has=at("9:30:30"), opens=at("9:30:00"), does=None, requests=[])
 
     def yahoo(sym, tf, info=None):
         w.asked.append((sym, tf, clock.now))
+        w.requests.append(not index_bars._vendor_repair_allowed())
         if w.does:
             w.does()
         return before(tf) + ([row(w.opens, 200.0)] if clock.now >= w.has else [])
@@ -114,6 +115,25 @@ def test_F1_the_answer_holds_todays_first_candle_as_soon_as_the_vendor_has_it(v,
     assert [a[:2] for a in v.asked] == [("SPX", tf)]
     v.clock.now = at("9:30:58")
     assert v.today(tf) and len(v.asked) == 1               # it holds the session now: as ever
+
+
+def test_F1_the_question_is_no_requests(v):
+    """`_merge_deep` builds the years before Yahoo's first day on no request: marked as one, the answer would hold sixty days of SPX."""
+    v.put(at("9:30:07"))
+    assert v.today() and v.requests == [False]
+
+
+@pytest.mark.parametrize("where", ["memory", "disk"])
+@pytest.mark.parametrize("gives", [True, False])
+def test_F1_a_copy_over_an_hour_old_is_read_in_the_request_as_ever(v, monkeypatch, where, gives):
+    """It waits for the vendor once, not first a second for this question and then for its own."""
+    if not gives:
+        monkeypatch.setattr(index_bars, "_fetch_full_series", lambda sym, tf, info=None: v.asked.append((sym, tf)) or [])
+    v.put(at("9:30:30") - 3600, where=where)
+    v.clock.now = at("9:31:00")
+    assert v.today() is gives and len(v.asked) == 1 and index_bars._opening_asks == {}
+    v.put(at("9:31:00") - 3600, where=where)               # an hour old to the second: not yet
+    assert v.today() is gives and len(v.asked) == 2 and list(index_bars._opening_asks) == ["SPX_5"]
 
 
 def test_F1_a_copy_past_its_ttl_waits_for_it_too(v):
@@ -220,6 +240,22 @@ def test_F2_fifty_charts_at_once_are_one_question(v):
     assert answers == [True] * 50
 
 
+def test_F2_a_refresh_under_way_is_the_question(v):
+    v.put(at("9:30:07"))
+    with index_bars._bg_lock:
+        index_bars._claim_locked("SPX_5")                  # the one behind somebody's answer
+
+    def theirs():
+        time.sleep(0.3)
+        index_bars._refresh("SPX", "5")
+        index_bars._release("SPX_5")
+
+    other = threading.Thread(target=theirs)
+    other.start()
+    assert v.today() and len(v.asked) == 1
+    other.join(10)
+
+
 def test_F2_every_index_and_timeframe_has_its_own_question(v):
     for sym, tf in (("SPX", "5"), ("SPX", "15"), ("NDX", "5")):
         v.put(at("9:30:07"), tf, sym)
@@ -232,7 +268,7 @@ def test_F2_every_index_and_timeframe_has_its_own_question(v):
 def test_F3_nobody_waits_longer_than_a_second_and_later_ones_not_at_all(v, monkeypatch):
     asks = []
 
-    def submit(_job):
+    def submit(*_job):
         asks.append(Told())
         return asks[-1]
 

@@ -2090,6 +2090,23 @@ _opening_asks: Dict[str, tuple] = {}
 _opening_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="index-bars-open", initializer=_cpu_pin.to_background)
 
 
+def _ask_for_the_open(sym: str, tf: str) -> bool:
+    """One ask: what the refresh behind an answer does (`_kick_bg_refresh`), or that one's end when it is under way already.
+    ⛔ Never marked as a request's (`_on_request_thread`): when Yahoo's sixty days begin a day later, `_merge_deep` builds the years
+    before them anew, and never on a request. SPX would be left with sixty days until the copy runs out."""
+    key = f"{sym}_{tf}"
+    with _bg_lock:
+        busy, done = key in _bg_inflight, _inflight_done.get(key)
+        if not busy:
+            _claim_locked(key)
+    if busy:
+        return done is not None and done.wait(REFRESH_WAIT_S)
+    try:
+        return bool(_refresh(sym, tf))
+    finally:
+        _release(key)
+
+
 def _first_candle(sym: str, tf: str, held: dict, now: float) -> list:
     """The series read again because the copy `held` lacks the session that runs (`_lacks_the_open`), or [] (it does not, or the vendor
     has given nothing newer yet: the caller serves the copy as it did before).
@@ -2105,7 +2122,7 @@ def _first_candle(sym: str, tf: str, held: dict, now: float) -> list:
     with _bg_lock:
         at, ask = _opening_asks.get(key, (0.0, None))
         if ask is None or (ask.done() and now - at >= OPENING_AGAIN_S):
-            at, ask = _opening_asks[key] = now, _opening_pool.submit(lambda: bool(_refresh_in_request(sym, tf, saved_at)))
+            at, ask = _opening_asks[key] = now, _opening_pool.submit(_ask_for_the_open, sym, tf)
     try:
         ask.result(timeout=max(0.0, at + REFRESH_WAIT_S - now))
     except Exception:  # noqa: BLE001 - too slow (or recorded by `_refresh`): what is stored is still a chart
@@ -2169,7 +2186,7 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
     Both cases are one test, `_copy_behind_since_saved`.
 
     ⭐ AND ONE STORED BEFORE THE SESSION'S FIRST CANDLE (2027-01-02, `_first_candle`): asked again every 15 s until it holds it, off
-    the request, which waits for it a second at the most."""
+    the request, which waits for it a second at the most. (One over an hour old is read in the request, as ever.)"""
     from api.services.cache import cache
     ttl = _TTL.get(tf, 300)
     now = _now()
@@ -2192,13 +2209,14 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         info["repair"] = mem.get("repair")
         info["proxy"] = mem.get("proxy")
         ended = _copy_behind_since_saved(mem["series"], tf, mem.get("saved_at"), now)
-        opened = [] if ended else _first_candle(sym, tf, mem, now)
+        cold = _cold_stale(tf, mem.get("saved_at"), now)
+        opened = [] if ended or cold else _first_candle(sym, tf, mem, now)
         if opened:
             _stored()
             return opened, "index-yf"
         if now - mem.get("saved_at", 0) <= ttl and not ended and not _settled_since_saved(tf, mem.get("saved_at"), now):
             return mem["series"], "index-mem"
-        if (ended or _cold_stale(tf, mem.get("saved_at"), now)) and not _just_failed(sym, tf):
+        if (ended or cold) and not _just_failed(sym, tf):
             fresh = _refresh_in_request(sym, tf, mem.get("saved_at"))
             if fresh:
                 _stored()
@@ -2213,13 +2231,14 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         info["proxy"] = disk.get("proxy")
         cache.set(mkey, dict(disk, loaded_at=now), ttl=max(ttl, 60))
         ended = _copy_behind_since_saved(disk["series"], tf, disk.get("saved_at"), now)
-        opened = [] if ended else _first_candle(sym, tf, disk, now)
+        cold = _cold_stale(tf, disk.get("saved_at"), now)
+        opened = [] if ended or cold else _first_candle(sym, tf, disk, now)
         if opened:
             _stored()
             return opened, "index-yf"
         if now - disk.get("saved_at", 0) <= ttl and not ended and not _settled_since_saved(tf, disk.get("saved_at"), now):
             return disk["series"], "index-disk"
-        if (ended or _cold_stale(tf, disk.get("saved_at"), now)) and not _just_failed(sym, tf):
+        if (ended or cold) and not _just_failed(sym, tf):
             fresh = _refresh_in_request(sym, tf, disk.get("saved_at"))
             if fresh:
                 _stored()
