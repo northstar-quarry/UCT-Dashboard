@@ -814,6 +814,28 @@ ALERT_LEVEL_RULE = (
     "AN ALERT OR A MARK AT A FIXED LEVEL DRAWS THAT LEVEL: in the indicator's own pane, a dashed `hline` at the number it waits "
     "for, moved by the same setting, so the member sees how near it is. A MOVING LINE it is measured against (an average, the VWAP, a band) "
     "is drawn too, as its own output, never left out with an offer to add it.")
+#: ⭐⭐ (2027-01-01, a third blind set) five plain words read another way than traders mean them
+LEVEL_TEST_RULE = (
+    "\"ON A CLOSE ABOVE X\" IS WHERE THE CLOSE IS, NOT A CROSSING. A state that changes \"on a close above the average\" tests "
+    "`bar.close > x` on EVERY bar spent in the state it leaves, the bar after it came back to that state included: never a "
+    "cross (the bar before at or under it), which leaves the state stuck while price stays above. Only the words cross, "
+    "break, reclaim or lose ask for the crossing bar.")
+FOLLOWS_RULE = (
+    "THE CLOSER OF TWO COMPANIONS IS THE STRONGER LINK, WHATEVER ITS SIGN: compare the ABSOLUTE correlations. A steady move "
+    "the opposite way (-0.7) is a closer link than a loose one the same way (+0.3): name it and say it runs opposite.")
+ERASED_CASE_RULE = (
+    "A CASE THE MEMBER WANTS ERASED WHEN IT FAILS GOES WHOLE: its lines, its label AND its marker. A marker output cannot be taken "
+    "back later, so draw that mark as `bar.label` or `bar.shape` under an id of the case and remove every id together. Say in "
+    "`reply` that with the failures erased, the survivors flatter the pattern, with the count of both.")
+GAP_ZONE_RULE = (
+    "A GAP DRAWN AS A ZONE IS THE SPACE NO BAR TRADED IN: up, from yesterday's high up to today's low (`bar.low > prior "
+    "high`); down, from today's high up to yesterday's low. An open against the prior close is an opening gap, used only when "
+    "the member words it so (\"opens 3% up\"). A zone ends on the bar that trades through its far side. Show the newest 10 open "
+    "zones by default (an int setting), and say how many more are open.")
+THICKNESS_RULE = (
+    "SOMETHING THAT GETS THICKER OR THINNER IS DRAWN WITH A WIDTH PER BAR: one `bar.line` for each bar or segment with its own "
+    "`width` (1 to 10) and `color`, the newest 200 kept. A fill or an output line has one look and no thickness of its own, so a "
+    "fading colour is never said to be the thickness asked for. \"Every Nth bar\" is the same upright lines on those bars only.")
 #: ⭐⭐ (2027-01-01, a fresh run's volume-022: two extremes of one year shipped as "at or above 95% of the
 #: year" beside a 20-bar spread, because the strict rule is rare)
 STATED_EXTREME_RULE = (
@@ -889,6 +911,7 @@ ONLY_IN["js"] += (VERSUS_HOLDING_RULE, FLIPPING_LINE_RULE)
 ONLY_IN["js"] += (OWN_MEASURE_RULE, STAGE_RULE, LEVEL_SET_RULE, LISTING_RULE, ALERT_EACH_RULE)
 ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE,
                   STATED_EXTREME_RULE, RETEST_RULE, HOW_MANY_RULE)
+ONLY_IN["js"] += (LEVEL_TEST_RULE, FOLLOWS_RULE, ERASED_CASE_RULE, GAP_ZONE_RULE, THICKNESS_RULE)
 
 
 def text(lane: str = "script") -> str:
@@ -915,6 +938,11 @@ _STATE_WORDS = (r"\bthen\b|stage|state|phase|step|sequence|regime|setup|armed|\b
 _SESSION_WORDS = (r"intraday|minute|\bmins?\b|hour|session|open|premarket|pre-market|vwap|\bhod\b|\blod\b|of (the )?day|"
                   r"today|\borb\b|lunch|morning|afternoon|\d+ ?m\b|\d+-min|close of|first \d+|last \d+ minutes")
 JS_GATES = (
+    (LEVEL_TEST_RULE, r"\b(turns?|goes|go|switch\w*|flips?|states?|light|back to)\b.{0,60}\bclos\w+ (back )?(above|below|over|under)\b"),
+    (FOLLOWS_RULE, r"\b(follow|track|mirror|match)\w* (\w+ ){0,2}(more|most|better|best|closer|closest|closely)\b|correlat|moves? (most |more )?(like|with)\b"),
+    (ERASED_CASE_RULE, r"\b(delete|erase|remove|wipe|clear|get rid of)\b.{0,60}\b(if|when|once|after)\b|\b(if|when|once)\b.{0,80}\b(delete|erase|remove|wipe|disappear|vanish)"),
+    (GAP_ZONE_RULE, r"\bgaps?\b"),
+    (THICKNESS_RULE, r"\b(thick|thin|fat|skinn|stretch)\w*"),
     (OWN_MEASURE_RULE, r"\b(flag|mark|highlight|shade|colou?r|alert)\w*\b.{0,60}\b(deeper|shallower|above|below|over|under|more than|less than|"
                        r"at least|wider|tighter|bigger|smaller|higher|lower)\b.{0,20}\d"),
     (STAGE_RULE, r"\bstage[\s-]*(one|two|three|four|[1-4])\b|weinstein|stage analysis"),

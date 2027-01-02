@@ -243,6 +243,10 @@ class Verdict:
     trade_book: Optional[tuple] = None
     #: (2027-01-01) each event output's bars and the unbroken stretches they make, ``{key: (bars, stretches)}`` (`door_state_marks`)
     stretches: Dict[str, Any] = field(default_factory=dict)
+    #: (2027-01-01) what the run said beside its facts: its tables, labels, states, extremes (`door_run_reading.text`)
+    reading: str = ""
+    #: ...and the facts of the run `reading` is of, where that is the run at the chart's depth; empty: `facts`
+    reading_facts: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -2179,6 +2183,8 @@ def js_checks(source: Any, meta: Mapping[str, Any], columns: Mapping[str, Any], 
     found = run_checks(meta, columns, bars, intent, prefix) + check_js_drawings(source, drawings)
     from api.services import door_swing_labels         # (2027-01-01) HH/HL/LH/LL labels against the prices they stand on
     found += door_swing_labels.findings(drawings, bars)
+    from api.services import door_fill_slivers         # (2027-01-01) a fill on single bars draws nothing
+    found += door_fill_slivers.findings(meta, columns)
     found += check_rearms(meta, columns)               # (2026-12-19, dev asks M035, M036) a cancel that re-arms at once
     found += check_hand_kept_position(meta, columns, book)   # (2026-12-21, capability N535) a position kept by hand
     # ⭐⭐ (2026-12-19, dev ask J028: a table in the price pane, a line added in a pane of its own; "the price pane holds
@@ -2447,6 +2453,7 @@ MEMBER_FACTS: Dict[str, Any] = {
         "first-event-latch", "anchor-moves", "latest-that", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
         "table-after-hours", "label-after-hours",      # (2027-01-01) `door_after_hours`
         "mark-every-bar",                              # (2027-01-01) `door_state_marks`
+        "fill-slivers",                                # (2027-01-01) `door_fill_slivers`
         "swing-labels-reversed",                       # (2027-01-01) `door_swing_labels`
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
@@ -3988,7 +3995,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings = with_long_rearms(v.findings, again)
             v.findings = with_long_hand_kept(v.findings, again)
             quiet_signals(v)
-        from api.services import door_chart_depth
+        from api.services import door_chart_depth, door_run_reading
         # ⭐⭐ (2026-12-23, rig set m capability-M001) a check whose first run waited on its own setup (a cold engine, reads
         # gathered) is judged on its runs' own times, not denied the chart's depth (`door_chart_depth.affordable`)
         if ((longer_affordable or door_chart_depth.affordable(clocks, confirm_cap(tf), bars is None))
@@ -4001,7 +4008,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             deep = door_chart_depth.at_depth(source=source, sym=sym, tf=tf, rows=probed[0], columns=reached[1],
                                              facts=v.facts, supply=supply, spent=time.monotonic() - started,
                                              history=history,
-                                             judge=lambda m, c: stuck.extend(check_states(m, c, intent_of(message))))
+                                             judge=lambda m, c: stuck.extend(check_states(m, c, intent_of(message))),
+                                             told=lambda *run: door_run_reading.keep(v, tf, *run))
             v.findings = v.findings + stuck
             if deep and deep.get("threw"):
                 return _threw(v, deep["threw"], started)
@@ -4068,6 +4076,10 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         from api.services import door_last_bar_drawing   # (2026-12-24) a newest-bar drawing the newest bar never reaches
         v.facts = door_last_bar_drawing.with_fact(v.facts, source, tf, rows, full.get("drawings"),
                                                   lambda some: ssl.run(source, some, **supply(some)))
+        if empty:                                      # (2027-01-01) what the run said beside its facts, for a question
+            v.reading, v.reading_facts = "", {}
+        elif not v.reading:
+            door_run_reading.keep(v, tf, {}, reached[0], reached[1], probed[0], reached_drawn)
         from api.services import door_selfcheck_samples   # (2026-12-31) run on made entries: no number of it is the member's
         door_selfcheck_samples.unsaid(v, empty)
         v.ran = True

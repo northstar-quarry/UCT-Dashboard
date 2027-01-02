@@ -39,6 +39,7 @@ from api.services import door_edit_propagation               # (2026-12-22) a ru
 from api.services import door_reply_facts                    # (2026-12-22) the door's own lines, true and in plain words
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
+from api.services import door_run_reading                    # (2027-01-01) a question is answered with the run's numbers
 from api.services import door_maybe_edit                     # (2027-01-01) a change or a new indicator: the writer decides
 from api.services import door_saved_uses                     # (2026-12-30) a program built on their own saved indicators
 from api.services import door_in_view                       # (2026-12-22) nothing it draws is in view: said first
@@ -109,7 +110,7 @@ TOOL = {
                                       "follows (when it marks, fills, groups or resets), whether it repaints or reads "
                                       "another timeframe with look-ahead, and any ambiguity resolved. "
                                       + reply_voice.SCRIPT_REPLY_RULES + " " + reply_voice.EDIT_SHORT_RULE)},
-            "name": {"type": "string", "description": "a short indicator name"},
+            "name": {"type": "string", "description": "a short indicator name, 30 characters at most (the legend cuts a longer one)"},
             # ⭐⭐ (2026-12-13) the formula lane's own question shape (`patchSchema.json` $defs.question), one at most
             "questions": CLARIFY_QUESTIONS,
             "source": {"type": "string", "description": "the whole program, calling indicator({...}) once"},
@@ -2380,7 +2381,11 @@ RUN_FACTS_NOTE = ("These are the working build's real numbers on the member's ch
                   # (2026-12-21, set m M032: 30 grade notes "hedges between two causes instead of checking the bars")
                   "When the member asks why it did not fire, say what these numbers show happened: which condition "
                   "was not met and since when, in the member's words (never a code name). Never \"most likely\", and "
-                  "never two possible causes where the numbers settle it; a part they do not show is said as not checked.")
+                  "never two possible causes where the numbers settle it; a part they do not show is said as not checked. "
+                  # (2027-01-01) a share of the year was answered "I haven't counted that, I can add it"
+                  "A figure they do not hold that the program can work out from its own bars (how many, what share, the best, "
+                  "the longest) is ADDED in this answer as one reading, everything else as it is; never said as not counted "
+                  "and never only offered.")
 _QUESTION_LEAD = re.compile(r"^(?:what|why|when|where|how|which|is|are|does|do|did|can|could|should|will|would|explain|"
                             r"tell\s+me)\b", re.I)
 _EDIT_LEAD = re.compile(r"^(?:make|change|add|remove|set|use|switch|turn|put|move|rename|delete|drop|replace|increase|"
@@ -2422,6 +2427,8 @@ def run_facts_block(message: Any, prior: Any, chart: Any) -> str:
             return ""
         verdict = door_self_verify.verify_js(prior["source"], message, chart)
         said = door_self_verify.run_facts_text(verdict.facts) if getattr(verdict, "ran", False) else ""
+        if said and door_run_reading.on():             # (2027-01-01) its labels, states, whole tables, at the chart's depth
+            said = (door_run_reading.of(verdict) or said)[:6000]
         return f"\n\n<run_facts>\n{said}\n</run_facts> {RUN_FACTS_NOTE}" if said else ""
     except Exception:                                  # noqa: BLE001 -- a question is still answered without them
         return ""
@@ -2959,6 +2966,10 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # one reply-only call while the turn has room; no answer leaves the reply as written. DOOR_REPLY_CHECK=off
             elif reply and source and not held:
                 flagged = wording_only[1] if wording_only and wording_only[0] is answer else None
+                # (2027-01-01) a member who asked for a figure is answered with the run's own (`door_run_reading`)
+                figures = door_run_reading.notes(message, verified(source))
+                if figures:
+                    trace["js"][door_run_reading.TRACE] = True
                 untrue = door_review.of_reply(reviewed[1]) if reviewed and reviewed[0] is answer else []
                 # (2026-12-31) the same check was made WHILE the review ran (`door_review.Beside`): its answer is used when
                 # these are the words it read and the review doubts none of them
@@ -2973,6 +2984,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                         extra_state["tokens"]["output"] += spent["output"]
                     got = script_reply.checked_reply(message, source, reply, "js", prior_code=(prior or {}).get("source"),
                                                      notes="\n\n".join(x for x in (
+                                                         figures,
                                                          door_reply_wording.notes_block(flagged) if flagged else "",
                                                          door_review.reply_notes(untrue)) if x),
                                                      last_call_s=extra_state["last_call_s"], user_id=user_id,
@@ -3362,6 +3374,13 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 if alpha != source:
                     trace["js"]["alpha_mended"] = True
                     source = answer["source"] = alpha
+            # (2027-01-01) a line read from a ticker setting is named by the ticker, never "Ticker 1" (`door_ticker_names`)
+            if problem is None and not answered and not declined:
+                from api.services import door_ticker_names   # noqa: PLC0415 -- read where it is used
+                called = door_ticker_names.mended(source, (prior or {}).get("source") if prior else None)
+                if called != source:
+                    trace["js"]["ticker_names"] = True
+                    source = answer["source"] = called
             # ⭐⭐ (frontier F025 / F118) the program is RUN (or compiled) before it is offered
             scale = None
             if problem is None and not answered:
@@ -3437,6 +3456,12 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             # ⭐⭐ (2026-12-06, JS explain repaint) ...and the reply ships at THIS lane's limit (1,200), never Pine's 600:
             # an explain of about 700 characters was cut back to its last whole sentence, which was the repaint answer
             # the check above had just passed
+            # (2027-01-01) "I haven't counted that, I can add it" over a figure the program can work out: added, once
+            if ((answered or same) and prior and not trace["js"].get("figure_withheld") and door_run_reading.withheld(message, reply)
+                    and extra_state["attempts"] < MAX_CALLS and dconv.another_call_fits("js_repair")):
+                trace["js"]["figure_withheld"] = True
+                messages = _with_repair(messages, tool_use_id, answer, door_run_reading.REPAIR)
+                continue
             if answered:
                 trace["js"]["answered"] = True
                 from api.services import reply_says_once
@@ -3779,6 +3804,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                     if reply and not (wording_only and wording_only[0] is answer):
                         beside = door_review.Beside(lambda own_calls, own_trace, _s=source, _r=reply: script_reply.checked_reply(
                             message, _s, _r, "js", prior_code=(prior or {}).get("source"),
+                            notes=door_run_reading.notes(message, verdict),
                             last_call_s=extra_state["last_call_s"], user_id=user_id, market_date=market_date,
                             cap_usd=cap_usd, calls=own_calls, trace=own_trace, cap_chars=REPLY_MAX_CHARS))
                     read = door_review.review(message, source, reply, verdict, turns=turns, chart=chart,
