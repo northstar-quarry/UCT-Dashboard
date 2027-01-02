@@ -702,7 +702,7 @@ def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatc
         if why == "the splits cannot be read":
             raise OSError("the source is down")
         return [{"ticker": t, "execution_date": f"{str(split)[:4]}-{str(split)[4:6]}-{str(split)[6:]}", "split_to": 1,
-                 "split_from": 0 if why == "a split that is no split" else 10} for t in ("AAA", "BF.B", "DDD", "ZZZ")]
+                 "split_from": 0 if why == "a split that is no split" else 10} for t in ("AAA", "BF.B", "DDD", "EEE", "ZZZ")]
 
     nights = {since: 250.0, split: 250.0, before: 20.0, **dict.fromkeys(older, 0.0)}
     if why == "only an older night had it":
@@ -729,29 +729,30 @@ def test_a_company_does_not_grow_tenfold_by_a_reverse_split(tmp_path, monkeypatc
             raise OSError("bucket down")
         cap, price, printed = nights[session] if isinstance(nights[session], tuple) else (nights[session], 1.0, None)
         return asof_archive.Session(asof_archive.encode_session(session, {
-            t: {"market_cap": cap * M_ or None, "price": price, "shares_outstanding": printed} for t in ("AAA", "BF-B", "DDD")}, "nightly"))
+            t: {"market_cap": cap * M_ or None, "price": price, "shares_outstanding": printed} for t in ("AAA", "BF-B", "DDD", "EEE")}, "nightly"))
 
     monkeypatch.setattr(asof_archive, "load", load)
     monkeypatch.setattr(asof_archive, "kept_sessions", lambda: set(nights))
-    stocks = ("AAA", "BF-B", "CCC", "DDD")
+    stocks = ("AAA", "BF-B", "CCC", "DDD", "EEE")
     _stub_run_build_readers(monkeypatch, b, list(stocks), bars, {})
     monkeypatch.setattr(rca, "fetch_confirmed_splits", splits)
     monkeypatch.setattr(b, "_security_types", lambda: dict.fromkeys(stocks, "ETF" if why == "a fund" else "Stock"))
     monkeypatch.setattr(b, "_read_fundamentals", lambda t, price=None, failures=None: {"market_cap": 250.0 * M_})
     monkeypatch.setattr(finviz_universe, "read_finviz_fields", lambda targets, failures=None: {
-        t: {"shares_outstanding": (2.5 if t == "CCC" else 0.24) * M_} for t in stocks})
+        t: {"shares_outstanding": {"CCC": 2.5, "DDD": 1.0}.get(t, 0.24) * M_} for t in stocks})
     monkeypatch.setattr(b, "_read_bulk_fundamentals", lambda targets, failures=None: {
-        t: {listed_share.CARRIER: {"listed_cap": (250.0 if t == "DDD" else 25.0) * M_, "price": 100.0, "currency": "USD", "rate": 1.0}}
+        t: {listed_share.CARRIER: {"listed_cap": (250.0 if t in ("DDD", "EEE") else 25.0) * M_, "price": 100.0, "currency": "USD", "rate": 1.0}}
         for t in stocks})
     receipt = b.run_build(max_tickers=len(stocks))
     assert receipt["errors"] == 0
-    # CCC's counts agree, and of DDD the other source counts as many: more than one share class
-    assert [sdb.get_row(t)["market_cap"] for t in stocks] == [pytest.approx(expected * M_)] * 2 + [250.0 * M_] * 2
-    assert (receipt["sources"].get("massive_market_cap") or {}).get("counted_again", 0) == (2 if expected == 25.0 else 0)
-    # one request for the whole night, and none where no count is in doubt; of the nights only those before the split
+    # CCC's counts agree, and of DDD the other source counts as many: more than one share class. So it does of EEE, where it is as
+    # late with the split as the source: the printed count is the one the split makes
+    assert [sdb.get_row(t)["market_cap"] for t in stocks] == [pytest.approx(expected * M_)] * 2 + [250.0 * M_] * 2 + [pytest.approx(expected * M_)]
+    assert (receipt["sources"].get("massive_market_cap") or {}).get("counted_again", 0) == (3 if expected == 25.0 else 0)
+    # one request for the whole night, and none where no count is in doubt; of the nights only those before the split, and for DDD none
     assert len(asked) == (0 if why in ("a fund", "the row is stale") else 1)
     five = [before, *older[:b.NIGHTS_BEFORE - 1]]                                   # and where the last one fits, all of them for an older word
-    assert opened == 2 * {"a split it has not taken in": [before, *five], "only an older night had it": [before, older[0], *five],
+    assert opened == 3 * {"a split it has not taken in": [before, *five], "only an older night had it": [before, older[0], *five],
                           "too old a night had it": five, "the nights cannot be read": [before], "that night has no close here": [19990104],
                           "the night before had the new count already": [before, older[0]],
                           "the night before had the new price already": [before, older[0], *five],

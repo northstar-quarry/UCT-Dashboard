@@ -277,12 +277,14 @@ def counted(sym: str, market_cap: float, price: float, shares: Optional[float], 
     borne_out = _within(_over(n, his), SAME_COUNT)
     if borne_out and not shares:
         return market_cap
-    since, factor = sorted(splits(), reverse=True), 1.0
-    was = before(since[0][0]) if since else None
+    since, factor, may_be = sorted(splits(), reverse=True), 1.0, []
     for _, ratio in since:
         factor *= ratio
+        if not borne_out or _within(n * factor / shares, SAME_COUNT):
+            may_be.append(factor)
+    was = before(since[0][0]) if may_be else None
+    for factor in may_be:
         if was and market_cap * factor >= LEAST_WORTH and _within(market_cap * factor / was, UNMOVED) \
-                and (not borne_out or _within(n * factor / shares, SAME_COUNT)) \
                 and all(_nearer(market_cap, factor, then) for then in _others(since[0][0], shares and shares * price, older, after)):
             return market_cap * factor
     if not shares:
