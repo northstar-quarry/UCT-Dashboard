@@ -1764,9 +1764,18 @@ export function filterRowsByDate(rows, { dateFilter, dateFrom, dateTo, available
 // number on the chip was a promise the click could not keep, in the one
 // direction a reader cannot detect (the list just comes back smaller).
 // The chips' resolver is the correct one: the comment above `capThresh` in
-// OptionsFlow.jsx records that it was chosen deliberately so Mega + Large +
-// Mid-Small reconcile with All instead of orphaning premium in "Unknown".
+// OptionsFlow.jsx records that it was chosen deliberately, to stop orphaning a
+// mega/large ticker's gap-filled premium in "Unknown".
 // So the FILTER moves up to meet it, rather than the count moving down.
+// ⚠️ This comment used to say the three bands add up to All. They do not,
+// and measuring said so on 2027-01-01: All 1678 · $214M against
+// Mega + Large + Mid-Small = 1514 · ~$203M. The fallback recovers a band only
+// when SOME row for that ticker carries mktcap > 0, so a wholly gap-filled
+// ticker still resolves "Unknown" and lands in no band.
+// ⭐ Unifying the count and the filter is what the code below does, and that
+// part holds: a chip's number and the list its click produces now agree.
+// Making the bands PARTITION All is a different, OPEN problem -- it needs
+// market caps for those tickers, not a change here. See capThresh.
 export function buildCapLookup(trades) {
   const map = {};
   for (const t of trades || []) {
