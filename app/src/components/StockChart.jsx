@@ -4200,9 +4200,11 @@ function setCandleFrame(ts, r, d) {
 
 /**
  * ⭐ (2026-12-06, 2027-01-02) A FRAME JUST STATED, AND WHAT THE LIBRARY STILL READS BACK. The library applies a range and a right offset at
- * its next DRAW: until then it reads back the view before, on a symbol switch the PREVIOUS symbol's range in the new symbol's rows. What a
- * hidden chart was given is kept with that read-back (StockChart `splitStatedRef`), and getDateMeta reports it while the library reads the
- * same (`_viewNow`): a press in between is decided on the frame the next draw shows.
+ * its next DRAW: until then it reads back the view before. On a symbol switch it keeps the distance to the newest candle by itself, so that
+ * read is right already (also for a name whose newest candle is later). It is NOT for a new bar on a hidden chart (one bar off), for the view
+ * a finished split states (`restoreView`), and for a lock wider than the axis. What a hidden chart was given is kept with that read-back
+ * (StockChart `splitStatedRef`), and getDateMeta reports it while the library reads the same (`_viewNow`): a press in between is decided on
+ * the frame the next draw shows.
  * `r`: the frame in candle indexes, `off`: the right offset it was stated with (null: `r` is a range of the axis itself), `n`: the rows it
  * was counted in. Kept in the AXIS's indexes, as the library reads them (they differ while the axis holds points the candles do not), and no
  * wider than the axis holds: the draw keeps the right edge (a lock made on a wider axis; doubleBuffer.js lockFrameOnAxis).
@@ -6827,7 +6829,8 @@ function StockChartBody({
   // (2026-12-06) the frame a finished split stated (`restate` in updateChart) and what the library read back at that
   // moment: the library applies it at its next draw, and until then getDateMeta reports THIS frame (`_viewNow`). Dropped
   // the moment the library reads anything else (the draw applied it, or anything moved the view), on any new frame of a
-  // pass, on restoreView, and when the rows are no longer the ones it was counted in.
+  // pass, and when the rows are no longer the ones it was counted in. (2027-01-02) A pass that was not split, a new bar's follow and
+  // restoreView state theirs the same way (`statedView`).
   const splitStatedRef = useRef(null)
   const _viewNow = (ts) => {
     const cur = ts?.getVisibleLogicalRange()
@@ -16558,6 +16561,11 @@ function StockChartBody({
       if (!replayCutoff || tfChanged) { replayViewLockedRef.current = false; replayLockedViewRef.current = null }
       const _replayLocked = replayCutoff && replayViewLockedRef.current
       const _hLockActive = hLockFrames()
+      // ⛔ (2027-01-02) A HIDDEN CHART AIMED BY A TYPED NAME OR A NAMED ROW PREPARES A SYMBOL PRESS, whatever timeframe it held before: the front
+      // stands on this timeframe already, so its switch is framed by the member's lock. Pinned here at the other timeframe's width with the
+      // newest candle at its usual place (as a timeframe press is), it waited for the mirror's next quiet task, which for a typed name comes
+      // after Enter: 'view-frame', wherever the member had moved the chart. A chart that prepares a timeframe press is not aimed so: the pin.
+      const _tfPin = tfChanged && !(_hLockActive && _passHidden && typedAimNow(boardVisibilityRef.current))
       // New symbol/timeframe = a fresh view, so re-arm the pinned-right safety net that a
       // user pan on the PREVIOUS symbol had latched off — EXCEPT under the replay lock,
       // where keeping it latched is exactly what stops the settling/pinned-right guards
@@ -16569,7 +16577,7 @@ function StockChartBody({
       // tf's bars — no reset to the tf default, no leftward snap ("just flip the
       // timeframe"). Capture the outgoing anchor + width now; the guard below re-asserts
       // it on every settling commit until the bar count stops changing.
-      if (tfChanged) {
+      if (_tfPin) {
         // Preserve the zoom WIDTH from the outgoing view; the newest candle is re-pinned
         // to the fixed right anchor (LAST_CANDLE_POS) below. Do NOT derive the anchor from
         // oldRange + oldBarCount: after setData() with the new tf's bars, getVisibleLogicalRange
@@ -16600,7 +16608,7 @@ function StockChartBody({
           const _w = oldRange ? (oldRange.to - oldRange.from) : null
           pendingTfReframeRef.current = { tf: resolvedTf, width: (_w > 0 ? _w : null) }
         }
-      }
+      } else if (tfChanged) pendingTfReframeRef.current = null   // (that aim: no width of the other timeframe waits for a settling commit)
 
       // Vertical: always auto-fit the new ticker into the current candle band. chartOpts
       // already applied that band's scaleMargins (= the captured proportional placement,
@@ -16612,7 +16620,7 @@ function StockChartBody({
       // pane walks `sym` with anchorDate held constant) must re-anchor on the NEW
       // ticker's bars, not inherit the previous ticker's relative position. Falling
       // through leaves didPreserve false so the anchor branch below gets the frame.
-      if (!anchorOwnsFrame() && !isFirstLoad && !tfChanged && !entryDate && oldRange && oldBarCount > 0) {
+      if (!anchorOwnsFrame() && !isFirstLoad && !_tfPin && !entryDate && oldRange && oldBarCount > 0) {
         const newBarCount = __heavy.committed.filteredBars.length
         const width = oldRange.to - oldRange.from
         // Symbol switch: keep the user's ZOOM LEVEL (width), but choose the anchor.
@@ -17041,9 +17049,9 @@ function StockChartBody({
         }
       }
     } catch { /* mid-load: the frame above stands */ }
-    // ⭐ (2027-01-02, the members' typed tickers: 75 to 150 charts a day refused 'view-frame', next to none of a click, an arrow or a
-    // timeframe) A HIDDEN PASS THAT WAS NOT SPLIT SAYS ITS FRAME AS THE END OF A SPLIT DOES. A typed name's layer and a named row's are drawn
-    // whole (`typedAimNow`, 2026-12-17: the pass lands a few ms before Enter), so no split ended here, and nothing said the frame.
+    // ⭐ (2027-01-02) A HIDDEN PASS THAT WAS NOT SPLIT SAYS ITS FRAME AS THE END OF A SPLIT DOES. A typed name's layer and a named row's are
+    // drawn whole (`typedAimNow`, 2026-12-17: the pass lands a few ms before Enter), so no split ends here. What the library reads back is
+    // mostly the same frame already; said like this, a press in the task after the pass does not depend on that.
     if (_passHidden && !_split && _framedRange) restate()
     // Track current bar count + bars so the next ticker switch can right-anchor the
     // preserved view and measure the outgoing vertical placement.

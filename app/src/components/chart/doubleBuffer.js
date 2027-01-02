@@ -598,8 +598,8 @@ export const ANCHOR_PRESENT = 'present'
  * lockFrameOnAxis), and its rows hold the date and reach the frame's left edge. ⛔ Never a neighbouring day: a date that is not
  * equal refuses, and so does one before the chart's first candle (`anchorEarliest`: its oldest bars, with a note). 'view-short' is
  * the last answer: everything but the rows left of the view matched.
- * The library applies a range at its next draw. Until then the chart reads at the frame it STATED, in full (StockChart `_viewNow`):
- * a wide view is not yet cut to the axis, whose width is still the last ticker's. Or, where no full pass ran (another date on
+ * The library applies a range at its next draw. Until then the chart reads at the frame it STATED (StockChart `_viewNow`), in full or cut to
+ * the axis as wide as it stands then, which is still the last ticker's (`statedView`). Or, where no full pass ran (another date on
  * the same rows), at the old frame, with `anchorUndrawn` (getDateMeta): exactly this frame is stated and not drawn. Either way the
  * first picture it draws is the date's (StockChart.dateSwap.test.jsx R5, R6). Every other part is asked as always.
  */
