@@ -69,7 +69,7 @@
 }
 .cfgHead { padding: 14px 16px 10px; font-weight: 700; font-size: 15px; background: var(--signature-panel); color: var(--signature-bright); }
 .cfgBody { margin: 0 12px; padding: 2px 12px; display: flex; flex-direction: column; border-radius: 9px; background: var(--signature-card); }
-.cfgBody > * + * { border-top: 1px solid var(--signature-row); }
+.cfgBody > :where(:not(:first-child)) { border-top: 1px solid var(--signature-row); }
 .cfgRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 42px; }
 .cfgLabel { background: var(--signature-card); color: var(--signature-text); }
 .cfgReplay { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; }

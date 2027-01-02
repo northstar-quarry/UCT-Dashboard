@@ -10,7 +10,7 @@
 .text { min-width: 0; padding: 0 8px; color: var(--set-text); font-size: var(--text-md); line-height: 24px; overflow-wrap: anywhere; }
 .row > .text { padding-block: calc((var(--row) - 24px) / 2); }
 .row > .input { align-self: center; }
-.facts > * + *::before { content: '·'; padding: 0 4px; color: var(--set-faint); }
+.facts > :where(:not(:first-child))::before { content: '·'; padding: 0 4px; color: var(--set-faint); }
 
 /* A value of the member's own. */
 .input {
