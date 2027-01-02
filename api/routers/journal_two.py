@@ -484,11 +484,16 @@ def list_positions(
 ) -> dict[str, Any]:
     """All open positions for the current user (spec §7).
     Optional ?account_id= filters to one account; omit for All Accounts."""
-    return {
-        "positions": positions_service.list_open_positions(
-            user["id"], account_id=account_id,
-        ),
-    }
+    positions = positions_service.list_open_positions(
+        user["id"], account_id=account_id,
+    )
+    # Which shares of a holding were bought in the session shown: "Today" counts those from their fill. Without it, from the close before.
+    try:
+        from api.services.journal_two.broker import session_fills
+        session_fills.annotate_positions(user["id"], positions)
+    except Exception:
+        logger.warning("what was bought in the session could not be worked out", exc_info=True)
+    return {"positions": positions}
 
 
 @router.get("/positions/attention")
@@ -1598,6 +1603,12 @@ def list_accounts(user: dict = Depends(get_current_user)) -> dict[str, Any]:
         live_cash.annotate_accounts(user["id"], accounts)
     except Exception:
         pass
+    # What was sold in the session shown is in no open position any more, and "Today" needs it. The same rule: without it, the plain list.
+    try:
+        from api.services.journal_two.broker import session_fills
+        session_fills.annotate_accounts(user["id"], accounts)
+    except Exception:
+        logger.warning("what was sold in the session could not be worked out", exc_info=True)
     return {"accounts": accounts}
 
 

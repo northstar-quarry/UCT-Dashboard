@@ -240,7 +240,8 @@ def _mark_from_snapshot(snap: dict) -> tuple[float | None, float | None]:
 def get_option_marks(user_id: str, account_id: str | None = None,
                      conn=None) -> dict[str, Any]:
     """{strategyId: {mark, prevClose, currentValue, prevCloseValue,
-    entryEstimated, asOf}} for the user's open broker strategies."""
+    entryEstimated, asOf}} for the user's open broker strategies, and for those
+    that ended in the session shown what they did to it (`_of_ended`)."""
     owned = conn is None
     conn = conn or get_connection()
     try:
@@ -250,12 +251,13 @@ def get_option_marks(user_id: str, account_id: str | None = None,
             sql += " AND s.account_id = ?"
             params = (user_id, account_id)
         rows = conn.execute(sql, params).fetchall()
+        now_et = _now_et()
+        today_et, shown = now_et.date(), _session_shown(now_et)
+        ended = _of_ended(conn, user_id, account_id, shown, today_et)
     finally:
         if owned:
             conn.close()
 
-    now_et = _now_et()
-    today_et, shown = now_et.date(), _session_shown(now_et)
     over = _session_over(now_et, shown)
     # Broker-imported strategies are single-leg by construction
     # (option_reconstruct's v1 non-goal). If a multi-leg row ever reaches
@@ -266,7 +268,7 @@ def get_option_marks(user_id: str, account_id: str | None = None,
     leg_counts: dict[str, int] = {}
     for r in rows:
         leg_counts[r["id"]] = leg_counts.get(r["id"], 0) + 1
-    out: dict[str, Any] = {}
+    out: dict[str, Any] = ended
     for r in rows:
         if leg_counts.get(r["id"], 0) > 1:
             continue
@@ -324,6 +326,56 @@ def get_option_marks(user_id: str, account_id: str | None = None,
                      else _bar_date(last).isoformat()),
             "source": source,
         }
+    return out
+
+
+_ENDED_BROKER_OPT_SQL = """
+    SELECT s.id, s.account_id, s.external_id, s.underlying, s.net_entry, s.net_exit, s.exit_fees, s.pnl_dollar, s.entry_date, s.closed_at,
+           l.strike, l.expiration, l.contract_type, l.qty AS leg_qty, l.entry_price AS leg_entry, l.side AS leg_side
+    FROM j2_option_strategies s JOIN j2_option_legs l ON l.strategy_id = s.id
+    WHERE s.user_id = ? AND s.source = 'broker' AND s.status != 'open' AND s.closed_at >= ?
+"""
+
+
+def ended_rows(conn, user_id: str, account_id: str | None = None) -> list[dict]:
+    """The options of the member's linked accounts that were sold, ran out or were exercised in the session shown, each with the two sessions of its
+    life: `ended`, and `opened`, None where nobody knows (one first seen in the broker's list)."""
+    from api.services.journal_two.broker import session_fills      # it imports this module
+    shown, out, legs = _session_shown(_now_et()), [], {}
+    for r in map(dict, conn.execute(_ENDED_BROKER_OPT_SQL, (user_id, session_fills._reach(shown)))):
+        legs[r["id"]] = legs.get(r["id"], 0) + 1
+        ended = session_fills.session_of(r["closed_at"])
+        if ended is not None and ended >= shown and account_id in (None, r["account_id"]):
+            listed = str(r["external_id"] or "").startswith("bkoptpos:")
+            out.append({**r, "ended": ended, "opened": None if listed else session_fills.session_of(r["entry_date"])})
+    return [r for r in out if legs[r["id"]] == 1]
+
+
+def _of_ended(conn, user_id: str, account_id: str | None, shown: date, today_et: date) -> dict[str, Any]:
+    """{strategyId: {ended, accountId, made, openedAt}}: what each of them did to the session shown, for the account's "Today". No open option stands
+    for it any more, and until 2027-01-02 its gain or loss of that day was missing there.
+
+    Bought in this session too: all it made. Otherwise what it brought in at its end, less what it was worth at the close before. One that was
+    exercised or assigned ends at nothing, and its shares come or go at the strike by a record of their own: together that is the whole of it.
+    Where nobody knows that close, the whole result counts if it was held for that one night only (the two days cannot be told apart), else nothing."""
+    out: dict[str, Any] = {}
+    for r in ended_rows(conn, user_id, account_id):
+        made, qty = _f(r["pnl_dollar"]), abs(_f(r["leg_qty"]) or 0.0)
+        here = r["opened"] is not None and r["opened"] >= shown
+        if not here:
+            try:
+                before = _close_before(occ_symbol(r["underlying"], r["expiration"], r["contract_type"], r["strike"]), shown, today_et)
+            except Exception:  # noqa: BLE001 (a contract nobody can name)
+                before = None
+            if before is not None and r["net_exit"] is not None:
+                sign = 1.0 if r["leg_side"] == "buy" else -1.0
+                worth = sign * qty * before * _derived_multiplier(r["net_entry"], qty, r["leg_entry"])
+                made = float(r["net_exit"]) - float(r["exit_fees"] or 0.0) - worth
+            elif r["opened"] is None or r["opened"] < _trading_day_until(shown - timedelta(days=1)):
+                made = None
+        if made is not None:
+            at = timeutil.place_in_day(r["entry_date"], 1) if here else None
+            out[r["id"]] = {"ended": True, "accountId": r["account_id"], "made": round(made, 2), "openedAt": int(at[2]) if at and not at[1] else None}
     return out
 
 

@@ -1,0 +1,191 @@
+"""What a linked account bought and sold in the session the pages show: the parts of "Today" that no row of the open book can tell.
+
+"Today" is what is held now at its price now, less what was held at the close before at that close, and the money that went out and came in between.
+One holding is one row, with one average. So 50 shares bought today beside 100 older ones counted from the close before as well, and what was sold
+today stood in no row any more: its gain or loss was missing from the account's own figure until the next morning (until 2027-01-02). The broker's
+records tell both. They are the ones that move the cash (live_cash.py) and the rows (recent_orders.py), so all three speak of the same moment.
+
+Every piece of a holding has one beginning and one end. Of each we say how many shares it is, and:
+
+    opened   still held, bought (or sold short) in this session: the price, the moment, and the session it was bought in;
+    closed   gone in this session: the price it ended at after its fee, the moment, the session, and where it began: in this session as well, at its
+             own price with its fee; else None: it began at the close before, which the page knows.
+
+The oldest shares go first, as everywhere in the journal (fifo.py). Whichever went, the sum over all pieces is the same.
+
+Nothing here is guessed: a fill without a clock has None for its moment, and one that the row does not know of yet is left out. Read only.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections import Counter, deque
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from api.services.auth_db import get_connection
+from api.services.journal_two import timeutil, trading_days
+from api.services.journal_two.broker import option_marks, snaptrade_adapter as adapter
+
+_EPS = 1e-6
+#: records are asked for from so many days before the session: one dated on the holiday or the weekend after it, or on the evening before, is of it
+_EARLIER = 4
+
+
+def _reach(since: date) -> str:
+    return (since - timedelta(days=_EARLIER)).isoformat()
+
+
+def session_of(stamp: str | None) -> date | None:
+    """The session a fill belongs to. From 20:00 New York on stocks trade for the next day, and what is filled on a day without a session is the next
+    one's. A stamp of the day alone is that day; on a day without a session it was booked late, and is the one before it."""
+    day, no_moment, at = timeutil.place_in_day(stamp, 1)
+    try:
+        day = date.fromisoformat(day)
+    except ValueError:
+        return None
+    if no_moment:
+        return trading_days.session_on_or_before(day)
+    return trading_days.session_on_or_after((datetime.fromtimestamp(at, timeutil.ET) + timedelta(hours=4)).date())
+
+
+def _records(conn: sqlite3.Connection, user_id: str, broker_account_id: str, since: date) -> list[dict]:
+    """The shares bought and sold since then, oldest first: [{symbol, units (below 0 for a sale), price, fee, date, stored}]."""
+    from api.services.journal_two.broker import reconstruct      # it imports half the folder
+    rows = conn.execute(
+        "SELECT raw_json, created_at FROM j2_broker_activities WHERE user_id = ? AND broker_account_id = ? AND occurred_at >= ? "
+        "ORDER BY occurred_at, external_id", (user_id, broker_account_id, _reach(since))).fetchall()
+    acts, stored = [], []
+    for r in rows:
+        try:
+            acts.append(json.loads(r["raw_json"]))
+        except (TypeError, ValueError):
+            continue
+        stored.append(r["created_at"])
+    if not acts:
+        return []
+    acts = reconstruct._enrich_precise_times(user_id, broker_account_id, acts, conn)
+    fills = adapter.partition(acts)["equity_fills"]
+    fills = fills + adapter.share_income(acts, fills)[0]
+    fills.sort(key=lambda f: (timeutil.place_in_day(f.date, -1 if f.action == "Buy" else 1), f.action != "Buy", f.row))      # fifo.py's order
+    return [{"symbol": f.symbol, "units": f.shares if f.action == "Buy" else -f.shares, "price": f.price, "fee": f.fee / f.shares,
+             "date": f.date, "stored": stored[f.row - 1]} for f in fills if f.shares > 0 and f.price > 0]
+
+
+def _in_the_row(row: dict, fills: list[dict], listed_at: float) -> list[dict]:
+    """Those of them that the row knows of. A row moves with its records, but for one whose first purchase they do not tell (`entry_estimated`): that
+    follows the broker's list of holdings, and during the day only where the books can say how many there are (recent_orders.py)."""
+    late = [f for f in fills if row["entry_estimated"] and timeutil.instant(f["date"]) > listed_at]
+    if abs(sum(f["units"] for f in late)) <= _EPS or timeutil.instant(row["updated_at"]) >= max(timeutil.instant(f["stored"]) for f in late):
+        return fills
+    return [f for f in fills if f not in late]
+
+
+def pieces(held: float, fills: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(opened, closed) of one stock. `held`: how many there are now, below 0 when sold short. `fills`: all since the session began, in order."""
+    queue: deque[dict] = deque()
+    old = round(held - sum(f["units"] for f in fills), 6)
+    if abs(old) > _EPS:
+        queue.append({"units": old, "fill": None})
+    closed = []
+    for f in fills:
+        left = f["units"]
+        while abs(left) > _EPS and queue and queue[0]["units"] * left < 0:
+            first = queue[0]
+            n = min(abs(first["units"]), abs(left))
+            way, own = (1 if first["units"] > 0 else -1), first["fill"]
+            closed.append({
+                "symbol": f["symbol"], "side": "Long" if way > 0 else "Short", "shares": round(n, 6),
+                "from": None if own is None else round(own["price"] + way * own["fee"], 6), "fromAt": own and _moment(own), "fromDay": own and _day(own),
+                "to": round(f["price"] - way * f["fee"], 6), "at": _moment(f), "day": _day(f)})
+            first["units"] -= way * n
+            left += way * n
+            if abs(first["units"]) <= _EPS:
+                queue.popleft()
+        if abs(left) > _EPS:
+            queue.append({"units": left, "fill": f})
+    opened = [{"shares": round(abs(q["units"]), 6), "price": q["fill"]["price"], "at": _moment(q["fill"]), "day": _day(q["fill"])}
+              for q in queue if q["fill"] is not None]
+    return opened, closed
+
+
+def _moment(f: dict) -> int | None:
+    _day_of, no_moment, at = timeutil.place_in_day(f["date"], 1)
+    return None if no_moment else int(at)
+
+
+def _day(f: dict) -> str | None:
+    day = session_of(f["date"])
+    return day and day.isoformat()
+
+
+def of_accounts(conn: sqlite3.Connection, user_id: str) -> dict[str, dict[str, Any]]:
+    """{journal account: {"opened": {row id: [piece]}, "closed": [piece]}} of the member's linked accounts, for the session the pages show. A later
+    one counts too: filled in the evening for the next session, it belongs to that one and is here already."""
+    since = option_marks._session_shown(option_marks._now_et())
+    out: dict[str, dict[str, Any]] = {}
+    for link in conn.execute("SELECT b.id, b.j2_account_id, a.broker_balance_synced_at AS listed_at FROM j2_broker_accounts b "
+                             "JOIN j2_accounts a ON a.id = b.j2_account_id AND a.user_id = b.user_id WHERE b.user_id = ?", (user_id,)).fetchall():
+        mine = out.setdefault(link["j2_account_id"], {"opened": {}, "closed": []})
+        by_symbol: dict[str, list[dict]] = {}
+        for f in _records(conn, user_id, link["id"], since):
+            day = session_of(f["date"])
+            if day is not None and day >= since:
+                by_symbol.setdefault(f["symbol"], []).append(f)
+        if not by_symbol:
+            continue
+        rows: dict[str, list[dict]] = {}
+        for r in conn.execute("SELECT id, symbol, side, shares, entry_estimated, updated_at FROM j2_positions WHERE user_id = ? AND account_id = ? "
+                              "AND source = 'broker' AND closed_at IS NULL", (user_id, link["j2_account_id"])):
+            rows.setdefault(r["symbol"], []).append(dict(r))
+        # A purchase the book does not show (yet) looks like one that covered a short sale from before. Where there was one, its trade says so.
+        shorts = {r["symbol"] for r in conn.execute("SELECT DISTINCT symbol FROM j2_trades WHERE user_id = ? AND account_id = ? AND source = 'broker' "
+                                                    "AND side = 'Short' AND exit_date >= ?", (user_id, link["j2_account_id"], _reach(since)))}
+        for symbol, fills in by_symbol.items():
+            its = rows.get(symbol, [])
+            if len(its) > 1:
+                continue      # held long and short at once: nobody can say which of them a fill was
+            row, held = (its[0], its[0]["shares"] * (1 if its[0]["side"] == "Long" else -1)) if its else (None, 0.0)
+            opened, closed = pieces(held, _in_the_row(row, fills, timeutil.instant(link["listed_at"])) if row else fills)
+            if row and opened:
+                mine["opened"][row["id"]] = opened
+            mine["closed"] += [c for c in closed if c["side"] == "Long" or c["from"] is not None or symbol in shorts]
+    return out
+
+
+def annotate_positions(user_id: str, positions: list[dict], conn: sqlite3.Connection | None = None) -> list[dict]:
+    """`openedInSession` on each holding of which a part was bought in the session shown (and on no other)."""
+    if not any(p.get("source") == "broker" for p in positions):
+        return positions
+    owned = conn is None
+    conn = conn or get_connection()
+    try:
+        opened = {row_id: lots for its in of_accounts(conn, user_id).values() for row_id, lots in its["opened"].items()}
+    finally:
+        if owned:
+            conn.close()
+    for p in positions:
+        if p["id"] in opened:
+            p["openedInSession"] = opened[p["id"]]
+    return positions
+
+
+def annotate_accounts(user_id: str, accounts: list[dict], conn: sqlite3.Connection | None = None) -> list[dict]:
+    """`closedInSession` (the pieces) and `optionsClosedInSession` (how many; what they made is option_marks.py's) on each linked account, empty ones
+    as well: a page that finds them there need not work out by itself what was sold."""
+    if not any(a.get("balanceSource") == "broker" for a in accounts):
+        return accounts
+    owned = conn is None
+    conn = conn or get_connection()
+    try:
+        by_account = of_accounts(conn, user_id)
+        ended = Counter(r["account_id"] for r in option_marks.ended_rows(conn, user_id))
+    finally:
+        if owned:
+            conn.close()
+    for a in accounts:
+        if a.get("balanceSource") == "broker" and a.get("id") in by_account:
+            a["closedInSession"] = by_account[a["id"]]["closed"]
+            a["optionsClosedInSession"] = ended[a["id"]]
+    return accounts
