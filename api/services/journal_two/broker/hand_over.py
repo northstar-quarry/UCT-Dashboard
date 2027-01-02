@@ -30,7 +30,7 @@ from functools import lru_cache
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import calculations, options as options_service, timeutil, trade_refs
-from api.services.journal_two.broker import activities_store, fill_match
+from api.services.journal_two.broker import activities_store, cash_settled, fill_match
 from api.services.placeholder_stop import had_no_stop
 
 #: what the MEMBER added to a trade (everything else on the row is the broker's fact)
@@ -686,6 +686,20 @@ def _end_too(conn, user_id: str, olds: list[dict], news: list[dict]) -> None:
             closed_at=last["closed_at"], exit_fees=round(sum(o["exit_fees"] or 0 for o in olds) * _size(n) / size, 2))
 
 
+def _paid_as_typed(conn, user_id: str, olds: list[dict], news: list[dict]) -> None:
+    """An index option ends in cash. Where neither the broker's record nor the index itself says how much (cash_settled.py), what the member typed
+    stays. Until 2027-01-02 the record of its end made nothing of it."""
+    typed = [o for o in _no_doubles(olds) if o["leg_exit"] and ended_by_hand(conn, user_id, o)]
+    for n in news if typed else ():
+        if n["status"] == "open" or n["leg_exit"] or not cash_settled.nobody_knows(n):
+            continue
+        price = round(sum(_size(o) * o["leg_exit"] for o in typed) / sum(map(_size, typed)), 6)
+        options_service.write_end(
+            conn, n, conn.execute("SELECT * FROM j2_option_legs WHERE strategy_id = ?", (n["id"],)).fetchall(), [price], status=n["status"],
+            closed_at=n["closed_at"], exit_fees=n["exit_fees"] or 0.0)
+        conn.execute("UPDATE j2_option_strategies SET ended_by_member = NULL, r_multiple = NULL WHERE id = ?", (n["id"],))      # the record ended it
+
+
 def _worth_the_same(conn, olds: list[dict], news: list[dict]) -> None:
     """What the broker's last list said a contract is worth holds for a part that is still open, until the next list: after the look for
     new fills that is tomorrow."""
@@ -699,6 +713,7 @@ def _worth_the_same(conn, olds: list[dict], news: list[dict]) -> None:
 
 def _options_take(conn, user_id: str, olds: list[dict], news: list[dict], linked_at: str) -> list[tuple[str, str]]:
     _end_too(conn, user_id, olds, news)
+    _paid_as_typed(conn, user_id, olds, news)
     _worth_the_same(conn, olds, news)
     # the part that is still open stays the trade it was; otherwise the largest. Of what a row from the broker's list stood for, a purchase made
     # before it was first seen: with a later list the row had more of them

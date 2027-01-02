@@ -11,7 +11,7 @@ import time
 from datetime import date
 from typing import Callable
 
-from api.services.journal_two.broker import snaptrade_adapter as _adapter
+from api.services.journal_two.broker import cash_settled, snaptrade_adapter as _adapter
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +73,8 @@ def replay_timeline(events: list[dict], *, init_stocks: dict | None = None,
                 options[e["occ"]] = options.get(e["occ"], 0.0) + e["contracts_delta"]
                 cash += e.get("cash_delta", 0.0)
             elif k == "option_close":
+                cash += options.get(e["occ"], 0.0) * 100.0 * e.get("paid", 0.0)      # an index option ends in cash
                 options[e["occ"]] = 0.0
-                cash += e.get("cash_delta", 0.0)
             elif k == "cash":
                 cash += e["amount"]
             elif k == "split":
@@ -155,8 +155,8 @@ def events_from_account(user_id, account_id, broker_account_id, activities, cash
         d = (ev.get("date") or "")[:10]
         occ = occ_symbol(ev["underlying"], ev["expiration"], ev["contractType"], ev["strike"])
         if ev.get("eventKind") in _OPT_LIFECYCLE:
-            cash = ev.get("settledCash")      # an index option ends in cash
-            events.append({"kind": "option_close", "date": d, "occ": occ, **({"cash_delta": cash} if cash else {})})
+            paid = cash_settled.paid(ev)
+            events.append({"kind": "option_close", "date": d, "occ": occ, **({"paid": paid} if paid else {})})
             continue
         contracts = ev.get("contracts") or 0
         price = ev.get("price") or 0.0

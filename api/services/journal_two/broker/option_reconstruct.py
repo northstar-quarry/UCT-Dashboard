@@ -14,8 +14,8 @@ record of an assignment or exercise names:
                    leg arrives separately as an equity activity → handled
                    by the equity pipeline; double-counting avoided)
   • exercise    -> status 'closed', option exit 0 (stock leg via equity feed)
-An option on an index ends in cash: where the record of its end names that
-cash, it is the exit (`settledCash`), however it ended.
+An option on an index ends in cash, however it ended: what it paid is its exit
+(cash_settled.py).
 
 Unclosed opens become status='open' strategies. Idempotent via a stable
 external_id per strategy (re-running over the same events = 0 duplicates).
@@ -38,7 +38,7 @@ from typing import Any, Callable, Iterable, NamedTuple
 from api.services.auth_db import get_connection
 from api.services.journal_two import options as opt
 from api.services.journal_two import timeutil, trade_refs
-from api.services.journal_two.broker import activities_store, fill_match, hand_over
+from api.services.journal_two.broker import activities_store, cash_settled, fill_match, hand_over, snaptrade_adapter as adapter
 # Imported as a MODULE, not `from … import _opt_contract_multiplier`: a
 # from-import binds the function object at import time and severs this module
 # from any patch/redefinition of the authority (lesson_from_import_severs_a_
@@ -185,14 +185,14 @@ def reconstruct_options(
                       "option_exercise": "closed"}[kind]
             runs_out, ended = kind == "option_expiration", 0.0
             # ⛔ (2027-01-02) An SPX call that ended $12.50 in the money was a total loss here: no shares come that could hold what it made.
-            cash = ev.get("settledCash")
-            worth = round(abs(cash) / (qty * 100), 6) if cash and qty > 0 else 0.0
+            # None: nobody knows. The trade's name says 0 all the same, and the amount follows once it is known, as the fees do.
+            paid = cash_settled.paid(ev, cur == "long" if cur else None) if adapter.ends_in_cash(ev["underlying"]) else 0.0
             remaining = qty if qty > 0 and not runs_out else math.inf
             while q and remaining > 0:
                 lot = q[0]
                 take = min(lot["qty"], remaining)
-                built.append(_mk_strategy(ev, cur, {**lot, "qty": take}, exit_price=worth,
-                                          exit_date=date, exit_fee=0.0, status=status))
+                built.append({**_mk_strategy(ev, cur, {**lot, "qty": take}, exit_price=0.0,
+                                             exit_date=date, exit_fee=0.0, status=status), "paid": paid})
                 lot["qty"] -= take
                 remaining, ended = remaining - take, ended + take
                 if lot["qty"] <= 0:
@@ -200,10 +200,10 @@ def reconstruct_options(
             if not q:
                 side_of[key] = None
             if runs_out:
-                its = ran_out.setdefault(key, [date, 0.0, 0.0, worth])
+                its = ran_out.setdefault(key, [date, 0.0, 0.0, paid])
                 its[1], its[2] = its[1] + (qty if qty > 0 else math.inf), its[2] + ended
             elif remaining > 0:
-                ends.setdefault(key, []).append(_End(status, date, remaining, worth))
+                ends.setdefault(key, []).append(_End(status, date, remaining, paid))
             continue
 
         # A broker that writes a plain SELL: beside a row from its list that is the end of some of those, not a short of its own. (Until
@@ -249,10 +249,10 @@ def reconstruct_options(
 
     # What ran out of a contract, beyond the lots here: that of a row only the list knew. (Until 2026-12-30 a list that was behind made a row
     # for five that had run out and were booked. The record of the five must not end them once more: every dollar would count twice.)
-    for key, (date, named, ended, worth) in ran_out.items():
+    for key, (date, named, ended, paid) in ran_out.items():
         beyond = named - ended if ended else math.inf
         if beyond > 1e-9:
-            ends.setdefault(key, []).append(_End("expired", date, beyond, worth))
+            ends.setdefault(key, []).append(_End("expired", date, beyond, paid))
 
     # Leftover open lots → open strategies.
     open_built: list[dict] = []
@@ -307,11 +307,12 @@ def _from_lists(user_id: str, j2_account_id: str, conn: sqlite3.Connection | Non
 
 
 class _End(NamedTuple):
-    """What the records ended, and no opening record is known of. `side`: that of the trade; None when they ran out, were assigned or exercised."""
+    """What the records ended, and no opening record is known of. `side`: that of the trade; None when they ran out, were assigned or exercised.
+    `price` None: an index option, and nobody knows what it paid."""
     how: str
     when: str
     many: float
-    price: float = 0.0
+    price: float | None = 0.0
     fee: float = 0.0
     side: str | None = None
 
@@ -404,8 +405,10 @@ def _end_rows(user_id: str, j2_account_id: str, ends: dict[tuple, list[_End]], c
                     left, got, fees = held, 0.0, 0.0
                     for end, many in reversed(its):      # the last ones: what went before them a list has taken off it
                         take = min(left, many)
-                        left, got, fees = left - take, got + take * end.price, fees + end.fee * take / end.many
+                        left, got, fees = left - take, got + take * (end.price or 0.0), fees + end.fee * take / end.many
                     last, price, fees = its[-1][0], round(got / held, 6), round(fees, 2)
+                    if row["leg_exit"] and any(end.price is None for end, _many in its):
+                        price = row["leg_exit"]      # what its member typed
                     if not stands and (row["status"], row["closed_at"], row["leg_exit"], row["exit_fees"]) == (last.how, last.when, price, fees):
                         continue
                     if row.get("set_aside"):
@@ -569,25 +572,26 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn, since=
             seen[base] = n + 1
             named[_fingerprint(broker_account_id, s, n)] = s      # desired regardless of insert vs already-present
         there = {r["external_id"]: r for r in conn.execute(
-            "SELECT s.id, s.external_id, s.status, s.net_entry, s.net_exit, s.fees, s.exit_fees, s.source, l.qty, l.record_qty "
+            "SELECT s.id, s.external_id, s.status, s.net_entry, s.net_exit, s.fees, s.exit_fees, s.source, l.qty, l.record_qty, l.exit_price "
             "FROM j2_option_strategies s LEFT JOIN j2_option_legs l ON l.strategy_id = s.id WHERE s.user_id = ? AND s.external_id IS NOT NULL", (user_id,))}
-        fees = [(there[ext]["id"], s) for ext, s in named.items() if ext in there and there[ext]["source"] == "broker" and _fees_differ(there[ext], s)]
+        behind = [(there[ext]["id"], s) for ext, s in named.items() if ext in there and there[ext]["source"] == "broker"
+                  and (_fees_differ(there[ext], s) or _paid_otherwise(there[ext], s))]
         new = {ext: s for ext, s in named.items() if ext not in there and not s.get("held_back")}
         # Until 2026-12-31 a trade that was cut to what a list named did not say how many the records tell of. Its name does: of two it is another
         # one than of one. (`_whole_again`: what the next list makes of it.)
         cut = [(s["qty"], there[ext]["id"]) for ext, s in named.items() if s["status"] == "open" and ext in there and there[ext]["source"] == "broker"
                and (there[ext]["record_qty"] or there[ext]["qty"] or 0) < s["qty"] - 1e-9]
 
-        near = opt.breakeven_range(conn, user_id, j2_account_id) if fees or new else {}
+        near = opt.breakeven_range(conn, user_id, j2_account_id) if behind or new else {}
 
         def store(c, ids) -> None:
             for ext in ids:
                 _insert_strategy(c, user_id, j2_account_id, new[ext], ext, near=near)
 
-        for part in activities_store.in_portions(fees):
+        for part in activities_store.in_portions(behind):
             with activities_store.writing(conn):
                 for strategy_id, s in part:
-                    _follow_fees(conn, strategy_id, s, near)
+                    _follow(conn, strategy_id, s, near)
         for part in activities_store.in_portions(cut):
             with activities_store.writing(conn):
                 conn.executemany("UPDATE j2_option_legs SET record_qty = ? WHERE strategy_id = ?", part)
@@ -611,23 +615,34 @@ def _fees_differ(known, s) -> bool:
     return any(fees) and known["status"] == s["status"] and fees != (round(known["fees"] or 0, 2), round(known["exit_fees"] or 0, 2))
 
 
-def _follow_fees(conn, strategy_id, s, near: dict) -> None:
-    """The fees of a trade that is known already are the ones in the broker's record, and its result is the one after them.
+def _paid_otherwise(known, s) -> bool:
+    """Is it known by now what an index option paid at its end, and the trade does not say so?"""
+    return bool(s.get("paid")) and known["status"] == s["status"] and abs((known["exit_price"] or 0.0) - s["paid"]) > 1e-6
+
+
+def _follow(conn, strategy_id, s, near: dict) -> None:
+    """The fees of a trade that is known already are the ones in the broker's record, and its result is the one after them. So is what an index
+    option paid at its end.
 
     The fills caught on the day name no fees. At a broker that sends the day alone they and the record give one and the same trade, so it
     kept "no fees" for good; and a position closed in parts kept the whole entry fee on each part."""
-    known = conn.execute("SELECT id, status, net_entry, net_exit, fees, exit_fees FROM j2_option_strategies WHERE id = ?", (strategy_id,)).fetchone()
-    if known is None or not _fees_differ(known, s):      # the member may have closed it since it was read
+    known = conn.execute("SELECT s.id, s.status, s.net_entry, s.net_exit, s.fees, s.exit_fees, l.exit_price FROM j2_option_strategies s "
+                         "LEFT JOIN j2_option_legs l ON l.strategy_id = s.id WHERE s.id = ?", (strategy_id,)).fetchone()
+    if known is None or not (_fees_differ(known, s) or _paid_otherwise(known, s)):      # the member may have closed it since it was read
         return
-    entry, exit_ = round(s.get("entry_fee") or 0.0, 2), round(s.get("exit_fee") or 0.0, 2)
+    its = s if _fees_differ(known, s) else {"entry_fee": known["fees"], "exit_fee": known["exit_fees"]}
+    entry, exit_ = round(its.get("entry_fee") or 0.0, 2), round(its.get("exit_fee") or 0.0, 2)
     if s["status"] == "open":
         conn.execute("UPDATE j2_option_strategies SET fees = ?, updated_at = ? WHERE id = ?", (entry, _now_iso(), known["id"]))
         return
-    net_entry = known["net_entry"]
-    pnl = opt.compute_pnl(net_entry, known["net_exit"] or 0.0, entry, exit_)
+    net_entry, net_exit = known["net_entry"], known["net_exit"] or 0.0
+    if _paid_otherwise(known, s):
+        net_exit = opt.compute_net_exit([{"side": s["side"], "qty": s["qty"], "exit_price": s["paid"]}])
+        conn.execute("UPDATE j2_option_legs SET exit_price = ? WHERE strategy_id = ?", (s["paid"], known["id"]))
+    pnl = opt.compute_pnl(net_entry, net_exit, entry, exit_)
     conn.execute(
-        "UPDATE j2_option_strategies SET fees = ?, exit_fees = ?, pnl_dollar = ?, pnl_percent = ?, result = ?, updated_at = ? WHERE id = ?",
-        (entry, exit_, pnl, round(pnl / abs(net_entry), 4) if net_entry else None,
+        "UPDATE j2_option_strategies SET fees = ?, exit_fees = ?, net_exit = ?, pnl_dollar = ?, pnl_percent = ?, result = ?, updated_at = ? WHERE id = ?",
+        (entry, exit_, net_exit, pnl, round(pnl / abs(net_entry), 4) if net_entry else None,
          opt.result_of(near, pnl, net_entry), _now_iso(), known["id"]))
 
 
@@ -644,7 +659,7 @@ def _insert_strategy(conn, user_id, account_id, s, external_id, *,
     leg = {
         "side": s["side"], "contract_type": s["contractType"], "strike": s["strike"],
         "expiration": s["expiration"], "qty": s["qty"], "entry_price": s["entry_price"],
-        "exit_price": s["exit_price"],
+        "exit_price": s.get("paid") or s["exit_price"],
     }
     net_entry = opt.compute_net_entry([leg], multiplier=multiplier)
     entry_fee = round(s.get("entry_fee", 0.0), 2)
@@ -705,7 +720,7 @@ def _insert_strategy(conn, user_id, account_id, s, external_id, *,
         ) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
         """,
         (str(uuid.uuid4()), sid, s["side"], s["contractType"], s["strike"],
-         s["expiration"], s["qty"], s["entry_price"], s["exit_price"]),
+         s["expiration"], s["qty"], s["entry_price"], leg["exit_price"]),
     )
 
 

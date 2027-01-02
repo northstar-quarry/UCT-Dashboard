@@ -248,11 +248,26 @@ def option_contract(act: dict) -> dict | None:
 _ENDS_IN_CASH = {"SPX", "SPXW", "XSP", "NDX", "NDXP", "XND", "NQX", "RUT", "RUTW", "MRUT", "VIX", "VIXW", "DJX", "OEX", "XEO"}
 
 
+def letters(underlying: str) -> str:
+    """$SPX, .SPX, SPX.X: SPX."""
+    return re.sub(r"[^A-Z]", "", re.sub(r"[.\-][A-Z]$", "", str(underlying or "").upper()))
+
+
+def ends_in_cash(underlying: str) -> bool:
+    """An option on an index ends in cash, one on a stock in shares."""
+    return letters(underlying) in _ENDS_IN_CASH
+
+
 def settled_in_cash(act: dict, underlying: str) -> float | None:
     """The cash an index option brought (or cost, below zero) when it ended, where the record of its end names it; None for every other one.
     An option on a stock ends in shares, and what its record may say there is their price, which the shares' own record has too."""
-    root = re.sub(r"[^A-Z]", "", re.sub(r"[.\-][A-Z]$", "", underlying))      # $SPX, .SPX, SPX.X
-    return (_num(act.get("amount")) or None) if root in _ENDS_IN_CASH else None
+    return (_num(act.get("amount")) or None) if ends_in_cash(underlying) else None
+
+
+def _root(osym: dict) -> str | None:
+    """SPXW of "SPXW  261218C06000000": which of an index's options it is, where the broker's own name for all of them is SPX."""
+    m = re.match(r"\s*([A-Z]{1,6})\s*\d{6}[CP]\d{8}", str(osym.get("ticker") or "").upper())
+    return m.group(1) if m else None
 
 
 def to_option_event(act: dict, row: int) -> dict | None:
@@ -300,6 +315,7 @@ def to_option_event(act: dict, row: int) -> dict | None:
         "date": date,
         "currency": extract_currency(act),
         "settledCash": None if kind == "option_trade" else settled_in_cash(act, contract["underlying"]),
+        "root": _root(act["option_symbol"]),
     }
 
 
