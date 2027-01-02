@@ -275,7 +275,8 @@ FULL = (B + 1600 - 14 * 86400) // 300 * 300         # where a full repair at B +
 
 @pytest.mark.parametrize("stored, start, now", [
     ([B - 3000, B - 1800], B - 1800, B + 1600),      # from the newest candle stored before the boundary candle
-    ([B - 2100, B - 600], B - 2100, B + 1600),       # B - 600 may be made of one minute that was asked for again: from before those
+    # those of the last 20 minutes may be made of one minute that was asked for again (RECENT1_S and a candle): from before them
+    ([B - 2100, B - 1500, B - 600], B - 2100, B + 1600),
     ([B - 600], B - 600, B + 1600),                  # ... unless there is no other
     ([], FULL, B + 1600),                            # nothing stored before it: as a full repair
     ([B - 20 * 86400], FULL, B + 1600),              # never further back than that
