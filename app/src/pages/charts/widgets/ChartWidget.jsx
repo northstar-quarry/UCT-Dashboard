@@ -40,7 +40,6 @@ import { noteTfPress, habitualTfs } from '../../../components/chart/tfHabit'
 import { usePressedTf } from './usePressedTf'
 import { useLatestCallback } from '../../../components/chart/latestCallback'
 import { menusOfPage } from '../../../components/chart/menusOf'
-import { createReplaySeat } from '../../../components/chart/replaySeat'
 import { isTopmostLayer } from '../../../lib/topLayer'
 import { registerShortcuts } from '../../command/shortcutRegistry'
 import { chartCanvasColor } from '../../../components/chart/pane/headerChrome'
@@ -1271,7 +1270,7 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // what the member set on this chart is the widget's: both layers read it here (components/chart/widgetChoices.js)
   const [choices] = useState(() => createWidgetChoices(DB_SLOTS.length))
   const db = useDoubleBuffer({
-    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, settings: activeStoredSettings, cutoff: replayLoad || null, shown: replayCutoff || null, anchor: anchorKey,
+    eligible: dbEligible, sym, tf, tfBar: tfBarCodes, settings: activeStoredSettings, cutoff: replayLoad || null, anchor: anchorKey,
     dateDraft: dateSwap && dateSwap.sym === sym && dateSwap.tf === tf ? dateSwap.key : null,
     scope: groupScope, member: switchMember, parentVis: layerBoard,
     boardCharts,
@@ -1378,8 +1377,6 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
   // the Notebook's frozen board and Model Book charts get none, so they show no bar and no toolbar Replay button.
   // Playback is driven by ONE chart (the one whose ▶ was pressed); every linked chart follows the shared cutoff.
   const replayOn = !!replayCutoff
-  // (2027-01-02) where the step bar stands, for both charts of this widget (chart/replaySeat.js); a new one for each replay
-  const replaySeat = useMemo(() => (replayOn ? createReplaySeat() : null), [replayOn])
   const replayControls = useMemo(() => (stepReplayTo ? {
     active: replayOn,
     playing: replayPlayId != null,
@@ -1480,7 +1477,6 @@ export default function ChartWidget({ color, opts, onOptsChange, chartId = null 
             // two layers hold the same object, so a flip changes no prop. Outside a replay the controls only start one, from
             // the toolbar's button (on the hidden layer: not on screen) or the Agent, which addresses the front pane.
             replayControls: !replayOn || layerIdx == null || layerIdx === db.front ? replayControls : null,
-            replaySeat,
             onOpenReplay: openReplay || null,
             // (owner, 2026-11-27) the date the member went to (the date box): every symbol opens framed there
             ...layerAnchorProps(layerIdx != null && layerIdx !== db.front, heldDateOf(layerIdx)),
