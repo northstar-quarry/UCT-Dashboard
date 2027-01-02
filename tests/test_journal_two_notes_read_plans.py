@@ -132,11 +132,16 @@ def test_a_folders_rows_are_walked_in_title_order_not_sorted(conn):
     # notes_for_folders: LIMIT 200 of one folder by title. Sorting the whole folder
     # read every note in it (~111 ms at 50k, wave 7 A/B); walked in title order the
     # LIMIT stops the walk.
+    # The folder of the days is walked from its end (the newest day first), by the same index.
     conn.execute("UPDATE j2_notes SET folder_id = 'f1'")
-    conn.commit()
-    (sql, steps), = _plans(conn, lambda c: notes_svc.notes_for_folders(U, ["f1"], conn=c))
-    assert any("idx_j2_notes_live_folder_title" in s for s in steps), steps
-    assert not any("TEMP B-TREE FOR ORDER BY" in s for s in steps), steps
+    for name, way in (("Setups", "ASC"), ("Daily notes", "DESC"), ("daily", "DESC")):
+        conn.execute("INSERT OR REPLACE INTO j2_note_folders (id, user_id, name, created_at) VALUES ('f1', ?, ?, 'x')", (U, name))
+        conn.commit()
+        plans = _plans(conn, lambda c: notes_svc.notes_for_folders(U, ["f1"], conn=c))
+        (sql, steps), = [(s, st) for s, st in plans if "FROM j2_notes " in s]
+        assert f"ORDER BY title COLLATE NOCASE {way}" in sql
+        assert any("idx_j2_notes_live_folder_title" in s for s in steps), steps
+        assert not any("TEMP B-TREE FOR ORDER BY" in s for s in steps), steps
 
 
 def test_the_tags_route_makes_ONE_tag_pass_over_the_tag_index_and_parses_no_note(conn):

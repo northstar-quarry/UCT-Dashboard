@@ -602,6 +602,23 @@ def test_one_spelling_of_a_day(member, site):
     assert waits(member) == {"notes": ["Words", "More"]}
 
 
+# ── the folder of the days ───────────────────────────────────────────────────
+
+def test_the_newest_days_are_in_the_side_list_and_first(member, conn):
+    from datetime import date, timedelta
+    made = note_with(member, day="2026-01-01")
+    other = notes.create_folder(member, "Setups")["id"]
+    for i in range(1, 230):
+        day = (date(2026, 1, 1) + timedelta(days=i)).isoformat()
+        for folder in (made["folderId"], other):
+            conn.execute("INSERT INTO j2_notes (id, user_id, title, folder_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'x', 'x')",
+                         (uuid.uuid4().hex, member, f"{day} · A day", folder))
+    conn.commit()
+    got = notes.notes_for_folders(member, [made["folderId"], other])
+    assert [n["title"][:10] for n in got[made["folderId"]]][:2] == ["2026-08-18", "2026-08-17"] and len(got[made["folderId"]]) == 200
+    assert [n["title"][:10] for n in got[other]][:2] == ["2026-01-02", "2026-01-03"]
+
+
 # ── a note that cannot be read ───────────────────────────────────────────────
 
 @pytest.mark.parametrize("raw, want", [
