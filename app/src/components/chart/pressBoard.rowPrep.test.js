@@ -12,10 +12,14 @@
 //   Q9 ...but a measured slow device keeps the input-quiet scheduler after a press
 //   Q10 (2026-12-21) a row staged `prompt` (a still mouse on a big board) runs its queue on the PRESS scheduler from the
 //      first step, one chart per task; CONTROL: an unprompted staging waits on the quiet one; a measured slow device keeps it
+//   Q11 (2027-01-02) a long frame holds no step of a row staged `prompt`, nor one after a press, inside their window (counted, `let`), still one
+//      chart per task; CONTROLS: an unprompted staging, a window that ended, a measured slow device, the switch off and the
+//      server's kill hold it as Q4 does
 // Mutation proof (remote runs): `_tick` running every queued step -> Q1 red; the busy check removed from `_tick` -> Q4 red;
 // the own-frame exclusion removed from `_take` -> Q5 red; the name check (`_stands`) removed -> Q3 red; (2026-12-19)
 // `_armPrep` always on `_schedule` -> Q2/Q8 red; the slow-device check removed from `_pressing` -> Q9 red.
 // (2026-12-21) the `prompt` window not set in stageRowPrep -> Q10 red.
+// (2027-01-02) `_pressing()` or `pressBusyPrepOn()` removed from `go` in `_tick` -> Q11's controls red; `go` always false -> Q11 red.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 const typed = vi.hoisted(() => new Map())
@@ -24,6 +28,7 @@ vi.mock('./neighborFrames', async (orig) => ({ ...(await orig()), typedNextFor: 
 vi.mock('./boardVisibility', async (orig) => ({ ...(await orig()), pressRenderMedian: () => median.ms }))
 
 const pb = await import('./pressBoard')
+const { CHART_SPEED_COOKIE, __resetChartSpeedForTests } = await import('../../lib/chartSpeed')
 
 const ticks = []
 const tick = () => { const t = ticks.shift(); if (t) t() }
@@ -38,7 +43,7 @@ beforeEach(() => {
   pb.__resetPressBoardForTests()
   pb.__setRowPrepSchedulerForTests(queueOf(ticks), queueOf(pressTicks))
 })
-afterEach(() => { vi.useRealTimers(); pb.__setRowPrepSchedulerForTests(null, null); pb.__resetPressBoardForTests() })
+afterEach(() => { vi.useRealTimers(); pb.__setRowPrepSchedulerForTests(null, null); pb.__resetPressBoardForTests(); pb.__setPressBusyPrepForTests(null) })
 
 const charts = (n, ran) => Array.from({ length: n }, (_, i) => ({ owner: { i }, step: () => ran.push(i), rank: () => n - i }))
 
@@ -217,6 +222,65 @@ describe('the staged preparation queue', () => {
     for (const c of charts(2, [])) pb.enqueueRowPrep(c.owner, 'AAA', c.step, c.rank)
     expect(pressTicks.length, 'a slow device stepped without the quiet wait').toBe(0)
     expect(ticks.length).toBe(1)
+  })
+
+  describe('Q11 a long frame just ended (the page drew its rows ahead)', () => {
+    const board = (o, n = 3) => {
+      pb.stageRowPrep('AAA', 'CCC', o); name('AAA', 'CCC')
+      const ran = []
+      for (const c of charts(n, ran)) pb.enqueueRowPrep(c.owner, 'AAA', c.step, c.rank)
+      pb.noteLongFrame(performance.now())
+      return ran
+    }
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] }); vi.advanceTimersByTime(5000); localStorage.removeItem(pb.PRESS_BUSY_PREP_KEY); pb.__setPressBusyPrepForTests(null) })
+
+    it('a row a still mouse staged is prepared all the same, one chart per task', () => {
+      const ran = board({ prompt: true })
+      pressTick()
+      expect(ran, 'the step was held').toEqual([2])
+      pressTick(); pressTick()
+      expect(ran).toEqual([2, 1, 0])
+      const p = pb.pressBoardStats().prep
+      expect([p.let, p.busy, p.steps]).toEqual([3, 0, 3])
+    })
+
+    it('...and so is the rest of a row after its press', () => {
+      const ran = board({})
+      pb.runRowPrepStep()
+      pressTick(); pressTick()
+      expect(ran).toEqual([2, 1, 0])
+      expect(pb.pressBoardStats().prep.busy).toBe(0)
+    })
+
+    it.each([
+      ['a row no mouse rests on', () => board({}), ticks],
+      ['a measured slow device', () => { median.ms = pb.PRESS_RENDER_SLOW_MS + 30; return board({ prompt: true }) }, ticks],
+      ['the switch off', () => { localStorage.setItem(pb.PRESS_BUSY_PREP_KEY, '0'); pb.__setPressBusyPrepForTests(null); return board({ prompt: true }) }, pressTicks],
+      ["the server's kill", () => { document.cookie = `${CHART_SPEED_COOKIE}=0; path=/`; __resetChartSpeedForTests(); return board({ prompt: true }) }, pressTicks],
+    ])('CONTROL: %s: held for the window, as before', (_, make, queue) => {
+      try {
+        const ran = make()
+        expect(queue.length, 'one task armed').toBe(1)
+        queue.shift()()
+        expect(ran).toEqual([])
+        expect([pb.pressBoardStats().prep.busy, pb.pressBoardStats().prep.let]).toEqual([1, 0])
+        vi.advanceTimersByTime(pb.PRESS_BUSY_WINDOW_MS + 5)
+        queue.shift()()
+        expect(ran, 'NON-VACUITY: it runs once the page is quiet').toEqual([2])
+      } finally {
+        localStorage.removeItem(pb.PRESS_BUSY_PREP_KEY)
+        document.cookie = `${CHART_SPEED_COOKIE}=; max-age=0; path=/`; __resetChartSpeedForTests()
+      }
+    })
+
+    it('CONTROL: once the window is over the rule holds again', () => {
+      const ran = board({ prompt: true })
+      vi.advanceTimersByTime(pb.PRESS_PREP_WINDOW_MS + 1)
+      pb.noteLongFrame(performance.now())
+      pressTick()
+      expect(ran).toEqual([])
+      expect(pb.pressBoardStats().prep.busy).toBe(1)
+    })
   })
 
   it('Q7 markPressTargets aims the charts showing the centre', () => {
