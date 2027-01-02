@@ -106,6 +106,17 @@ describe('F1b the views (review of #2922, F1; the typed-Enter dry run)', () => {
     expect(mirrorFrameFor(pinned(160), { ...pinned(160), plotWidthPx: 400, pinReserve: 0 })).toEqual(frameOf(146.4, -13.6))   // gap 34/400
     expect(mirrorFrameFor(pinned(80), { ...pinned(160, 1), pinReserve: 0 })).toEqual(frameOf(76, -4))   // a new width: the chart's reserve, not the read-back
   })
+  // (2027-01-02) THE MEMBER'S OWN RIGHT MARGIN (Chart Settings; `memberGapBars`) replaces the width fraction in every pin the chart makes. This pin had the
+  // fraction alone: it MOVED a hidden chart that stood right, and the next ticker showed its newest candle at the default place.
+  it("a member's own right margin: pinned that many bars from the axis, and left alone where the chart's own switch has put it", () => {
+    const own = (width, gap, reserve = 0) => ({ ...pinned(width), frame: { fromRight: width - gap - reserve, toRight: -(gap + reserve), locked: false }, memberGapBars: gap, pinReserve: reserve })
+    for (const gap of [30, 4, 0]) expect(mirrorFrameFor(own(160, gap), own(160, gap)), `margin ${gap}`).toBe(null)
+    expect(mirrorFrameFor(own(80, 30), own(160, 30)), 'a new width, the same margin').toEqual(frameOf(50, -30))
+    expect(mirrorFrameFor(own(80, 30), own(160, 30, 1)), 'behind its own reserve').toEqual(frameOf(49, -31))
+    expect(mirrorFrameFor(own(80, 30), { ...own(160, 30, 1), pinReserve: undefined }), 'a reserve not said is read back').toEqual(frameOf(49, -31))
+    expect(mirrorFrameFor(own(160, 30), { ...pinned(160), memberGapBars: 30, pinReserve: 0 }), 'at the default place: moved').toEqual(frameOf(130, -30))
+    expect(mirrorFrameFor(own(160, 30), own(160, 30), { restate: true })).toEqual(frameOf(130, -30))
+  })
   it('RESTATE (the press freshener): the frame is given even when the chart reads as there; never when the pin is not known or nothing may be moved', () => {
     const R = { restate: true }
     expect(mirrorFrameFor(pinned(160), { ...pinned(160, 1), pinReserve: 1 }, R)).toEqual(frameOf(151, -9))
@@ -180,7 +191,6 @@ describe('F5 the view MODE (owner, 2026-11-27: instant scanning zoomed out 2014-
     ['view-lock', locked(atLock), locked(atLock, {}, { ...lock, anchorFrac: 0.9 })],                 // another lock
     ['view-lock', meta({ fromRight: 152, toRight: -8 }), locked({ fromRight: 152, toRight: -8 })],   // the front's was reset
     ['view-frame', locked(atLock), locked({ fromRight: 2800, toRight: -200 })],                      // not where the lock puts it
-    ['view-locked-past', locked({ fromRight: 4500, toRight: 1500 }, {}, { ...lock, anchorFrac: 1.5 }), locked({ fromRight: 4500, toRight: 1500 }, {}, { ...lock, anchorFrac: 1.5 })],
     ['view-short', locked(atLock), locked(atLock, { rows: 2000 })],                                  // its history does not reach the frame's left edge
     ['replay', locked(atLock), locked(atLock, { replay: { mode: true } })],                          // a bar-by-bar replay is running
   ])('refuses %s', (why, f, sh) => { expect(viewParity(f, sh, D)).toBe(why) })
@@ -213,7 +223,39 @@ describe('F5 the view MODE (owner, 2026-11-27: instant scanning zoomed out 2014-
     expect(mirrorFrameFor(meta({ fromRight: 300, toRight: 180 }, { replayLock: rl }), meta({ fromRight: 152, toRight: -8 }), D)).toEqual(at(120, 0, null, rl))
     const mirrored = locked({ fromRight: 2850, toRight: -150 })
     expect(viewParity(locked(atLock), mirrored, D)).toBe('ok')
-    expect(mirrorFrameFor(locked({ fromRight: 4500, toRight: 1500 }, {}, { ...lock, anchorFrac: 1.5 }), meta(atLock), D)).toBe(null)   // past: nothing to prepare
+  })
+  // (2027-01-02) A LOCK THAT STANDS IN THE PAST (the newest bar off the right edge) FRAMES NO NEXT SYMBOL: StockChart opens it at the present with the
+  // member's zoom width (rightMargin.js lockInPast; the real component: StockChart.handScale.test.jsx), so the pin prepares the hidden chart.
+  // Until then the switch gave the default zoom there, and every press was refused ('view-locked-past').
+  it('a lock in the past: the hidden chart holds it and stands at the pin of the front width', () => {
+    const past = { ...lock, anchorFrac: 1.5 }
+    const front = locked({ fromRight: 4500, toRight: 1500 }, {}, past)
+    const pinned = { fromRight: 2850, toRight: -150 }   // 3,000 bars, 5 % of them right of the newest (a 1000 px plot)
+    expect(viewParity(front, locked({ fromRight: 152, toRight: -8 }, {}, past), D), 'NON-VACUITY: another zoom').toBe('view-zoom')
+    expect(mirrorFrameFor(front, meta({ fromRight: 152, toRight: -8 }, { pinReserve: 0 }), D)).toEqual({
+      fromRight: expect.closeTo(2850, 6), toRight: expect.closeTo(-150, 6), activeRange: null, locked: true, lock: past, replayLock: null })
+    expect(viewParity(front, locked(pinned, {}, past), D)).toBe('ok')
+    expect(mirrorFrameFor(front, locked(pinned, { pinReserve: 0 }, past), D), 'nothing left to mirror').toBe(null)
+    expect(viewParity(front, meta(pinned), D), 'the lock itself must be held too').toBe('view-lock')
+  })
+  // ...and the way back: after the swap the row the member left stands behind the front as he left it
+  it('the chart left in the past is no picture of the way back to it: refused, whole history or not, and put at the pin', () => {
+    const past = { ...lock, anchorFrac: 1.5 }
+    const front = locked({ fromRight: 2850, toRight: -150 }, {}, past)
+    const left = (rows) => locked({ fromRight: 4500, toRight: 1500 }, { pinReserve: 0, ...(rows ? { rows } : {}) }, past)
+    expect(viewParity(front, left(), D)).toBe('view-frame')
+    expect(viewParity(front, left(2000), D), 'before its rows are asked').toBe('view-frame')
+    expect(mirrorFrameFor(front, left(), D)).toEqual({
+      fromRight: expect.closeTo(2850, 6), toRight: expect.closeTo(-150, 6), activeRange: null, locked: true, lock: past, replayLock: null })
+    // the same with no lock on either (a surface that keeps none: Terminal, Review)
+    expect(viewParity(meta({ fromRight: 152, toRight: -8 }), meta({ fromRight: 240, toRight: 80 }), D)).toBe('view-frame')
+    expect(viewParity(meta({ fromRight: 152, toRight: -8 }), meta({ fromRight: 160, toRight: 0 }), D), 'CONTROL: at the edge (a right margin of 0)').toBe('ok')
+  })
+  it('CONTROL: the newest bar half a bar past the edge or less is no past: the lock frames', () => {
+    const edge = { ...lock, anchorFrac: 1 + 0.4 / 3000 }
+    const front = locked({ fromRight: 3000.4, toRight: 0.4 }, {}, edge)
+    expect(viewParity(front, locked({ fromRight: 3000.4, toRight: 0.4 }, {}, edge), D)).toBe('ok')
+    expect(viewParity(front, locked({ fromRight: 2850, toRight: -150 }, {}, edge), D)).toBe('view-frame')
   })
 })
 

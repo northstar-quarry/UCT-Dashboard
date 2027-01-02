@@ -10,6 +10,10 @@
 //   L6 switched off: stands still and stays short, as before
 //   L7 an answer that changes only the rows before it leaves the count where it was
 //   L8 the stream silent, the price feed's own day volume moving the candle, with readings that dip and recover: nothing is counted twice
+//   L9 (red before 2027-01-02) a quiet name, opened again when its last minute is over: its newest price, whatever comes first; the official close in
+//      the evening and the next morning
+//   L10 a minute's last trades that come after the next one began; what stamp a frame gives the candle
+//   L11 a PC whose clock is so wrong that the page never believes the server's
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createBarStore } from './index'
 import { foldMinute, foldAnchor, FOLD_CUT_MARGIN_MS } from './liveFeed'
@@ -191,6 +195,12 @@ describe('L6 switched off', () => {
     expect(w.asked.length).toBe(6)
     expect(short(w.candle(), truth(sec()))).toBeGreaterThan(0.15)
   })
+  it('an old minute told again gives the candle its stamp, as before', async () => {
+    const w = quiet('D', [[5, 100, 900], [2990, 101, 50]], [{ i: 3000, rev: 3000 }], 3070); w.open()
+    await run(100)
+    w.told(2990, 3070.1)
+    expect(w.candle()).toMatchObject({ src: 'push', rev: (OPEN + 3070.1) * 1000 })
+  })
 })
 
 it('L7 an answer that says less of the running day, and something new of an old row: every trade after it counts as before', async () => {
@@ -221,4 +231,195 @@ it('L8 the stream silent: the price feed\'s day volume, its dips and recoveries'
   expect(w.candle().v).toBeGreaterThan(made.v)
   w.stream.st.delivering = true
   await w.trade(60, (day) => { const x = w.candle(); expect(x.v).toBeLessThanOrEqual(day.v); expect(x.c).toBe(day.c) })
+})
+
+// ── a quiet name ──
+/**
+ * `T`: its trades [second after the open, price, size], nothing in between. `told(i, at)`: the minute of second `i` as it stands, sent at second `at`: a
+ * frame carries the moment it is SENT, and a chart that comes back hears the newest minute again with the stamp of now (server feed_protocol relay_bars).
+ * `says`: what the questions are answered, in turn: `i` the period up to this second, `rev` when the server wrote it, `late` ms on the way, `c` the
+ * official close, `over` the day is a finished row.
+ */
+function quiet(tf, T, says, start) {
+  const upTo = (i, from = 0) => {
+    const x = T.filter(([s]) => s >= from && s <= i)
+    return { o: x[0][1], h: Math.max(...x.map((q) => q[1])), l: Math.min(...x.map((q) => q[1])), c: x.at(-1)[1], v: x.reduce((a, q) => a + q[2], 0) }
+  }
+  vi.setSystemTime((OPEN + start) * 1000)
+  noteServerDate(new Date(Date.now()).toUTCString(), { sentAt: Date.now() - 20, receivedAt: Date.now() })
+  const stream = fakeStream(), t = LABEL[tf]
+  let n = 0
+  const store = createBarStore({
+    stream, candle: fakeCandle(), prices: fakePrices(), pushEnabled: () => true, history: null, device: null, io, isHidden: () => false, onVisible: () => () => {}, idle: (fn) => fn(),
+    request: async () => {
+      const a = says[Math.min(n++, says.length - 1)]
+      await run0(a.late ?? 40)
+      const row = { ...upTo(a.i), ...(a.c ? { c: a.c } : {}) }, rev = (OPEN + a.rev) * 1000
+      return {
+        ticker: 'ZZQUIET', tf, bars: [...OLD[tf].map((x) => ({ t: x, o: 99, h: 101, l: 98, c: 100, v: 5e6 })), { t, ...row }], contract: 1, grid: 'plain', session: null,
+        cache_key: `b1:ZZQUIET:${tf}:plain`, series_rev: rev, history_rev: 5, newest_bar_is_forming: !a.over, verified_through: null, sealed_through: null,
+        complete_through: null, developing: a.over ? null : { t, ...row, rev },
+      }
+    },
+  })
+  const key = keyOf({ sym: 'ZZQUIET', tf, session: 'rth' })
+  return {
+    upTo, go: (s) => run((OPEN + s) * 1000 - Date.now()), asked: () => n,
+    open: () => { const off = store.subscribe(key, () => {}, { session: 'rth' }); stores.push(off); return off },
+    told: (i, at = i) => {
+      const m = Math.floor(i / 60) * 60, x = T.filter(([s]) => s >= m && s <= i).at(-1)[0]
+      stream.emit('ZZQUIET', '1', { sym: 'ZZQUIET', tf: '1', t_s: OPEN + m, bar: { t: (OPEN + m) * 1000, ...upTo(i, m), final: false, trade_ts: (OPEN + x) * 1000 }, rev: at == null ? null : Math.round((OPEN + at) * 1000) })
+    },
+    send: (m, bar, at) => stream.emit('ZZQUIET', '1', { sym: 'ZZQUIET', tf: '1', t_s: OPEN + m, bar: { t: (OPEN + m) * 1000, final: false, trade_ts: null, ...bar }, rev: Math.round((OPEN + at) * 1000) }),
+    candle: () => store.getSnapshot(key).developing, rows: () => store.getSnapshot(key).bars,
+  }
+}
+
+describe('L9 a quiet name, opened again when its last minute is over', () => {
+  // looked at from 10:31:40, a trade at 10:32:05; the day's high and the newest trade (11:05:40) while nobody looks; back at 11:06:10, no trade since 11:06:00
+  const T = [[5, 100, 900], [3400, 101, 100], [3725, 102, 100], [4500, 108, 300], [5740, 95, 200], [6300, 96, 50]]
+  const visit = async (w) => {
+    const off = w.open()
+    await w.go(3725)
+    w.told(3725)
+    await w.go(3730)
+    expect(w.candle().c).toBe(102)
+    off()
+  }
+  const back = async (w, sent) => { await w.go(5770); w.open(); await run(300); w.told(5740, sent); await run(900) }
+
+  it.each([['D', 5755], ['D', 5765], ['W', 5765], ['M', 5765]].flatMap(([tf, rev]) => [[tf, rev, 5770.3], [tf, rev, null]]))(
+    '%s, an answer over a second late, written at %i, the last minute told again at %j: its newest price', async (tf, rev, sent) => {
+      const w = quiet(tf, T, [{ i: 3690, rev: 3690 }, { i: 5750, rev, late: 1400 }], 3700)
+      await visit(w)
+      await back(w, sent)
+      expect(w.candle().c).toBe(95)                                 // (the frame alone: nothing else is here yet)
+      await run(1000)
+      expect(w.candle()).toMatchObject({ h: 108, l: 95, c: 95, v: w.upTo(5770).v })
+      await w.go(6300)
+      w.told(6300)
+      expect(w.candle()).toMatchObject({ h: 108, l: 95, c: 96, v: w.upTo(6300).v })
+    })
+
+  it.each(['W', 'M'].flatMap((tf) => [[tf, 5770.3], [tf, null]]))('%s, its row not written since before the last visit, the next answer too from before the frame (sent %j)', async (tf, sent) => {
+    const w = quiet(tf, T, [{ i: 3690, rev: 3690 }, { i: 3690, rev: 3690 }, { i: 5750, rev: 5769 }], 3700)
+    await visit(w)
+    await back(w, sent)
+    expect([w.asked(), w.candle().c]).toEqual([2, 95])
+    await w.go(6200)
+    expect(w.asked()).toBeGreaterThan(2)
+    expect(w.candle()).toMatchObject({ h: 108, l: 95, c: 95, v: w.upTo(6200).v })
+  })
+
+  it('the server\'s own candle, its stamp half an hour old: a minute from before it came sets no price', async () => {
+    // (a row is stamped when it is written, and holds what was known when it was read: here a trade the minute told again does not have)
+    const w = quiet('D', [...T.slice(0, 5), [5762, 96, 50]], [{ i: 3690, rev: 3690 }, { i: 5765, rev: 3800 }], 3700)
+    await visit(w)
+    await back(w, 5770.3)
+    expect(w.candle()).toMatchObject({ h: 108, l: 95, c: 96, v: w.upTo(5770).v })
+  })
+
+  // left at three in the afternoon; the last trade at 15:59:50, the official close a little higher, written at 16:10
+  const E = [[5, 100, 900], [19790, 103, 100], [23390, 97, 400]], close = { h: 103, l: 97, c: 97.25, v: 1400 }
+  const noon = async (w) => { const off = w.open(); await w.go(19790); w.told(19790); await w.go(19800); expect(w.candle().c).toBe(103); off() }
+  // (a week and a month still run in the evening; the day is a finished row from the bell on)
+  it.each(['W', 'M'].flatMap((tf) => [[tf, 40], [tf, 1400]]))('%s in the evening, the answer after %i ms: the official close', async (tf, late) => {
+    const w = quiet(tf, E, [{ i: 19780, rev: 19780 }, { i: 23400, rev: 24000, c: 97.25, late }], 19700)
+    await noon(w)
+    await w.go(25200)
+    w.open()
+    await run(300)
+    w.told(23390, 25200.3)
+    await run(2000)
+    expect(w.candle()).toMatchObject(close)
+    await run(900_000)                                              // (and the answers after it say the same)
+    expect(w.candle()).toMatchObject(close)
+  })
+  it.each(['W', 'M'].flatMap((tf) => [
+    [tf, 'its row written by that very question', [{ i: 23400, rev: 19780, c: 97.25 }, { i: 23400, rev: 25200.2, c: 97.25 }]],
+    [tf, 'a slow answer', [{ i: 23400, rev: 24000, c: 97.25, late: 1400 }]],
+  ]))('%s in the evening, %s; the last minute told again, then by a new connection, whose first frame has no stamp: the official close', async (tf, _, says) => {
+    const w = quiet(tf, E, [{ i: 19780, rev: 19780 }, ...says], 19700)
+    await noon(w)
+    await w.go(25200)
+    w.open()
+    await run(300)
+    w.told(23390, 25200.3)
+    await run(800)                                                  // (a frame waits for a slow answer, a second at most)
+    w.told(23390, null)
+    expect(w.candle().c).toBe(97)                                   // (the last trade: nothing newer has come)
+    await run(400_000)
+    expect(w.candle()).toMatchObject(close)
+  })
+  it.each([['in the evening', 25200, 24000], ['the next morning', 81000, 38400]].flatMap((x) => [[...x, 40], [...x, 1400]]))(
+    'D %s (second %i, its row written at %i), the answer after %i ms: the finished day is the server\'s', async (_, at, rev, late) => {
+      const w = quiet('D', E, [{ i: 19780, rev: 19780 }, { i: 23400, rev, c: 97.25, over: true, late }], 19700)
+      await noon(w)
+      await w.go(at)
+      w.open()
+      await run(300)
+      w.told(23390, at + 0.3)
+      await run(500)
+      w.told(23390, null)
+      await run(1500)
+      expect(w.candle()).toBe(null)
+      expect(w.rows().at(-1)).toMatchObject(close)
+    })
+  it('D left a moment before the bell with every trade counted, the evening\'s answer slow: the finished day is the server\'s, though it counts no more', async () => {
+    const w = quiet('D', E, [{ i: 23300, rev: 23300 }, { i: 23400, rev: 24000, c: 97.25, over: true, late: 1400 }], 23300), off = w.open()
+    await w.go(23390)
+    w.told(23390)
+    expect(w.candle()).toMatchObject({ c: 97, v: close.v })
+    await w.go(23395)
+    off()
+    await w.go(25200)
+    w.open()
+    await run(300)
+    w.told(23390, 25200.3)
+    await run(800)
+    w.told(23390, null)
+    await run(1500)
+    expect(w.candle()).toBe(null)
+    expect(w.rows().at(-1)).toMatchObject(close)
+  })
+  it('a new connection\'s first frame, without a stamp and a trade behind: it changes nothing', async () => {
+    const w = quiet('D', [[5, 100, 900], [3722, 101, 50], [3725, 102, 100]], [{ i: 3700, rev: 3700 }], 3700); w.open()
+    await w.go(3725)
+    w.told(3725)
+    const now = w.candle()
+    expect(now.c).toBe(102)
+    w.told(3722, null)
+    expect(w.candle()).toEqual(now)
+  })
+})
+
+it('L10 a minute\'s last trades, told after the next minute began: they count at once, and the candle is as new as the newest minute', async () => {
+  const w = quiet('D', [[5, 100, 900]], [{ i: 3000, rev: 3000 }], 3000); w.open()
+  await w.go(3360)
+  w.send(3300, { o: 101, h: 101, l: 101, c: 101, v: 100 }, 3359.5)
+  w.send(3360, { o: 102, h: 102, l: 102, c: 102, v: 10 }, 3360.1)
+  w.send(3300, { o: 101, h: 104, l: 101, c: 104, v: 150 }, 3360.2)  // (the minute before, whole)
+  expect(w.candle()).toMatchObject({ h: 104, c: 102, v: 1060, rev: (OPEN + 3360.1) * 1000 })
+  w.send(3300, { o: 101, h: 104, l: 101, c: 104, v: 160 }, 3700)    // (told again much later: no newer than it was)
+  expect(w.candle()).toMatchObject({ h: 104, c: 102, v: 1070, rev: (OPEN + 3360.1) * 1000 })
+  w.send(3660, { o: 103, h: 103, l: 103, c: 103, v: 5 }, 3700.5)
+  expect(w.candle()).toMatchObject({ h: 104, c: 103, v: 1075, rev: (OPEN + 3700.5) * 1000 })
+})
+
+describe('L11 a clock so wrong that the page never believes the server\'s (serverClock OFFSET_MAX_MS)', () => {
+  it('a quarter of an hour fast: from the second answer on the price goes with the trades', async () => {
+    slow = -900
+    const w = page('D', 1800, { known: false }); w.open()
+    await w.trade(330)
+    expect(w.asked.length).toBe(2)
+    await w.trade(120, (day) => expect(w.candle().c).toBe(day.c))
+  })
+  it('a quarter of an hour slow: opened again and again, the volume is off by no more than after the first time', async () => {
+    slow = 900
+    const w = page('D', 1800, { known: false }); let off = w.open()
+    await w.trade(20)
+    const over = w.candle().v - truth(sec()).v
+    for (let k = 0; k < 5; k++) { off(); await w.trade(2); off = w.open(); await w.trade(10) }
+    expect(w.candle().v - truth(sec()).v).toBeLessThanOrEqual(over)
+  })
 })

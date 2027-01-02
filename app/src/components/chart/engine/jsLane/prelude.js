@@ -232,6 +232,13 @@ function __checkOutputs(outs, inputs, home) {
     if (od.offset !== undefined && od.offset !== 0 && __OFFSET_TYPES.indexOf(t) < 0) {
       __refuse("script:output", who + ": offset shifts a line, step, area, histogram or marker; this output is a " + t);
     }
+    // (2027-01-01) a pane read in multiples: two growth curves 100 times apart are both lines one can read
+    if (od.hollow !== undefined && (typeof od.hollow !== "boolean" || t !== "candles")) __refuse("script:output", who + ": hollow: true is for candles, whose up bars are then outlines");
+    if (od.logScale !== undefined && od.logScale !== false) {
+      if (od.logScale !== true || ["line", "step", "area"].indexOf(t) < 0) __refuse("script:output", who + ": logScale: true is for a line, a step or an area");
+      var lp = __paneOf(od, home);
+      if (lp === "price" || lp === "under") __refuse("script:output", who + ": logScale draws an own pane on a logarithmic axis; on the price chart the member picks the axis (the L button)");
+    }
     if (t === "marker" && od.size !== undefined && __markerSize(od.size) === null) {
       __refuse("script:output", who + ": a marker's size is 'tiny', 'small', 'normal', 'large', 'huge' or a number from 0.25 to 4");
     }
@@ -2499,6 +2506,14 @@ function __onudge(v, who) {
   if (typeof v !== "number" || !(v >= -200 && v <= 200)) __refuse("script:object", who + " is a number of pixels from -200 to 200");
   return Math.round(v);
 }
+// ⭐⭐ (2027-01-01, a second blind run of forty: a bulb, petals and sized dots were typed as the character '●', a few pixels across
+// whatever size was asked) A SHAPE: a figure of so many screen pixels, centred on its point, whatever the zoom
+var __FIGURES = ["circle", "square", "diamond", "triangleUp", "triangleDown", "star", "heart"];
+function __opixels(v, lo, hi, who) {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "number" || !(v >= lo && v <= hi)) __refuse("script:object", who + " is a number of pixels from " + lo + " to " + hi);
+  return Math.round(v * 10) / 10;
+}
 function __oopts(o, who) {
   if (o === undefined || o === null) return {};
   if (typeof o !== "object" || Array.isArray(o)) __refuse("script:object", who + ": its options are one object");
@@ -2586,6 +2601,20 @@ var __draw = {
       offset_x: __onudge(o.offsetX, who + "'s offsetX"), offset_y: __onudge(o.offsetY, who + "'s offsetY"),
       // (2027-01-01, style_heavy-012: a pill-shaped label came out square) the body's ends are half circles
       pill: o.pill === true ? true : undefined,
+      force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane) }), who);
+  },
+  // kept, counted and removed as a label is (one cap), and read back as one
+  shape: function (id, x, y, kind, opts) {
+    var who = "bar.shape(" + JSON.stringify(id) + ")"; id = __oid(id, who); var o = __oopts(opts, who);
+    var w = __opixels(o.size, 2, 300, who + "'s size"); if (w === undefined) w = 12;
+    var h = __opixels(o.height, 2, 300, who + "'s height"); if (h === undefined) h = w;
+    if (o.angle !== undefined && !(typeof o.angle === "number" && isFinite(o.angle))) __refuse("script:object", who + "'s angle is a number of degrees");
+    var border = __colour(o.border, who + ".border") || undefined;
+    return __oput(id, "label", __drop({ x: __ox(x, who), y: __oy(y), text: "", style: "label_center", color: "#00000000",
+      figure: __drop({ kind: __oone(kind, __FIGURES, who + "'s kind") || "circle", w: w, h: h, angle: o.angle ? o.angle % 360 : undefined,
+        color: __colour(o.color, who + ".color") || (border ? undefined : "#2962FF"), border: border, bw: border ? __owidth(o.borderWidth, who + "'s borderWidth") || 1 : undefined }),
+      tooltip: o.tooltip === undefined ? undefined : __otext(o.tooltip, who + "'s tooltip"),
+      offset_x: __onudge(o.offsetX, who + "'s offsetX"), offset_y: __onudge(o.offsetY, who + "'s offsetY"),
       force_overlay: __opane(o.pane, who), own_pane: __ownPane(o.pane) }), who);
   },
   box: function (id, x1, y1, x2, y2, opts) {
@@ -5501,7 +5530,7 @@ function __run(IN) {
     if (tk === "hline") continue;
     out[kk] = new Array(n);
     if (odk.barColor === true || tk === "candles" || tk === "fill") out[kk + "__color"] = new Array(n);
-    if (tk === "candles") { out[kk + "__open"] = new Array(n); out[kk + "__high"] = new Array(n); out[kk + "__low"] = new Array(n); }
+    if (tk === "candles") { out[kk + "__open"] = new Array(n); out[kk + "__high"] = new Array(n); out[kk + "__low"] = new Array(n); if (odk.hollow === true) out[kk + "__body"] = new Array(n); }
     if (tk === "fill" && __BUILTIN.indexOf(odk.between[1]) >= 0) out[kk + "__with"] = new Array(n);
     // (2026-12-09, visual step 14) Pine's plotarrow: the up and the down arrows' magnitudes, derived from the one value
     if (tk === "arrow") { out[kk + "__up"] = new Array(n); out[kk + "__down"] = new Array(n); }
@@ -5561,7 +5590,7 @@ function __run(IN) {
     get isFirst() { return __i === 0; }, get isLast() { __liveRead = true; return !__settledRun && __i === n - 1; },
     get session() { return __session(__i); },
     input: inputs, state: __state, ta: __ta,
-    label: __draw.label, box: __draw.box, line: __draw.line, table: __draw.table, linefill: __draw.linefill, polyline: __draw.polyline, remove: __draw.remove,
+    label: __draw.label, shape: __draw.shape, box: __draw.box, line: __draw.line, table: __draw.table, linefill: __draw.linefill, polyline: __draw.polyline, remove: __draw.remove,
     // ⭐⭐ (coverage item 2, 2026-12-06) bar.alert(message): an alert event on THIS bar with a message built from this
     // bar's values (Pine's alert()). The alert lane fires once per closed bar that calls it, carrying the text.
     alert: function (message) {
@@ -5810,6 +5839,10 @@ function __run(IN) {
       var given = cs ? __colour(cs.color, who + ".color") : null;
       out[key + "__color"][__i] = co === null || cc === null ? null
         : __pack(given || (cc >= co ? (__colour(od.colorUp, who) || "#26A69A") : (__colour(od.colorDown, who) || "#EF5350")));
+      // ⭐⭐ (2027-01-01, a chart asked for in ink, its up days hollow: "the chart can't draw an outline-only body") the body of a
+      // hollow candle is left open, its outline and wick in the candle's colour: an up one, or the ones the program says
+      if (out[key + "__body"]) out[key + "__body"][__i] = (cs && typeof cs.hollow === "boolean" ? cs.hollow : cc >= co) ? null : out[key + "__color"][__i];
+      else if (cs && cs.hollow === true) __refuse("script:output", who + ": declare hollow: true on the output to draw hollow candles");
       return;
     }
     if (t === "background" || t === "fill" || t === "barcolor") {
@@ -5934,6 +5967,10 @@ function __run(IN) {
         && (od.pane === undefined ? meta.pane === "own" : String(od.pane).indexOf("own") === 0) && __wholeColumn(out[keys[k3]])) m3.decimals = 0;
     // (2026-12-17) a value the member READS in the legend and the chart does not draw: a rate, a count, a state's number
     if (t3 === "value" && (od.legend === true || od.header === true)) m3.legend = true;
+    // (2027-01-01) a drawn output whose number is not one to read (a stacked column's running top) keeps out of the legend
+    if (od.logScale === true) m3.logScale = true;
+    if (od.hollow === true) m3.hollow = true;
+    if (od.legend === false && (t3 === "line" || t3 === "step" || t3 === "histogram" || t3 === "area")) m3.legend = false;
     // ⭐⭐ (2026-12-30, "as a number in the chart header": the reply said it was there, and it was in the legend) the output's
     // latest value goes in the chart's header bar when the indicator is saved (conversationSave.headerPlots)
     if (od.header === true && (t3 === "value" || t3 === "line" || t3 === "histogram" || t3 === "step" || t3 === "area")) m3.header = true;

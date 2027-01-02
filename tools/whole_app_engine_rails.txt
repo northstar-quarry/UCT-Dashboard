@@ -111,6 +111,7 @@ src/components/chart/engine/__tests__/binderSeriesDataSpread.rail.test.js
 src/components/chart/engine/__tests__/controlDoorCensus.test.js
 src/components/chart/engine/__tests__/dataSourcesRevalidate.test.jsx
 src/components/chart/engine/__tests__/displayTargetOneWriter.test.js
+src/components/chart/engine/__tests__/drawnShapes.test.js
 src/components/chart/engine/__tests__/engineEnabledMigration.test.js
 src/components/chart/engine/__tests__/enumerationSites.test.js
 src/components/chart/engine/__tests__/flipB.test.jsx

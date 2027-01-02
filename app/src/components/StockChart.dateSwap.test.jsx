@@ -7,8 +7,8 @@
 //   R2 ⛔ a date before the first candle: the earliest candles on both roads, and the proof refuses it ('view-anchor')
 //   R3 the date typed again as another day: the chart reports the new day on the same candles, and its frame is that day's
 //   R5 before the library has drawn the hidden pass the chart reads at the frame it stated, in full; the first frame drawn is that one
-//   R6 another date on the same candles runs no pass: until the draw the chart reads at the old frame and says the date's is stated
-//      (`anchorUndrawn`, gone once it is drawn)
+//   R6 another date on the same candles: until the draw the chart says the date's frame is stated (`anchorUndrawn`, gone once it is drawn),
+//      and (2027-01-02) reads at it already, as at every frame a hidden chart is given (StockChart `statedView`)
 //   R4 ⛔ a chart at the day before is not proved for the day typed, whatever candle both end at
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
@@ -235,7 +235,7 @@ describe('the real chart, hidden at a typed date and gone to it', () => {
     const f = await road(false, 'D', ['2006-05-01'])
     const { early, after, drawnEarly, meta } = h.out[1], want = { date: '2006-05-01', width: W }
     expect(drawnEarly).toBe(0)
-    expect(dateViewParity(f.before, { ...early, anchorUndrawn: false }, want), 'NON-VACUITY: it reads at the frame it left').toBe('view-frame')
+    expect(dateViewParity(f.before, { ...early, anchorUndrawn: false }, want), 'read at the frame it was given, before the draw').toBe('ok')
     expect(early.anchorUndrawn).toBe(true)
     expect(dateViewParity(f.before, early, want)).toBe('ok')
     expect(dateViewParity(f.before, early, { date: '2006-01-06', width: W }), 'the day it left').toBe('view-anchor')

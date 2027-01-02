@@ -197,6 +197,41 @@ describe('Watchlist: the member-facing controls', () => {
     expect(CODE.slice(pushIdx, pushIdx + 400)).toContain('{isAdmin && (')
   })
 
+  it('⭐ the Watchlist DATE select stays open to every member', () => {
+    // Owner decision 2027-01-01: "Leave it so that they can take a look for the
+    // previous days." It is the ONLY ungated control in that header, sitting
+    // beside four isAdmin blocks, so it reads like a copy-paste omission --
+    // which is precisely how a deliberate absence gets "tidied" into a gate.
+    // It is a READ: wlLoad calls GET /load/{day} (require_flow_user) and writes
+    // nothing, so gating it would protect nothing and cost members the back days.
+    const h = header()
+    expect(h.length).toBeGreaterThan(500)
+    const at = h.indexOf('aria-label="Watchlist date"')
+    expect(at, 'the Watchlist date select is gone from the header').toBeGreaterThan(-1)
+    // ⛔ No isAdmin gate may open between the header start and it.
+    // ⚠ Matched as /isAdmin\s*&&/, NOT the literal '{isAdmin && (': a mutant
+    // that writes '{isAdmin && wlDates.length>0 && (' gates the select while
+    // containing no such literal, and the literal form scored it GREEN.
+    // The one isAdmin that legitimately precedes the select is the help text's
+    // ternary ('{isAdmin?"; Edit sets score...'), which has no '&&', so this
+    // catches every gate without firing on that.
+    expect(h.slice(0, at), 'the Watchlist date select was put behind isAdmin')
+      .not.toMatch(/isAdmin\s*&&/)
+  })
+
+  it('the date select carries the comment saying that is deliberate', () => {
+    // Without the note the next reader sees one bare select among four gated
+    // controls and has nothing telling them it was decided, not forgotten.
+    const at = CODE.indexOf('DELIBERATELY open to every member')
+    expect(at, 'the date-select decision comment was removed').toBeGreaterThan(-1)
+    // Window is 1400 against a measured span of 946: wide enough for the
+    // comment, far narrower than the distance to anything else, and the
+    // anchor it looks for occurs exactly once in the file.
+    expect(CODE.slice(at, at + 1400),
+      'the decision comment no longer sits above the date select')
+      .toContain('aria-label="Watchlist date"')
+  })
+
   it('the empty state no longer names a button members cannot see', () => {
     expect(CODE).not.toContain('Click \\"Auto-Fill from Scanner\\" to populate')
     expect(CODE).toContain('No bull picks cleared the quality bar for this date.')
@@ -283,5 +318,31 @@ describe('Cap Filter: the chips COUNT and FILTER through one resolver', () => {
     // guard pins it as a decision rather than letting a later pass "unify" it.
     expect(CODE, "the Leaderboard's deliberate Unknown fold was removed")
       .toContain('return capFilter === "Mid-Small" && cap === "Unknown";')
+  })
+
+  it('⚠ neither cap comment claims the three bands add up to All', () => {
+    // They do not. Measured live 2027-01-01: All 1678 against
+    // Mega 145 + Large 1136 + Mid-Small 233 = 1514, so 164 trades (~$11M) sit
+    // under no chip -- a ticker whose every row is gap-filled resolves
+    // "Unknown" and the per-ticker fallback has nothing to fall back to.
+    // BOTH comments asserted otherwise (OptionsFlow.jsx since 2026-07-12,
+    // flowCompute.js since this work), and the second cited the first, so the
+    // overstatement had two authorities agreeing with each other.
+    // ⛔ It is not cosmetic: a reader who believes it treats a band's count
+    // as a partition of All, and "fixes" the shortfall by changing the shared
+    // resolver -- which would re-break the count/filter agreement this file
+    // exists to protect.
+    for (const [name, src] of [['OptionsFlow.jsx', CODE], ['flowCompute.js', COMPUTE]]) {
+      expect(src, name + ' claims the cap buckets reconcile with All again')
+        .not.toMatch(/buckets reconcile|reconcile with All|bands reconcile/)
+    }
+    // And the measurement that settled it stays recorded, in both files.
+    // ⚠ Asserted as the WHOLE phrase, not a bare '164': that number already
+    // occurs elsewhere in OptionsFlow.jsx, so the loose form passes with this
+    // comment deleted -- a guard that cannot fail is worse than no guard.
+    expect(CODE, 'OptionsFlow.jsx lost the measured Unknown residue')
+      .toContain('Mega 145 + Large 1136 + Mid-Small 233 = 1514')
+    expect(COMPUTE, 'flowCompute.js lost the measured Unknown residue')
+      .toContain('Mega + Large + Mid-Small = 1514')
   })
 })

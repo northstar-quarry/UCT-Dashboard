@@ -9,6 +9,8 @@
 //   Y6 the same candidate published again holds: no restart, Enter flips
 //   Y4 the typed name cleared (a prefix that is no ticker): the hidden pane goes back to the list's row ahead
 //   Y10 publishTypedNext names one symbol, never the centre
+//   Y14 (2027-01-02) the layer says that it prepares a symbol press (`symAim`), also of a name that is not decided (the CONTROL, a timeframe
+//       button: useDoubleBuffer.tfIntent I1)
 //   Y12 (2026-12-17) a DECIDED name's re-target renders in a microtask of the publishing task (flushSync); an undecided one
 //       waits for React's scheduler (the CONTROL)
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -241,6 +243,13 @@ describe('useDoubleBuffer: a typed next symbol retargets at once', () => {
     expect(rec.hostHeld).toBe(1)
     window.__uctDoubleBuffer.notePass('NVDA', '5')
     expect(rec.hostHeld, 'another timeframe is another row').toBe(1)
+  })
+
+  it('Y14 the re-target says that it prepares a symbol press (symAim), of a name that is not decided too', async () => {
+    const h = await ready()
+    expect(h.result.current.handles[1].symAim, 'the row ahead').toBe(true)
+    act(() => { nf.publishTypedNext('AAA', 'NVAX') })
+    expect([h.result.current.syms[1], nf.typedNextDecided('AAA'), h.result.current.handles[1].symAim], 'an undecided name').toEqual(['NVAX', false, true])
   })
 
   // ⭐ (2026-12-18, the slow-PC rig: a rest-named row reported 217 ms p50 after its re-target) a name a list ROW published (a resting

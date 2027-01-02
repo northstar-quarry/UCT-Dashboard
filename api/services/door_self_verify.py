@@ -241,6 +241,12 @@ class Verdict:
     #: (2026-12-22) the run's bar.trade book and the number of bars that run read, ``(book, bars)``, for the reply
     #: (`door_reply_facts.with_trade_book`); None when no JavaScript run is behind this verdict
     trade_book: Optional[tuple] = None
+    #: (2027-01-01) each event output's bars and the unbroken stretches they make, ``{key: (bars, stretches)}`` (`door_state_marks`)
+    stretches: Dict[str, Any] = field(default_factory=dict)
+    #: (2027-01-01) what the run said beside its facts: its tables, labels, states, extremes (`door_run_reading.text`)
+    reading: str = ""
+    #: ...and the facts of the run `reading` is of, where that is the run at the chart's depth; empty: `facts`
+    reading_facts: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -1564,8 +1570,8 @@ def check_drawings(drawings: Any, families: Sequence[str]) -> List[Finding]:
 
 
 #: ⭐⭐ (2026-12-13, failure study) a JavaScript program's drawing calls (`bar.label(...)`, `bar.box`, `bar.line`, `bar.table`)
-_JS_DRAW_RX = re.compile(r"\bbar\s*\.\s*(label|box|line|table)\s*\(")
-_JS_FAMILIES = {"label": "label", "box": "box", "line": "line", "table": "table"}
+_JS_DRAW_RX = re.compile(r"\bbar\s*\.\s*(label|shape|box|line|table)\s*\(")
+_JS_FAMILIES = {"label": "label", "shape": "label", "box": "box", "line": "line", "table": "table"}
 
 
 def js_drawing_families(source: Any) -> List[str]:
@@ -2177,6 +2183,8 @@ def js_checks(source: Any, meta: Mapping[str, Any], columns: Mapping[str, Any], 
     found = run_checks(meta, columns, bars, intent, prefix) + check_js_drawings(source, drawings)
     from api.services import door_swing_labels         # (2027-01-01) HH/HL/LH/LL labels against the prices they stand on
     found += door_swing_labels.findings(drawings, bars)
+    from api.services import door_fill_slivers         # (2027-01-01) a fill on single bars draws nothing
+    found += door_fill_slivers.findings(meta, columns)
     found += check_rearms(meta, columns)               # (2026-12-19, dev asks M035, M036) a cancel that re-arms at once
     found += check_hand_kept_position(meta, columns, book)   # (2026-12-21, capability N535) a position kept by hand
     # ⭐⭐ (2026-12-19, dev ask J028: a table in the price pane, a line added in a pane of its own; "the price pane holds
@@ -2443,7 +2451,9 @@ MEMBER_FACTS: Dict[str, Any] = {
         "plots-empty", "plots-sparse", "plots-flat", "pane-empty", "fires-every-bar", "never-fires", "level-off-range", "off-price-scale", "line-off-view",
         "mixed-scale", "state-stuck", "lookahead", "drawings-none", "cell-empty", PAINT_WITHHELD, "work-grows", "inert-setting", "hardcoded-length", "hardcoded-asked", "from-high-lagged",
         "first-event-latch", "anchor-moves", "latest-that", "fallback-early", "each-reads-latest", "day-from-one-bar", "candle-handwritten", "pane-empty",
-        "table-after-hours",                           # (2027-01-01) `door_after_hours`
+        "table-after-hours", "label-after-hours",      # (2027-01-01) `door_after_hours`
+        "mark-every-bar",                              # (2027-01-01) `door_state_marks`
+        "fill-slivers",                                # (2027-01-01) `door_fill_slivers`
         "swing-labels-reversed",                       # (2027-01-01) `door_swing_labels`
         "state-rearms",                                # (2026-12-19, dev asks M035, M036) `check_rearms`
         "trade-hand-kept",                             # (2026-12-21, capability N535) `check_hand_kept_position`
@@ -3045,6 +3055,15 @@ def result_rows(drawings: Any) -> List[List[str]]:
     return []
 
 
+def table_rows(drawings: Any) -> List[List[str]]:
+    """⭐⭐ (2027-01-01, a question about a position size: "I didn't check which limit binds", under the member's
+    own table that says so) every row of the run's first two-column table, for a QUESTION about the working build. Never raises."""
+    try:
+        return [[str(a).rstrip(" :"), str(b)] for a, b in ((drawings or {}).get("tables") or [[]])[0]][:12]
+    except Exception:                                  # noqa: BLE001 -- nothing is said
+        return []
+
+
 def each_session(fired: Sequence[int], bars: Sequence[Mapping[str, Any]]) -> bool:
     """Did it fire in at least `EACH_SESSION_SHARE` of the New York days these intraday bars cover (`EACH_SESSION_MIN` or more)?"""
     days = sessions_in(bars)
@@ -3247,9 +3266,9 @@ def run_facts_text(facts: Any) -> str:
     try:
         if not isinstance(facts, Mapping) or not facts.get("bars") or not facts.get("sym") or not facts.get("tf"):
             return ""
-        to = _fact_day(facts.get("to"))
+        to, since = _fact_day(facts.get("to")), _fact_day(facts.get("from"))
         lines = [f"Checked on {facts['sym']} {tf_word(str(facts['tf']))}, {int(facts['bars']):,} bars"
-                 + (f" to {to}" if to else "") + "."]
+                 + (f" from {since}" if since and to else "") + (f" to {to}" if to else "") + "."]
         vals = []
         for row in (facts.get("last_values") or [])[:LAST_VALUES_MAX]:
             on = _fact_day(row.get("on")) if row.get("on") else ""
@@ -3267,7 +3286,7 @@ def run_facts_text(facts: Any) -> str:
                         + (f" ({back:,} bars back)" if isinstance(back, int) and back > 0 else ""))
         if said:
             lines.append("Signals: " + "; ".join(said) + ".")
-        rows = [f"{_fact_name(a)} {_fact_name(b)}" for a, b in (facts.get("results") or [])]
+        rows = [f"{_fact_name(a)} {_fact_name(b)}" for a, b in (facts.get("table_rows") or facts.get("results") or [])]
         if rows:
             lines.append("Table: " + "; ".join(rows) + ".")
         # (2026-12-21) `door_run_probe`: the alert's cross as it stands, and each named condition since the newest signal
@@ -3924,6 +3943,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings.append(work)
         v.advice = run_advice(meta, cols, intent_of(message), rows) + check_text_contrast(full.get("drawings"), meta)
         v.facts = {**_facts(sym, tf, rows, meta, cols, prefix is not None, full.get("alerts")), "results": result_rows(full.get("drawings")),
+                   "table_rows": table_rows(full.get("drawings")),
                    "drawn": drawn_fact(full.get("drawings"), rows)}
         # (2026-12-22) is anything it draws on the bars a member sees on open?
         v.facts = door_in_view.with_fact(v.facts, tf, rows, meta, cols, full.get("drawings"))
@@ -3957,7 +3977,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                                       full2.get("trades"))
                     v.facts = {**_facts(sym, tf, longer, meta2, cols2, False, full2.get("alerts")),
                                "lookahead_checked": v.facts.get("lookahead_checked", False),
-                               "results": result_rows(full2.get("drawings")),
+                               "results": result_rows(full2.get("drawings")), "table_rows": table_rows(full2.get("drawings")),
                                "drawn": drawn_fact(full2.get("drawings"), longer)}
                     v.facts = door_in_view.with_fact(v.facts, tf, longer, meta2, cols2, full2.get("drawings"))
                     v.trade_book = (full2.get("trades"), len(longer))
@@ -3975,7 +3995,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings = with_long_rearms(v.findings, again)
             v.findings = with_long_hand_kept(v.findings, again)
             quiet_signals(v)
-        from api.services import door_chart_depth
+        from api.services import door_chart_depth, door_run_reading
         # ⭐⭐ (2026-12-23, rig set m capability-M001) a check whose first run waited on its own setup (a cold engine, reads
         # gathered) is judged on its runs' own times, not denied the chart's depth (`door_chart_depth.affordable`)
         if ((longer_affordable or door_chart_depth.affordable(clocks, confirm_cap(tf), bars is None))
@@ -3988,7 +4008,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             deep = door_chart_depth.at_depth(source=source, sym=sym, tf=tf, rows=probed[0], columns=reached[1],
                                              facts=v.facts, supply=supply, spent=time.monotonic() - started,
                                              history=history,
-                                             judge=lambda m, c: stuck.extend(check_states(m, c, intent_of(message))))
+                                             judge=lambda m, c: stuck.extend(check_states(m, c, intent_of(message))),
+                                             told=lambda *run: door_run_reading.keep(v, tf, *run))
             v.findings = v.findings + stuck
             if deep and deep.get("threw"):
                 return _threw(v, deep["threw"], started)
@@ -4055,6 +4076,10 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         from api.services import door_last_bar_drawing   # (2026-12-24) a newest-bar drawing the newest bar never reaches
         v.facts = door_last_bar_drawing.with_fact(v.facts, source, tf, rows, full.get("drawings"),
                                                   lambda some: ssl.run(source, some, **supply(some)))
+        if empty:                                      # (2027-01-01) what the run said beside its facts, for a question
+            v.reading, v.reading_facts = "", {}
+        elif not v.reading:
+            door_run_reading.keep(v, tf, {}, reached[0], reached[1], probed[0], reached_drawn)
         from api.services import door_selfcheck_samples   # (2026-12-31) run on made entries: no number of it is the member's
         door_selfcheck_samples.unsaid(v, empty)
         v.ran = True
@@ -4176,6 +4201,8 @@ def _engine_verdict(lane: str, payload: Mapping[str, Any], message: Any, chart: 
         if lane == "pine":
             v.findings += check_drawings(answer.get("drawings"), families) + check_withheld(answer.get("drawings"))
         v.advice += check_text_contrast(answer.get("drawings"), meta)
+        v.stretches = {k: (len(fired), _stretches(fired)) for k, s in _outputs(meta).items() if s.get("type") in EVENT_TYPES
+                       for fired in [_fired(cols.get(k))]}
         cells = answer.get("cells")
         v.findings += check_cells(cells, cols)
         v.facts = _cell_facts(_facts(sym, tf, rows, meta, cols, prefix is not None), cells, cols)
@@ -4444,6 +4471,8 @@ def _verify_formula(envelope: Any, message: Any, chart: Any, view: Any = None,
         payload["working"] = base
         payload["revision"] = revision if isinstance(revision, int) and not isinstance(revision, bool) else None
     v = _engine_verdict("formula", payload, message, chart, False, bars)
+    from api.services import door_state_marks          # (2027-01-01) an arrow on every bar beside an alert that fires once
+    v.findings += door_state_marks.findings(envelope.get("ops"), v.facts, v.stretches, message)
     if bars is None and key is not None:
         _FORMULA_RUNS[key] = v
         while len(_FORMULA_RUNS) > _FORMULA_RUNS_MAX:
@@ -4519,6 +4548,6 @@ def public_facts(verdict: Optional[Verdict]) -> Optional[Dict[str, Any]]:
     """What rides on the answer as ``verified``: the run's facts, the findings' codes and the line."""
     if verdict is None or not verdict.ran:
         return None
-    return {**verdict.facts, "ok": verdict.ok, "findings": [f.code for f in verdict.findings],
+    return {**{k: x for k, x in verdict.facts.items() if k != "table_rows"}, "ok": verdict.ok, "findings": [f.code for f in verdict.findings],
             "advice": [f.code for f in verdict.advice],
             "line": line_for(verdict), "ms": int(verdict.seconds * 1000)}

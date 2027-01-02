@@ -30,7 +30,7 @@
 .follow { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--border, var(--border)); font-variant-numeric: tabular-nums; }
 .followHead, .followRow { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px; gap: 8px; }
 .followHead { color: var(--ink-faint); font: 600 11px/1.4 var(--font-sans); margin-bottom: 4px; }
-.followHead > span + span, .followRow > :not(:first-child) { text-align: right; }
+.followHead > :not(:first-child), .followRow > :not(:first-child) { text-align: right; }
 .followRow { padding: 2px 0; color: var(--text); }
 .followRow b { font-weight: 600; color: var(--text-bright); }
 .followRow b[data-tone='gain'] { color: var(--br-up); }

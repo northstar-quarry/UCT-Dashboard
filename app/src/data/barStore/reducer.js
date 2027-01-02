@@ -2518,6 +2518,7 @@ function normFrame(ev, state) {
   return {
     ...b,
     rev: numOrNull(ev.rev ?? bar.rev),
+    priceRev: numOrNull(ev.priceRev),       // (a day's fold: what of `rev` the candle takes, liveFeed foldMinute)
     final: !!(ev.final ?? bar.final),
     rpc: bar.rest_post_close === true,      // (see `_wins`)
     tradeTs: tradeTs != null ? (tradeTs > 1e11 ? tradeTs : tradeTs * 1000) : null,   // ms
@@ -2608,7 +2609,7 @@ function applyPush(state, action, ctx, isFinal) {
     }
     const m = mergePushBar(toChartBar(dev, sym), inc, { sym, final, tradeTs: f.tradeTs, signed: seriesIsSigned(sym) })
     if (m.kind !== 'update') return state
-    const rev = ahead ? f.rev : Math.max(revOf(dev.rev), revOf(f.rev))
+    const rev = ahead ? f.rev : Math.max(revOf(dev.rev), revOf(f.priceRev ?? f.rev))
     if (final) {
       const b = m.bar
       const row = { t: f.t, o: b.open, h: b.high, l: b.low, c: b.close, v: _vol(b.volume), rev: finite(rev) ? rev : null, fin: true, src: 'final' }

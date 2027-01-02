@@ -500,10 +500,13 @@ ONLY_IN["formula"] += (FORMULA_LATEST_EVENT_RULE, FORMULA_FROM_HIGH_RULE, FORMUL
 #: flat zero across the visible bars, a +/-0.05 axis, nothing on the candles; "want a marker too?" was offered instead
 FORMULA_ALERT_MARK_RULE = (
     "AN ALERT ON A YES/NO CONDITION IS SEEN ON THE CANDLES. When the indicator is that condition and nothing else the "
-    "member asked to see, build it with placement \"price\" and set_marker on the yes/no output (an up shape below the "
+    "member asked to see, build it with placement \"price\" and set_marker on the yes/no output, TRUE ONLY ON THE BAR IT BEGINS (crossUnder, "
+    "or the condition && !(offset 1 of it)), as the alert fires, never on every bar it stays true (an up shape below the "
     "bar for a bullish or oversold condition, a down shape above it for a bearish one), with request_alert on the same "
     "output: never a 0/1 line in a pane of its own. Plot the numbers it compares (the RSI, the average) only when the "
-    "member asks to see them.")
+    "member asks to see them; but a PRICE LINE the condition is measured against (the VWAP, an average, a level) is always an output of its "
+    "own on the candles, never an offer to add it. Say of today's unfinished bar that its mark can come and go until the close and the "
+    "alert waits for the close: never that the mark itself appears only once the bar closes.")
 ONLY_IN["formula"] += (FORMULA_ALERT_MARK_RULE,)
 #: ⭐⭐ (2026-12-10, recreate-from-a-picture run, round 2) THE SHAPES TRADERS EXPECT, for the two lanes that draw boxes and
 #: line segments (a formula draws neither): gap and order-block boxes end where filled, a channel draws both lines,
@@ -809,7 +812,30 @@ MISSING_DAY_RULE = (
 #: ALERT LEVEL (alerts-016, lane_specific-020): a pane whose alert fires at 8 drew no line at 8
 ALERT_LEVEL_RULE = (
     "AN ALERT OR A MARK AT A FIXED LEVEL DRAWS THAT LEVEL: in the indicator's own pane, a dashed `hline` at the number it waits "
-    "for, moved by the same setting, so the member sees how near it is.")
+    "for, moved by the same setting, so the member sees how near it is. A MOVING LINE it is measured against (an average, the VWAP, a band) "
+    "is drawn too, as its own output, never left out with an offer to add it.")
+#: ⭐⭐ (2027-01-01, a third blind set) five plain words read another way than traders mean them
+LEVEL_TEST_RULE = (
+    "\"ON A CLOSE ABOVE X\" IS WHERE THE CLOSE IS, NOT A CROSSING. A state that changes \"on a close above the average\" tests "
+    "`bar.close > x` on EVERY bar spent in the state it leaves, the bar after it came back to that state included: never a "
+    "cross (the bar before at or under it), which leaves the state stuck while price stays above. Only the words cross, "
+    "break, reclaim or lose ask for the crossing bar.")
+FOLLOWS_RULE = (
+    "THE CLOSER OF TWO COMPANIONS IS THE STRONGER LINK, WHATEVER ITS SIGN: compare the ABSOLUTE correlations. A steady move "
+    "the opposite way (-0.7) is a closer link than a loose one the same way (+0.3): name it and say it runs opposite.")
+ERASED_CASE_RULE = (
+    "A CASE THE MEMBER WANTS ERASED WHEN IT FAILS GOES WHOLE: its lines, its label AND its marker. A marker output cannot be taken "
+    "back later, so draw that mark as `bar.label` or `bar.shape` under an id of the case and remove every id together. Say in "
+    "`reply` that with the failures erased, the survivors flatter the pattern, with the count of both.")
+GAP_ZONE_RULE = (
+    "A GAP DRAWN AS A ZONE IS THE SPACE NO BAR TRADED IN: up, from yesterday's high up to today's low (`bar.low > prior "
+    "high`); down, from today's high up to yesterday's low. An open against the prior close is an opening gap, used only when "
+    "the member words it so (\"opens 3% up\"). A zone ends on the bar that trades through its far side. Show the newest 10 open "
+    "zones by default (an int setting), and say how many more are open.")
+THICKNESS_RULE = (
+    "SOMETHING THAT GETS THICKER OR THINNER IS DRAWN WITH A WIDTH PER BAR: one `bar.line` for each bar or segment with its own "
+    "`width` (1 to 10) and `color`, the newest 200 kept. A fill or an output line has one look and no thickness of its own, so a "
+    "fading colour is never said to be the thickness asked for. \"Every Nth bar\" is the same upright lines on those bars only.")
 #: ⭐⭐ (2027-01-01, a fresh run's volume-022: two extremes of one year shipped as "at or above 95% of the
 #: year" beside a 20-bar spread, because the strict rule is rare)
 STATED_EXTREME_RULE = (
@@ -869,9 +895,23 @@ ALERT_EACH_RULE = (
     "AN ALERT FOR EACH OF SEVERAL SIGNALS IS A `marker` OUTPUT FOR EACH: every marker is offered as an alert of its own, under its "
     "label, so the member arms one without the other. Say so in the reply, naming the labels. Add no `bar.alert` for them "
     "(it is one stream for the whole script) unless the member asks what the message should say.")
+#: ⭐⭐ (2027-01-01, a blind strategy ask) the curve beside the holding curve: one flat line under a steep one, a year apart at the start
+VERSUS_HOLDING_RULE = (
+    "RULES AGAINST HOLDING ARE COMPARED OVER ONE SPAN. Both start at 100 on the first bar the rules COULD have traded (every "
+    "average, high and filter it reads has a value), never on the chart's first bar: holding is 100 times the close over that "
+    "bar's close. Draw both as growth of 100 in one own pane, each with `logScale: true`: over decades one side is many times the "
+    "other, and on a plain axis the smaller one is a flat line. Name the start day in the table, and give each side's total in "
+    "percent and its deepest drop.")
+#: (2027-01-01) a trailing line joined from under the candles to over them: a tall spike on every flip
+FLIPPING_LINE_RULE = (
+    "A TRAILING LINE THAT CHANGES SIDES IS TWO OUTPUTS, one for each side, each null on every bar of the other: one output joins "
+    "the two sides with a tall spike on the flip. Supertrend is `bar.ta.supertrend(factor, length)`, never written by hand: its "
+    "`value` goes to the output for its `dir`.")
+ONLY_IN["js"] += (VERSUS_HOLDING_RULE, FLIPPING_LINE_RULE)
 ONLY_IN["js"] += (OWN_MEASURE_RULE, STAGE_RULE, LEVEL_SET_RULE, LISTING_RULE, ALERT_EACH_RULE)
 ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE,
                   STATED_EXTREME_RULE, RETEST_RULE, HOW_MANY_RULE)
+ONLY_IN["js"] += (LEVEL_TEST_RULE, FOLLOWS_RULE, ERASED_CASE_RULE, GAP_ZONE_RULE, THICKNESS_RULE)
 
 
 def text(lane: str = "script") -> str:
@@ -898,6 +938,11 @@ _STATE_WORDS = (r"\bthen\b|stage|state|phase|step|sequence|regime|setup|armed|\b
 _SESSION_WORDS = (r"intraday|minute|\bmins?\b|hour|session|open|premarket|pre-market|vwap|\bhod\b|\blod\b|of (the )?day|"
                   r"today|\borb\b|lunch|morning|afternoon|\d+ ?m\b|\d+-min|close of|first \d+|last \d+ minutes")
 JS_GATES = (
+    (LEVEL_TEST_RULE, r"\b(turns?|goes|go|switch\w*|flips?|states?|light|back to)\b.{0,60}\bclos\w+ (back )?(above|below|over|under)\b"),
+    (FOLLOWS_RULE, r"\b(follow|track|mirror|match)\w* (\w+ ){0,2}(more|most|better|best|closer|closest|closely)\b|correlat|moves? (most |more )?(like|with)\b"),
+    (ERASED_CASE_RULE, r"\b(delete|erase|remove|wipe|clear|get rid of)\b.{0,60}\b(if|when|once|after)\b|\b(if|when|once)\b.{0,80}\b(delete|erase|remove|wipe|disappear|vanish)"),
+    (GAP_ZONE_RULE, r"\bgaps?\b"),
+    (THICKNESS_RULE, r"\b(thick|thin|fat|skinn|stretch)\w*"),
     (OWN_MEASURE_RULE, r"\b(flag|mark|highlight|shade|colou?r|alert)\w*\b.{0,60}\b(deeper|shallower|above|below|over|under|more than|less than|"
                        r"at least|wider|tighter|bigger|smaller|higher|lower)\b.{0,20}\d"),
     (STAGE_RULE, r"\bstage[\s-]*(one|two|three|four|[1-4])\b|weinstein|stage analysis"),
@@ -916,6 +961,9 @@ JS_GATES = (
     (VOLATILITY_UNITS_RULE, r"implied|\biv\b|realis|realiz|volatil"),
     (ZONE_BASE_RULE, r"supply|demand|zone|order.?block"),
     (STOP_RESTART_RULE, r"stop|trail"),
+    (FLIPPING_LINE_RULE, r"super.?trend|trail\w*|chandelier|\bsar\b|parabolic|atr (stop|line)|\bflips?\b"),
+    (VERSUS_HOLDING_RULE, r"buy.{0,5}hold|\bholding\b|just (hold|held)|benchmark|equity curve|(beat|versus|vs\.?|against|compared? (to|with)) (the )?(market|index|spy|qqq)|"
+                          r"backtest|strategy"),
     (LEVEL_GRID_RULE, r"round|level|ladder|grid|whole number"),
     (SWING_EXTREME_RULE, r"swing|pivot|zig.?zag|structure|higher high|lower low|higher low|lower high|wave|fractal"),
     (SHAPE_RULE, r"gap|fvg|imbalance|order.?block|channel|support|resistance|zone|level|box"),
@@ -927,7 +975,7 @@ JS_GATES = (
     (EDIT_LEAVES_RULE, _EDIT_LEAVES_WORDS),
     (BAR_EVENT_RULE, _BAR_EVENT_WORDS),
     (NICKNAME_RULE, r"\bthe [\w./%-]+ (one|thing)\b|\b[a-z]+ thing\b|\b(made|used|invented) by\b|'s (indicator|setup|tool|system|scan)\b"),
-    (ALERT_LEVEL_RULE, r"\b(alert|notify|tell me|ping|mark|flag|highlight)\w*\b.{0,80}\b(above|below|over|under|past|crosses|hits|reaches)\b.{0,20}\d"),
+    (ALERT_LEVEL_RULE, r"\b(alert|notify|tell me|ping|warn|mark|flag|highlight)\w*\b.{0,80}\b(above|below|over|under|past|crosses|hits|reaches|loses|reclaims?)\b.{0,20}(\d|\b(ema|sma|ma|vwap|average|band)\b)"),
     (MISSING_DAY_RULE, r"breadth|advanc|declin|new (52.?week )?(high|low)s|put.?call|mcclellan|\bnh\b|\bnl\b|% ?(of stocks )?above|"
                        r"percent (of stocks )?above|high.?low index"),
     (SIGNED_COLUMNS_RULE, r"\bnet\b|difference|minus|\bspread\b|histogram|columns?\b|oscillator|\bless\b"),

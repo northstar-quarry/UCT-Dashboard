@@ -41,3 +41,10 @@ export function pinNewestRange(lastIdx, width, plotWidthPx, reserve = 0, memberG
   const to = lastIdx + (reserve > 0 ? reserve : 0) + gap
   return { from: to - width, to }
 }
+
+/** ⭐ (2027-01-02) A view lock that stands IN THE PAST: its newest candle is off the right edge (by more than half a bar). Where every next chart
+ *  opens at the present (`keepPresentOnSymbolChange`) such a lock frames none of them, the pin above does, and the member's zoom width stays.
+ *  Before, the switch put the default zoom there at every next ticker, and no prepared chart could be shown (`view-locked-past`). */
+export function lockInPast(lock) {
+  return !!lock && finite(lock.anchorFrac) && lock.width > 0 && (lock.anchorFrac - 1) * lock.width > 0.5
+}

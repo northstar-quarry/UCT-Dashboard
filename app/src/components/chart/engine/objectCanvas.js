@@ -123,7 +123,11 @@ export const TEXT_SIZE_PX = Object.freeze({
 export function textSizePx(size, kind = 'label', table = TEXT_SIZE_PX) {
   if (typeof size === 'number') {
     const w = pointSizeWord(size, kind)
-    return w ? table[w] : table.normal
+    if (w) return table[w]
+    // ⭐⭐ (2027-01-01, a label asked at 40 and a cell at 16 were both drawn as `normal`) between the words, and past them, a
+    // number is that many pixels (a label's glyph: its own table's share of them)
+    if (!(size > 0)) return table.normal
+    return table === TEXT_SIZE_PX ? size : (size * table.huge) / POINT_SIZE_ANCHORS.label.huge
   }
   return table[size] || table.normal
 }
@@ -203,8 +207,21 @@ export function portedGeometry(size) {
   }
   return portedSizes.get(px)
 }
+/** ⭐⭐ (2027-01-01) A LABEL SIZED BY A NUMBER THAT IS NO WORD'S: that many pixels, every other length on the line through the
+ *  words' own. ⚰️ 8, 14, 16, 20 and 40 were all drawn at 12. */
+const numbered = new Map()
+export function labelGeometry(size) {
+  if (typeof size !== 'number' || !(size > 0) || pointSizeWord(size, 'label')) return LABEL_GEOMETRY[labelSizeWord(size)]
+  if (!numbered.has(size)) {
+    const i = Math.max(1, Math.min(AT_POINTS.length - 1, AT_POINTS.filter(([pt]) => pt < size).length))
+    const [[p0, a], [p1, b]] = [AT_POINTS[i - 1], AT_POINTS[i]]
+    const on = (k) => a[k] + ((b[k] - a[k]) * (size - p0)) / (p1 - p0)
+    numbered.set(size, Object.freeze({ ...Object.fromEntries(Object.keys(a).map((k) => [k, on(k)])), px: size }))
+  }
+  return numbered.get(size)
+}
 /** The geometry one label of a state is drawn with, its font included (`px`). */
-const geometryOf = (state, lb) => (state.ported ? portedGeometry(lb.size) : LABEL_GEOMETRY[labelSizeWord(lb.size)])
+const geometryOf = (state, lb) => (state.ported ? portedGeometry(lb.size) : labelGeometry(lb.size))
 /** The measured glyphs' boxes, `[width, height, top]` (top from the anchor), by size word. */
 export const GLYPH_BOX = Object.freeze({
   circle: Object.freeze({ tiny: [18, 18, -8.87], small: [24, 24, -11.87], normal: [30, 30, -14.87], large: [45, 45, -22.37], huge: [60, 60, -29.87] }),
@@ -271,6 +288,34 @@ export function drawGlyphBox(ctx, style, x, y, [w, h, top], c) {
 /** One glyph centred at (cx, cy), filled (and stroked, for the line glyphs) in `c`.
  *  ⭐ Exported (visual step 3c): the marker glyph primitive (`markerPrimitive.paintGlyphMarkers`) draws the
  *  shapes lightweight-charts' own markers cannot (diamond, triangles, crosses, flag, labels) with these glyphs. */
+/** ⭐⭐ (2027-01-01) A FIGURE (`bar.shape`): `w` by `h` pixels about its point, turned by `angle` degrees, filled, outlined or both. */
+export function drawFigure(ctx, fig, x, y) {
+  const a = fig.w / 2, b = fig.h / 2
+  ctx.save()
+  ctx.translate(x, y)
+  if (fig.angle) ctx.rotate((fig.angle * Math.PI) / 180)
+  ctx.beginPath()
+  const path = (pts) => { pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))); ctx.closePath() }
+  if (fig.kind === 'square') path([[-a, -b], [a, -b], [a, b], [-a, b]])
+  else if (fig.kind === 'diamond') path([[0, -b], [a, 0], [0, b], [-a, 0]])
+  else if (fig.kind === 'triangleUp') path([[0, -b], [a, b], [-a, b]])
+  else if (fig.kind === 'triangleDown') path([[0, b], [a, -b], [-a, -b]])
+  else if (fig.kind === 'star') {
+    path(Array.from({ length: 10 }, (_, i) => {
+      const r = i % 2 ? 0.4 : 1, t = (-90 + i * 36) * (Math.PI / 180)
+      return [a * r * Math.cos(t), b * r * Math.sin(t)]
+    }))
+  } else if (fig.kind === 'heart') {
+    ctx.moveTo(0, b)
+    ctx.bezierCurveTo(-a * 2.1, -b * 0.25, -a * 0.9, -b * 1.75, 0, -b * 0.45)
+    ctx.bezierCurveTo(a * 0.9, -b * 1.75, a * 2.1, -b * 0.25, 0, b)
+    ctx.closePath()
+  } else ctx.ellipse(0, 0, a, b, 0, 0, Math.PI * 2)
+  if (fig.color) { ctx.fillStyle = fig.color; ctx.fill() }
+  if (fig.border) { ctx.strokeStyle = fig.border; ctx.lineWidth = fig.bw || 1; ctx.stroke() }
+  ctx.restore()
+}
+
 export function drawShape(ctx, style, cx, cy, s, c) {
   const h = s / 2
   ctx.fillStyle = c
@@ -1129,6 +1174,15 @@ export function paintObjects(ctx, state, m) {
     const standsAtBar = p.y === null && atBar(lb) !== null
     let y = moved && moved.flip ? moved.y : p.y !== null ? p.y : atBar(lb) !== null ? atBar(lb)
       : (m.band ? m.band.top : 0) + (m.band ? m.band.height : height) * (lb.yloc === 'abovebar' ? 0.12 : 0.88)
+    if (lb.figure) {
+      const { w, h } = lb.figure
+      place(p.x - w / 2, p.x + w / 2, y - h / 2, y + h / 2)
+      drawFigure(ctx, lb.figure, p.x, y)
+      seen(p.x - w / 2, y - h / 2); seen(p.x + w / 2, y + h / 2)
+      takes(lb, y - h / 2, y + h / 2)
+      drawn.label += 1
+      continue
+    }
     const word = labelSizeWord(lb.size)
     const g = (fits && fits.get(lb)) || geometryOf(state, lb)
     place(p.x, p.x, y, y)

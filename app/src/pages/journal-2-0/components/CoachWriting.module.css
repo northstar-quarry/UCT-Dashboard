@@ -69,7 +69,7 @@ ul.list { list-style-type: disc; }
 .look:hover, .look[aria-expanded='true'] { background: var(--set-soft); color: var(--set-bright); }
 .found { flex: 1 0 100%; margin: 4px 0 6px; }
 .look, .found { scroll-margin-block: 8px; }
-.found dl + :is(div, p, ul) { margin-top: 10px; }
+.found [data-cols] + :is(div, p, ul) { margin-top: 10px; }   /* behind a line of figures, named by its attribute: styles/noUniversalSibling.test.js */
 /* What it asks before it changes something. On a ground of its own, so that the red words of a risky "yes" can be read. */
 .ask { max-width: 72ch; margin: 14px 0; padding: 12px 14px; border: 1px solid var(--set-line); border-radius: 9px; background: var(--set-panel); }
 .what { margin-bottom: 10px; color: var(--set-bright); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }

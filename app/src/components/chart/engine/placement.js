@@ -954,6 +954,9 @@ export function resolvePlacement(instance, def, ctx) {
     // The candles' axis (price branch) and the volume pane's ladders (overlay
     // branch) belong to somebody else and never hide; in `'bands'` mode the scale
     // is already an overlay named after the definition, with no axis to hide.
+    // ⭐⭐ (2027-01-01) a pane one of whose lines says `logScale: true` is drawn on a logarithmic axis (1): a growth curve of
+    // thousands of percent beside one of hundreds. Every other pane says 0 (below), so a pooled pane never keeps a 1.
+    const axisMode = (def.plots || []).some((p) => p && p.logScale === true) ? 1 : 0
     const hidden = axisHiddenOf(def, instance)
     if (hidden) {
       return {
@@ -962,7 +965,7 @@ export function resolvePlacement(instance, def, ctx) {
         // Byte-identical to the visible answer: same margins, same autoscale,
         // same declared range. Hiding the axis changes where the numbers are
         // PRINTED, never how the line is framed.
-        scaleOptions: { borderVisible: false, mode: 0, scaleMargins: { ...PANE_BAND }, ...range },
+        scaleOptions: { borderVisible: false, mode: axisMode, scaleMargins: { ...PANE_BAND }, ...range },
         autoscale: 'default',
         ...(fixed ? { autoscaleRange: fixed } : {}),
         // No tag: there is no axis to hang it on, and an overlay series' tag
@@ -980,7 +983,7 @@ export function resolvePlacement(instance, def, ctx) {
       // a formula's whole declared range sits just inside its pane: the wider band labelled an RSI's axis 120
       // ⭐ (2026-12-31) `mode: 0`: a pane is born from the chart-wide scale options, which hold the PRICE pane's Log or
       // Percent (the library merges them there), and on log an RSI drew flat and MACD drew as square blocks.
-      scaleOptions: { borderVisible: false, mode: 0, scaleMargins: { ...(fixed && fixed.within === true ? RANGE_BAND : fixed && def.compute && RANGE_BAND_KINDS.has(def.compute.kind) ? RANGE_BAND : PANE_BAND) }, ...range },
+      scaleOptions: { borderVisible: false, mode: axisMode, scaleMargins: { ...(fixed && fixed.within === true ? RANGE_BAND : fixed && def.compute && RANGE_BAND_KINDS.has(def.compute.kind) ? RANGE_BAND : PANE_BAND) }, ...range },
       autoscale: 'default',
       ...(fixed ? { autoscaleRange: fixed } : {}),
       // ⭐ THE PANE'S OWN AXIS CARRIES THE INDICATOR'S LAST VALUE, in a tag, in the
