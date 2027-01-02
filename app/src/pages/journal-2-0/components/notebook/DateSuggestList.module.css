@@ -1,7 +1,10 @@
 /* P0.9 -- the `@` date list (DateSuggestList.jsx). */
 .popupWrap { pointer-events: auto; }
+/* 340px: the longest row on one line ("Next Wednesday", "Wednesday, September 30, 2026"). ⛔ (2027-01-02) The list says itself whether it is
+   dark: on the Charts board nothing around it does, and the calendar in the date field was black on black there. */
 .menu {
-  width: 280px;
+  width: 340px;
+  color-scheme: dark;
   max-width: calc(100vw - 16px);
   max-height: 360px;
   overflow-y: auto;
@@ -16,6 +19,7 @@
   color: var(--set-text);
   font-family: var(--font-sans);
 }
+:global([data-theme='light']) .menu { color-scheme: light; }
 .list { display: flex; flex-direction: column; }
 .item {
   display: flex; align-items: center; flex: none; min-height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-md); background: none; color: inherit;

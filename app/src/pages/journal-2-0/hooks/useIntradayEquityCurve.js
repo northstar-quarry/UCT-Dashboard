@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useShownSession from '../../../hooks/useShownSession'
 import { serverNow } from '../../../lib/serverClock'
-import { bookOf, buildIntradayEquitySeries, holdingsOfTheDay, nyDate } from '../lib/intradayEquity'
+import { bookOf, buildIntradayEquitySeries, holdingsOfTheDay, londonDay, nyDate } from '../lib/intradayEquity'
 
 // TERM-033: the marker a FAILED bars read resolves to (never an empty session).
 const BARS_FAILED = Symbol('bars read failed')
@@ -43,6 +43,8 @@ export default function useIntradayEquityCurve({
   options = [],                                         // not in the line; but when one is bought or sold, the day is read once more
   sold = NONE,                                          // the account's `closedInSession`: until its sale each of them was held like the others
   prices = {},
+  bell,                                                 // where the day's part of the line ends, and is an evening said beside "Today"? (holdingsOfTheDay)
+  evening = false,
   enabled = false,
 }) {
   const [line, setLine] = useState(NOTHING)
@@ -77,9 +79,10 @@ export default function useIntradayEquityCurve({
   // A page that slept (the computer, or a tab in the background, where the options' prices stand still) has missed bars: read them once
   // more. And five minutes later again, when that failed or the session had no bar yet: a page opened before the market begins the line by
   // itself. A new session is read anyway, below.
-  const slot = Math.floor(serverNow() / 300_000)
+  const slot = Math.floor(serverNow() / 300_000), coinDay = londonDay(serverNow() / 1000), today = nyDate(serverNow() / 1000)
   const away = document.hidden
-  const last = useRef({ slot, session, heldKey, optionsKey })
+  const coins = symbols.some((s) => prices?.[s]?.asset_class === 'crypto')
+  const last = useRef({ slot, session, heldKey, optionsKey, coinDay })
   const readIn = useRef(slot)                           // the five minutes the bars were read in
   const again = useRef(null)                            // 'failed', 'empty' or null
   useEffect(() => {
@@ -90,9 +93,11 @@ export default function useIntradayEquityCurve({
     const traded = heldKey === was.heldKey && optionsKey !== was.optionsKey && slot !== readIn.current
     // ⛔ (2027-01-02) Not while nothing has traded: a page left open from 4:00 on asked for the bars of ten stocks every five minutes until 9:30.
     const missing = again.current === 'failed' || (again.current === 'empty' && begun)
-    if (enabled && was.session === session && (slot - was.slot > 2 || traded || (missing && slot !== was.slot))) setAsked((n) => n + 1)
-    last.current = { slot, session, heldKey, optionsKey }
-  }, [enabled, slot, session, away, heldKey, optionsKey, begun])
+    // ⛔ (2027-01-02) At London's midnight a coin's "Today" starts anew, and what was noted by day is of the one before. Bars that go to the bell take its place.
+    const turned = coins && was.coinDay !== coinDay && readIn.current * 300 < bell
+    if (enabled && was.session === session && (slot - was.slot > 2 || traded || turned || (missing && slot !== was.slot))) setAsked((n) => n + 1)
+    last.current = { slot, session, heldKey, optionsKey, coinDay }
+  }, [enabled, slot, session, away, heldKey, optionsKey, begun, coins, coinDay, bell])
 
   useEffect(() => {
     if (!enabled || !symbols.length) {
@@ -128,17 +133,19 @@ export default function useIntradayEquityCurve({
       }
       // Each POSITION stands where its own "Today" starts: one bought in this session at its fill, not at the close before. A rule of its
       // own here put a stock without a trade yet at the close of two days ago, and one whose close is missing (the feed says 0) at nothing.
-      const points = buildIntradayEquitySeries(holdingsOfTheDay({ positions: held, sold: gone, barsOf, prices: pricesRef.current, session }))
+      const pieces = holdingsOfTheDay({ positions: held, sold: gone, barsOf, prices: pricesRef.current, session }, { bell, evening, coinDay }), points = buildIntradayEquitySeries(pieces)
       drawn.current = points && of
-      again.current = points ? null : 'empty'
+      // (No piece of the day is left, or the bars are of a session that is over and none of them counts: later ones will not either.)
+      again.current = points || !pieces.length || (nyDate(at) !== session && symbols.some((sym) => barsOf[sym]?.length)) ? null : 'empty'
       setLine({ account, points, at })
     })
 
     return () => {
       cancelled = true
     }
+    // (`today`: a coin bought in this session counts from its fill until midnight in New York, then from London's like the others.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, account, heldKey, prevKey, asked, session])
+  }, [enabled, account, heldKey, prevKey, asked, session, bell, evening, coinDay, today])
 
   // ⛔ (2027-01-01) Until its own bars are there, an account has no line. It wore the one of the account before it, under its own "Today".
   const mine = line.account === account

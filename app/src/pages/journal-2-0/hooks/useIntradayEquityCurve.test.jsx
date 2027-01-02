@@ -55,6 +55,85 @@ it('and one that arrives before the bars does not ask for them twice', async () 
   expect(reads()).toEqual(['AAA', 'BBB'])
 })
 
+// Wednesday evening; in London it is Thursday from 19:00 on.
+it('the evening begins, a coin’s own day turns: the line is drawn anew from the bars that are there', async () => {
+  const at = (clock) => `2026-12-16T${clock}:00-05:00`, BTC = [{ symbol: 'BTCUSD', shares: 1 }, { symbol: 'AAA', shares: 10 }]
+  vi.setSystemTime(new Date(at('18:58')))
+  globalThis.fetch.mockImplementation(async (url) => ({ ok: true, json: async () => ({ bars: /BTC/.test(url)
+    ? [bar(at('09:30'), 1000), bar(at('18:00'), 1100)] : [bar(at('09:30'), 101), bar(at('18:00'), 103)] }) }))
+  const coin = (prev_close) => ({ BTCUSD: { asset_class: 'crypto', price: 1100, day_close: 1100, prev_close }, AAA: { price: 101, day_close: 101, prev_close: 100 } })
+  const { result, rerender } = renderHook((props) => useIntradayEquityCurve({ positions: BTC, enabled: true, ...props }), { initialProps: { prices: coin(950) } })
+  const values = () => result.current.series?.map((p) => p.value)
+  await waitFor(() => expect(values()).toEqual([1950, 2010]))                    // nothing is said of an evening
+  rerender({ prices: coin(950), evening: true })
+  await waitFor(() => expect(values()).toEqual([1950, 2010, 2030]))              // the stock has one, the coin has not
+  vi.setSystemTime(new Date(at('19:01')))
+  rerender({ prices: coin(1100), evening: true })
+  await waitFor(() => expect(values()).toEqual([2100, 2110, 2130]))              // the coin stands at the price of London's midnight
+  expect(reads()).toEqual(['AAA', 'BTCUSD'])
+})
+
+// Bought at 10:00 at 1,000, at 1,200 since noon.
+it('at midnight in New York a coin bought in this session counts from London’s midnight like the others: the line is drawn anew, and nothing is read', async () => {
+  const at = (clock, day = 16) => Date.parse(`2026-12-${day}T${clock}:00-05:00`), made = (...list) => list.map(([clock, c]) => ({ t: at(clock) / 1000, c, l: c, h: c }))
+  vi.setSystemTime(at('21:00'))
+  globalThis.fetch.mockImplementation(async (url) => ({ ok: true, json: async () => ({ bars: /BTC/.test(url) ? made(['12:00', 1200]) : made(['09:30', 103], ['18:00', 103]) }) }))
+  const positions = [{ symbol: 'AAA', shares: 10 }, { symbol: 'BTCUSD', shares: 1, entryPrice: 1000, entryDate: new Date(at('10:00')).toISOString() }]
+  const prices = { AAA: { price: 103, day_close: 103, prev_close: 100 }, BTCUSD: { asset_class: 'crypto', price: 1200, day_close: 1200, prev_close: 1200 } }
+  const { result, rerender } = renderHook(() => useIntradayEquityCurve({ positions, prices, bell: at('16:00') / 1000, evening: true, enabled: true })), values = () => result.current.series?.map((p) => p.value)
+  await waitFor(() => expect(values()).toEqual([2000, 2030, 2230, 2230]))
+  for (let t = at('21:05'); t <= at('00:05', 17); t += 300_000) { vi.setSystemTime(t); rerender(); await act(async () => {}) }
+  expect(values()).toEqual([2200, 2230, 2230])
+  expect(reads()).toEqual(['AAA', 'BTCUSD'])
+})
+
+it('an account’s first purchase: the bars that are there end before its fill, and the line begins with the next ones', async () => {
+  const from = Date.parse('2026-12-28T15:05:00Z')
+  vi.setSystemTime(from + 40_000)
+  globalThis.fetch.mockImplementation(async () => { const bars = []; for (let t = from - 35 * 60_000; t + 60_000 <= Date.now(); t += 300_000) bars.push({ t: t / 1000, l: 100, h: 102, c: 101 }); return { ok: true, json: async () => ({ bars }) } })
+  const { result, rerender } = renderHook(() => useIntradayEquityCurve({ positions: [{ symbol: 'AAA', shares: 10, entryPrice: 101, entryDate: '2026-12-28T15:05:10+00:00' }], prices: PRICES, enabled: true }))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  expect(result.current.series).toBeNull()
+  vi.setSystemTime(from + 310_000); rerender()
+  await waitFor(() => expect(result.current.series).not.toBeNull())
+  expect(reads()).toHaveLength(2)
+})
+
+// Left open from 18:50 to 20:00. From 19:00 on the sale is of London's day before, and nothing of the day is left.
+it('an account whose only piece was a coin that it sold by day: in the evening nothing is asked for again', async () => {
+  const at = (clock) => Date.parse(`2026-12-16T${clock}:00-05:00`)
+  vi.setSystemTime(at('18:50'))
+  globalThis.fetch.mockImplementation(async () => ({ ok: true, json: async () => ({ bars: ['09:30', '12:00'].map((clock, i) => ({ t: at(clock) / 1000, l: 900, h: 1200, c: 1000 + 100 * i })) }) }))
+  const props = { positions: [], sold: [sale('BTCUSD', { shares: 1, to: 1050, at: at('11:00') / 1000, day: '2026-12-16' })], bell: at('16:00') / 1000, enabled: true }, row = { asset_class: 'crypto', price: 1100, day_close: 1100 }
+  const { result, rerender } = renderHook((p) => useIntradayEquityCurve({ ...props, ...p }), { initialProps: { prices: { BTCUSD: { ...row, prev_close: 1000 } } } })
+  await waitFor(() => expect(result.current.series?.map((p) => p.value)).toEqual([1000, 1000, 1050, 1050]))
+  for (let t = at('18:55'); t <= at('20:00'); t += 300_000) { vi.setSystemTime(t); rerender({ prices: { BTCUSD: { ...row, prev_close: t < at('19:00') ? 1000 : 1100 } } }); await act(async () => {}) }
+  expect(reads()).toEqual(['BTCUSD'])
+})
+
+// Opened by day and left open until 19:20, every five minutes.
+it.each([
+  ['opened by day, with a coin', '15:57', true, 4], ['opened in the evening: its bars go to the bell already', '16:12', true, 2], ['without a coin', '15:57', false, 2],
+])('at London’s midnight the bars are read once more only where they end by day: %s', async (_, from, coin, asked) => {
+  const at = (clock) => Date.parse(`2026-12-16T${clock}:00-05:00`), row = { price: 1100, day_close: 1100, prev_close: 1000 }
+  vi.setSystemTime(at(from))
+  globalThis.fetch.mockImplementation(async () => ({ ok: true, json: async () => ({ bars: ['09:30', '12:00'].map((clock, i) => ({ t: at(clock) / 1000, c: 1000 + 100 * i })) }) }))
+  const props = { positions: [{ symbol: 'BTCUSD', shares: 1 }, { symbol: 'AAA', shares: 10 }], prices: { AAA: row, BTCUSD: coin ? { ...row, asset_class: 'crypto' } : row }, bell: at('16:00') / 1000, enabled: true }
+  const { rerender } = renderHook(() => useIntradayEquityCurve(props))
+  await waitFor(() => expect(reads()).toHaveLength(2))
+  for (let t = at(from); t <= at('19:20'); t += 300_000) { vi.setSystemTime(t); rerender(); await act(async () => {}) }
+  expect(reads()).toHaveLength(asked)
+})
+
+it('a stock that traded only after the bell: without an evening beside "Today" there is no line, and nothing is asked for again', async () => {
+  vi.setSystemTime(new Date('2026-12-19T17:00:00Z'))       // Saturday
+  globalThis.fetch.mockImplementation(async () => ({ ok: true, json: async () => ({ bars: [bar('2026-12-18T22:00:00Z', 101)] }) }))
+  const { result, rerender } = renderHook(() => useIntradayEquityCurve({ positions: POSITIONS, prices: PRICES, enabled: true }))
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  for (const m of ['05', '10', '15', '20']) { vi.setSystemTime(new Date(`2026-12-19T17:${m}:10Z`)); rerender(); await act(async () => {}) }
+  expect([result.current.series, reads().length]).toEqual([null, 2])
+})
+
 it('back from another period it reads the day as it is now', async () => {
   const { result, rerender } = renderHook(({ enabled }) => useIntradayEquityCurve({ positions: POSITIONS, prices: PRICES, enabled }), { initialProps: { enabled: true } })
   await waitFor(() => expect(result.current.series).not.toBeNull())
