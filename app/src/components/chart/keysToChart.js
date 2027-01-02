@@ -17,7 +17,7 @@
 //   ⛔ What is open keeps it: a button that says `aria-expanded`; the menu the press stood in, the whole of it, not the row (a row may go and the
 //      menu stay; the ticker's own menu is never taken out of the page, only `hidden`); and any window (modalOpen). One that was there before a press
 //      on the page let that press through: the report card leaves the page live, and the chart beside it keeps its keys.
-//   ⛔ Beside and below the chart (the indicator studio, the notices) nothing changes.
+//   ⛔ Beside and below the chart (the indicator studio, the notices) nothing changes, and a window the docked studio opened gives the keyboard back to it.
 import { HIDDEN_LAYER_SELECTOR } from './boardLayer'
 import { afterPaint } from '../../utils/afterPaint'
 import { openDialogs } from '../../utils/modalOpen'
@@ -53,7 +53,7 @@ export function keysAfterPress(e, region, front = null) {
   let menu = at
   while (!own && menu.parentElement && !menu.parentElement.contains(region)) menu = menu.parentElement
   const open = () => (own ? from?.getAttribute('aria-expanded') === 'true' : menu.isConnected && !menu.hidden)
-  const before = openDialogs().filter((d) => own || d.getAttribute('aria-modal') === 'false')
+  const before = openDialogs().filter((d) => own || (d.getAttribute('aria-modal') === 'false' && !head.contains(d)))   // (not the docked studio: it stands in the pane)
   const leaves = (el) => (el === from ? el.getAttribute('contenteditable') !== 'true' : !own && head.contains(el) && !region.contains(el) && el.matches('button, a'))
   const give = () => { if (!open() && openDialogs().every((d) => before.includes(d))) keysToChart(region, leaves, front) }
   // ⛔ The timer: of a hidden page `afterPaint` runs at once, in the press, and a chart popped out of it would be asked before its menu is there.
