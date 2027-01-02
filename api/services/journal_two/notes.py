@@ -3709,6 +3709,7 @@ def create_note(
     style_stamp: tuple[str | None, int | None, str] | None = None,
     captured_properties: str = "drop",
     commit: bool = True,
+    made: tuple[str, str] | None = None,
 ) -> dict[str, Any]:
     """`daily_date` and `properties` are INTERNAL (never read from `payload`,
     so `POST /notes` cannot set them): the daily note is made in ONE insert,
@@ -3725,7 +3726,9 @@ def create_note(
     `commit` is INTERNAL (F-NOTE-1, ruling W11-R42): `False` inserts the note on the CALLER'S connection and leaves the
     transaction open, so the caller can write the returned note's id elsewhere (a create key) and commit both at once.
     The caller then owns the commit, the rollback and the created events (none is logged before a commit); it needs a
-    connection of its own (`conn`), never one this opens. The default commits and logs exactly as before."""
+    connection of its own (`conn`), never one this opens. The default commits and logs exactly as before.
+    `made` is INTERNAL: `(created_at, updated_at)` of words that are older than this note (the Calendar's, 2027-01-02). The day it is
+    about, "On this day", the boards' note figures and the list of recent notes then stay right."""
     if not commit and conn is None:
         raise ValueError("create_note(commit=False) needs the caller's connection")
     payload = payload or {}
@@ -3755,7 +3758,7 @@ def create_note(
     conn = conn or get_connection()
     try:
         new_id = uuid.uuid4().hex
-        now = _now_iso()
+        created, updated = made or (_now_iso(),) * 2
         if folder_id:
             ok = conn.execute(
                 "SELECT 1 FROM j2_note_folders WHERE id = ? AND user_id = ?",
@@ -3786,7 +3789,7 @@ def create_note(
             (
                 new_id, user_id, account_id, folder_id, title, subtitle,
                 json.dumps(body_json), body_plain, hero, first_image, ticker,
-                json.dumps(tags), now, now, daily_date, properties_json,
+                json.dumps(tags), created, updated, daily_date, properties_json,
                 stamp[0], stamp[1], stamp[2],
             ),
         )

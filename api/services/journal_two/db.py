@@ -1881,6 +1881,13 @@ _PHASE_2_ALTERS = [
     "ALTER TABLE j2_day_notes ADD COLUMN prep_notes TEXT",
     "ALTER TABLE j2_day_notes ADD COLUMN mid_day_notes TEXT",
     "ALTER TABLE j2_day_notes ADD COLUMN recap_notes TEXT",
+    # 2027-01-02: one note for each day. Which lines of the four texts stand in the
+    # day's note in the Notebook by now (calendar.waiting_words). The texts stay, and
+    # the save of the old page names its columns, so it never touches these.
+    "ALTER TABLE j2_day_notes ADD COLUMN moved_notes TEXT",
+    "ALTER TABLE j2_day_notes ADD COLUMN moved_prep_notes TEXT",
+    "ALTER TABLE j2_day_notes ADD COLUMN moved_mid_day_notes TEXT",
+    "ALTER TABLE j2_day_notes ADD COLUMN moved_recap_notes TEXT",
     # Phase 5: user-level default fee per contract, used to pre-fill
     # options fees at write time (auto: legs_qty × rate × 2 round-trip).
     # Per-account so power users can have different rates for different

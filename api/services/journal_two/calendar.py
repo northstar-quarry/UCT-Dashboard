@@ -7,6 +7,11 @@ America/New_York (canonical trading-session day) per design spec §4.
 
 Day notes (reflection text + attachments + rules checklist) are global
 per (user, date) — NOT per-account, per spec §2 + Calendar spec.
+
+Since 2027-01-02 the words of a day live in one place, the Notebook's daily note
+(note_daily.py). The four texts of this row are where words wait that came another
+way: written here before that day, by a tab that is still open on the old page, by
+the voice, or before the editor was there. `waiting_words` says which.
 """
 
 from __future__ import annotations
@@ -15,6 +20,7 @@ import json
 import os
 import sqlite3
 import uuid
+from collections import Counter
 from datetime import date as Date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -25,7 +31,7 @@ except ImportError:  # pragma: no cover — Python 3.8
     from backports.zoneinfo import ZoneInfo  # type: ignore
 
 from api.services.auth_db import get_connection
-from api.services.journal_two import revenge_detect
+from api.services.journal_two import revenge_detect, sample_marker
 from api.services.journal_two.filters import FilterSpec, strategies_where, trades_where
 from api.services.journal_two.trade_refs import trade_ref_for_row
 
@@ -564,27 +570,87 @@ def _expiring_counts(
     return {d: len(ids) for d, ids in by_date.items()}
 
 
+#: The four texts of a day's row: column, name in the answers, and the heading they get in the day's note. In the order of a trading day.
+DAY_PARTS = (
+    ("prep_notes", "prepNotes", "Pre-market prep"),
+    ("mid_day_notes", "midDayNotes", "Mid-day review"),
+    ("recap_notes", "recapNotes", "Post-market recap"),
+    ("notes", "notes", "General notes"),
+)
+
+
+def _lines(text: Any) -> list[str]:
+    return [line.strip() for line in str(text or "").splitlines() if line.strip()]
+
+
+def waiting_words(row: sqlite3.Row) -> list[tuple[str, str, str, list[str]]]:
+    """What stands in the texts of a day's row and is not in the day's note yet: `(column, key, heading, lines)`. The one rule, for the day's
+    page, the card on Today, the move, the mark and the voice: a line is in the note when it stands in `moved_<column>`. Lines are compared,
+    not dates: the row has one date for its texts, its pictures and its checklist, and a ticked rule is no new word."""
+    out = []
+    for column, key, heading in DAY_PARTS:
+        moved, left = Counter(_lines(row[f"moved_{column}"])), []
+        for line in _lines(row[column]):
+            if moved[line]:
+                moved[line] -= 1
+            else:
+                left.append(line)
+        if left:
+            out.append((column, key, heading, left))
+    return out
+
+
+def words_waiting(user_id: str, date: str) -> list[dict[str, Any]]:
+    """`waiting_words` of one day, as an answer: `[{key, name, lines}]`, empty when nothing waits."""
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT * FROM j2_day_notes WHERE user_id = ? AND date = ?", (user_id, date)).fetchone()
+    finally:
+        conn.close()
+    return [{"key": key, "name": heading, "lines": lines} for _column, key, heading, lines in waiting_words(row)] if row else []
+
+
+def remember_moved(conn: sqlite3.Connection, user_id: str, date: str,
+                   waiting: list[tuple[str, str, str, list[str]]]) -> None:
+    """These lines are in the day's note now. In the caller's transaction, with the note itself; the texts stay as they are."""
+    for column, _key, _heading, lines in waiting:
+        conn.execute(
+            f"UPDATE j2_day_notes SET moved_{column} = COALESCE(moved_{column}, '') || char(10) || ? WHERE user_id = ? AND date = ?",
+            ("\n".join(lines), user_id, date),
+        )
+
+
 def noted_days(
     user_id: str,
     lo: str,
     hi: str,
     conn: sqlite3.Connection,
 ) -> set[str]:
-    """The days from `lo` to `hi` that have a note with something in it: words, a picture or a
-    checklist. A row whose last word was taken out again is no note. The one definition: the
-    calendar's mark, and the board figures that split days by whether they were written about."""
+    """The days from `lo` to `hi` that were written about. The one definition: the calendar's mark, and the board figures that split days by it.
+
+    A day counts when its row holds a picture, a checklist or words that are not in its note yet, or when its daily note holds words or a
+    picture. A note that was only opened (the template stands in it, and nobody has touched it since) is no note, and neither is one whose
+    last word was taken out again. An example note is never the member's day."""
+    noted: set[str] = set()
+    moved: set[str] = set()
+    for r in conn.execute(
+        "SELECT * FROM j2_day_notes WHERE user_id = ? AND date BETWEEN ? AND ?", (user_id, lo, hi),
+    ):
+        if _stored_list(r["attachments"]) or _stored_list(r["rules"]) or waiting_words(r):
+            noted.add(r["date"])
+        if any(_lines(r[f"moved_{column}"]) for column, _key, _heading in DAY_PARTS):
+            moved.add(r["date"])
     blank = "' ' || char(9, 10, 13)"
-    written = " OR ".join(
-        f"TRIM(COALESCE({c}, ''), {blank}) != ''"
-        for c in ("notes", "prep_notes", "mid_day_notes", "recap_notes")
-    )
-    kept = " OR ".join(f"COALESCE({c}, '') NOT IN ('', '[]')" for c in ("attachments", "rules"))
-    rows = conn.execute(
-        "SELECT date FROM j2_day_notes WHERE user_id = ? AND date BETWEEN ? AND ? "
-        f"AND ({written} OR {kept})",
+    for r in conn.execute(
+        "SELECT daily_date, updated_at != created_at AS touched FROM j2_notes"
+        f" WHERE user_id = ? AND daily_date >= ? AND daily_date <= ? AND deleted_at IS NULL AND {sample_marker.not_sample_sql()}"
+        f" AND (TRIM(COALESCE(body_plain, ''), {blank}) != '' OR COALESCE(first_image_url, '') != '')",
         (user_id, lo, hi),
-    ).fetchall()
-    return {r["date"] for r in rows}
+    ):
+        # A note that was made of the day's old words keeps their dates, so these can be equal although it is written in.
+        if r["touched"] or r["daily_date"] in moved:
+            noted.add(r["daily_date"])
+    return noted
 
 
 def get_calendar(
@@ -1303,3 +1369,27 @@ def upsert_day_notes(
     finally:
         if owned:
             conn.close()
+
+
+def append_day_words(user_id: str, date: str, words: str, key: str = "notes", gap: str = "\n\n", once: bool = False) -> None:
+    """Add words to the end of one text of a day (the voice; what was typed before the editor was there). Read and written in one step, so a
+    save from the page in between is kept. `once`: words that are sent again because the answer got lost are kept once, as long as they still
+    wait; the same words on another occasion are words of their own."""
+    words = words.strip()
+    if not words:
+        return
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM j2_day_notes WHERE user_id = ? AND date = ?", (user_id, date)).fetchone()
+        if row is not None and once:
+            left = next((lines for _column, k, _heading, lines in waiting_words(row) if k == key), [])
+            if left[-len(_lines(words)):] == _lines(words):
+                return
+        column = next(c for c, k, _heading in DAY_PARTS if k == key)
+        held = (row[column] or "").strip() if row is not None else ""
+        upsert_day_notes(user_id, date, {key: f"{held}{gap}{words}" if held else words}, conn=conn)   # it commits
+    finally:
+        if conn.in_transaction:
+            conn.rollback()
+        conn.close()
