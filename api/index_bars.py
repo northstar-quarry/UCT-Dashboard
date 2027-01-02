@@ -49,6 +49,8 @@ seconds for ALL timeframes (the client's _dateToMs handles numeric t).
 """
 from api.services import bars_cpu_pin as _cpu_pin  # spawned threads leave the serving CPU (census)
 
+import bisect
+import hashlib
 import json
 import logging
 import os
@@ -185,8 +187,16 @@ def _fetch_yf(yahoo_sym: str, interval: str, period: str,
         return []
     if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
         df.columns = df.columns.get_level_values(0)
+    # ⭐ (2027-01-02) Column by column. Row by row (`iterrows` builds a table of its own for each) the same 3,000 candles took six
+    # times as long, 70 to 95 ms: in the request of whoever opens the chart, and for each of the 28 intraday series web's warm
+    # loop reads in a pass.
+    try:
+        prices = [df[k].tolist() for k in ("Open", "High", "Low", "Close")]
+        volumes = df["Volume"].tolist() if "Volume" in df.columns else [0] * len(df)
+    except (KeyError, AttributeError):         # a table without one of its prices, or with two of a name: no candle in it
+        return []
     out: List[Dict[str, Any]] = []
-    for idx, row in df.iterrows():
+    for idx, o, h, l, c, v_raw in zip(df.index, *prices, volumes):
         try:
             t = int(idx.timestamp())
             # ⭐ RS RATING L12 (2026-11-18): yfinance hands an index level as a float32-wide value (7340.6298828125 for
@@ -194,11 +204,10 @@ def _fetch_yf(yahoo_sym: str, interval: str, period: str,
             # from TradingView's on every bar (4,677 of 4,680 equal once rounded). Rounded to the source's own quote
             # (cents: every yfinance symbol here, the indices and the ETF proxies, quotes 2 decimals) BEFORE the divisor,
             # so DJX (^DJI / 100) and XSP (^GSPC / 10) keep their extra digits.
-            o = _quote(row["Open"]) / divisor
-            h = _quote(row["High"]) / divisor
-            l = _quote(row["Low"]) / divisor
-            c = _quote(row["Close"]) / divisor
-            v_raw = row.get("Volume", 0)
+            o = _quote(o) / divisor
+            h = _quote(h) / divisor
+            l = _quote(l) / divisor
+            c = _quote(c) / divisor
             v = int(v_raw) if v_raw == v_raw else 0
         except (KeyError, ValueError, TypeError, AttributeError):
             continue
@@ -1624,10 +1633,66 @@ def _disk_path(sym: str, tf: str) -> str:
     return os.path.join(_DISK_DIR, f"{sym}_{tf}.json")
 
 
+# ── ⭐ YEARS OF SETTLED CANDLES ARE READ AND WRITTEN ONCE (2027-01-02) ───────────────────────
+# SPX's 5, 15 and 30 minute charts carry up to three years of settled history before Yahoo's days (`_merge_deep`): 59,000 candles,
+# 4.2 MB. Every refresh wrote all of them, and each process of the bars-api tier then read all of them again, 50 to 80 ms in the way
+# of an answer whose only news is the last candle. Production, the session of 2026-12-31: the middle answer for SPX took 80 ms, for
+# NDX (whose history does not join) 23.
+# ⛔ The FILE is the one from before, byte for byte, and so is what is read from it: any version reads any other's. Only work is left out:
+#   - the writer keeps the text of the settled candles as long as `_merge_deep` hands on the very same ones;
+#   - a reader that finds the file beginning with the settled candles it has read before (by the sha256 of their bytes) takes those,
+#     and parses what follows.
+_SERIES = b'"series":['
+_ROW = b'{"t":'
+#: path -> (bytes, their sha256, candles): the settled part of a stored copy, as this process has read it.
+_read_before: Dict[str, tuple] = {}
+#: (sym, tf) -> (the settled candles, their text): what this process has written of them.
+_settled_text: Dict[tuple, tuple] = {}
+
+
+def _read_copy(path: str) -> dict:
+    """What `json.load` makes of the stored copy at `path`; one that begins as before is parsed from there on."""
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    at = raw.find(_SERIES) + len(_SERIES)
+    known = _read_before.get(path)
+    if known:
+        size, digest, settled = known          # (the bytes end with the comma in front of the next candle: one always follows)
+        if hashlib.sha256(memoryview(raw)[at:at + size]).digest() == digest:
+            entry = json.loads(raw[:at] + raw[at + size:])
+            entry["series"] = settled + entry["series"]
+            return entry
+    entry = json.loads(raw)
+    try:
+        import datetime as _dt
+        through = _dt.date.fromisoformat(entry["repair"]["deep"]["through"])
+        series = entry["series"]
+        n = bisect.bisect_left(series, _et_midnight(through + _dt.timedelta(days=1)), key=lambda b: b["t"])
+        cut = raw.find(_ROW + b"%d," % series[n]["t"], at)
+        # (as many candles in these bytes as before that one: else its time stands there twice, or they are written in another way)
+        if n and raw.count(_ROW, at, cut) == n:
+            _read_before[path] = (cut - at, hashlib.sha256(memoryview(raw)[at:cut]).digest(), series[:n])
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        pass                                   # a copy without settled history: there is nothing to keep of it
+    return entry
+
+
+def _series_text(sym: str, tf: str, series: list) -> str:
+    """`json.dumps` of `series`; the text of its settled candles (`_merge_deep`) is kept as long as they are the very same ones."""
+    hit = _deep_prefix.get((sym, tf))
+    settled = hit[1] if hit else None
+    n = len(settled or ())
+    if not n or len(series) <= n or not all(a is b for a, b in zip(settled, series)):
+        return json.dumps(series, separators=(",", ":"))
+    kept = _settled_text.get((sym, tf))
+    if kept is None or kept[0] is not settled:
+        kept = _settled_text[(sym, tf)] = (settled, json.dumps(settled, separators=(",", ":"))[:-1])
+    return f"{kept[1]},{json.dumps(series[n:], separators=(',', ':'))[1:]}"
+
+
 def _load_disk(sym: str, tf: str) -> Optional[dict]:
     try:
-        with open(_disk_path(sym, tf), "r", encoding="utf-8") as fh:
-            entry = json.load(fh)   # {saved_at, series}
+        entry = _read_copy(_disk_path(sym, tf))   # {saved_at, series}
         # A VIX hour copy on the clock's hours (no bar at half past), from before `_vix_hours`: older than any, so the first
         # request reads again instead of answering it.
         if sym == "VIX" and tf in ("60", "1h") and not any(b["t"] % 3600 for b in (entry.get("series") or [])[-40:]):
@@ -1647,13 +1712,14 @@ def _save_disk(sym: str, tf: str, series: list, proxy: Optional[bool] = None,
     try:
         os.makedirs(_DISK_DIR, exist_ok=True)
         tmp = _disk_path(sym, tf) + ".tmp"
-        entry = {"saved_at": time.time() if saved_at is None else saved_at, "series": series}
+        entry = {"saved_at": time.time() if saved_at is None else saved_at, "series": None}
         if proxy is not None:
             entry["proxy"] = proxy
         if repair is not None:
             entry["repair"] = repair
+        before, after = json.dumps(entry, separators=(",", ":")).split('"series":null', 1)
         with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, separators=(",", ":")))
+            fh.write(f'{before}"series":{_series_text(sym, tf, series)}{after}')
         os.replace(tmp, _disk_path(sym, tf))
     except Exception as e:
         logger.warning(f"[index_bars] disk save failed {sym} {tf}: {e}")
