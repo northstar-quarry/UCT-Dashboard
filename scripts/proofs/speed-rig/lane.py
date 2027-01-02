@@ -218,7 +218,7 @@ def runs_of(plan: dict, lane: dict, sides: list[dict], reps: int = 1) -> list:
     return out
 
 
-STAY_TIMEOUT_S = 5400
+STAY_TIMEOUT_S = 18000     # (a page left alone across a release: stay_reload.mjs, up to five hours)
 
 
 def run_stay(a, name: str, spec: dict, sides: list[dict]) -> int:

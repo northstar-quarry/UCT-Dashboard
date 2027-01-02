@@ -301,7 +301,7 @@ jobs:
     needs: [plan, build]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.plan.result == 'success' }}
     runs-on: ${{ vars.RIG_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 120   # one pass ~3 min; an account lane runs its passes one after another
+    timeout-minutes: 330   # one pass ~3 min; an account lane runs its passes one after another (a page left open across a release: hours)
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.plan.outputs.max_parallel) }}

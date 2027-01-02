@@ -170,6 +170,11 @@ def live_passes() -> list[dict]:
         for show, ls in (("stand", ""), ("grid", ""), ("away", ""), ("away-on", "--ls=uct.dayLive=1")):
             out.append({"name": f"LIVE-stay-{what}-{show}", "args": [x for x in (f"--show={show.split('-')[0]}", when, first if show.startswith("away") else "", ls) if x],
                         "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": [], "tool": "day_watch.mjs"})
+    # (2027-01-02) A PAGE LEFT ALONE WHILE A RELEASE GOES LIVE (stay_reload.mjs): does it load the new version by itself? Two hours open before it at
+    # least, so it starts by 21:20Z on the day of a page release in the evening; and four minutes of it as a trial
+    for what, when in (("reload", "--until=2027-01-05T01:45:00Z"), ("reloadtry", "--minutes=4")):
+        out.append({"name": f"LIVE-stay-{what}", "args": [when], "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": [],
+                    "tool": "stay_reload.mjs"})
     return out
 
 
