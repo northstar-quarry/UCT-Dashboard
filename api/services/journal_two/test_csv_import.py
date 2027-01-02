@@ -214,6 +214,13 @@ NVDA,Long,100,500,{day},520,2026-12-31
         assert result.trades == []
         assert any("ISO date" in e.message for e in result.errors)
 
+    def test_a_day_that_has_not_come_is_refused(self):
+        """A slip of the year put the result into a month to come, as it did in the forms until 2027-01-02."""
+        head = "symbol,side,shares,entry_price,entry_date,exit_price,exit_date\n"
+        result = parse_csv(f"{head}NVDA,Long,100,500,2026-04-01,520,2072-12-30\nAMD,Long,1,100,2026-04-01,110,2026-04-02\n".encode())
+        assert [t["symbol"] for t in result.trades] == ["AMD"]
+        assert [(e.row, e.message) for e in result.errors] == [(2, "exit_date is in the future (got '2072-12-30')")]
+
     @pytest.mark.parametrize("word,side", [
         ("Buy", "Long"), ("B", "Long"), ("buy to open", "Long"), ("LONG", "Long"),
         ("Sell", "Short"), ("S", "Short"), ("Sell Short", "Short"), ("short", "Short"),

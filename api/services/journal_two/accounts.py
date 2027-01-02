@@ -1411,6 +1411,21 @@ def get_account_settings(
             conn.close()
 
 
+def words_of_all_accounts(user_id: str, conn: sqlite3.Connection | None = None) -> dict[str, list[str]]:
+    """The setups and tags of all the member's accounts, each once, the oldest account's first: what a page offers while "All accounts" is
+    chosen. {} without an account. ⛔ Not the setups' rules: a tick is stored by its rule's id, and every account has its own."""
+    owned = conn is None
+    conn = conn or get_connection()
+    try:
+        every = [_account_to_settings(a, conn=conn) for a in list_accounts(user_id, conn=conn)]
+    finally:
+        if owned:
+            conn.close()
+    if not every:
+        return {}
+    return {k: list(dict.fromkeys(w for s in every for w in (s.get(k) or []))) for k in ("setups", "mistakeTags", "emotionTags")}
+
+
 def upsert_account_settings(
     user_id: str,
     account_id: str,

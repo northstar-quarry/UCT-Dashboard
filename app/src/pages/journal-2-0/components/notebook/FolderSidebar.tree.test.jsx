@@ -101,6 +101,21 @@ describe('the folder panel is a tree', () => {
     expect(document.activeElement).toBe(row('Plans'))
   })
 
+  it('the folder of the days has the newest first, also before the server\'s own list is there', async () => {
+    const day = (id, title, folderId) => ({ ...NOTES[0], id, title, folderId })
+    installFetch([
+      [/^\/api\/j2\/note-folders$/, { folders: [{ id: 'd', name: 'Daily notes', parentId: null, sortOrder: 0 }, { id: 'o', name: 'Other', parentId: null, sortOrder: 1 }] }],
+      [/^\/api\/j2\/notes\/folder-counts$/, { counts: { d: 3, o: 2 }, unfiled: 0, total: 5 }],
+      [/^\/api\/j2\/notes\/by-folders$/, { byFolder: {} }]])
+    renderSidebar({ notes: [day('1', '2026-12-29 · Tuesday', 'd'), day('2', '2026-12-31 · Thursday', 'd'), day('3', '2026-12-30 · Wednesday', 'd'), day('4', 'B', 'o'), day('5', 'A', 'o')] })
+    await waitFor(() => row('Other'))
+    for (const name of ['Daily notes', 'Other']) { row(name).focus(); key('ArrowRight') }
+    await waitFor(() => row('A'))
+    const inside = (name) => within(row(name)).getAllByRole('treeitem').map((el) => el.getAttribute('aria-label'))
+    expect(inside('Daily notes')).toEqual(['2026-12-31 · Thursday', '2026-12-30 · Wednesday', '2026-12-29 · Tuesday'])
+    expect(inside('Other')).toEqual(['A', 'B'])
+  })
+
   it('Enter on a folder row selects that folder; the selected row says so', async () => {
     const { onSelectFolder } = renderSidebar()
     await tree()

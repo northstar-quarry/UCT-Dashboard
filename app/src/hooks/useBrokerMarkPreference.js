@@ -1,6 +1,8 @@
 import useMarketOpen from './useMarketOpen'
 import { expectedLatestDailySessionET } from '../utils/marketSession'
-import { preferBrokerMarks } from '../lib/journal-2-0'
+import { marksAreOf, preferBrokerMarks } from '../lib/journal-2-0'
+
+const NONE = []
 
 /**
  * Should this broker account's rows be valued at the BROKER's own marks?
@@ -15,12 +17,17 @@ import { preferBrokerMarks } from '../lib/journal-2-0'
  * the hero and the rows beneath it have to agree on which vendor's marks
  * they are showing, or the rows stop summing to the number above them.
  *
- * @param {{brokerBalanceSyncedAt?: string}} account
+ * ⛔ (2027-01-02) Also with "All accounts" chosen (`account` null): then when every linked one of `accounts` was read after the close. Always false
+ * there, the same holding stood at $103.50 at night that its own account had at $102.00.
+ *
+ * @param {{brokerBalanceSyncedAt?: string}|null} account  the chosen one
+ * @param {{accounts?: object[], positions?: object[]}} [book]  all of them, and what is held: its broker's prices must be of that session too
  * @returns {boolean}
  */
-export default function useBrokerMarkPreference(account) {
+export default function useBrokerMarkPreference(account, { accounts = NONE, positions = NONE } = {}) {
   const { sessionClosed, lastClosedSessionET } = useMarkPreferenceContext()
-  return preferBrokerMarks(account, sessionClosed, lastClosedSessionET)
+  const of = account ? [account] : accounts.filter((a) => a.balanceSource === 'broker')
+  return of.length > 0 && of.every((a) => preferBrokerMarks(a, sessionClosed, lastClosedSessionET)) && marksAreOf(positions, lastClosedSessionET)
 }
 
 /**

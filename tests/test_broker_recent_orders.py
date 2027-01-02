@@ -14,7 +14,7 @@ from cryptography.fernet import Fernet
 from api.services import auth_db
 from api.services.journal_two.db import ensure_schema
 from api.services.journal_two.broker import (
-    activities_store, connections, recent_orders, service, snaptrade_client as snap, sync,
+    activities_store, connections, recent_orders, service, snaptrade_adapter as adapter, snaptrade_client as snap, sync,
 )
 
 
@@ -59,6 +59,13 @@ def test_executed_equity_order_converts():
     assert act["id"].startswith("intraday:")
     assert act["type"] == "BUY" and act["units"] == 100 and act["price"] == 500.0
     assert act["symbol"]["symbol"] == "NVDA"
+
+
+@pytest.mark.parametrize("kind, coin", [({"code": "crypto", "description": "Cryptocurrency"}, True), ({"code": "et"}, False), (None, False)])
+def test_a_coin_stays_one(kind, coin):
+    """Its name alone does not say so: "BTC" is a fund as well (session_fills.py)."""
+    act = recent_orders.order_to_provisional_activity(_order(universal_symbol={"raw_symbol": "BTC", "type": kind}))
+    assert act["symbol"]["symbol"] == "BTC" and adapter.is_coin(act) is coin
 
 
 def test_non_executed_and_option_orders_skipped():

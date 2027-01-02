@@ -268,9 +268,14 @@ describe('AdherenceChecklist: a trade in another account (R-T8-3)', () => {
     seam = { rules: [WAIT], rulesState: 'ready' }
     render(<AdherenceChecklist trade={TRADE} settings={SETTINGS} />)
     expect(screen.queryByRole('checkbox', { name: 'Wait 15 minutes' })).toBeNull()
-    expect(screen.getByText('This trade is in another account. Switch to that account to see its checklist.')).toBeInTheDocument()
+    expect(screen.getByText('This trade is in another account. Switch to that account to see its whole checklist.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Sized at 1R risk' }))
     expect(putBody()).toEqual({ setup: 'VCP', checkedRuleIds: ['r1', 'r2', 'rule:z9'], totalRules: 3 })
+  })
+  it('with nothing of it to show, the sentence does not speak of the rest', () => {
+    selected = 'a2'
+    render(<AdherenceChecklist trade={TRADE} settings={{}} />)
+    expect(screen.getByText('This trade is in another account. Switch to that account to see its checklist.')).toBeInTheDocument()
   })
   it('CONTROL: the same trade with its own account selected lists the rule, and no such sentence', () => {
     swrData = { tradeRef: 'id:t1', setup: 'VCP', checkedRuleIds: ['r1', 'rule:x1'], totalRules: 3, adherencePct: 2 / 3 }

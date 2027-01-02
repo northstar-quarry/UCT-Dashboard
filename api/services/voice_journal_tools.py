@@ -100,8 +100,7 @@ def _norm_date(date: str | None) -> str:
         return (today - timedelta(days=1)).isoformat()
     # Try ISO
     try:
-        _date.fromisoformat(d)
-        return d
+        return _date.fromisoformat(d).isoformat()
     except ValueError:
         return today.isoformat()
 
@@ -142,14 +141,16 @@ def get_my_calendar(*, month: str | int | None = None, user_id: str) -> dict:
 
 
 def get_my_daily_note(*, date: str | None = None, user_id: str) -> dict:
-    """Read back what the day's page in the calendar holds (prep / midday / recap).
+    """Read back the words of a day that are not in its note yet: what was spoken, or written in the calendar before 2027.
 
-    The Notebook keeps a note of its own for each day. Its words are not read out here: no voice tool hands Notebook text on. That
-    there is one is said, so nobody who wrote there hears that nothing is saved."""
+    The note of a day is in the Notebook. Its words are not read out here: no voice tool hands Notebook text on, also not words that
+    were taken over from the calendar, for their member may have changed them since. That there is a note is said, so nobody who wrote
+    there hears that nothing is saved."""
     from api.services.journal_two import calendar as j2_calendar, note_daily
     d = _norm_date(date)
     try:
         bundle = j2_calendar.get_day_notes(user_id, d)
+        waiting = {w["key"]: "\n".join(w["lines"]) for w in j2_calendar.words_waiting(user_id, d)}
         in_notebook = note_daily.daily_note_exists(user_id, d)
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "narration": f"Couldn't load notes for {d}.",
@@ -161,12 +162,12 @@ def get_my_daily_note(*, date: str | None = None, user_id: str) -> dict:
                 "narration": f"No daily note saved for {d}.",
                 "date": d, "empty": True}
     fields = {
-        "Prep": bundle.get("prepNotes"),
-        "Mid-day": bundle.get("midDayNotes"),
-        "Recap": bundle.get("recapNotes"),
-        "General": bundle.get("notes"),
+        "Prep": waiting.get("prepNotes"),
+        "Mid-day": waiting.get("midDayNotes"),
+        "Recap": waiting.get("recapNotes"),
+        "General": waiting.get("notes"),
     }
-    populated = [(k, v) for k, v in fields.items() if v and str(v).strip()]
+    populated = [(k, v) for k, v in fields.items() if v]
     if not populated:
         return elsewhere if in_notebook else {"ok": True, "narration": f"Your {d} note is empty.",
                 "date": d, "empty": True}
@@ -175,6 +176,8 @@ def get_my_daily_note(*, date: str | None = None, user_id: str) -> dict:
         # Truncate each section for spoken length
         snippet = text[:300] + ("…" if len(text) > 300 else "")
         sections.append(f"{label}: {snippet}")
+    if in_notebook:
+        sections.append("The rest of your note is in your Notebook.")
     return {
         "ok": True,
         "narration": " ".join(sections),

@@ -86,7 +86,7 @@ describe('VerdictScorecard', () => {
 
   it('no trade with a verdict: how one gets there, never a row of zeros', () => {
     open(NONE)
-    expect(screen.getByText(/^None of your trades has a verdict yet\. Ask Compass in the trade form/)).toBeInTheDocument()
+    expect(screen.getByText(/^None of your trades has a verdict yet\. Press “Check with Compass” when you log an open position in shares/)).toBeInTheDocument()
     expect(screen.queryByRole('table')).toBeNull()
     expect(document.body.textContent).not.toMatch(/0%|\$0/)
   })

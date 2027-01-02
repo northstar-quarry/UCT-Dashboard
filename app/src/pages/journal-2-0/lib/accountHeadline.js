@@ -36,22 +36,27 @@ export function resolveHeadlineEquity({ brokerTotalEquity, liveNetLiq, perfBase 
 /** Whether what an account is worth comes from a broker. Of one kept by hand nothing here is known. */
 export const isBrokerAccount = account => account?.balanceSource === 'broker' && account?.brokerTotalEquity != null
 
-/** The account in one line, or null for one kept by hand: { value, today, todayPct, word, after, from, buyingPower }.
+/** The account in one line, or null for one kept by hand: { value, today, todayPct, word, after, from, buyingPower }. `today` is null while nobody knows it.
  *  `word`: what `today` is ("today", or "overnight" before the open). `after`: { dollar, pct } since the close, while after-hours
  *  trading goes on. `from`: where the prices are from, when they are not all live. `live`: brokerLiveSummary, null when the account's
  *  own book cannot be added up. */
 export function accountHeadline({ account, live = null, perfBase = null, positions = [], prices = null, optionMarketValue = 0, todayIso, preferBrokerMarks = false }) {
   if (!isBrokerAccount(account)) return null
+  // Where nothing that is held has a price of now, nobody knows what the day did. ⛔ (2027-01-02) "$0.00 today" stood there, at every opening for a
+  // moment and for as long as the prices could not be read, and the line of the day was bent down to it.
+  const has = live?.vintage?.components
+  const unknown = Boolean(has) && !preferBrokerMarks && !has.live && has.broker + has.cost > 0 && !live.today
+  const day = unknown ? null : live
   const head = {
     value: resolveHeadlineEquity({ brokerTotalEquity: account.brokerTotalEquity, liveNetLiq: live?.netLiq, perfBase: perfBase ?? account.brokerTotalEquity }),
     buyingPower: account.brokerBuyingPower ?? null,
-    today: live?.today ?? null, todayPct: live?.todayPct ?? null, word: 'today', after: null, from: vintageLabel(live?.vintage),
+    today: day?.today ?? null, todayPct: day?.todayPct ?? null, word: 'today', after: null, from: vintageLabel(live?.vintage),
   }
   // ⛔ Under the broker's own marks the day is not split into the session and what came after it: the split is made of our feed's
   // prices, and one line would then be two vendors' (measured 2026-08-29: −$30.71 where the broker's app showed +$2.28).
   // Only what this broker sent, as in the account's value (brokerLiveSummary): not what was typed in here, or moved here from another one.
   const its = (positions || []).filter((p) => p?.source === 'broker')
-  const split = live && !preferBrokerMarks ? extendedSessionSplit(its, prices, { cash: effectiveBrokerCash(account) ?? 0, optionMarketValue, optionsToday: live.optionsToday, todayIso }) : null
+  const split = live && !preferBrokerMarks ? extendedSessionSplit(its, prices, { cash: effectiveBrokerCash(account) ?? 0, optionMarketValue, optionsToday: live.optionsToday, todayIso, sold: account.closedInSession }) : null
   if (!split) return head
   if (split.session !== 'post_market') return { ...head, word: 'overnight' }
   // After the close "today" stands still at 4 pm and the move since has its own words.

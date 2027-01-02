@@ -136,6 +136,7 @@ _DIRECT_USER_TABLES = (
     # links above). Created by db.ensure_schema (_PHASE_2_ALTERS).
     "j2_trade_plan_misses",
     "j2_trade_former_refs",
+    "j2_trades_given_words",
     # Broker (SnapTrade) — superset of broker/service.py's narrower purge
     "j2_broker_users",
     "j2_broker_accounts",

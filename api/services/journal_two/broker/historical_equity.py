@@ -7,11 +7,12 @@ A thin Massive-backed fetcher + orchestrator wire it to real data.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from datetime import date
 from typing import Callable
 
-from api.services.journal_two.broker import snaptrade_adapter as _adapter
+from api.services.journal_two.broker import cash_settled, snaptrade_adapter as _adapter
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,11 @@ def occ_symbol(underlying: str, expiration: str, contract_type: str, strike: flo
     return f"O:{underlying.upper()}{yymmdd}{cp}{strike_int:08d}"
 
 
+def _gone(held: float, e: dict) -> float:
+    """How many of an option its end takes: as many as the record of an assignment or an exercise says, else all that are held."""
+    return math.copysign(min(abs(held), e["contracts"]), held) if e.get("contracts") else held
+
+
 def replay_timeline(events: list[dict], *, init_stocks: dict | None = None,
                     init_options: dict | None = None, init_cash: float = 0.0) -> list[dict]:
     """Fold dated events into a daily timeline of cumulative holdings + cash.
@@ -73,7 +79,9 @@ def replay_timeline(events: list[dict], *, init_stocks: dict | None = None,
                 options[e["occ"]] = options.get(e["occ"], 0.0) + e["contracts_delta"]
                 cash += e.get("cash_delta", 0.0)
             elif k == "option_close":
-                options[e["occ"]] = 0.0
+                gone = _gone(options.get(e["occ"], 0.0), e)
+                cash += gone * 100.0 * e.get("paid", 0.0)      # an index option ends in cash
+                options[e["occ"]] = options.get(e["occ"], 0.0) - gone
             elif k == "cash":
                 cash += e["amount"]
             elif k == "split":
@@ -154,7 +162,9 @@ def events_from_account(user_id, account_id, broker_account_id, activities, cash
         d = (ev.get("date") or "")[:10]
         occ = occ_symbol(ev["underlying"], ev["expiration"], ev["contractType"], ev["strike"])
         if ev.get("eventKind") in _OPT_LIFECYCLE:
-            events.append({"kind": "option_close", "date": d, "occ": occ})
+            paid = cash_settled.paid(ev)
+            many = ev.get("contracts") if ev["eventKind"] != "option_expiration" else None
+            events.append({"kind": "option_close", "date": d, "occ": occ, **({"paid": paid} if paid else {}), **({"contracts": many} if many else {})})
             continue
         contracts = ev.get("contracts") or 0
         price = ev.get("price") or 0.0
@@ -170,7 +180,7 @@ def events_from_account(user_id, account_id, broker_account_id, activities, cash
     for cf in (cash_flows or []):
         events.append({"kind": "cash", "date": cf["date"][:10], "amount": cf["amount"]})
 
-    return events
+    return sorted(events, key=lambda e: (e["date"], e["kind"] == "option_close"))      # by the day, and what ran out on it last
 
 
 # ── Data loaders (indirections so the orchestrator stays unit-testable) ───────
@@ -335,13 +345,20 @@ def reconstruct_daily_equity(user_id, account_id, *, price_fn=None, live_equity=
     d_stocks: dict[str, float] = {}
     d_options: dict[str, float] = {}
     d_cash = 0.0
-    for e in events:
+    held: dict[str, float] = {}      # an option that ends takes what is held of it by then, and brings its cash. (Until 2027-01-02 it stood at nothing
+    for e in events:                 # as long as it was held, and the account was worth that much less.)
         if e["kind"] == "stock":
             d_stocks[e["ticker"]] = d_stocks.get(e["ticker"], 0.0) + e["shares_delta"]
             d_cash += e.get("cash_delta", 0.0)
         elif e["kind"] == "option":
             d_options[e["occ"]] = d_options.get(e["occ"], 0.0) + e["contracts_delta"]
+            held[e["occ"]] = held.get(e["occ"], 0.0) + e["contracts_delta"]
             d_cash += e.get("cash_delta", 0.0)
+        elif e["kind"] == "option_close":
+            gone = _gone(held.get(e["occ"], 0.0), e)
+            held[e["occ"]] = held.get(e["occ"], 0.0) - gone
+            d_options[e["occ"]] = d_options.get(e["occ"], 0.0) - gone
+            d_cash += gone * 100.0 * e.get("paid", 0.0)
         elif e["kind"] == "cash":
             d_cash += e["amount"]
     seed_stocks = dict(cur_stocks)

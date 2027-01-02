@@ -67,8 +67,6 @@ READ_ALOUD_TARGETS = {
     "earnings transcript", "transcript", "transcripts",
     "uct20 picks", "uct 20 picks", "leadership picks", "top picks",
     "setup library", "setups", "setup",
-    "daily note", "today's note", "my note",
-    "weekly review", "weekly recap", "week recap",
     "morning briefing", "morning brief", "brief me",
     "closing briefing", "closing recap", "eod recap",
 }
@@ -123,12 +121,12 @@ def _norm_content_key(content: str) -> str:
 def read_aloud(*, content: str) -> dict:
     """Trigger TTS playback of a known content type. Client-side action."""
     k = _norm_content_key(content)
-    if not k:
+    if k not in READ_ALOUD_TARGETS:
         return {
             "ok": False,
             "narration": (
                 "Which? I can read the Morning Wire, an earnings transcript, "
-                "the UCT 20 picks, today's daily note, or the morning briefing."
+                "the UCT 20 picks, or the morning briefing."
             ),
         }
     return {

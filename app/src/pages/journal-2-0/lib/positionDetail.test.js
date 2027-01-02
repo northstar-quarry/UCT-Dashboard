@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { yourPositionModel, statsModel, analystModel, fmtVolume } from './positionDetail'
+import { buildEquityRows } from './holdingsRows'
+import { combinePositions } from '../components/position/PositionDetailPage'
+import { standAt } from '../../../testing/clock'
 
 const TODAY = '2026-07-02'
 
@@ -56,6 +59,30 @@ describe('a position bought in several goes', () => {
   })
 })
 
+describe('with all accounts together it is the sum of its rows in the list, in the evening too', () => {
+  standAt('2026-12-29T02:00:00Z')
+  const snap = { price: 102, prev_close: 100, change_pct: 2, ext_price: 103.5, ext_session: 'post_market', day_close: 102 }
+  const typed = (o) => ({ id: 2, symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 80, entryDate: '2026-12-01T15:00:00Z', source: 'manual', ...o })
+  const linked = (o) => typed({ id: 1, source: 'broker', brokerPrice: 102, brokerPricePrev: 100, brokerPriceSession: '2026-12-28', brokerPrevSession: '2026-12-24', ...o })
+  it.each([
+    ['a linked account and one kept by hand', [linked(), typed()], true, [2055, 455, 55]],
+    ['the one kept by hand first', [typed(), linked()], true, [2055, 455, 55]],
+    ['two linked ones whose brokers sent different prices', [linked(), linked({ id: 2, brokerPrice: 101.9, brokerPricePrev: 99.9 })], true, [2039, 439, 40]],
+    ['two shorts', [linked({ side: 'Short' }), typed({ side: 'Short' })], true, [2055, -455, -55]],
+    ['at the prices of our feed', [linked(), typed()], false, [2070, 470, 70]],
+    ['one alone', [linked()], true, [1020, 220, 20]],
+  ])('%s', (_what, lots, preferBroker, figures) => {
+    const rows = buildEquityRows(lots, { AAA: snap }, '2026-12-28', preferBroker)
+    const its = yourPositionModel(combinePositions(lots)[0], snap, 10_000, '2026-12-28', preferBroker)
+    const keys = ['marketValue', 'totalReturnDollar', 'todayDollar'], cents = (x) => Math.round(x * 100) / 100
+    expect(keys.map((k) => cents(rows.reduce((sum, row) => sum + row[k], 0)))).toEqual(figures)
+    expect(keys.map((k) => cents(its[k]))).toEqual(figures)
+  })
+  it('a stock that only the broker has a price for stands at that one in both', () => {
+    expect(yourPositionModel(combinePositions([linked(), typed()])[0], null, 10_000, '2026-12-28', true).marketValue).toBe(2040)
+  })
+})
+
 describe('statsModel', () => {
   const metrics = {
     market_cap: '$3.30T', pe_forward: 28.5, div_yield_pct: 0.5,
@@ -80,6 +107,17 @@ describe('statsModel', () => {
     expect(by.Volume).toBe('2.00M')
     expect(by['Average volume']).toBe('1.50M')                 // mean of 1M + 2M
     expect(by['52wk high']).toBe('$260.00')
+  })
+
+  // Until 2027-01-01 "High today" was the day before's until the day's own bar came, at 9:31 and for a quiet stock much later.
+  it('the day is the price row\'s, the newest bar only where there is none', () => {
+    const day = (live) => statsModel(metrics, bars, live).filter((r) => /today|^Open$|^Volume$/.test(r.label)).map((r) => r.value)
+    const row = { price: 112, day_open: 108.5, day_high: 112.25, day_low: 108, volume: 310_000 }
+    expect(day(row)).toEqual(['$112.25', '$108.00', '$108.50', '310.00K'])
+    expect(day({ ...row, day_open: 0, day_high: 0, day_low: 0, volume: 0 })).toEqual(['—', '—', '—', '—'])      // 4:00 to 9:30: nothing yet
+    expect(day(null)).toEqual(['$111.00', '$103.00', '$104.00', '2.00M'])
+    expect(day({ price: 112 })).toEqual(['$111.00', '$103.00', '$104.00', '2.00M'])                            // a coin's row has no such fields
+    expect(statsModel(metrics, bars, row).find((r) => r.label === 'Average volume').value).toBe('1.50M')
   })
 
   it('missing feeds render as dashes, never crash', () => {

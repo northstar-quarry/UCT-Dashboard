@@ -30,6 +30,9 @@ import { doorGuardMode, DOOR_GUARD_UNKNOWN_ONLY } from './notebookFlags'
 import { offlineStorageAvailable, STORE_NOTES, STORE_OUTBOX } from './notebookDb'
 import { getCurrentAccountId } from './currentAccount'
 
+// Who asks for the raw answer needs both, so the small helper travels in this file's build chunk.
+export { holdsUnsentWork } from '../unsentWork'
+
 /** @typedef {{unsent: boolean, why: 'dirty'|'queued'|'both'|'unreadable'|'wave-off'|null}} UnsentVerdict */
 
 /**

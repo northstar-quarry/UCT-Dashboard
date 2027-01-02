@@ -54,12 +54,18 @@ def _share(conn, acc, day, pnl, *, fees=0.0, symbol="NVDA", setup=None, excluded
 
 
 def _option(conn, acc, day, exit_price, *, entry_price=2.0, underlying="PLTR", setup=None):
-    """One long call, bought `day` and sold the same day: it makes (exit - entry) x 100, less a dollar of fees each way."""
+    """One long call, bought `day` and sold the same day: it makes (exit - entry) x 100, less a dollar of fees each way. A day that has not
+    come is taken from nobody any more (since 2027-01-02), but older records have some: such a one is written straight into them."""
+    typed = min(day, _today())
     st = options.create_strategy("u_res", {
-        "underlying": underlying, "strategyType": "long_call", "direction": "bullish", "entryDate": str(day), "fees": 1.0, "setup": setup,
+        "underlying": underlying, "strategyType": "long_call", "direction": "bullish", "entryDate": str(typed), "fees": 1.0, "setup": setup,
         "legs": [{"side": "buy", "contract_type": "call", "strike": 100, "expiration": (date.today() + timedelta(days=60)).isoformat(), "qty": 1, "entry_price": entry_price}],
     }, account_id=acc, conn=conn)
-    options.close_strategy("u_res", st["id"], {"exitPrices": {"0": exit_price}, "exitDate": str(day), "exitFees": 1.0}, conn=conn)
+    options.close_strategy("u_res", st["id"], {"exitPrices": {"0": exit_price}, "exitDate": str(typed), "exitFees": 1.0}, conn=conn)
+    if day > typed:
+        at = f"{day}T00:00:00+00:00"      # a day without a time, as `_share` has it
+        conn.execute("UPDATE j2_option_strategies SET entry_date = ?, closed_at = ?, trading_day_et = ? WHERE id = ?", (at, at, compute_trading_day_et(at), st["id"]))
+        conn.commit()
     return st["id"]
 
 

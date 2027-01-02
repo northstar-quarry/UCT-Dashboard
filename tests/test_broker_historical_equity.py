@@ -220,3 +220,12 @@ def test_default_price_fn_requests_adjusted_prices_for_stocks(monkeypatch):
     stock_calls = [c for c in calls if c["symbol"] == "AAPL"]
     assert stock_calls, "expected a daily-agg fetch for the stock"
     assert stock_calls[0]["adjusted"] is True, "stocks must be valued with adjusted prices"
+
+
+def test_an_index_option_ends_in_cash():
+    """What an SPX option paid at its end is money in the account from that day on; the past value left it out."""
+    from api.services.journal_two.broker.historical_equity import events_from_account, replay_timeline
+    act = {"id": "e1", "type": "OPTIONEXPIRATION", "units": 1, "amount": 1250, "trade_date": "2026-06-19",
+           "option_symbol": {"underlying_symbol": {"symbol": "SPXW"}, "strike_price": 6000, "expiration_date": "2026-06-19", "option_type": "CALL"}}
+    evs = events_from_account("u1", "a1", "ba1", [act], [])
+    assert replay_timeline(evs, init_options={evs[0]["occ"]: 1}, init_cash=100.0)[-1] == {"date": "2026-06-19", "stocks": {}, "options": {}, "cash": 1350.0}

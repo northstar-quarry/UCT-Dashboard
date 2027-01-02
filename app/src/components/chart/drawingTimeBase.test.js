@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest'
 import { anchorsForDrawing } from './drawingAlertAnchors'
 import { drawingTimeFor } from './drawingTools'
 import { toChartTime, fromChartTime } from './barTime'
-import { isLegacyChartTimePoint, pointUnixTime, toUnixTimeBase, toRawUnixView, stampTimeBase, pointChartTime, drawingsFrom } from './drawingTimeBase'
+import { axisPlace, isLegacyChartTimePoint, pointUnixTime, toUnixTimeBase, toRawUnixView, stampTimeBase, pointChartTime, drawingsFrom } from './drawingTimeBase'
 
 const open = (y, mo, d) => {   // 09:30 ET as unix
   for (const off of [4, 5]) {
@@ -130,5 +130,33 @@ describe('drawingsFrom: the oldest bar the drawings stand on', () => {
   it('a time that is none of these is older than any bar', () => {
     for (const bad of [NaN, Infinity, { year: 2026, month: 12, day: 3 }, true]) expect(drawingsFrom([line(bad, t)]), String(bad)).toBe(-Infinity)
     expect(drawingsFrom([{ type: 'text', calloutAnchorTime: 'soon' }])).toBe(-Infinity)
+  })
+})
+
+// (2027-01-02) Mutation proofs: the loop's own row left out -> A2 red at -4; the newest rows left out -> A2 red at 1 and A4 red; `slot - i`
+// dropped -> A1 red off either end; `series` left out -> A6 red at 9 and 12.
+describe("axisPlace: a place among the page's rows on the axis the chart draws", () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({ t: 1_767_000_000 + i * 900 }))
+  const scale = (held) => ({ timeToIndex: (t) => { const i = held.findIndex((r) => pointChartTime(r.t) === t); return i < 0 ? null : i } })
+  it('A1 the same rows on both sides: the place itself, off either end too', () => {
+    expect([-3, 0, 4, 9, 12].map((at) => axisPlace(scale(rows), rows, at))).toEqual([-3, 0, 4, 9, 12])
+  })
+  it('A2 the chart draws the newest four only: from the row where it is drawn, else from the newest one', () => {
+    expect([-3, 2, 7, 9, 12].map((at) => axisPlace(scale(rows.slice(6)), rows, at))).toEqual([-9, -4, 1, 3, 6])
+  })
+  it('A3 the chart draws older rows than the page holds', () => {
+    expect([-3, 0, 3, 5].map((at) => axisPlace(scale(rows), rows.slice(6), at))).toEqual([3, 6, 9, 11])
+  })
+  it('A4 the newest candle has begun on the page alone', () => {
+    expect([2, 9, 11].map((at) => axisPlace(scale(rows.slice(6, 9)), rows, at))).toEqual([-4, 3, 5])
+  })
+  it('A6 the empty slots after the newest candle have times too: a row the chart draws no candle for does not count', () => {
+    const axis = [...rows.slice(0, 5), ...rows.slice(7)], candles = { dataByIndex: (i) => (i < 5 ? { time: 1 } : null) }   // (in a replay the page's row 9 has the time of slot 7)
+    expect(scale(axis).timeToIndex(pointChartTime(rows[9].t)), 'NON-VACUITY').toBe(7)
+    expect([2, 4, 9, 12].map((at) => axisPlace(scale(axis), rows, at, candles))).toEqual([2, 4, 9, 12])
+  })
+  it('A5 a scale that cannot say leaves the place as it is', () => {
+    expect([axisPlace({}, rows, 4), axisPlace(scale([]), rows, 4), axisPlace(scale(rows), [], 4), axisPlace(scale(rows), rows, null), axisPlace(undefined, rows, 4)]).toEqual([4, 4, 4, null, 4])
+    expect(axisPlace({ timeToIndex: () => { throw new Error('disposed') } }, rows, 4)).toBe(4)
   })
 })

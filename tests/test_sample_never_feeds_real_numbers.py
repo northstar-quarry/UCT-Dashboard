@@ -389,6 +389,8 @@ _PREDICATES = ("NOT_SAMPLE_SQL", "not_sample_sql", "is_sample", "is_sample_note"
 
 #: Readers that turn a note's content into a fact about the member. Each MUST use the predicate.
 GUARDED = {
+    "api/services/journal_two/calendar.py": "the days that were written about (the calendar's mark, the boards' split by it): an example note "
+                                            "is never the member's day",
     "api/services/journal_two/plan_grading.py": "which note is a trade's plan; the discipline record",
     "api/services/journal_two/notebook_widgets.py": "the ticker card's notes-in-this-name count: an example note "
                                                      "is never a note the member wrote about the symbol",

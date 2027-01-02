@@ -78,6 +78,13 @@ def extract_symbol(act: dict) -> str | None:
     return None
 
 
+def is_coin(act: dict) -> bool:
+    """A coin, by the kind that SnapTrade gives with the name. The name does not tell: it is the broker's own, mostly "BTC", and that is a fund as well."""
+    sym = act.get("symbol")
+    kind = sym.get("type") if isinstance(sym, dict) else None
+    return str((kind.get("code") if isinstance(kind, dict) else kind) or "").lower() == "crypto"
+
+
 def normalize_date(act: dict) -> str | None:
     """Return an ISO-UTC string the FIFO layer can sort lexically. Date-only
     inputs anchor at midnight Z."""
@@ -243,6 +250,33 @@ def option_contract(act: dict) -> dict | None:
     }
 
 
+# Options on these end in cash, never in shares: the S&P 500 and its tenth, the Nasdaq 100 and its parts, the Russell 2000 and its tenth, the VIX,
+# the Dow and the S&P 100.
+_ENDS_IN_CASH = {"SPX", "SPXW", "XSP", "NDX", "NDXP", "XND", "NQX", "RUT", "RUTW", "MRUT", "VIX", "VIXW", "DJX", "OEX", "XEO"}
+
+
+def letters(underlying: str) -> str:
+    """$SPX, .SPX, SPX.X: SPX."""
+    return re.sub(r"[^A-Z]", "", re.sub(r"[.\-][A-Z]$", "", str(underlying or "").upper()))
+
+
+def ends_in_cash(underlying: str) -> bool:
+    """An option on an index ends in cash, one on a stock in shares."""
+    return letters(underlying) in _ENDS_IN_CASH
+
+
+def settled_in_cash(act: dict, underlying: str) -> float | None:
+    """The cash an index option brought (or cost, below zero) when it ended, where the record of its end names it; None for every other one.
+    An option on a stock ends in shares, and what its record may say there is their price, which the shares' own record has too."""
+    return (_num(act.get("amount")) or None) if ends_in_cash(underlying) else None
+
+
+def _root(osym: dict) -> str | None:
+    """SPXW of "SPXW  261218C06000000": which of an index's options it is, where the broker's own name for all of them is SPX."""
+    m = re.match(r"\s*([A-Z]{1,6})\s*\d{6}[CP]\d{8}", str(osym.get("ticker") or "").upper())
+    return m.group(1) if m else None
+
+
 def to_option_event(act: dict, row: int) -> dict | None:
     """Normalize an option activity (trade or lifecycle event) into a flat
     record the option reconstructor (Phase 4) consumes. Returns None if it
@@ -287,6 +321,8 @@ def to_option_event(act: dict, row: int) -> dict | None:
         "fee": fee,
         "date": date,
         "currency": extract_currency(act),
+        "settledCash": None if kind == "option_trade" else settled_in_cash(act, contract["underlying"]),
+        "root": _root(act["option_symbol"]),
     }
 
 

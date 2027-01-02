@@ -84,6 +84,9 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); __resetNotebookFlags(); __resetRegistryTourControl() })
 
+/** The names card's end of a row, for a price that stands for itself. */
+const priced = (over) => ({ count: 1, more: 0, earningsUnknown: false, buzzKnown: true, reportingToday: [], rows: [{ symbol: 'TSLA', price: 300, changePct: -1.2, earnings: null, mentions: 0, buzzHigh: false, ...over }] })
+
 const renderToday = (props = {}) => render(
   <MemoryRouter><TodayHome onOpenNote={vi.fn()} onOpenToday={vi.fn()} {...props} /></MemoryRouter>)
 const cards = () => [...document.querySelectorAll('[data-today-card]')].map((c) => c.getAttribute('data-today-card'))
@@ -122,6 +125,16 @@ describe('one read, the M1 layout', () => {
     expect(screen.getByText('“NVDA flag after earnings”')).toBeInTheDocument()
     expect(screen.getByText('1 year ago')).toBeInTheDocument()
     expect(screen.getByText('From NVDA thesis, Nov 5, 2025')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a stored close of the day before', { source: 'close', asOf: '2026-11-04' }, 'closed at 300'],
+    ['the close of this day', { source: 'close', asOf: '2026-11-05' }, 'at 300'],
+    ['the live price', { source: 'live', asOf: 1793890800 }, 'at 300'],
+  ])('a name’s price says when it is not of today: %s', async (_, over, said) => {
+    S.today = payload({ names: priced(over) })
+    renderToday()
+    expect(within(await screen.findByTestId('today-names')).getByText(said)).toBeInTheDocument()
   })
 
   it('a line of the plan, or one left from yesterday, opens the note it is in; a task is ticked there', async () => {

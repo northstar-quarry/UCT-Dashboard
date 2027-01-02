@@ -676,7 +676,8 @@ export const FAQS = [
     a: <>On the notes list, open the arrow beside <strong>+ New</strong> to start a note from a
       template: a trade plan, a thesis, a weekly review and more.{' '}
       <strong>Today&apos;s note</strong>, in the folders panel, opens today&apos;s daily note, and creates it
-      the first time you open it each day. To make a template of your own, open a note and choose{' '}
+      the first time you open it each day. The same note stands on that day&apos;s page in the Calendar. To
+      make a template of your own, open a note and choose{' '}
       <strong>Save as template</strong> from its menu; it then appears under
       <strong> Your templates</strong>.</>,
   },

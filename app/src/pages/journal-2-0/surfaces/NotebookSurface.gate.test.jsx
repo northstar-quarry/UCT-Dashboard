@@ -6,8 +6,9 @@
  * never fired `notebook_config_served`, and K-1 — flipping the compile-time
  * default to OFF — could not have its precondition measured at all.
  *
- * These drive the REAL surface and the REAL gate; only NotebookTab (everything
- * that can reach the store) and the telemetry transport are stood in for.
+ * These drive the REAL surface and the REAL gate; only NotebookTab, the editor and
+ * the drain (everything that can reach the store) and the telemetry transport are
+ * stood in for.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, act, waitFor } from '@testing-library/react'
@@ -17,18 +18,28 @@ vi.mock('../tabs/NotebookTab', () => ({
   default: () => { tabMounted(); return <div>notebook tab mounted</div> },
 }))
 
+const editorMounted = vi.fn()
+vi.mock('../components/notebook/NoteEditorPage', () => ({
+  default: (props) => { editorMounted(props); return <div>the editor on {props.noteId}</div> },
+}))
+const drained = vi.fn()
+vi.mock('../lib/offline/useOutboxDrain', () => ({ useOutboxDrain: (...a) => drained(...a) }))
+vi.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'member-1' } }) }))
+
 const reported = vi.fn()
 vi.mock('../lib/offline/configServedEvent', async (orig) => {
   const real = await orig()
   return { ...real, reportConfigServed: (...a) => { reported(...a); return Promise.resolve(a[0]) } }
 })
 
-import NotebookSurface from './NotebookSurface'
+import NotebookSurface, { NoteInPlace } from './NotebookSurface'
 import { latchNotebookFlags, __resetNotebookFlags } from '../lib/offline/notebookFlags'
 
 beforeEach(() => {
   __resetNotebookFlags()
   tabMounted.mockClear()
+  editorMounted.mockClear()
+  drained.mockClear()
   reported.mockClear()
   vi.useFakeTimers({ shouldAdvanceTime: true })
 })
@@ -65,5 +76,24 @@ describe('⛔⛔ F-8 — the v5 route mounts the Wave K gate', () => {
     expect(tabMounted).toHaveBeenCalled()
     await waitFor(() => expect(reported).toHaveBeenCalledTimes(1))
     expect(reported.mock.calls[0][0]).toMatchObject({ served: true })
+  })
+})
+
+describe('one note in place, on the Calendar\'s day', () => {
+  it('draws nothing and sends nothing before the switches are there', async () => {
+    render(<NoteInPlace noteId="n1" />)
+    expect(editorMounted).not.toHaveBeenCalled()
+    expect(drained).not.toHaveBeenCalled()
+    await act(async () => { latchNotebookFlags({ notebook_offline_default_on: true }); vi.advanceTimersByTime(100) })
+    expect(await screen.findByText('the editor on n1')).toBeInTheDocument()
+  })
+
+  it('is the Notebook\'s editor without its way back, and the drain leaves the open note to it', () => {
+    latchNotebookFlags({ notebook_offline_default_on: true })
+    const [onReady, onBack] = [() => {}, () => {}]
+    render(<NoteInPlace noteId="n1" onReady={onReady} onBack={onBack} />)
+    expect(editorMounted.mock.calls[0][0]).toEqual({ noteId: 'n1', showBack: false, onReady, onBack })
+    expect(drained).toHaveBeenCalledWith({ accountId: 'member-1', excludeNoteId: 'n1' })
+    expect(tabMounted).not.toHaveBeenCalled()
   })
 })

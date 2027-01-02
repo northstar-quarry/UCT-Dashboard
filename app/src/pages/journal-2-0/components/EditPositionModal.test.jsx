@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EditPositionModal from './EditPositionModal'
 
@@ -123,6 +123,26 @@ describe('EditPositionModal', () => {
 
 // A position logged without a stop is stored with a stop of 0 (the column cannot be empty), and a broker's import with the entry
 // price. The form showed that number as the member's own stop, and refused every save of a short: "Stop must be above entry".
+describe('EditPositionModal: a day that has not come', () => {
+  const save = async (position, more = () => {}) => {
+    const onSave = vi.fn().mockResolvedValue({})
+    render(<EditPositionModal position={position} settings={SETTINGS} onSave={onSave} onClose={vi.fn()} />)
+    more()
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'a thought' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }))
+    return onSave
+  }
+  it('is refused when it is typed', async () => {
+    const onSave = await save(YSS, () => fireEvent.change(screen.getByLabelText('Entry date *'), { target: { value: '2126-04-09' } }))
+    expect(screen.getByRole('alert')).toHaveTextContent('The entry can’t be after today.')
+    expect(onSave).not.toHaveBeenCalled()
+  })
+  it('on one that was stored so before, the notes can still be changed', async () => {
+    const onSave = await save({ ...YSS, entryDate: '2126-04-09T00:00:00Z' })
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ notes: 'a thought' })))
+  })
+})
+
 describe('EditPositionModal: a position with no stop', () => {
   const NO_STOP = { ...YSS, side: 'Short', stopPrice: 0 }
   const save = (user) => user.click(screen.getByRole('button', { name: 'Save changes' }))
