@@ -17093,7 +17093,9 @@ def converse(message: Any, *, user_id: Any, view: Any, authoring: Any = None,
         result = with_stand_in_said(result, message)                   # ⭐⭐ a stand-in always says what it is not
         result = with_actions_said(result, message)                    # ⭐⭐ an action UCT cannot take is said, never silent
         result = with_served_where_said(result, message)               # ⭐⭐ (F046) data served on some charts says where
-        result = with_read_caveats_said(result)                        # ⭐⭐ (speed5) a read's catalogue caveat, always said
+        result = with_read_caveats_said(result, chart.get("sym") if isinstance(chart, Mapping) else None)   # ⭐⭐ (speed5) a read's caveat, always said
+        from api.services import data_catalogue
+        result = data_catalogue.with_book_offer(result, message)       # ⭐⭐ (2027-01-02) the order book is not here: the nearest build, in one press
         result = with_unserved_said(result, message)                   # ⭐⭐ a named series not served now: said by name
     if not accepts_note_by(accepts) and isinstance(result.get("envelope"), Mapping):
         result["envelope"] = _own_notes_only(result["envelope"])      # an older tab: the answer it always got
@@ -20146,7 +20148,7 @@ def with_actions_said(result: Mapping[str, Any], message: Any) -> Dict[str, Any]
     return out
 
 
-def with_read_caveats_said(result: Mapping[str, Any]) -> Dict[str, Any]:
+def with_read_caveats_said(result: Mapping[str, Any], symbol: Any = None) -> Dict[str, Any]:
     """⭐⭐ (2026-12-07 speed5) A BUILT answer that reads data with a catalogue caveat (`data_catalogue.READ_CAVEATS`: the
     put/call ratio's open interest and start, implied volatility's start, insider filings' 180 days, short interest's
     lag) always says it: each missing sentence is added after the reply. Read off what was BUILT (the patch's ops, the
@@ -20160,7 +20162,8 @@ def with_read_caveats_said(result: Mapping[str, Any]) -> Dict[str, Any]:
         script = out.get("script") if isinstance(out.get("script"), Mapping) else {}
         built = json.dumps(envelope.get("ops") or []) + " " + str(script.get("source") or script.get("pine") or "")
         from api.services import recorded_reads     # (2027-01-01) data UCT began recording lately: from when
-        missing = data_catalogue.read_caveats_missing(out.get("reply"), built) + recorded_reads.lines(out.get("reply"), built)
+        missing = data_catalogue.read_caveats_missing(out.get("reply"), built) + (
+            recorded_reads.sector_lines(out.get("reply"), built, symbol) + recorded_reads.lines(out.get("reply"), built))
         if not missing:
             return out
         said = " ".join([str(out.get("reply") or "").strip()] + missing).strip()

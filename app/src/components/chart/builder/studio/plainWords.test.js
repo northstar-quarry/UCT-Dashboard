@@ -79,6 +79,20 @@ describe('refusals always offer a next step', () => {
     rules(r)
     expect(r.steps.map((s) => s.label)).toEqual(expect.arrayContaining(['Use SPY, the S&P 500 ETF', 'ES positioning (weekly COT report)']))
   })
+  it('(2027-01-02) a future named by its market offers the fund, and its own hours before the open when those are asked for', () => {
+    const reason = "UCT does not serve price bars for S&P futures (a futures contract): a formula reads US stocks and ETFs, so nothing was built."
+    const night = friendlyRefusal({ gate: 'unsupported:market-data', kind: 'unsupported', words: 'the globex range of the S&P futures on my chart', reason })
+    rules(night)
+    expect(night.steps.map((s) => s.label)).toEqual(['Draw SPY’s own overnight high and low', 'Use SPY, the S&P 500 ETF', 'Describe it a different way'])
+    expect(night.steps[0].message).toMatch(/^On SPY, draw the high and the low of its extended hours/)
+    expect(night.text).toContain('SPY itself trades before the open')
+    // CONTROL: no night asked for, and a market whose fund is no index
+    const day = friendlyRefusal({ gate: 'unsupported:market-data', kind: 'unsupported', words: 'S&P futures under my chart', reason })
+    expect(day.steps[0].label).toBe('Use SPY, the S&P 500 ETF')
+    expect(day.text).not.toContain('SPY itself')
+    const oil = friendlyRefusal({ gate: 'unsupported:market-data', kind: 'unsupported', words: 'crude oil futures overnight', reason: reason.replace('S&P', 'crude oil') })
+    expect(oil.steps[0].label).toBe('Use USO, the oil ETF')
+  })
   it('a build that failed can be sent again, and a request with parts offers the first ones (T14)', () => {
     const words = 'minervini trend template all 8 criteria, light up when all true'
     const r = friendlyRefusal({ gate: 'envelope:schema', words })
@@ -166,6 +180,8 @@ describe('a decline that offers a build', () => {
     const { friendlyRefusal, offeredBuild } = await import('./plainWords.js')
     const r = friendlyRefusal({ gate: 'unsupported:js-declined', reason: 'UCT does not hold order book data, so nothing was built.', kind: 'unsupported' })
     expect(r.steps.map(s => s.label)).toEqual(['Describe it a different way', 'Browse UCT’s built-in indicators'])
+    expect(offeredBuild('No book here. Want me to draw volume by price instead, brightest at the prices that traded most?'))
+      .toBe('Yes, draw volume by price instead, brightest at the prices that traded most')
     expect(offeredBuild('Want it? Here is why not.')).toBe('')
     expect(offeredBuild('')).toBe('')
   })

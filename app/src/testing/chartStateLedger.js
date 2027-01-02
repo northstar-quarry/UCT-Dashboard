@@ -57,7 +57,7 @@ export const CHART_STATE = {
     panel: `q showColors paletteOpen libraryInit colorPanelPos showWidths showFonts showSettings libraryOpen builderOpen builderEverOpened
       builderMode builderDescription builderPine builderDraft builderReplaces createOpen createSeed createSendSeed createOnCode
       createEditRow builderEditRow comparePopoverOpen alertPopoverOpen alertInitial alertPlace favMenuOpen favMenuRect`,
-    moment: 'hover saveReceipt',
+    moment: 'hover saveReceipt alertAfterSave',
     drawn: 'box countdown studioScope agentPreviewToken',
     host: 'collapsedInternal',   // a toolbar whose parent does not own its fold
   }),

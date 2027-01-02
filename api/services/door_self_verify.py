@@ -3942,7 +3942,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         clocks = [(len(rows), run_s)]                  # (2026-12-23) each run's own time: `door_chart_depth.affordable`
         work: Optional[Finding] = None
         kept_newest = None                             # (2026-12-22) `door_dropped_drawings.fact`, of the longer run
-        from api.services import door_verify_reuse     # (2026-12-22) the longer run is made once, not twice
+        from api.services import door_run_reading, door_verify_reuse   # (2026-12-22) the longer run is made once, not twice
         long_made = None                               # that run, once made: the program, its bars, its reads, its result
         alive = int(((full.get("drawings") or {}).get("count")) or 0)
         may_pass_cap = bars is None and drawings_may_pass_cap(alive, len(rows), tf)
@@ -4019,7 +4019,8 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         if bars is None and (any(f.code in SILENCE_CODES for f in v.findings) or intent_of(message).states
                              or counted_short(v.facts, meta, cols) or v.facts.get("results")
                              or alert_uncounted(v.facts, source) or door_in_view.unconfirmed(v.facts)
-                             or empty.waiting()):      # (2027-01-02) "Monthly n/a" in a table on a chart that holds six years
+                             or empty.waiting()        # (2027-01-02) "Monthly n/a" in a table on a chart that holds six years
+                             or door_run_reading.wants(message)):   # (2027-01-02, tfresh-024) a count asked for, answered from two sessions
             # ⭐⭐ (2026-12-11) a silence is confirmed on the chart's longer history before it is said
             longer = history()
             again = None
@@ -4057,7 +4058,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             v.findings = with_long_rearms(v.findings, again)
             v.findings = with_long_hand_kept(v.findings, again)
             quiet_signals(v)
-        from api.services import door_chart_depth, door_run_reading
+        from api.services import door_chart_depth
         # ⭐⭐ (2026-12-23, rig set m capability-M001) a check whose first run waited on its own setup (a cold engine, reads
         # gathered) is judged on its runs' own times, not denied the chart's depth (`door_chart_depth.affordable`)
         # ⭐⭐ (2027-01-02, blind asks sfresh-003 and -013) a build that reads another symbol or a longer chart is run there too where its
