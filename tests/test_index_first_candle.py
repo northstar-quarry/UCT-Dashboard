@@ -122,6 +122,15 @@ def test_F1_a_copy_past_its_ttl_waits_for_it_too(v):
     assert v.today() and len(v.asked) == 1 and v.kicked == []
 
 
+def test_F1_a_copy_past_its_ttl_for_which_the_vendor_has_nothing_is_refreshed_behind_the_answer_as_before(v, monkeypatch):
+    monkeypatch.setattr(index_bars, "_fetch_full_series", lambda sym, tf, info=None: v.asked.append((sym, tf)) or [])
+    v.put(at("9:25:30"))
+    v.clock.now = at("9:31:00")
+    got = v.get()
+    assert [b["t"] for b in got["bars"]] == [b["t"] for b in before("5")] and got["refresh_state"] == "failed"
+    assert v.asked == [("SPX", "5")] and v.kicked == [("SPX", "5")]
+
+
 @pytest.mark.parametrize("now, saved, why", [
     ("9:29:59", "9:26:00", "the session has not begun"),
     ("9:30:20", "9:30:07", "13 seconds old"),
