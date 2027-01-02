@@ -38,7 +38,7 @@ const mount = (answers, looks) => {
     H.sent.push(JSON.parse(init.body))
     return { ok: true, json: async () => got.shift() }
   })
-  converse = vi.fn(async () => list.shift())
+  converse = vi.fn(async () => { const a = list.shift(); return typeof a === 'function' ? a() : a })
   return render(<IndicatorStudio settings={mergeChartSettings({})} onChange={() => {}} sym="AAPL" tf="D" onPreview={() => {}} onClose={() => {}} converse={converse} engineChart={CHART} />)
 }
 const say = async (words) => {
@@ -83,12 +83,16 @@ describe('the finished chart is looked at once', () => {
     expect(cards()[0]).not.toContain('It reads 5')
   }, 30000)
   it('⛔ it never overtakes the member: a message sent meanwhile ends it', async () => {
-    const hold = gate()
-    mount([answer('First', 'Built a strip.'), answer('Mine', 'Changed as you asked.', { look: undefined })], [look({ repair: [FAULT] })])
-    H.see = vi.fn(async () => { await hold.p; return { media_type: 'image/webp', data: 'AAAA', missing: [] } })
+    const hold = gate(); const mine = gate()
+    mount([answer('First', 'Built a strip.'), async () => { await mine.p; return answer('Mine', 'Changed as you asked.', { look: undefined }) }], [look({ repair: [FAULT] })])
+    let signal = null
+    H.see = vi.fn(async (a) => { signal = a.signal; await hold.p; return { media_type: 'image/webp', data: 'AAAA', missing: [] } })
     await say('a strip for every day')
     await settled(() => expect(screen.queryByTestId('create-indicator-look')).toBeTruthy())
+    expect(signal.aborted).toBe(false)
     await say('make it blue')
+    expect(signal.aborted, 'the picture and the repair in flight are stopped, not only ignored').toBe(true)
+    await act(async () => { mine.open() })
     await settled(() => expect(cards()).toHaveLength(2))
     await act(async () => { hold.open() })
     await act(async () => { await new Promise((r) => setTimeout(r, 50)) })

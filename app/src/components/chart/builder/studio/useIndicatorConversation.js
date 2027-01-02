@@ -215,7 +215,7 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
       live,
       ...(ask ? { ask } : {}),
       stage: (line) => { if (lookRef.current === ctl) setLookStage(line) },
-      see: (source) => see({ source, signal: ctl.signal, anchorOf: () => (typeof anchorOf === 'function' ? anchorOf() : null),
+      see: (source) => see({ source, signal: ctl.signal, chartOf, anchorOf: () => (typeof anchorOf === 'function' ? anchorOf() : null),
         readNotes: (src) => readNotesOf(src, chartOf(), { defId: open && open.defId ? open.defId : null }) }),
       mend: async (faults) => {
         const res = await resend({ lane: 'js', round: 1, source: wanted, errors: faults.map((f) => String(f.picture || f.kind)), look: faults })

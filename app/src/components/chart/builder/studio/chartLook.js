@@ -30,6 +30,23 @@ export const LOOK_WAIT = Object.freeze({ EVERY_MS: 400, STILL_MS: 1200, MOST_MS:
 const PLOT = '[data-guide="chart.plot"]'
 const PRIVATE = '[data-report-amounts], [data-private], [data-private-chart], [data-report-private]'
 
+/** Licensed text a program may print on the chart (`door_look._LICENSED`, the same words). */
+const LICENSED = /headline|transcript|\bnews\b/i
+
+/** True when any program drawn on this chart, not only the one being built, may print licensed text. What cannot be read counts. */
+export function printsLicensedText(chart) {
+  try {
+    const runs = chart && typeof chart.scriptRuns === 'function' ? chart.scriptRuns() || [] : []
+    return runs.some((r) => {
+      const def = r.registry && typeof r.registry.getDefinition === 'function' ? r.registry.getDefinition(r.defId) : null
+      const text = [r.said && r.said.source, def && def.compute && def.compute.source].filter((t) => typeof t === 'string' && t)
+      return !text.length || text.some((t) => LICENSED.test(t))
+    })
+  } catch {
+    return true
+  }
+}
+
 /** The chart's own element (the plot, its legend, tables and notes), or null when it may not be pictured. */
 export function chartElement(anchor) {
   if (!anchor || typeof anchor.querySelector !== 'function') return null
@@ -55,8 +72,9 @@ const pause = (ms, signal) => new Promise((resolve) => {
  * The picture of the chart once `source` is drawn on it and has been still for a moment: `{media_type, data, missing}`, or
  * null (not drawn in time, not drawn at all, hidden tab, private chart, a browser that cannot). `readNotes` is the dock's own
  * asker of the chart (`jsInspection.readNotesOf`): what is pending, and what this chart could not give the program.
+ * `chartOf` is the chart itself, for what else is drawn on it.
  */
-export async function seeChart({ source, anchorOf, readNotes, signal = null, shoot = null, wait = LOOK_WAIT, hidden = () => document.visibilityState === 'hidden' }) {
+export async function seeChart({ source, anchorOf, readNotes, chartOf = () => null, signal = null, shoot = null, wait = LOOK_WAIT, hidden = () => document.visibilityState === 'hidden' }) {
   const end = Date.now() + wait.MOST_MS
   let stillFrom = null
   let missing = []
@@ -73,7 +91,7 @@ export async function seeChart({ source, anchorOf, readNotes, signal = null, sho
     if (Date.now() - stillFrom >= wait.STILL_MS) break
   }
   const el = chartElement(anchorOf())
-  if (!el) return null
+  if (!el || printsLicensedText(chartOf())) return null
   const take = shoot || (await import('../../../help/shot/pageShot')).takePageShot
   const shot = await take({ only: el, hideAmounts: true, signal, patient: true })
   if (!shot || !shot.ok) return null

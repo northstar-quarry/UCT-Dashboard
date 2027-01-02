@@ -15,8 +15,8 @@
    "id": "STOP-2",
    "mutant": "the turn after a Stop is not told how long the stopped request may still run",
    "file": "app/src/components/chart/builder/studio/useIndicatorConversation.js",
-   "from": "return take(withStillFinishing(withWhatChanged(",
-   "to": "return take(((x) => x)(withWhatChanged(",
+   "from": "const took = take(withStillFinishing(withWhatChanged(",
+   "to": "const took = take(((x) => x)(withWhatChanged(",
    "rail": "cd app && npx vitest run --maxWorkers=1 src/components/chart/builder/studio/stoppedTurn.test.jsx",
    "expectRed": "Stop, then send again while the door is still on the stopped request"
   },

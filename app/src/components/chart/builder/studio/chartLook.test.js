@@ -1,6 +1,6 @@
 // (2027-01-02) The look at the finished chart: what follows from each answer, when the chart may be pictured, and the wire.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { LOOKING_LINE, MENDING_LINE, chartElement, runLook, seeChart } from './chartLook'
+import { LOOKING_LINE, MENDING_LINE, chartElement, printsLicensedText, runLook, seeChart } from './chartLook'
 import { LOOK_ENDPOINT, askLook, lookBody } from '../authoring/lookClient'
 import { converseBody, scriptRefusalBlock } from '../authoring/converseClient'
 
@@ -106,6 +106,16 @@ describe('the picture', () => {
     expect(shoot).toHaveBeenCalledTimes(1)
     expect(shoot.mock.calls[0][0]).toMatchObject({ only: el, hideAmounts: true })
     expect(readNotes.mock.calls.length).toBeGreaterThan(2)
+  })
+  it('⛔ no picture while ANY program on the chart may print headlines or a transcript, or cannot be read', async () => {
+    chart()
+    const on = (...sources) => ({ scriptRuns: () => sources.map((source, i) => ({ defId: String(i), said: { source }, registry: { getDefinition: () => null } })) })
+    expect(printsLicensedText(on('uct.ema(close, 9)'))).toBe(false)
+    expect(await seeIt({ chartOf: () => on('uct.ema(close, 9)') })).toBeTruthy()
+    for (const c of [on('uct.ema(close, 9)', 'label(bar.data.headline)'), on(''), { scriptRuns: () => { throw new Error('x') } }]) {
+      expect(printsLicensedText(c)).toBe(true)
+      expect(await seeIt({ chartOf: () => c })).toBe(null)
+    }
   })
   it('gives up, with no picture, on a chart that never finishes, one that did not draw it, a hidden tab and a stopped look', async () => {
     chart()

@@ -11,7 +11,7 @@ flagged 7 charts of 38, each of them for something true. The review of the CODE 
 ⛔ Licensed text never reaches a model (`allowed`): a program that reads headlines or transcripts is not looked at.
 ⛔ Missing data is no fault of the program: the repair is told so, and a fault that is only that starts none.
 
-Switch: ``DOOR_LOOK`` = off (the default) | shadow (looked at and recorded, nothing changed) | on. Never raises.
+Switch: ``DOOR_LOOK`` = on (the default since 2027-01-02) | shadow (looked at and recorded, nothing changed) | off. Never raises.
 """
 from __future__ import annotations
 
@@ -65,9 +65,9 @@ _NO_DATA = re.compile(r"\b(?:data|bars?|histor(?:y|ies))\b[^.]{0,60}\bnot (?:ava
 
 
 def mode() -> str:
-    """off | shadow | on. Read per call. Anything unknown is off. Never raises."""
+    """off | shadow | on. Read per call. Not set is on; anything unknown is off. Never raises."""
     try:
-        got = (os.environ.get(ENV) or "off").strip().lower()
+        got = (os.environ.get(ENV) or "on").strip().lower()
         return {"1": "on", "true": "on", "yes": "on"}.get(got, got if got in ("shadow", "on") else "off")
     except Exception:                                  # noqa: BLE001
         return "off"

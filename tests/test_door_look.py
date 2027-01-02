@@ -17,7 +17,7 @@ def answer(*faults):
     return "Here:\n" + json.dumps({"parts": [], "faults": list(faults)})
 
 
-@pytest.mark.parametrize("value, got", [(None, "off"), ("on", "on"), ("1", "on"), ("shadow", "shadow"), ("maybe", "off")])
+@pytest.mark.parametrize("value, got", [(None, "on"), ("off", "off"), ("on", "on"), ("1", "on"), ("shadow", "shadow"), ("maybe", "off")])
 def test_the_switch(monkeypatch, value, got):
     monkeypatch.delenv(look.ENV, raising=False)
     if value:
@@ -28,6 +28,21 @@ def test_the_switch(monkeypatch, value, got):
 @pytest.mark.parametrize("source, ok", [("indicator({})", True), ("bar.data('UCT:HEADLINE')", False), ("read('TRANSCRIPT')", False), ("", False), (None, False)])
 def test_licensed_text_is_never_sent(source, ok):
     assert look.allowed(source) is ok
+
+
+def test_what_the_chart_could_not_give_is_said_beside_the_picture():
+    said = look.words([], "three", "four", "indicator({})", {"sym": "SPY", "tf": "D"}, ["No data for X."])
+    assert "could not give the program" in said and "No data for X." in said
+    assert "could not give" not in look.words([], "three", "four", "indicator({})", {"sym": "SPY", "tf": "D"}, [])
+
+
+def test_a_members_own_pasted_code_is_never_looked_at(monkeypatch):
+    monkeypatch.setenv(look.ENV, "on")
+    built = {"ok": True, "turn": "js", "script": {"source": "indicator({})"}}
+    pasted = ("indicator({\n  name: 'Mine',\n  pane: 'price',\n  inputs: {},\n  outputs: { a: { type: 'line' } },\n"
+              "  compute(bar) {\n    return { a: bar.close }\n  },\n})")
+    assert look.offered(built, "draw a strip").get("look") is True
+    assert "look" not in look.offered(built, pasted)
 
 
 def test_the_request_is_the_picture_then_the_whole_conversation():
@@ -186,6 +201,7 @@ def test_a_look_is_paid_by_the_house_and_not_out_of_the_members_allowance(monkey
 
 def test_the_browser_is_asked_for_a_picture_only_of_a_program_it_may_send(monkeypatch):
     built = {"ok": True, "turn": "js", "script": {"source": "indicator({})"}}
+    monkeypatch.setenv(look.ENV, "off")
     assert look.offered(built) is built
     monkeypatch.setenv(look.ENV, "on")
     assert look.offered(built)["look"] is True
@@ -195,6 +211,7 @@ def test_the_browser_is_asked_for_a_picture_only_of_a_program_it_may_send(monkey
 
 def test_a_repair_round_is_the_looks_only_when_it_is_on_and_in_its_own_shape(monkeypatch):
     sent = {"lane": "js", "source": "x", "round": 1, "errors": ["e"], "look": [fault()]}
+    monkeypatch.setenv(look.ENV, "off")
     assert look.refusal(sent) == {}
     monkeypatch.setenv(look.ENV, "on")
     assert look.refusal(sent)["seen"].startswith("[js:look]")
