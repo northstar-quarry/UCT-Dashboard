@@ -3717,6 +3717,18 @@
       "values": ["0", "admin", "1"],
       "note": "DARK on purpose: the Journal workspace is being built in stages and is armed only at its rollout step, after the parity checklist and an app-wide client smoke. Read PER REQUEST in api/routers/auth.py::_journal_workspace_flag (the JOURNAL_WORKSPACE_FLAGS table, parsed by _breadth_dc_scope): unset or 0 = off, admin = admins only, 1 = every member who has the Journal. On: /api/auth/me carries journal_workspace_enabled, the Journal's section list gains Boards and /journal/boards draws boards of widgets (app/src/pages/journal-2-0/board/), each board loaded in one request (POST /api/j2/widget-definitions/board, which also needs NOTEBOOK_WIDGETS_W8_ENABLED). Off: the key is absent, the nav is unchanged and /journal/boards sends the visitor to Today; the journal_boards preference keys are accepted either way and written by nothing. Per-browser kill switch beside it: window.__uctJ2Feature('workspace', false). Rollback: unset or 0, no deploy. Tests: tests/test_journal_workspace_flag.py."
     },
+    "JOURNAL_DAY_NOTE_ENABLED": {
+      "status": "armed",
+      "since": "2027-01-02",
+      "where": [],
+      "default": "unset (ON: this is the way back, not an enablement)",
+      "values": [
+        "0",
+        "admin",
+        "1"
+      ],
+      "note": "One note for each day (the owner's decision of 2027-01-01). Read PER REQUEST in api/routers/auth.py::_journal_workspace_flag (the JOURNAL_WORKSPACE_FLAGS table, parsed by _breadth_dc_scope): unset or 1 = every member who has the Journal, admin = admins only, 0 = off. On: the Calendar's day shows the Notebook's daily note of that day and opens its real editor in place (app/src/pages/journal-2-0/components/calendar/DayNote.jsx); words that still stand in the day's old row are shown under it and go to the end of the note when the member writes there. Off: the Calendar's day shows its four boxes again, with everything that was ever written in them. No word is lost either way: the old texts are never changed, and what went into a note is remembered beside them (calendar.waiting_words). The server's doors answer in both positions; only the page reads the switch, once when a day is opened, so turning it never takes a page away from somebody who writes. Rollback: 0 on web (a restart; no deploy). Tests: tests/test_journal_workspace_flag.py, tests/test_day_note_words.py."
+    },
     "TERMINAL_BOARD_TABS_ENABLED": {
       "status": "armed",
       "since": "2026-11-19",

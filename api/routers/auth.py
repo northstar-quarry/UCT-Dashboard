@@ -780,17 +780,20 @@ def _terminal_board_tabs_flag(is_admin: bool = False) -> dict:
 #: A `*_FLAGS` table so the flag ledger's derivation sees the gate by name.
 JOURNAL_WORKSPACE_FLAGS = {
     "JOURNAL_WORKSPACE_ENABLED": False,       # enablement: the Journal's boards of widgets
+    # The way back (2027-01-02), so ON unless something says otherwise: one note for each day. 0 = the Calendar's day
+    # shows its four boxes again. No word is lost either way (calendar.waiting_words).
+    "JOURNAL_DAY_NOTE_ENABLED": True,
 }
 
 
 def _journal_workspace_flag(is_admin: bool = False) -> dict:
-    """`journal_workspace_enabled`: True while the Journal workspace is on for THIS viewer, else False.
+    """`journal_workspace_enabled` and `journal_day_note_enabled`: True while each is on for THIS viewer, else False.
 
-    The key is ALWAYS present: the flag is declared member-facing, and `feature_status` reads an
-    absent key as "unknown", which listed "Journal boards" to members while it was off. Unset, off,
-    or a value the parse does not know => False, and the one client read (`AuthContext`, `=== true`)
-    treats False as it treated a missing key. `is_admin` defaults False so a caller that forgets the
-    role fails CLOSED."""
+    Both keys are ALWAYS present: the first flag is declared member-facing, and `feature_status` reads an
+    absent key as "unknown", which listed "Journal boards" to members while it was off. Unset, or a value
+    the parse does not know, is the flag's default in the table above. The client reads each with
+    `=== true` (`AuthContext`), so a page that meets an older server gets what that server can do.
+    `is_admin` defaults False so a caller that forgets the role fails CLOSED."""
     out = {}
     for env_name, default_on in JOURNAL_WORKSPACE_FLAGS.items():
         scope = _breadth_dc_scope(env_name, default_on)

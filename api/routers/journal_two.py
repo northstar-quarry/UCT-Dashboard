@@ -2611,15 +2611,38 @@ def daily_note_endpoint(
 
 
 @router.get("/notes/daily")
-def daily_note_glance_endpoint(date: str = Query(...), user: dict = Depends(get_current_user)) -> dict[str, Any]:
+def daily_note_glance_endpoint(
+    date: str = Query(...), full: int = Query(0, ge=0, le=1), user: dict = Depends(get_current_user),
+) -> dict[str, Any]:
     """`?date=YYYY-MM-DD` (the client sends `todayET()`): the first lines of that day's note for the Journal's "Today's
-    note" card, `{note: {id, title, lines, updatedAt} | null}`. It reads; only the POST above makes a note.
+    note" card, `{note: {id, title, lines, updatedAt} | null}`. `&full=1`: all of it, for the Calendar's day. `old` stands in the
+    answer only while words wait in the Calendar's own row of that day (calendar.words_waiting). It reads; only the POSTs write.
     ⛔ Declared above every `/notes/{note_id}` route, like the POST."""
     from api.services.journal_two import note_daily
     try:
-        return {"note": note_daily.daily_note_glance(user["id"], date)}
+        out: dict[str, Any] = {"note": note_daily.daily_note_glance(user["id"], date, full=full == 1)}
     except note_daily.DailyNoteError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    old = calendar_service.words_waiting(user["id"], date)
+    return {**out, "old": old} if old else out
+
+
+@router.post("/notes/daily/move")
+def daily_note_move_endpoint(
+    payload: dict[str, Any] | None = Depends(_json(dict[str, Any] | None)),
+    user: dict = Depends(get_current_user),
+) -> dict[str, Any]:
+    """`{date, pressed?}`: put the words that still wait in the Calendar's row of that day at the end of the day's note
+    (note_daily.add_calendar_words says what each `state` means). Sent by the press on "Write" and by nothing else: looking at a day
+    writes nothing. `pressed: true` = the member said yes to a note that others can read.
+    ⛔ Declared above every `/notes/{note_id}` route."""
+    from api.services.journal_two import note_daily
+    body = payload or {}
+    try:
+        out = note_daily.add_calendar_words(user["id"], body.get("date"), pressed=body.get("pressed") is True)
+    except note_daily.DailyNoteError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {**out, "note": _servable_note(out["note"]) if out["note"] else None}
 
 
 @router.get("/notes/today")
@@ -5103,13 +5126,37 @@ def put_calendar_day_notes(
     """Upsert reflection notes / attachments / rules-checklist for a day."""
     from datetime import date as Date
     try:
-        Date.fromisoformat(date)
+        date = Date.fromisoformat(date).isoformat()     # "20260105" is that day too, not a row of its own
     except ValueError:
         raise HTTPException(status_code=400, detail="date must be YYYY-MM-DD")
     try:
         return calendar_service.upsert_day_notes(user["id"], date, payload)
     except calendar_service.DayNotesValidationError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/calendar/day/{date}/words")
+def post_calendar_day_words(
+    date: str,
+    payload: dict[str, Any] = Depends(_json(dict[str, Any])),
+    user: dict = Depends(get_current_user),
+) -> dict[str, Any]:
+    """`{text}`: words that were typed for a day before its note could take them (the editor was still loading and the member left).
+    They wait on the day (calendar.waiting_words) and go into the note the next time its member writes there. A route of its own: an
+    older server would answer 200 to a key it does not know, and the words would be gone."""
+    from datetime import date as Date
+    try:
+        day = Date.fromisoformat(date).isoformat()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="date must be YYYY-MM-DD")
+    text = payload.get("text")
+    if not isinstance(text, str) or not text.strip():
+        raise HTTPException(status_code=400, detail="text must be words")
+    try:
+        calendar_service.append_day_words(user["id"], day, text, once=True)
+    except calendar_service.DayNotesValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True}
 
 
 @router.post("/calendar/day/{date}/attachments")

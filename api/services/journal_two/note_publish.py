@@ -451,6 +451,20 @@ def list_mine(user_id: str, note_id: str | None = None,
             conn.close()
 
 
+def others_can_read(conn: sqlite3.Connection, user_id: str, note_id: str) -> bool:
+    """Can somebody else read this note as it is now, or again after one press of its owner? A live share link, a published page or a
+    published folder that holds it; an expired page too, since it can be made to go on. What was taken back is over. Safe inside a caller's
+    transaction: neither schema helper commits one."""
+    if note_shares.get_share(user_id, note_id, conn=conn):
+        return True
+    ensure_publish_schema(conn)
+    return conn.execute(
+        "SELECT 1 FROM j2_note_publications WHERE user_id = ? AND revoked_at IS NULL"
+        " AND ((kind = 'note' AND target_id = ?) OR (kind = 'folder' AND instr(COALESCE(member_ids, ''), ?) > 0)) LIMIT 1",
+        (user_id, note_id, json.dumps(note_id)),
+    ).fetchone() is not None
+
+
 # ── The public read ─────────────────────────────────────────────────────────────────────
 
 def _live_row(conn: sqlite3.Connection, slug: str) -> sqlite3.Row | None:

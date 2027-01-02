@@ -336,20 +336,8 @@ def confirm_add_daily_note(payload_args: dict) -> dict:
     emotion = (payload_args.get("emotion") or "").strip()
 
     try:
-        existing = j2_calendar.get_day_notes(user_id, date_iso) or {}
-        prev = (existing.get("midDayNotes") or "").strip()
-        appended = f"{prev}\n\n{new_text}".strip() if prev else new_text
-        if emotion:
-            appended = f"{appended}  [feeling: {emotion}]"
-
-        j2_calendar.upsert_day_notes(user_id, date_iso, {
-            "notes": existing.get("notes", ""),
-            "prepNotes": existing.get("prepNotes", ""),
-            "midDayNotes": appended,
-            "recapNotes": existing.get("recapNotes", ""),
-            "attachments": existing.get("attachments", []),
-            "rules": existing.get("rules", []),
-        })
+        said = f"{new_text}  [feeling: {emotion}]" if emotion else new_text
+        j2_calendar.append_day_words(user_id, date_iso, said, key="midDayNotes")
         return {"ok": True, "summary": f"Note added to {date_iso} J2 journal."}
     except Exception as e:  # noqa: BLE001
         _log.exception("confirm_add_daily_note failed")
@@ -418,18 +406,7 @@ def confirm_log_mistake(payload_args: dict) -> dict:
     # Strategy 2: write to today's midDayNotes
     try:
         from api.services.journal_two import calendar as j2_calendar
-        date_iso = _today_iso()
-        existing = j2_calendar.get_day_notes(user_id, date_iso) or {}
-        prev = (existing.get("midDayNotes") or "").strip()
-        appended = f"{prev}\nMistake: {mistake_line}".strip() if prev else f"Mistake: {mistake_line}"
-        j2_calendar.upsert_day_notes(user_id, date_iso, {
-            "notes": existing.get("notes", ""),
-            "prepNotes": existing.get("prepNotes", ""),
-            "midDayNotes": appended,
-            "recapNotes": existing.get("recapNotes", ""),
-            "attachments": existing.get("attachments", []),
-            "rules": existing.get("rules", []),
-        })
+        j2_calendar.append_day_words(user_id, _today_iso(), f"Mistake: {mistake_line}", key="midDayNotes", gap="\n")
         return {"ok": True, "summary": "Mistake logged in today's J2 journal."}
     except Exception as e:  # noqa: BLE001
         _log.exception("confirm_log_mistake: J2 fallback failed")

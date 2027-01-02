@@ -51,6 +51,7 @@ LOCKED_SENTENCE = "This note is locked — unlock it in the Notebook first"
 NOT_FOUND_SENTENCE = "That note wasn't found. It may have been deleted, or the note id is wrong."
 TOO_LARGE_SENTENCE = "That text is over the 200 KB limit. Send it in smaller pieces."
 CHANGED_SENTENCE = "That note changed while this was being added. Try again."
+UNREADABLE_SENTENCE = "This note can't be read right now, so nothing was added."
 BUSY_SENTENCE = "UCT is busy saving other changes. Wait a few seconds and try again."
 
 _REF_PREFIX = "import-ref://"
@@ -259,6 +260,19 @@ def append_markdown(user_id: str, note_id: str, markdown: Any) -> dict[str, Any]
     return append_nodes(user_id, note_id, nodes)
 
 
+def stored_doc(raw: Any) -> dict[str, Any] | None:
+    """A note's stored body: `{}` when it has none, None when it cannot be read. Nothing may be written over the latter: what stands in it
+    would be gone."""
+    try:
+        doc = json.loads(raw) if raw else None
+    except (TypeError, ValueError, RecursionError):
+        return None
+    if doc is None:
+        return {}
+    readable = isinstance(doc, dict) and (not doc or doc.get("type") == "doc") and isinstance(doc.get("content") or [], list)
+    return doc if readable else None
+
+
 def append_nodes(user_id: str, note_id: str, nodes: list[dict[str, Any]], *,
                  expected_updated_at: str | None = None) -> dict[str, Any]:
     """Append TipTap `nodes` to the END of one of this member's notes, as ONE
@@ -298,12 +312,11 @@ def append_nodes(user_id: str, note_id: str, nodes: list[dict[str, Any]], *,
         if expected_updated_at is not None and row["updated_at"] != expected_updated_at:
             conn.rollback()
             raise PersonalApiError(409, CHANGED_SENTENCE)
-        try:
-            doc = json.loads(row["body_json"] or "{}")
-        except (TypeError, ValueError):
-            doc = {}
-        if not isinstance(doc, dict) or doc.get("type") != "doc":
-            doc = {"type": "doc", "content": []}
+        doc = stored_doc(row["body_json"])
+        if doc is None:
+            conn.rollback()
+            raise PersonalApiError(409, UNREADABLE_SENTENCE)
+        doc = doc or {"type": "doc", "content": []}
         content = list(doc.get("content") or [])
         # A fresh note's body is one empty paragraph; appending after it would
         # leave a blank line at the top of what the member wrote.
