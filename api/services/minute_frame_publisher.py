@@ -710,11 +710,11 @@ class Publisher:
             return prepared
         try:
             buf = mf.maybe_gunzip(blob)
-            old = mf.decode_today(buf)
+            old = mf.today_outline(buf)            # (proven whole; not a row is unpacked: this process has prices to read)
         except (mf.FrameError, OSError, EOFError) as e:
             _log.warning("[minute-frames] today.bin unreadable (%s); starting the day fresh", e)
             return prepared
-        if old["day"] != day or not old["frames"]:
+        if old["day"] != day or not old["n"]:
             return prepared
         present, incomplete = set(), set()
         frames_raw = []                            # (the day snapshot is rebuilt from them: start_day)
@@ -724,7 +724,7 @@ class Publisher:
             present.add(seq)
             if frame[5] & mf.FLAG_INCOMPLETE:
                 incomplete.add(seq)
-        floor, resumed = old["seq"], len(old["frames"])
+        floor, resumed = old["seq"], old["n"]
         # Frames published after the last roll are in R2 as minute files but not in today.bin:
         # head.json names the newest, so carry those in too (at most roll_every - 1 of them).
         try:
