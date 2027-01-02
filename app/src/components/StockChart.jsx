@@ -6606,6 +6606,9 @@ function StockChartBody({
   // Persist / restore the view lock so it survives a page refresh (viewLockKey set).
   const viewLockKeyRef = useRef(viewLockKey); viewLockKeyRef.current = viewLockKey
   const persistViewLock = () => {
+    // (2027-01-02, `uct.press.handScale`) every change of the kept view passes here, and the double buffer is told: it frames its hidden
+    // charts by it in the next quiet moment. A dragged price axis moves no date, so the visible range (onTimeRangeChange) never said it.
+    try { layerPaint?.viewKept?.() } catch { /* a hidden chart's frame is best effort */ }
     try {
       const k = viewLockKeyRef.current; if (!k) return
       if (userViewLockedRef.current && userLockedViewRef.current) localStorage.setItem(k, JSON.stringify(userLockedViewRef.current))

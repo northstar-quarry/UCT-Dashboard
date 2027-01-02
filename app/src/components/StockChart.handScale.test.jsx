@@ -245,6 +245,7 @@ function serve() {
 const { tfMirrorFrameFor, tfViewParity, viewParity, mirrorFrameFor } = await import('./chart/doubleBuffer')
 
 const { __setPressHandScaleForTests } = await import('./chart/pressSwitch')
+const { LayerPaintContext } = await import('./chart/layerPaint')
 
 const KEY = 'uct.charts.viewLock.hand-scale-rail'
 const r3 = (v) => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : v)
@@ -276,10 +277,10 @@ beforeEach(() => {
 })
 
 /** The widget, as ChartsWorkspace mounts it: newest at the right on a symbol switch, its own view lock. */
-async function mount(sym, tf) {
+async function mount(sym, tf, paint = null) {
   serve()
   let api = null
-  const el = (s, t) => <StockChart sym={s} tf={t} backgroundWarm={false} forceExtendedHours={false} viewLockKey={KEY} keepPresentOnSymbolChange onDateNavApi={(a) => { if (a) api = a }} />
+  const el = (s, t) => <LayerPaintContext.Provider value={paint}><StockChart sym={s} tf={t} backgroundWarm={false} forceExtendedHours={false} viewLockKey={KEY} keepPresentOnSymbolChange onDateNavApi={(a) => { if (a) api = a }} /></LayerPaintContext.Provider>
   const view = render(el(sym, tf))
   await wait(500)
   return { view, api: () => api, meta: () => api.getDateMeta(), press: async (s, t) => { view.rerender(el(s, t)); await wait(700) } }
@@ -386,6 +387,18 @@ describe('a dragged price scale: the prepared chart stands as the normal switch 
     __setPressHandScaleForTests(false)
     const p = await prepared(['BBB', '5'], n.front)
     expect([p.first, p.frame, p.parity]).toEqual(['view-price', null, 'view-price'])
+  }, 20000)
+
+  it('the chart says so as soon as the drag left its proportions: the hidden charts need no other word (a dragged axis moves no date)', async () => {
+    next(null)
+    let c = null
+    const said = [], paint = Object.assign(() => {}, { viewKept: () => { said.push(c.meta().vert.next) } })
+    c = await mount('SYN', '5', paint)
+    expect(said, 'NON-VACUITY: nothing before the gesture').toEqual([])
+    await drag(c)
+    expect(said.length).toBe(1)
+    expect(said[0], 'the proportions are kept by then').toEqual(c.meta().vert.next)
+    expect(said[0]).not.toBe(null)
   }, 20000)
 
   it('UCT Agent puts a view back without a word on the scale: the dragged range stays', async () => {

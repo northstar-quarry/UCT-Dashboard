@@ -44,6 +44,7 @@ const { chartKeyFor, viewWindowOfDate } = await import('./useBarSnapshotBars')
 const { createBoardVisibility } = await import('./boardVisibility')
 const db = await import('./doubleBuffer')
 const nf = await import('./neighborFrames')
+const { __setPressHandScaleForTests } = await import('./pressSwitch')
 
 const SYMS = ['AAA', 'BBB', 'CCC']
 const keyOf = (sym) => chartKeyFor({ sym, resolvedTf: 'D', showExtended: false, replayCutoff: null, hasOverride: false })
@@ -384,6 +385,26 @@ describe('useDoubleBuffer', () => {
     act(() => { h.result.current.viewChanged(0) })      // the front's range moved
     await idle()
     expect(panes[1].m.frame).toEqual({ fromRight: expect.closeTo(76, 6), toRight: expect.closeTo(-4, 6), locked: false })   // re-pinned at width 80
+    press(h, 'BBB')
+    expect(h.result.current.front).toBe(1)
+  })
+
+  it('H7b (2027-01-02) the front says the view it keeps changed (a dragged price scale moves no range): the shadow is framed in idle time; not at the word of the hidden chart, nor with the key at 0', async () => {
+    const h = await ready()
+    await idle()
+    const was = panes[1].m.frame
+    panes[0].m = meta(80)
+    act(() => { h.result.current.reporters[1].viewKept() })
+    await idle()
+    expect(panes[1].m.frame, 'the hidden chart spoke').toEqual(was)
+    __setPressHandScaleForTests(false)
+    act(() => { h.result.current.reporters[0].viewKept() })
+    await idle()
+    expect(panes[1].m.frame, 'the key at 0').toEqual(was)
+    __setPressHandScaleForTests(null)
+    act(() => { h.result.current.reporters[0].viewKept() })
+    await idle()
+    expect(panes[1].m.frame).toEqual({ fromRight: expect.closeTo(76, 6), toRight: expect.closeTo(-4, 6), locked: false })
     press(h, 'BBB')
     expect(h.result.current.front).toBe(1)
   })
