@@ -72,12 +72,13 @@ _WATCHED_DB_PATHS = {
 
 #: How much of a list came from the disk (2027-01-02): the first list after two starts took 14 and 23 s, and the line could not say
 #: whether that was the disk. (this thread, the bytes fetched for it before the list began)
+#: ⚠️ Only what THIS thread fetched: a list that waits for pieces another thread is just fetching (the boot's read) shows about 0.
 _disk_before: contextvars.ContextVar = contextvars.ContextVar(
     "_contention_trace_disk_before", default=None
 )
 
 
-def _disk_bytes() -> int | None:
+def disk_bytes() -> int | None:
     """Bytes the system has fetched from the disk for THIS thread so far (Linux counts them), or None."""
     try:
         with open("/proc/thread-self/io", encoding="ascii") as f:
@@ -89,13 +90,13 @@ def _disk_bytes() -> int | None:
 def _from_disk_mb() -> str:
     """Megabytes fetched since `reset_stages`, or "?": not counted here, or another thread began the list."""
     thread, before = _disk_before.get() or (None, None)
-    now = _disk_bytes() if before is not None and thread == threading.get_ident() else None
+    now = disk_bytes() if before is not None and thread == threading.get_ident() else None
     return "?" if now is None else f"{(now - before) / 1e6:.1f}"
 
 
 def reset_stages() -> None:
     _stage_times.set({})
-    _disk_before.set((threading.get_ident(), _disk_bytes()))
+    _disk_before.set((threading.get_ident(), disk_bytes()))
 
 
 def pop_stages() -> dict:

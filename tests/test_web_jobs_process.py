@@ -21,6 +21,8 @@ def _clean(monkeypatch, tmp_path):
     monkeypatch.delenv(js.ENV_MOVED, raising=False)
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setattr(js, "in_jobs_process", False)
+    # Not these tests' subject (test_screener_kept_in_memory): the real one would read a database every minute for the rest of the run.
+    monkeypatch.setattr(jobs_main, "KEEPERS", {})
     js._release_for_tests()
     yield
     js._release_for_tests()

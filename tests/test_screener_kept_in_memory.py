@@ -7,13 +7,14 @@ import sqlite3
 import subprocess
 import sys
 import threading
+from types import SimpleNamespace
 
 import pytest
 
 from api import jobs_main
 from api.services import jobs_split, web_roles
 from api.services.screener import kept_in_memory as kept
-from api.services.screener import live_tier, snapshot_db
+from api.services.screener import contention_trace_temp, live_tier, snapshot_db
 
 
 def test_it_waits_then_reads_and_one_failed_read_does_not_end_it(monkeypatch, capsys):
@@ -32,35 +33,45 @@ def test_it_waits_then_reads_and_one_failed_read_does_not_end_it(monkeypatch, ca
     assert capsys.readouterr().out == "[screener-memory] not read: OperationalError: disk I/O error\n"
 
 
-def test_the_wait_is_well_under_the_time_the_cache_keeps_what_nobody_uses():
-    """Measured on production that night: it turned over in about five minutes."""
-    assert 15 <= kept.EVERY_S <= 5 * 60 / 3
+def test_the_wait_is_well_under_the_time_the_server_keeps_what_nobody_uses_again():
+    """Measured on production that night: whole at minute 7, gone at minute 8."""
+    assert 15 <= kept.EVERY_S <= 7 * 60 / 3
 
 
-@pytest.mark.parametrize("took, said", [(0.2, False), (3.0, False), (3.1, True), (79.3, True)])
-def test_a_read_from_the_disk_is_said_in_the_log_and_a_quick_one_is_not(monkeypatch, capsys, took, said):
-    assert kept_reads(monkeypatch, [took]) == [pytest.approx(took)]
-    out = capsys.readouterr().out
-    assert (f"read again in {took:.1f} s" in out and "11951" in out) if said else out == ""
+@pytest.mark.parametrize("brought, said", [(0.0, False), (0.9, False), (1.0, True), (38.1, True)])
+def test_what_the_disk_had_to_bring_is_said_in_the_log(monkeypatch, capsys, brought, said):
+    """By the system's own count and not by the clock: these reads take 30 s each, a slow one from memory is not called one from the disk."""
+    assert reads(monkeypatch, [brought]) == [pytest.approx(brought)]
+    line = f"[screener-memory] {brought:.1f} MB of the tables came from the disk again, in 30.0 s ({{'screener_rows': 11951}})\n"
+    assert capsys.readouterr().out == (line if said else "")
+
+
+def test_where_the_system_does_not_count_nothing_is_claimed(monkeypatch, capsys):
+    assert reads(monkeypatch, [None]) == [None]
+    assert capsys.readouterr().out == ""
 
 
 def test_the_log_says_it_once_in_a_while_and_not_every_minute(monkeypatch, capsys):
-    """Reads of 30 s, one a minute for 21 minutes: said at the first, then again when the last word is over ten minutes old."""
-    kept_reads(monkeypatch, [30.0] * 14)
-    assert capsys.readouterr().out.count("had left memory") == 2
+    """Fourteen such reads, a minute apart, over 21 minutes: said at the first, then again when the last word is over ten minutes old."""
+    reads(monkeypatch, [38.0] * 14)
+    assert capsys.readouterr().out.count("came from the disk again") == 2
 
 
-def kept_reads(monkeypatch, lengths):
-    """One read after another, each that long, a minute's wait between them."""
-    at, clock = 100.0, []
-    for took in lengths:
-        clock += [at, at + took]
-        at += took + kept.EVERY_S
-    left = iter(clock)
+def reads(monkeypatch, brought):
+    """One read after another, each 30 s long and with that many megabytes from the disk, a minute's wait between them. The clock is the
+    module's own: a thread another test left running never takes one of its values."""
+    at, total, clock, counts = 100.0, 5_000_000, [], []
+    for mb in brought:
+        clock += [at, at + 30.0]
+        at += 30.0 + kept.EVERY_S
+        counts += [total, None if mb is None else total + round(mb * 1e6)]
+        total += round((mb or 0) * 1e6)
+    clock, counts = iter(clock), iter(counts)
     monkeypatch.setattr(kept, "_said", None)
-    monkeypatch.setattr(kept.time, "monotonic", lambda: next(left))
+    monkeypatch.setattr(kept, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    monkeypatch.setattr(contention_trace_temp, "disk_bytes", lambda: next(counts))
     monkeypatch.setattr(snapshot_db, "read_into_memory", lambda: {"screener_rows": 11951})
-    return [kept.read_again() for _ in lengths]
+    return [kept.read_again() for _ in brought]
 
 
 def test_it_reads_the_tables_of_the_lists(tmp_path, monkeypatch):

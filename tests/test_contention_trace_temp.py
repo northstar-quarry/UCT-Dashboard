@@ -135,7 +135,7 @@ def test_two_distinct_jobs_log_two_distinct_qualnames():
 def _line(capsys, monkeypatch, counts, begin=None):
     """The line of a slow list, where the system's count for this thread goes through `counts`."""
     left = iter(counts)
-    monkeypatch.setattr(ct, "_disk_bytes", lambda: next(left))
+    monkeypatch.setattr(ct, "disk_bytes", lambda: next(left))
     (begin or ct.reset_stages)()
     ct.record(23118.6, {"run_scan_total": 22974.5})
     return capsys.readouterr().out
@@ -160,5 +160,5 @@ def test_another_thread_s_count_is_never_taken_for_this_list_s(capsys, monkeypat
 
 def test_the_count_is_the_system_s_own_or_none():
     """A whole number that never goes back where the system counts (Linux), None elsewhere; asking never raises."""
-    first, second = ct._disk_bytes(), ct._disk_bytes()
+    first, second = ct.disk_bytes(), ct.disk_bytes()
     assert (first is None and second is None) or 0 <= first <= second
