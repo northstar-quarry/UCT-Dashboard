@@ -311,6 +311,8 @@ ROUTES = {
     ("POST", "/api/user-definitions/propose"): "none",
     ("POST", "/api/user-definitions/converse"): "none",
     ("POST", "/api/user-definitions/converse/stream"): "none",
+    # 2027-01-02: the picture and the program the CALLER sends, looked at once; it reads and stores no definition.
+    ("POST", "/api/user-definitions/look"): "none",
     ("POST", "/api/user-definitions/open-paste"): "none",   # 2026-12-20: a bare pasted script, no stored definition read
     # 2026-11-17 (8a3a2e04ea, Settings shows what Create Indicator remembers): the CALLER's own
     # Create Indicator memory (`indicator_memory.Memory(user["id"])`, the session id only, never

@@ -528,6 +528,8 @@ export async function converseTurn({ message, state, gateCtx = {}, snippets = []
     ...nextStepOf(body),
     // ⭐⭐ (2026-12-12) the door took the words as a change of the script, and they could have meant a new one
     ...(body.could_be_new === true ? { couldBeNew: true } : {}),
+    // (2027-01-02) the server asks for a picture of this program once it is drawn (`studio/chartLook.js`)
+    ...(body.look === true ? { look: true } : {}),
     // ⭐⭐ G5 — each assumption the door made, as the request that changes it (`assumptionFlips.flipsOf`)
     ...(flipsOf(body).length ? { flips: flipsOf(body) } : {}),
   }
@@ -682,7 +684,9 @@ export function scriptRefusalBlock(refusal) {
     const errs = (Array.isArray(refusal.errors) ? refusal.errors : []).filter((e) => typeof e === 'string' && e.trim())
       .slice(0, SCRIPT_LIMITS.maxErrors).map((e) => e.replace(/[ \t\r\n]+/g, ' ').trim().slice(0, SCRIPT_LIMITS.maxErrorChars))
     if (!errs.length) return null
-    return { lane: 'js', source: refusal.source, errors: errs, round: Number.isInteger(refusal.round) && refusal.round >= 1 ? refusal.round : 1 }
+    return { lane: 'js', source: refusal.source, errors: errs, round: Number.isInteger(refusal.round) && refusal.round >= 1 ? refusal.round : 1,
+      // (2027-01-02) it ran, and the picture of the chart shows a fault: the door's own findings, handed back (`door_look.refusal`)
+      ...(Array.isArray(refusal.look) && refusal.look.length ? { look: refusal.look.slice(0, 3) } : {}) }
   }
   if (!refusal || typeof refusal !== 'object' || typeof refusal.pine !== 'string' || !refusal.pine) return null
   if (refusal.pine.length > SCRIPT_LIMITS.maxChars) return null

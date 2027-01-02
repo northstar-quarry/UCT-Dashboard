@@ -265,7 +265,7 @@ function pictureStyle(privacyOn, hiding) {
 
 const emptied = (canvas) => { try { if (canvas) { canvas.width = 0; canvas.height = 0 } } catch { /* gone */ } }
 
-async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
+async function run({ hideAmounts, manual, signal, typedAt, skipRight, only = null, patient = false }) {
   const aborted = () => !!signal?.aborted
   if (aborted()) return { ok: false, reason: 'aborted' }
   const check = await shotSelfCheck()
@@ -275,10 +275,13 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
   if (aborted()) return { ok: false, reason: 'aborted' }
 
   const t0 = now()
-  const hardMs = manual ? SHOT.MANUAL_STOP_MS : SHOT.HARD_STOP_MS
+  const hardMs = manual || patient ? SHOT.MANUAL_STOP_MS : SHOT.HARD_STOP_MS
   const sliceMs = manual ? SHOT.MANUAL_SLICE_MS : SHOT.SLICE_MS
-  const w = Math.max(1, Math.round(window.innerWidth - (Number(skipRight) || 0)))
-  const h = Math.max(1, Math.round(window.innerHeight))
+  // (2027-01-02) `only`: one element of the page, and nothing outside it is ever copied
+  const root = only || document.body
+  const box = only ? only.getBoundingClientRect() : { top: 0, left: 0, width: window.innerWidth - (Number(skipRight) || 0), height: window.innerHeight }
+  const w = Math.max(1, Math.round(box.width))
+  const h = Math.max(1, Math.round(box.height))
   const scale = fitScale(w, h, window.devicePixelRatio)
   const privacyOn = document.documentElement.dataset.privacy === 'on'
   const pathname = String(window.location?.pathname || '')
@@ -300,7 +303,7 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
     if (stopped) throw new Stop(stopped)
     const spent = now() - t0
     if (spent >= hardMs) throw new Stop('timeout')
-    if (!manual && !copyMs && spent >= SHOT.COPY_BUDGET_MS) throw new Stop('slow')
+    if (!manual && !patient && !copyMs && spent >= SHOT.COPY_BUDGET_MS) throw new Stop('slow')
   }
 
   const options = {
@@ -313,7 +316,7 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
     features: { restoreScrollPosition: !check.snap },
     fetch: { placeholderImage: BLANK_PNG },
     // without margin 0 the page shifts 8 px; a scrolled WINDOW is put back by moving the copy
-    style: window.scrollX || window.scrollY
+    style: only ? { margin: '0', position: 'relative', inset: 'auto', transform: 'none' } : window.scrollX || window.scrollY
       ? { margin: '0', transform: `translate(${-window.scrollX}px, ${-window.scrollY}px)`, transformOrigin: '0 0' }
       : { margin: '0' },
     includeStyleProperties: lib.props,
@@ -329,7 +332,7 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
           if (node.getClientRects().length === 0) {
             try { if (getComputedStyle(node).display === 'none') return false } catch { /* detached */ }
           }
-        } else if (r.top >= h + SHOT.MARGIN || r.left >= w + SHOT.MARGIN) return false
+        } else if (r.top - box.top >= h + SHOT.MARGIN || r.left - box.left >= w + SHOT.MARGIN) return false
       }
       stack.push(node)
       return true
@@ -338,11 +341,11 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
     onCloneEachNode: (copy) => {
       if (copy && copy.nodeType === 1 && !seen.has(copy)) {
         seen.add(copy)
-        const orig = stack.length ? stack.pop() : document.body
+        const orig = stack.length ? stack.pop() : root
         pairs.set(orig, copy)
         origins.set(copy, orig)
         if (orig.tagName === 'CANVAS') copy.setAttribute?.(CANVAS_MARK, '')
-        if (check.snap && orig !== document.body && (orig.scrollTop || orig.scrollLeft)) snapFix(orig, copy, pairs)
+        if (check.snap && orig !== root && (orig.scrollTop || orig.scrollLeft)) snapFix(orig, copy, pairs)
       }
       checkpoint()
       if (now() - last > sliceMs) return yieldNow().then(() => { last = now() })
@@ -370,7 +373,7 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
   let timer = 0
   let onAbort = null
   try {
-    context = await lib.ms.createContext(document.body, options)
+    context = await lib.ms.createContext(root, options)
     context.timeout = SHOT.RUN_TIMEOUT_MS
     const work = Promise.resolve(lib.ms.domToCanvas(context))
     const STOPPED = {}
@@ -421,10 +424,12 @@ async function run({ hideAmounts, manual, signal, typedAt, skipRight }) {
  *   signal       an AbortSignal: Send, Close, Cancel and Remove stop a capture with it
  *   typedAt      () => when the member last typed in the panel (performance.now()), 0 for never
  *   skipRight    the width of a panel docked on the right: the picture stops at its left edge
+ *   only         one element: the picture is of it alone (the same mask, the same rules)
+ *   patient      nobody is waiting for it: no 2 s rule and the 8 s stop, in the short slices, after a pause in typing
  */
-export async function takePageShot({ hideAmounts = true, manual = false, signal = null, typedAt = () => 0, skipRight = 0 } = {}) {
+export async function takePageShot({ hideAmounts = true, manual = false, signal = null, typedAt = () => 0, skipRight = 0, only = null, patient = false } = {}) {
   try {
-    return await run({ hideAmounts: hideAmounts !== false, manual: manual === true, signal, typedAt, skipRight })
+    return await run({ hideAmounts: hideAmounts !== false, manual: manual === true, signal, typedAt, skipRight, only, patient: patient === true })
   } catch {
     errors += 1
     return { ok: false, reason: 'error' }

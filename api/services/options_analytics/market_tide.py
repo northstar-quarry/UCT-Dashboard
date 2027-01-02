@@ -277,7 +277,7 @@ def build(scope: str = "all", *, now: Optional[_dt.datetime] = None) -> dict:
         # each source into its OWN accumulator first: a read that dies half-way must not leave
         # half a tape in the answer while the source is reported as failed
         part = Tide()
-        part_ext = TideExtras()
+        part_ext = TideExtras(name)   # names a sector-less print by the tape it came from
 
         def add(r, _t=part, _e=part_ext):
             _t.add(r)

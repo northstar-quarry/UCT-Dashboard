@@ -40,7 +40,8 @@ PROVIDERS = (
     {"name": "Anthropic", "what": "Your questions and the notes, journal entries, trades, scripts or images the "
                                   "AI feature needs to answer (Compass, UCT Agent, including a request you type "
                                   "in the Terminal's command box, Ask Notebook, writing help, trade reviews, the "
-                                  "indicator builder, Create in the Screener, AI Search)."},
+                                  "indicator builder, which also looks at a picture of your chart after it "
+                                  "builds, Create in the Screener, AI Search)."},
     {"name": "OpenAI", "what": "Voice: what you record or dictate is transcribed, voice conversations with "
                                "Compass, read-aloud, and the text of notes and memories used for search."},
     {"name": "Perplexity", "what": "Web research questions you ask Compass or AI Search."},
@@ -84,7 +85,7 @@ GUARDED: tuple[tuple[str, str], ...] = (
     ("POST", r"/api/agent/turn(/step|/resume|/stream)?"),
     # Indicator builder, Pine, vision, natural-language compilers (Anthropic)
     # (`/open-paste` is NOT here: it serves only a bare pasted script, with no model call, `paste_open.py`)
-    ("POST", r"/api/user-definitions/(converse|converse/stream|propose)"),
+    ("POST", r"/api/user-definitions/(converse|converse/stream|propose|look)"),
     ("POST", r"/api/pine/translate"),
     ("POST", r"/api/indicator-vision/candidates"),
     ("POST", r"/api/chart-picture/read"),
