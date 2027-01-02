@@ -7,7 +7,7 @@
 // metallic gold), sentence case. The speed is a ChoiceMenu dropdown (the Signature menu, its chosen ✓ is the one gold
 // mark here). It fades back while the pointer is off the chart, sits above the time axis, and takes pointer events
 // only inside its own box, so dragging the chart around it is untouched.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import UIcon from '../ui/UIcon'
 import ChoiceMenu from './ChoiceMenu'
 import { REPLAY_SPEEDS } from './replayStepper'
@@ -37,13 +37,6 @@ export default function ReplayStepBar({
     const raf = told ? 0 : requestAnimationFrame(() => { try { setHot(!!host.matches(':hover')) } catch { /* no :hover support */ } })
     return () => { if (raf) cancelAnimationFrame(raf); host.removeEventListener('pointerenter', on); host.removeEventListener('pointerleave', off) }
   }, [seat])
-  // (2027-01-02, found by the change's second reader) THE BAR GOES WITH THE KEYBOARD STILL IN IT (a button reached with Tab, the speed just chosen): it is handed
-  // to the bar's own chart first. A ticker press then carries it over to the chart it shows (useDoubleBuffer, `carry`), and the replay's end leaves it on the
-  // chart: else it is the page's, and the ticker typed next is lost.
-  useLayoutEffect(() => {
-    const el = ref.current
-    return () => { try { if (el?.contains(el.ownerDocument.activeElement)) el.closest('[role="region"]')?.focus({ preventScroll: true }) } catch { /* focus is best effort */ } }
-  }, [])
   // one candle per step on every timeframe (owner 12-09: intraday steps candle by candle too)
   const word = 'candle'
   return (
