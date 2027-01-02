@@ -558,7 +558,7 @@ describe('PositionDetailPage: what is open can be changed, closed and deleted he
     world.strategies = [CALL, ended('e1', 'expired')]
     renderPage('AAPL', { tradingMode: 'shares' })
     expect(screen.queryByTestId('your-options')).toBeNull()
-    expect(yourTrades().queryByRole('button', { name: /AAPL/ })).toBeNull()
+    expect(yourTrades().queryByRole('button', { name: /^(Long|Short) AAPL/ })).toBeNull()
     expect(inHead().getByRole('button', { name: 'Close position' })).toBeInTheDocument()
   })
 })

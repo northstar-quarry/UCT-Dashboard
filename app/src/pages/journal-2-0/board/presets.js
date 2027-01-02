@@ -43,7 +43,7 @@ export const PRESETS = Object.freeze([
   { id: 'compass', name: 'Compass', starter: true, section: true, blurb: 'Talk to your coach, with the reviews and recaps it wrote beside you.',
     widgets: [
       W('coach-chat', 0, 0, 7, 16),
-      W('week-review', 7, 0, 5, 16), W('day-recap', 7, 0, 5, 16, { tabOf: 1 }), W('trader-profile', 7, 0, 5, 16, { tabOf: 1, title: 'About you' }),
+      W('week-review', 7, 0, 5, 16, { title: 'Your week' }), W('day-recap', 7, 0, 5, 16, { tabOf: 1 }), W('trader-profile', 7, 0, 5, 16, { tabOf: 1, title: 'About you' }),
     ] },
   { id: 'edge', name: 'Edge', blurb: 'Where your edge is: by setup, symbol, side, time of day and hold time.',
     widgets: [

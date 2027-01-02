@@ -20,10 +20,10 @@ def conn():
     c.close()
 
 
-def _position(c, pid, notes, *, user="u1", closed=True, source=None):
+def _position(c, pid, notes, *, user="u1", closed=True, source=None, symbol="NVDA", bought="2026-11-02T00:00:00+00:00"):
     c.execute("INSERT INTO j2_positions (id, user_id, symbol, side, entry_date, shares, original_shares, entry_price, stop_price, notes, context_at_entry, created_at, "
-              "updated_at, closed_at, source) VALUES (?, ?, 'NVDA', 'Long', '2026-11-02T00:00:00+00:00', ?, 10, 100, 95, ?, '{}', 'x', 'x', ?, ?)",
-              (pid, user, 0 if closed else 5, notes, BEFORE if closed else None, source))
+              "updated_at, closed_at, source) VALUES (?, ?, ?, 'Long', ?, ?, 10, 100, 95, ?, '{}', 'x', 'x', ?, ?)",
+              (pid, user, symbol, bought, 0 if closed else 5, notes, BEFORE if closed else None, source))
 
 
 def _trade(c, tid, pid, notes, *, user="u1", created=BEFORE, source=None):
@@ -39,10 +39,11 @@ def _notes(c):
 def _a_book(c):
     _position(c, "p1", "Breakout over the 50 day, tight")
     _trade(c, "t1", "p1", None)                                       # sold in two parts: both had the words in front of them
-    _trade(c, "t2", "p1", "  \n")
+    _trade(c, "t2", "p1", None)
     _trade(c, "t3", "p1", "Sold into strength")                       # words of its own
+    _trade(c, "emptied", "p1", "")                                    # its member took them off
     _position(c, "p2", "Half is still on", closed=False)
-    _trade(c, "t4", "p2", "")
+    _trade(c, "t4", "p2", None)
     _position(c, "p3", "  ")                                          # nothing was written
     _trade(c, "t5", "p3", None)
     _position(c, "p4", "Gap and go", user="u2")
@@ -53,23 +54,38 @@ def _a_book(c):
     _trade(c, "t9", "p5", None, source="broker")
     _position(c, "p6", "Somebody else's", user="u3")
     _trade(c, "u1-of-p6", "p6", None)                                 # another member's position
+    _position(c, "p7", "The second purchase", closed=False, source="broker", bought="2026-12-20T15:00:00+00:00")
+    _trade(c, "of-the-first", "p7", None)                             # a part of the first was closed by hand; the broker's row went on
+    _position(c, "p8", "Another stock by now", symbol="AMD")
+    _trade(c, "was-nvda", "p8", None)
+    _trade(c, "gone", "deleted-since", None)                          # nothing is left to give
+    _position(c, "p9", "Only I should read this", user="u4")
+    _trade(c, "shared", "p9", None, user="u4")
+    c.execute("INSERT INTO j2_settings (id, user_id, data, created_at, updated_at) VALUES ('s4', 'u4', '{\"shareJournalData\": true}', 'x', 'x')")
+    _position(c, "p10", "Typed in, and the broker sent it too")
+    _trade(c, "kept", "p10", None, source="broker")                   # "Keep one"
+    c.execute("INSERT INTO j2_broker_dup_flags (id, user_id, manual_trade_id, broker_trade_id, confidence, status, created_at) VALUES ('f', 'u1', 'x', 'kept', 1, 'merged', 'x')")
     c.commit()
+
+
+LEFT = {"own": 1, "emptied": 1, "shared": 1, "nothingLeft": 1}
 
 
 def test_counting_writes_nothing(conn):
     _a_book(conn)
     before = _notes(conn)
-    assert ow.count(conn) == {"step": "count", "trades": 4, "members": 2, "keepTheirOwn": 1, "keepTheirOwnMembers": 1, "givenSoFar": 0}
+    assert ow.count(conn) == {"step": "count", "trades": 5, "members": 2, "givenSoFar": 0, "leftAlone": LEFT}
     assert _notes(conn) == before
 
 
-def test_only_a_trade_without_a_word_gets_them(conn):
+def test_only_a_trade_nobody_ever_wrote_on_gets_them(conn):
     _a_book(conn)
     before = _notes(conn)
-    assert ow.give(conn) == {"step": "give", "trades": 4, "members": 2, "keepTheirOwn": 1, "keepTheirOwnMembers": 1, "givenSoFar": 4}
+    assert ow.give(conn) == {"step": "give", "trades": 5, "members": 2, "givenSoFar": 5, "leftAlone": LEFT}
     after = _notes(conn)
     assert {k: after[k] for k in after if after[k] != before[k]} == {
-        "t1": "Breakout over the 50 day, tight", "t2": "Breakout over the 50 day, tight", "t4": "Half is still on", "t6": "Gap and go"}
+        "t1": "Breakout over the 50 day, tight", "t2": "Breakout over the 50 day, tight", "t4": "Half is still on", "t6": "Gap and go",
+        "kept": "Typed in, and the broker sent it too"}
     assert ow.give(conn)["trades"] == 0 and _notes(conn) == after                     # a second time does nothing
 
 
@@ -88,9 +104,9 @@ def test_the_way_back_is_exact_and_leaves_what_was_written_since(conn):
     ow.give(conn)
     conn.execute("UPDATE j2_trades SET notes = 'Gap and go, and a word more' WHERE id = 't6'")
     conn.commit()
-    assert ow.take_back(conn) == {"step": "take-back", "trades": 3, "members": 1, "keepTheirOwn": 0, "keepTheirOwnMembers": 0, "givenSoFar": 1}
+    assert ow.take_back(conn) == {"step": "take-back", "trades": 4, "members": 1, "givenSoFar": 1}
     assert _notes(conn) == {**before, "t6": "Gap and go, and a word more"}
-    assert ow.give(conn)["trades"] == 3
+    assert ow.give(conn)["trades"] == 4
 
 
 def test_a_trade_that_closes_today_reads_like_one_that_got_them_back(conn):
