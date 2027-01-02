@@ -191,13 +191,16 @@ def coming(minutes: List[list], now: float) -> bool:
 
 # ── the candles ──────────────────────────────────────────────────────────────
 
-def _joins(t, tf: str, opens: int) -> bool:
-    """Is the candle at `t` the one before today's first: one of today, from before the open, or the last of the session before?"""
+def _joins(t, tf: str, opens: int, saved: float) -> bool:
+    """Is the candle at `t` the one before today's first: one of today, from before the open, or the last of the session before?
+    ⛔ That one only if Yahoo was asked (`saved`) so long after its end that all of it is there. RUT's half hour of 15:30, asked for at
+    16:05, ends where RUT was at 15:50; and with today's candles behind it an open page, which asks again for its last eight hours, would
+    keep it until somebody reloads."""
     today = index_bars._et_date(opens)
     if index_bars._et_date(t) == today:
         return True
-    before = index_bars._previous_session(today)
-    return before is not None and (index_bars._intraday_bar_end(t, tf) or 0) >= index_bars._close_ts(before)
+    before, end = index_bars._previous_session(today), index_bars._intraday_bar_end(t, tf) or 0
+    return before is not None and end >= index_bars._close_ts(before) and saved >= end + AFTER_CLOSE_S
 
 
 def fold(name: str, tf: str, series: list, saved_at, now: float) -> Optional[dict]:
@@ -213,7 +216,7 @@ def fold(name: str, tf: str, series: list, saved_at, now: float) -> Optional[dic
     minutes = held(sym)
     newest, saved = series[-1], float(saved_at or 0)
     start = max(int(newest["t"]), opens)
-    if not minutes or (start - opens) % step or (newest["t"] < opens and not _joins(newest["t"], tf, opens)):
+    if not minutes or (start - opens) % step or (newest["t"] < opens and not _joins(newest["t"], tf, opens, saved)):
         return None
     gap, late = GAP_S.get(sym, MAX_AGE_S), LATE_S.get(sym, LATE_OTHERS_S)
     out, first, at = list(index_bars._settled_partial_withheld(series, tf, saved_at, now)), None, 0.0      # the answer from before
