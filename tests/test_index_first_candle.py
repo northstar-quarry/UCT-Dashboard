@@ -259,8 +259,9 @@ def test_F2_a_refresh_under_way_is_the_question(v):
 
     other = threading.Thread(target=theirs)
     other.start()
-    assert v.today() and len(v.asked) == 1
+    assert v.today()
     other.join(10)
+    assert len(v.asked) == 1                               # (counted when both are over: two reads at once cost the vendor two)
 
 
 def test_F2_every_index_and_timeframe_has_its_own_question(v):
