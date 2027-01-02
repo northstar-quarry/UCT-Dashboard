@@ -12,7 +12,8 @@
 //   S3 (review R4 F3) a render inside the owed window (the state still off, the ref back on) re-runs the session-tag
 //      effect, which reads the ref: the line stays;
 //   S4 (2027-01-02) a price series made anew (another chart type, another canvas look) carries the Post line at once and no price of its
-//      own beside it: one price on the axis, not none and not two. Mutation proof: updateChart without `_applySessionTagsRef` -> red.
+//      own beside it: one price on the axis, not none and not two. Mutation proof: updateChart without `_applySessionTagsRef` -> red;
+//   S5 (2027-01-02, red first) another ticker and another chart type at once: the old ticker's price never stands on the new one's axis.
 import { describe, it, expect, vi } from 'vitest'
 import { render, act, cleanup, screen } from '@testing-library/react'
 
@@ -21,13 +22,13 @@ const EXT = '#f5a623'
 vi.mock('lightweight-charts', async (importOriginal) => {
   const real = await importOriginal()
   const make = (def) => {
-    const rec = { type: def?.type ?? null, rows: [], lines: new Set() }
+    const rec = { type: def?.type ?? null, rows: [], lines: new Set(), ever: [] }
     R.series.push(rec)
     const s = {
       setData: (rows) => { rec.rows = rows || [] }, update: (b) => { if (b) rec.rows = [...rec.rows.filter((x) => x.time !== b.time), b] },
       data: () => rec.rows, applyOptions: (o) => { if (o && 'lastValueVisible' in o) rec.tag = o.lastValueVisible },
       priceScale: () => ({ applyOptions: () => {}, width: () => 0 }),
-      createPriceLine: (opts) => { const o = { ...opts }; const l = { options: () => o, applyOptions: (p) => Object.assign(o, p) }; rec.lines.add(l); return l },
+      createPriceLine: (opts) => { const o = { ...opts }; const l = { options: () => o, applyOptions: (p) => Object.assign(o, p) }; rec.lines.add(l); rec.ever.push({ ...opts }); return l },
       removePriceLine: (l) => { rec.lines.delete(l) },
       setMarkers: () => {}, attachPrimitive: () => {}, detachPrimitive: () => {},
       priceToCoordinate: () => 120, coordinateToPrice: () => 0, options: () => ({}),
@@ -117,11 +118,11 @@ async function mount() {
     ok: true, status: 200, headers: { get: () => null }, clone() { return this },
     json: () => Promise.resolve(String(url).includes('/api/bars') ? { bars } : {}),
   })))
-  const tree = (settings, look) => <StockChart sym="AAPL" tf="5" sessionView="regular" settingsOverride={settings} canvasTheme={look} />
+  const tree = (settings, look, sym = 'AAPL') => <StockChart sym={sym} tf="5" sessionView="regular" settingsOverride={settings} canvasTheme={look} />
   const view = render(tree(undefined))
   await vi.waitFor(() => expect(extLines()).toBeGreaterThan(0), { timeout: 4000 })
   for (let i = 0; i < 4; i++) { act(() => { R.ts.paint() }); await wait(40) }
-  return { rerender: (settings, look) => view.rerender(tree(settings, look)) }
+  return { rerender: (settings, look, sym) => view.rerender(tree(settings, look, sym)) }
 }
 
 describe('the Pre/Post tags of a view the app moves (narrow plot, post-market)', () => {
@@ -183,6 +184,24 @@ describe('the Pre/Post tags of a view the app moves (narrow plot, post-market)',
     expect(made.length, 'NON-VACUITY: a new price series').toBe(1)
     expect([...made[0].lines].filter((l) => l.options().color === EXT).length).toBe(1)
     expect(made[0].tag).toBe(false)
+    cleanup()
+    vi.unstubAllGlobals()
+  }, 90000)
+
+  it("S5 (red first): another ticker and another chart type at once: never the old ticker's price on its axis", async () => {
+    const { rerender } = await mount()
+    await act(async () => { rerender(undefined, undefined, 'MSFT') })   // (its candles are held from here on; it has no extended-hours print)
+    await vi.waitFor(() => expect(extLines()).toBe(0), { timeout: 4000 })
+    await wait(300)
+    await act(async () => { rerender(undefined, undefined, 'AAPL') })
+    await vi.waitFor(() => expect(extLines()).toBeGreaterThan(0), { timeout: 4000 })
+    await wait(300)
+    const before = R.series.length
+    await act(async () => { rerender({ chartType: 'bars' }, undefined, 'MSFT') })
+    await wait(60)
+    const made = R.series.slice(before).filter((x) => x.type === 'Bar')
+    expect([made.length, made[0]?.rows.length > 0], 'NON-VACUITY: a new price series with its candles').toEqual([1, true])
+    expect(made[0].ever.filter((o) => o.color === EXT)).toEqual([])
     cleanup()
     vi.unstubAllGlobals()
   }, 90000)

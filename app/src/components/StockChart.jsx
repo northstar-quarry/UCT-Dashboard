@@ -14559,8 +14559,9 @@ function StockChartBody({
       // net-change wrap so it runs first and the net wrap keeps its colour.
       if (isOhlcType(cs.chartType)) wrapSeriesForBarColours(priceSeries, () => barColoursRef.current)
       prevChartTypeRef.current = _priceStyleKey
-      // (the Pre/Post lines died with the series before this one: put back at once, with the candle's own tag beside them or not)
-      _applySessionTagsRef.current?.(sessionTagsInRef.current)
+      // (the Pre/Post lines died with the series before this one: put back at once, with the candle's own tag beside them or not. Another ticker's stay
+      // away, its own come with the effect)
+      if (prevBarsSymRef.current === sym) _applySessionTagsRef.current?.(sessionTagsInRef.current)
     }
 
     // ── Live color apply (no recreate) ── Colors are NOT in the price-style key, so

@@ -210,14 +210,16 @@ export function pointChartTime(t) {
  * The place on `timeScale` of a place among `rows` (`placeOf`, `futureSlot`; off either end too): asked for the row it stands on, or for
  * the end it is counted from; where the library does not draw that row, counted from the newest candle both hold (the last
  * one may have just begun on one side only). The place itself when the scale cannot say.
+ * ⛔ A row counts where the candles' `series` holds a candle: the empty slots after the newest one have times too. In a replay the page holds a session
+ * more than the chart draws, and on a one-hour chart the slot of that time (24 plain hours) is another place than the row's own.
  */
-export function axisPlace(timeScale, rows, slot) {
+export function axisPlace(timeScale, rows, slot, series = null) {
   if (!Number.isFinite(slot) || !rows?.length || typeof timeScale?.timeToIndex !== 'function') return slot
   const last = rows.length - 1, own = Math.min(last, Math.max(0, Math.round(slot)))
   try {
     for (const i of [own, last, last - 1, last - 2]) {
       const at = i >= 0 ? timeScale.timeToIndex(pointChartTime(rows[i].t)) : null
-      if (Number.isFinite(at)) return at + (slot - i)
+      if (Number.isFinite(at) && (!series?.dataByIndex || series.dataByIndex(at))) return at + (slot - i)
     }
   } catch { /* mid-dispose */ }
   return slot

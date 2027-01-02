@@ -146,9 +146,9 @@ function drawingMenuName(d) {
   return n.charAt(0).toUpperCase() + n.slice(1)
 }
 /** The pixel of a slot of `rows` (the page's bars), off them too (right of the last one, left of the first one). */
-function xOfSlot(chart, place, rows) {
+function xOfSlot(chart, place, rows, series) {
   let x = null, slot = place
-  try { slot = axisPlace(chart.timeScale(), rows, place) } catch { /* mid-dispose */ }
+  try { slot = axisPlace(chart.timeScale(), rows, place, series) } catch { /* mid-dispose */ }
   try { x = chart.timeScale().logicalToCoordinate(slot) } catch { /* mid-dispose */ }
   // Robust fallback: logicalToCoordinate returns null for a logical index beyond
   // the extrapolatable right-pad (seen on INTRADAY), which then fell through to the
@@ -843,7 +843,7 @@ export default function ChartDrawingOverlay({
     // takes the byte-identical original path below — no regression to existing
     // drawings. Falls through to the normal mapping if extrapolation fails.
     if (Number.isFinite(futureBars) && futureBars > 0 && __heavy.bars?.length) {
-      x = xOfSlot(chart, futureSlot({ time, futureBars, futureTf }, __heavy.bars, slotOf, tf), __heavy.bars)
+      x = xOfSlot(chart, futureSlot({ time, futureBars, futureTf }, __heavy.bars, slotOf, tf), __heavy.bars, series)
     }
     if (x == null && time != null) {
       // the series is keyed by CHART time; stored points are raw unix (drawingTimeBase.js)
@@ -853,7 +853,7 @@ export default function ChartDrawingOverlay({
       // versa) instead of disappearing when the exact date isn't a bar.
       if (x == null && __heavy.bars?.length) {
         const idx = slotOf(time)
-        if (idx != null) x = xOfSlot(chart, idx, __heavy.bars)
+        if (idx != null) x = xOfSlot(chart, idx, __heavy.bars, series)
       }
     }
     let y = null
@@ -1003,7 +1003,7 @@ export default function ChartDrawingOverlay({
     let futureBars = null
     const lastIdx = __heavy.committed.bars.length - 1
     // (the library may draw fewer of these rows than the page holds, or more: drawingTimeBase axisPlace)
-    const ahead = axisPlace(chart.timeScale(), __heavy.committed.bars, lastIdx) - lastIdx
+    const ahead = axisPlace(chart.timeScale(), __heavy.committed.bars, lastIdx, series) - lastIdx
     // Given a raw logical index, resolve to either an in-data bar time OR (when the
     // click is PAST the last candle, i.e. in the right-pad) a future point: anchor
     // to the last bar's time + a bounded whole-bar offset. This is what lets a
