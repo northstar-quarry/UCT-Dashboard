@@ -195,7 +195,8 @@ _SCREENS = {
     "the usual order": _ANY,
     "ties": {**_ANY, "sort": {"key": "price", "dir": "asc"}},
     "two keys": {**_ANY, "sort": {"key": "price", "dir": "desc", "then": {"key": "chg_pct_1d", "dir": "asc"}}},
-    "by group": {**_ANY, "sort": {"key": "group_chg_1d", "dir": "desc"}},
+    "by change": {**_ANY, "sort": {"key": "chg_pct_1d", "dir": "desc"}},
+    "by group": {**_ANY, "sort": {"key": "group_chg_1d", "dir": "desc"}},                # without groups it would be "by change"
     "ranked": {**_ANY, "rank": _BY_CHANGE},
     "the top of a ranking": _TOP,
     "the top in another order": {**_TOP, "sort": {"key": "price", "dir": "asc", "in_rank": True}},
@@ -216,7 +217,8 @@ def test_one_scan_answers_what_page_after_page_did(wide):
     # the cases are what they are called: pages really turned, and an order is really another one
     assert got["ties"][1] == 1300 and 500 < got["either or"][1] < 1300 and got["nobody"] == ([], 0, None)
     assert 0 < len(got["part of a ranking"][0]) < len(got["the top of a ranking"][0]) == ranking.MAX_TOP_N
-    assert len({tuple(got[n][0]) for n in ("the usual order", "ties", "two keys", "by group", "the top of a ranking", "the top in another order")}) == 6
+    assert len({tuple(got[n][0]) for n in ("the usual order", "ties", "two keys", "by change", "by group", "the top of a ranking",
+                                               "the top in another order")}) == 7
 
 
 def test_the_names_come_in_one_row_and_for_the_member_who_asked(wide, monkeypatch):

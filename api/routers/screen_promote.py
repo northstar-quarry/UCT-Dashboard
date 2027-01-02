@@ -6,9 +6,9 @@ WATCHLIST: the only path was flagging rows one by one. This takes the whole
 result set -- in the order the screen shows it, up to `MAX_SYMBOLS` -- into a
 new list or one the member already owns.
 
-⛔ The rows come from `query.run_scan` with the CALLER's id (a `list` filter
-resolves the caller's own watchlists), the same function /api/screener/scan
-runs, so the list holds exactly what the screen showed. Nothing is invented.
+⛔ The names come from `query.tickers_of` with the CALLER's id (a `list` filter
+resolves the caller's own watchlists): the statement /api/screener/scan runs,
+so the list holds exactly what the screen showed. Nothing is invented.
 ⛔ A list LINKED to a source (TERM-077) is refused with that feature's own
 sentence, via the watchlists router's own guard.
 DARK: `SCREENER_PROMOTE_ENABLED` (default off). Off: both routes 404.
