@@ -2,7 +2,10 @@
 (api/services/screener/contention_trace_temp.py). Mirrors the same
 fail-safe/order-independence discipline used for the earlier (now
 reverted) scan_trace_temp diagnostic this session."""
+import threading
 import time
+
+import pytest
 
 from api.services.screener import contention_trace_temp as ct
 
@@ -127,3 +130,35 @@ def test_two_distinct_jobs_log_two_distinct_qualnames():
     assert "job_beta" in wrapped_beta.__qualname__
     assert "instrument_scheduler" not in wrapped_alpha.__qualname__
     assert "instrument_scheduler" not in wrapped_beta.__qualname__
+
+
+def _line(capsys, monkeypatch, counts, begin=None):
+    """The line of a slow list, where the system's count for this thread goes through `counts`."""
+    left = iter(counts)
+    monkeypatch.setattr(ct, "_disk_bytes", lambda: next(left))
+    (begin or ct.reset_stages)()
+    ct.record(23118.6, {"run_scan_total": 22974.5})
+    return capsys.readouterr().out
+
+
+@pytest.mark.parametrize("counts, said", [((5_000_000, 43_100_000), "38.1"), ((7_000, 7_000), "0.0"), ((None,), "?"), ((7_000, None), "?")])
+def test_a_slow_list_says_how_much_came_from_the_disk(capsys, monkeypatch, counts, said):
+    assert f" run_scan_total_ms=22974.5 from_disk_mb={said} active_jobs=" in _line(capsys, monkeypatch, counts)
+
+
+def test_another_thread_s_count_is_never_taken_for_this_list_s(capsys, monkeypatch):
+    """The count is one thread's: a list begun elsewhere says "?", not a wrong number."""
+    def elsewhere():
+        import contextvars
+        here = contextvars.copy_context()
+        t = threading.Thread(target=lambda: here.run(lambda: (ct.reset_stages(), got.append(ct._disk_before.get()))))
+        t.start(), t.join()
+        ct._disk_before.set(got[0])
+    got = []
+    assert "from_disk_mb=? " in _line(capsys, monkeypatch, (5_000_000, 43_100_000), begin=elsewhere)
+
+
+def test_the_count_is_the_system_s_own_or_none():
+    """A whole number that never goes back where the system counts (Linux), None elsewhere; asking never raises."""
+    first, second = ct._disk_bytes(), ct._disk_bytes()
+    assert (first is None and second is None) or 0 <= first <= second

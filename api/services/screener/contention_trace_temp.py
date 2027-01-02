@@ -70,8 +70,32 @@ _WATCHED_DB_PATHS = {
 }
 
 
+#: How much of a list came from the disk (2027-01-02): the first list after two starts took 14 and 23 s, and the line could not say
+#: whether that was the disk. (this thread, the bytes fetched for it before the list began)
+_disk_before: contextvars.ContextVar = contextvars.ContextVar(
+    "_contention_trace_disk_before", default=None
+)
+
+
+def _disk_bytes() -> int | None:
+    """Bytes the system has fetched from the disk for THIS thread so far (Linux counts them), or None."""
+    try:
+        with open("/proc/thread-self/io", encoding="ascii") as f:
+            return next((int(line.split()[1]) for line in f if line.startswith("read_bytes:")), None)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _from_disk_mb() -> str:
+    """Megabytes fetched since `reset_stages`, or "?": not counted here, or another thread began the list."""
+    thread, before = _disk_before.get() or (None, None)
+    now = _disk_bytes() if before is not None and thread == threading.get_ident() else None
+    return "?" if now is None else f"{(now - before) / 1e6:.1f}"
+
+
 def reset_stages() -> None:
     _stage_times.set({})
+    _disk_before.set((threading.get_ident(), _disk_bytes()))
 
 
 def pop_stages() -> dict:
@@ -187,7 +211,7 @@ def record(total_request_ms: float, stages: dict) -> None:
         stage_str = " ".join(f"{k}_ms={v}" for k, v in sorted(stages.items()))
         print(
             f"[contention-trace] tag={tag} total_ms={round(total_request_ms, 3)} "
-            f"{stage_str} active_jobs={_active_jobs_snapshot()} "
+            f"{stage_str} from_disk_mb={_from_disk_mb()} active_jobs={_active_jobs_snapshot()} "
             f"{_process_context()} {_wal_state()}"
         )
     except Exception:
