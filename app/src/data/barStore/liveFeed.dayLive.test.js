@@ -1,4 +1,4 @@
-// ⭐ (2027-01-01) THE RUNNING CANDLE OF A DAILY, WEEKLY OR MONTHLY CHART KEEPS UP WITH ITS DAY (`uct.dayLive` = '1'; liveFeed header, reducer `_olderDay`).
+// ⭐ (2027-01-01) THE RUNNING CANDLE OF A DAILY, WEEKLY OR MONTHLY CHART KEEPS UP WITH ITS DAY (`uct.dayLive`, on by default; liveFeed header, reducer `_olderDay`).
 // A chart left and opened again within seconds stood still until its next question, up to five minutes; and a chart that stays open never got the
 // volume right again that its first answer had missed. The real store, network and live feed on a made-up market: one trade a second (an open as heavy
 // as a busy name's), its minutes sent as the stream sends them, and a server that reads the day so far every ten seconds, as the real one does.
@@ -7,7 +7,7 @@
 //   L3 (red with the switch off) the volume of a chart that stays open: near the truth after each answer, and never above it
 //   L4 a PC whose clock is wrong, and a page whose estimate of the server's time is 4 s off: never above the truth
 //   L5 what one minute adds, step by step (`foldMinute`)
-//   L6 off by default: stands still and stays short, as before
+//   L6 switched off: stands still and stays short, as before
 //   L7 an answer that changes only the rows before it leaves the count where it was
 //   L8 the stream silent, the price feed's own day volume moving the candle, with readings that dip and recover: nothing is counted twice
 //   L9 (red before 2027-01-02) a quiet name, opened again when its last minute is over: its newest price, whatever comes first; the official close in
@@ -41,7 +41,7 @@ const truth = (i) => agg(0, i)
 let stores = [], slow = 0                                          // (`slow`: how many seconds the PC's clock is behind)
 const pc = () => Date.now() / 1000, sec = () => Math.round(pc() + slow - OPEN)
 const run = (ms) => vi.advanceTimersByTimeAsync(ms)
-beforeEach(() => { vi.useFakeTimers(); slow = 0; localStorage.clear(); localStorage.setItem('uct.barsHistory.enabled', '0'); localStorage.setItem('uct.dayLive', '1'); __resetLiveSoonForTests(); __resetServerClockForTests({ wall: () => Date.now() }) })
+beforeEach(() => { vi.useFakeTimers(); slow = 0; localStorage.clear(); localStorage.setItem('uct.barsHistory.enabled', '0'); __resetLiveSoonForTests(); __resetServerClockForTests({ wall: () => Date.now() }) })
 afterEach(() => { for (const off of stores.splice(0)) off(); vi.useRealTimers(); localStorage.clear(); __resetLiveSoonForTests(); __resetServerClockForTests() })
 
 /**
@@ -175,8 +175,8 @@ it('L5 what one minute adds to the base', () => {
   expect(foldMinute(old, { t: min(12), h: 101, l: 100, c: 100.5, v: 40, ts: (min(12) + 2) * 1000 }, 'D', 1).bar.v).toBe(5040)
 })
 
-describe('L6 off, as it is by default', () => {
-  beforeEach(() => { localStorage.removeItem('uct.dayLive'); __resetLiveSoonForTests() })
+describe('L6 switched off', () => {
+  beforeEach(() => { localStorage.setItem('uct.dayLive', '0'); __resetLiveSoonForTests() })
   it('opened again after a second the candle stands still', async () => {
     const w = page('D', 1800), other = w.open()
     await w.trade(65)
