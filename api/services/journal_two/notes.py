@@ -2976,11 +2976,20 @@ def notes_for_folders(
     misattribute a row to the wrong folder. Each folder's own notes are
     honestly complete up to `limit_per_folder` (200 — double the sidebar's
     old, silently-wrong global cap of 100 — with `truncated` disclosed
-    per-folder rather than a page that quietly stops)."""
+    per-folder rather than a page that quietly stops).
+
+    The folder of the days (note_daily's names, at the root) has the newest day first (2027-01-02): by title from the
+    start, a member with more than `limit_per_folder` days did not find the last ones in the tree at all."""
+    from api.services.journal_two.note_daily import DAILY_FOLDER_NAME, LEGACY_DAILY_FOLDER_NAMES
+
+    day_names = (*LEGACY_DAILY_FOLDER_NAMES, DAILY_FOLDER_NAME)
     out: dict[str, list[dict[str, Any]]] = {}
     owned = conn is None
     conn = conn or get_connection()
     try:
+        of_days = {r["id"] for r in conn.execute(
+            "SELECT id FROM j2_note_folders WHERE user_id = ? AND (parent_id IS NULL OR parent_id = '')"
+            f" AND name COLLATE NOCASE IN ({','.join('?' * len(day_names))})", (user_id, *day_names))}
         for folder_id in folder_ids:
             if not isinstance(folder_id, str) or not folder_id:
                 continue
@@ -2988,7 +2997,7 @@ def notes_for_folders(
                 f"SELECT {_NOTE_SUMMARY_COLS} FROM j2_notes"
                 " WHERE user_id = ? AND deleted_at IS NULL AND archived_at IS NULL"
                 " AND folder_id = ?"
-                " ORDER BY title COLLATE NOCASE ASC"
+                f" ORDER BY title COLLATE NOCASE {'DESC' if folder_id in of_days else 'ASC'}"
                 " LIMIT ?",
                 (user_id, folder_id, max(1, min(limit_per_folder, 500))),
             ).fetchall()
