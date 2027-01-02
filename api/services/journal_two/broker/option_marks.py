@@ -361,7 +361,7 @@ def _of_ended(conn, user_id: str, account_id: str | None, shown: date, today_et:
     One that was exercised or assigned ended at nothing, and brought `shares` of `symbol` (below 0: took them) at its `strike`. They come and go at the
     stock's close before (session_fills.py), so the way from there to the strike is the option's too: shares x (that close - strike). The page adds it,
     for it knows that close."""
-    from api.services.journal_two.broker import session_fills      # it imports this module
+    from api.services.journal_two.broker import cash_settled, session_fills      # it imports this module
     out: dict[str, Any] = {}
     rows = ended_rows(conn, user_id, account_id)
     struck = session_fills.struck(conn, user_id, shown) if any(not r["net_exit"] for r in rows) else {}
@@ -370,8 +370,8 @@ def _of_ended(conn, user_id: str, account_id: str | None, shown: date, today_et:
         here, shares = r["opened"] is not None and r["opened"] >= shown, 0.0
         if not r["net_exit"]:
             in_shares = struck.get((r["account_id"], session_fills.contract_of(r["underlying"], r["strike"], r["expiration"], r["contract_type"])))
-            if in_shares is False:
-                continue      # on an index, and its record does not say what cash it brought
+            if in_shares is False or cash_settled.unsaid(r):
+                continue      # on an index, and nobody says (yet) what cash it brought
             if in_shares:
                 shares = (1 if r["contract_type"] == "call" else -1) * (1 if r["leg_side"] == "buy" else -1) * qty * _derived_multiplier(
                     r["net_entry"], qty, r["leg_entry"])

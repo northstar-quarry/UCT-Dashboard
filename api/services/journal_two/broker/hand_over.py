@@ -31,6 +31,7 @@ from functools import lru_cache
 from api.services.auth_db import get_connection
 from api.services.journal_two import calculations, options as options_service, timeutil, trade_refs
 from api.services.journal_two.broker import activities_store, cash_settled, fill_match
+from api.services.journal_two.broker.snaptrade_adapter import ends_in_cash
 from api.services.placeholder_stop import had_no_stop
 
 #: what the MEMBER added to a trade (everything else on the row is the broker's fact)
@@ -159,6 +160,8 @@ def _twin(o: dict, n: dict) -> tuple | None:
     """The same trade once more, and both were there. Until 2026-12-30 the look read the fills of the day before again, after their records
     had come, and for some hours each trade stood there twice. Any other trade that was there before is another trade."""
     prices = [p for p in ("entry_price", "exit_price", "leg_entry", "leg_exit") if o.get(p) is not None or n.get(p) is not None]
+    if "leg_exit" in prices and not (o["leg_exit"] and n["leg_exit"]) and ends_in_cash(o["underlying"]):
+        prices.remove("leg_exit")      # an index option, and what it paid is known of one of the two only: no sync has reached the other since
     if ("set_aside" in o or _listed(o) or o.get("status") != n.get("status") or _days(_ended(o), _ended(n))
             or _days(_day(o["entry_date"]), _day(n["entry_date"])) or not _same_prices(o, n, *prices)):
         return None
@@ -696,7 +699,7 @@ def _paid_as_typed(conn, user_id: str, olds: list[dict], news: list[dict]) -> No
         price = round(sum(_size(o) * o["leg_exit"] for o in typed) / sum(map(_size, typed)), 6)
         options_service.write_end(
             conn, n, conn.execute("SELECT * FROM j2_option_legs WHERE strategy_id = ?", (n["id"],)).fetchall(), [price], status=n["status"],
-            closed_at=n["closed_at"], exit_fees=n["exit_fees"] or 0.0)
+            closed_at=n["closed_at"], exit_fees=n["exit_fees"] or round(sum(o["exit_fees"] or 0 for o in typed) * _size(n) / sum(map(_size, typed)), 2))
         conn.execute("UPDATE j2_option_strategies SET ended_by_member = 0, r_multiple = NULL WHERE id = ?", (n["id"],))
 
 

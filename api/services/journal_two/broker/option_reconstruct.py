@@ -285,7 +285,7 @@ def reconstruct_options(
 
     res = _persist(user_id, broker_account_id, j2_account_id, built + open_built, conn, since)
     res["orphanCloses"] = orphan_closes
-    if any(hand_over.list_memory(r)["ended"] or (key in ends and r["status"] == "open") for key in lots for r in known.get(key, ())):
+    if any(hand_over.list_memory(r)["ended"] or (key in ends and (r["status"] == "open" or _clicked_away(r))) for key in lots for r in known.get(key, ())):
         _end_rows(user_id, j2_account_id, {key: ends.get(key, []) for key in lots}, conn)
     if stale_pins:
         _drop_holdings_memos(user_id, broker_account_id, stale_pins, conn)
@@ -387,8 +387,8 @@ def _end_rows(user_id: str, j2_account_id: str, ends: dict[tuple, list[_End]], c
     nothing was made of it: the trade was gone, with its result and what the member had written on it, or stood open until they ended it.
 
     Only when all of it has ended: of fewer the next list says how many are left. Not while it would be counted twice (`_counted_elsewhere`), nor
-    when nobody knows what it had cost. How the member ended one stays as they said; the record of a sale that a look had seen first may name
-    another price, and its fee.
+    when nobody knows what it had cost. How the member ended one stays as they said (`_clicked_away`: they said nothing); the record of a sale that
+    a look had seen first may name another price, and its fee.
 
     `ends`: of every contract that the records know. When they no longer end all of a row, it stands open again (`_open_again`)."""
     owned = conn is None
@@ -408,7 +408,8 @@ def _end_rows(user_id: str, j2_account_id: str, ends: dict[tuple, list[_End]], c
                         if short > 1e-9 or not its:
                             _open_again(conn, row, memory)
                             continue
-                    if (short > 1e-9 or not its or not (stands or memory["ended"]) or (its[-1][0].side and not row["leg_entry"])
+                    clicked = _clicked_away(row) and any(end.price for end, _many in its)
+                    if (short > 1e-9 or not its or not (stands or memory["ended"] or clicked) or (its[-1][0].side and not row["leg_entry"])
                             or (stands and _counted_elsewhere(conn, row, still))):
                         continue
                     left, got, fees = held, 0.0, 0.0
@@ -431,6 +432,11 @@ def _end_rows(user_id: str, j2_account_id: str, ends: dict[tuple, list[_End]], c
     finally:
         if owned:
             conn.close()
+
+
+def _clicked_away(row: dict) -> bool:
+    """An index option that its member ended with the one click that writes 0 ("Close as expired"): they named no amount."""
+    return row["status"] == "expired" and not row["leg_exit"] and adapter.ends_in_cash(row["underlying"])
 
 
 def _open_again(conn, row: dict, memory: dict) -> None:
@@ -585,7 +591,7 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn, since=
             "SELECT s.id, s.external_id, s.status, s.net_entry, s.net_exit, s.fees, s.exit_fees, s.source, l.qty, l.record_qty, l.exit_price "
             "FROM j2_option_strategies s LEFT JOIN j2_option_legs l ON l.strategy_id = s.id WHERE s.user_id = ? AND s.external_id IS NOT NULL", (user_id,))}
         behind = [(there[ext]["id"], s) for ext, s in named.items() if ext in there and there[ext]["source"] == "broker"
-                  and (_fees_differ(there[ext], s) or _paid_otherwise(there[ext], s))]
+                  and (_other_fees(there[ext], s) or _paid_otherwise(there[ext], s))]
         new = {ext: s for ext, s in named.items() if ext not in there and not s.get("held_back")}
         # Until 2026-12-31 a trade that was cut to what a list named did not say how many the records tell of. Its name does: of two it is another
         # one than of one. (`_whole_again`: what the next list makes of it.)
@@ -618,16 +624,21 @@ def _persist(user_id, broker_account_id, j2_account_id, strategies, conn, since=
             "desiredExternalIds": set(named), "newExternalIds": set(new)}
 
 
-def _fees_differ(known, s) -> bool:
-    """Do the broker's records name other fees than a trade that is known already has? One without fees says nothing, nor does one of
-    another state (a trade the member closed by hand has the fees they wrote)."""
-    fees = round(s.get("entry_fee") or 0.0, 2), round(s.get("exit_fee") or 0.0, 2)
-    return any(fees) and known["status"] == s["status"] and fees != (round(known["fees"] or 0, 2), round(known["exit_fees"] or 0, 2))
+def _other_fees(known, s) -> tuple[float, float] | None:
+    """The fees that the broker's records name of a trade that is known already, where it has others. One without fees says nothing, nor does one of
+    another state (a trade the member closed by hand has the fees they wrote). The record of an index option's end never names one: what its member
+    typed with the amount stays."""
+    says, has = [(round(a or 0.0, 2), round(b or 0.0, 2)) for a, b in ((s.get("entry_fee"), s.get("exit_fee")), (known["fees"], known["exit_fees"]))]
+    if not any(says) or known["status"] != s["status"]:
+        return None
+    if "paid" in s and adapter.ends_in_cash(s["underlying"]):
+        says = says[0], has[1]
+    return says if says != has else None
 
 
 def _paid_otherwise(known, s) -> bool:
     """Is it known by now what an index option paid at its end, and the trade does not say so?"""
-    return bool(s.get("paid")) and known["status"] == s["status"] and abs((known["exit_price"] or 0.0) - s["paid"]) > 1e-6
+    return s.get("paid") is not None and known["status"] == s["status"] and abs((known["exit_price"] or 0.0) - s["paid"]) > 1e-6
 
 
 def _follow(conn, strategy_id, s, near: dict) -> None:
@@ -636,12 +647,12 @@ def _follow(conn, strategy_id, s, near: dict) -> None:
 
     The fills caught on the day name no fees. At a broker that sends the day alone they and the record give one and the same trade, so it
     kept "no fees" for good; and a position closed in parts kept the whole entry fee on each part."""
-    known = conn.execute("SELECT s.id, s.status, s.net_entry, s.net_exit, s.fees, s.exit_fees, l.exit_price FROM j2_option_strategies s "
+    known = conn.execute("SELECT s.id, s.user_id, s.status, s.net_entry, s.net_exit, s.fees, s.exit_fees, l.exit_price FROM j2_option_strategies s "
                          "LEFT JOIN j2_option_legs l ON l.strategy_id = s.id WHERE s.id = ?", (strategy_id,)).fetchone()
-    if known is None or not (_fees_differ(known, s) or _paid_otherwise(known, s)):      # the member may have closed it since it was read
+    fees = known and _other_fees(known, s)
+    if known is None or not (fees or _paid_otherwise(known, s)):      # the member may have closed it since it was read
         return
-    its = s if _fees_differ(known, s) else {"entry_fee": known["fees"], "exit_fee": known["exit_fees"]}
-    entry, exit_ = round(its.get("entry_fee") or 0.0, 2), round(its.get("exit_fee") or 0.0, 2)
+    entry, exit_ = fees or (round(known["fees"] or 0.0, 2), round(known["exit_fees"] or 0.0, 2))
     if s["status"] == "open":
         conn.execute("UPDATE j2_option_strategies SET fees = ?, updated_at = ? WHERE id = ?", (entry, _now_iso(), known["id"]))
         return
@@ -649,6 +660,8 @@ def _follow(conn, strategy_id, s, near: dict) -> None:
     if _paid_otherwise(known, s):
         net_exit = opt.compute_net_exit([{"side": s["side"], "qty": s["qty"], "exit_price": s["paid"]}])
         conn.execute("UPDATE j2_option_legs SET exit_price = ? WHERE strategy_id = ?", (s["paid"], known["id"]))
+        conn.execute("UPDATE j2_option_strategies SET ended_by_member = NULL WHERE id = ?", (known["id"],))      # no longer what the member typed
+        trade_refs.forget_measured(known["user_id"], f"id:{known['id']}", conn)
     pnl = opt.compute_pnl(net_entry, net_exit, entry, exit_)
     conn.execute(
         "UPDATE j2_option_strategies SET fees = ?, exit_fees = ?, net_exit = ?, pnl_dollar = ?, pnl_percent = ?, result = ?, updated_at = ? WHERE id = ?",
