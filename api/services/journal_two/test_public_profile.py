@@ -71,11 +71,12 @@ def test_payload_shape_and_privacy():
 
 
 def _option(conn, oid, pnl, result, *, day="2026-08-06", source="manual", strike=520.0):
-    """A finished long call, 2 contracts at 2.50: $500 paid. `pnl` is after its fees of $2.60, as the table holds it."""
+    """A finished long call, 2 contracts at 2.50: $500 paid. `pnl` is after its fees of $2.60, as the table holds it. The broker's records
+    give no R: that is worked out when a member closes one."""
     conn.execute("INSERT INTO j2_option_strategies (id, user_id, account_id, underlying, strategy_type, direction, net_entry, fees, exit_fees, entry_date, status, "
                  "closed_at, pnl_dollar, r_multiple, result, source, created_at, updated_at, trading_day_et) VALUES (?, 'u1', 'a1', 'SPY', 'long_call', 'bullish', 500, "
                  "1.3, 1.3, '2026-08-03T14:00:00Z', 'closed', ?, ?, ?, ?, ?, 'x', 'x', ?)",
-                 (oid, f"{day}T19:00:00Z", pnl, None if pnl is None else pnl / 500, result, source, day))
+                 (oid, f"{day}T19:00:00Z", pnl, None if pnl is None or source == "broker" else pnl / 500, result, source, day))
     conn.execute("INSERT INTO j2_option_legs (id, strategy_id, leg_index, side, contract_type, strike, expiration, qty, entry_price, exit_price) "
                  "VALUES (?, ?, 0, 'buy', 'call', ?, '2026-08-21', 2, 2.5, 3.0)", (f"leg-{oid}", oid, strike))
     conn.commit()
