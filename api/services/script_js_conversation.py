@@ -2478,7 +2478,9 @@ def _messages(message: str, chart: Any, refused: Optional[Mapping[str, Any]], tu
                                                "input": {"disposition": "script", "source": refused.get("source") or "",
                                                          "reply": ""}}]},
             {"role": "user", "content": [{"type": "tool_result", "tool_use_id": REFUSED_TOOL_USE_ID, "is_error": True,
-                                          "content": ("[sandbox:refused] UCT ran this program on the member's chart and "
+                                          # (2027-01-02) `door_look`: it ran, and the picture of the chart shows a fault
+                                          "content": refused.get("seen") or (
+                                                      "[sandbox:refused] UCT ran this program on the member's chart and "
                                                       f"it failed: {words} Fix exactly that and return the WHOLE "
                                                       "corrected program. If it cannot be done, say so "
                                                       "(disposition unsupported).")}]},
