@@ -109,7 +109,7 @@ def test_A_the_file_is_the_same_text_whatever_was_written_before():
             at = [1798763645.123456, 7.5, 0][i % 3]
             ib._save_disk("SPX", "5", series, proxy, repair=repair, saved_at=at)
             assert _file() == _text(series, at, proxy, repair), (i, settled is one)
-            assert not os.path.exists(ib._disk_path("SPX", "5") + ".tmp")
+            assert not [f for f in os.listdir(os.path.dirname(ib._disk_path("SPX", "5"))) if f.endswith(".tmp")]
 
 
 def test_A_one_chart_never_gets_the_settled_candles_of_another():

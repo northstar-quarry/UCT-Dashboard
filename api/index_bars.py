@@ -1464,10 +1464,26 @@ def _build_deep_prefix(sym: str, rtf: str, data: dict, first_day, divisor: float
     return [b for day in reversed(run) for b in day], len(run), oldest, fills
 
 
+def _held_years(sym: str, tf: str, rows: list) -> tuple:
+    """(series, record) for a read on a request when the years are not built for the day that Yahoo's `rows` begin with: behind the older
+    candles of the copy held until now, if that one reaches into them. `pending` has a refresh behind the answer join them from the store.
+    ⚰️ 2027-01-02, read in the code: they were left out. Yahoo's sixty days begin a day later from every morning's first candle on, and a
+    new process has nothing built, so whoever opened SPX first then got sixty days alone. The page kept them until `history_rev` next
+    rose (an answer that names none makes the next one's no rise: `barStore/reducer.js`), a follower until the copy ran out."""
+    from api.services.cache import cache
+    held = cache.get(f"idxbars_{sym}_{tf}") or _load_disk(sym, tf) or {}
+    rec, series = (held.get("repair") or {}).get("deep") or {}, held.get("series") or []
+    n = bisect.bisect_left(series, rows[0]["t"], key=lambda b: b["t"])
+    if rec.get("joined") and 0 < n < len(series):
+        return series[:n] + rows, dict(rec, pending=True)
+    return rows, {"src": DEEP_SOURCE, "joined": False, "sessions": 0, "from": None,
+                  "reason": "the prefix is built off the request", "pending": True}
+
+
 def _merge_deep(sym: str, tf: str, out: list) -> tuple:
     """(series, record): Yahoo's intraday `out` with the store's contiguous settled history before its first day,
     behind the seam check; the record is None when deep history does not apply (another tf or index, switched off,
-    nothing stored). ⛔ On a request thread the store is never parsed: a prefix not already built is skipped."""
+    nothing stored). ⛔ On a request thread the store is never parsed: see `_held_years` for a prefix not built yet."""
     rtf = DEEP_TFS.get(tf)
     if rtf is None or sym not in DEEP_SERVED_SYMS or not out or not deep_enabled():
         return out, None
@@ -1493,8 +1509,7 @@ def _merge_deep(sym: str, tf: str, out: list) -> tuple:
     if hit and hit[0] == (sig, first_day, junction):
         prefix, rec = hit[1], hit[2]
     elif not _vendor_repair_allowed():
-        return out, {"src": DEEP_SOURCE, "joined": False, "sessions": 0, "from": None,
-                     "reason": "the prefix is built off the request", "pending": True}
+        return _held_years(sym, tf, rows)
     else:
         data = _load_deep(path)
         if junction is None:
@@ -1709,9 +1724,11 @@ def _load_disk(sym: str, tf: str) -> Optional[dict]:
 
 def _save_disk(sym: str, tf: str, series: list, proxy: Optional[bool] = None,
                repair: Optional[dict] = None, saved_at: Optional[float] = None) -> None:
+    # ⛔ Its own temp file for every process and thread, as the two sidecars': the warm loop and a chart's read may store the same
+    # copy at the same moment, and in one file they would write over each other.
+    tmp = f"{_disk_path(sym, tf)}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
         os.makedirs(_DISK_DIR, exist_ok=True)
-        tmp = _disk_path(sym, tf) + ".tmp"
         entry = {"saved_at": time.time() if saved_at is None else saved_at, "series": None}
         if proxy is not None:
             entry["proxy"] = proxy
@@ -1723,6 +1740,10 @@ def _save_disk(sym: str, tf: str, series: list, proxy: Optional[bool] = None,
         os.replace(tmp, _disk_path(sym, tf))
     except Exception as e:
         logger.warning(f"[index_bars] disk save failed {sym} {tf}: {e}")
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 #: "SYM_tf" -> unix s of the newest refresh attempt that got no series from any vendor.
@@ -1976,6 +1997,32 @@ def _copy_behind_since_saved(series: list, tf: str, saved_at, now: float) -> boo
             or _missing_bar_ended_since_saved(series, tf, saved_at, now))
 
 
+#: How often, at the most, the vendor is asked for the session's first candle (`_first_candle`), for one index and timeframe.
+OPENING_AGAIN_S = 15
+
+
+def _lacks_the_open(sym: str, tf: str, series: list, saved_at, now: float, age: float = OPENING_AGAIN_S) -> bool:
+    """True when the session runs, the vendor may have its first candle by now, and this intraday copy, at least `age` seconds old, holds
+    nothing of the session because it was stored too early for it.
+
+    ⚰️ 2026-12-31, production: the SPX and the NDX chart that stood open got the day's first candle with the answer of 9:32:30. Yahoo
+    is at most 66 s late, but a copy stored a moment before it came was "fresh" for its whole TTL: its newest candle is yesterday's
+    last, so neither case of `_copy_behind_since_saved` applies until a session has begun in the copy.
+    ⛔ Only for a copy stored before the vendor surely had that candle (`index_live.LATE_S`): one stored later that still holds nothing
+    of the day says that the vendor has nothing, and its TTL is enough. ⛔ Not while the index's live price comes: that one draws the
+    candle (`index_live.fold`), and no chart waits for Yahoo."""
+    if tf not in _INTRADAY_UI_TFS or not series or saved_at is None or not isinstance(series[-1], dict):
+        return False
+    from api.services import index_live
+    hours, name = index_live.session_of(now), INDEX_MAP[sym][0]
+    if hours is None or not hours[0] + index_live.BEHIND_S.get(name, 0) <= now < hours[1] or series[-1]["t"] >= hours[0]:
+        return False
+    if (now - float(saved_at) < age
+            or float(saved_at) >= hours[0] + index_live.LATE_S.get(name, index_live.LATE_OTHERS_S)):
+        return False
+    return not (index_live.mode() == "on" and index_live.coming(index_live.held(name), now))
+
+
 def _settled_partial_withheld(series: list, tf: str, saved_at, now: float) -> list:
     """`series` without a newest bar that was still forming when the copy was stored and has ended since (see above)."""
     return series[:-1] if _tail_ended_since_saved(series, tf, saved_at, now) else series
@@ -2058,16 +2105,64 @@ def _await_refresh(sym: str, tf: str, done: Optional[threading.Event], held_save
     return (entry.get("series") or []) if newer else []
 
 
-def _kick_pending_repair(sym: str, tf: str) -> None:
-    """A refresh on a request thread left sessions the repair vendor has not been asked about
-    (`repair["pending"]`): ask them in the background, off the member's request."""
+#: "SYM_tf" -> (when, Future) of the newest ask for a session's first candle. The future says only whether something was stored.
+_opening_asks: Dict[str, tuple] = {}
+#: Its own two threads: a vendor that hangs then holds up neither a request nor the background refreshes.
+_opening_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="index-bars-open", initializer=_cpu_pin.to_background)
+
+
+def _ask_for_the_open(sym: str, tf: str) -> bool:
+    """One ask: what the refresh behind an answer does (`_kick_bg_refresh`), or that one's end when it is under way already.
+    ⛔ Never marked as a request's (`_on_request_thread`): when Yahoo's sixty days begin a day later, `_merge_deep` builds the years
+    before them anew, and never on a request. SPX would be left with sixty days until the copy runs out."""
+    key = f"{sym}_{tf}"
+    with _bg_lock:
+        busy, done = key in _bg_inflight, _inflight_done.get(key)
+        if not busy:
+            _claim_locked(key)
+    if busy:
+        return done is not None and done.wait(REFRESH_WAIT_S)
+    try:
+        return bool(_refresh(sym, tf))
+    finally:
+        _release(key)
+
+
+def _first_candle(sym: str, tf: str, held: dict, now: float) -> list:
+    """The series read again because the copy `held` lacks the session that runs (`_lacks_the_open`), or [] (it does not, or the vendor
+    has given nothing newer yet: the caller serves the copy as it did before).
+    ⛔ ONE ask for every chart of the same index and timeframe, at most every `OPENING_AGAIN_S` whatever came of it, and never a second
+    one while the first still runs. Nobody waits longer than `REFRESH_WAIT_S` after the ask began: a vendor that hangs costs the
+    requests of that one second a second, and all later ones nothing."""
+    if not _lacks_the_open(sym, tf, held["series"], held.get("saved_at"), now):
+        return []
+    from api.services import bars_api_roles as _roles
+    _roles.leader_only("index first candle of the day")      # a follower's request is answered by the leader
     from api.services.cache import cache
-    entry = cache.get(f"idxbars_{sym}_{tf}") or {}
-    if (entry.get("repair") or {}).get("pending"):
+    key, saved_at = f"{sym}_{tf}", held.get("saved_at")
+    with _bg_lock:
+        at, ask = _opening_asks.get(key, (0.0, None))
+        if ask is None or (ask.done() and now - at >= OPENING_AGAIN_S):
+            at, ask = _opening_asks[key] = now, _opening_pool.submit(_ask_for_the_open, sym, tf)
+    try:
+        ask.result(timeout=max(0.0, at + REFRESH_WAIT_S - now))
+    except Exception:  # noqa: BLE001 - too slow (or recorded by `_refresh`): what is stored is still a chart
+        pass
+    entry = cache.get(f"idxbars_{key}") or {}
+    return (entry.get("series") or []) if float(entry.get("saved_at") or 0) > float(saved_at or 0) else []
+
+
+def _kick_pending_repair(sym: str, tf: str) -> None:
+    """A refresh on a request thread left something to be done off the member's request: sessions the repair vendor has not been
+    asked about (`repair["pending"]`), or the years before Yahoo's first day. `_merge_deep` builds those anew when that day has
+    moved on, which it does with a morning's first candle (2026-12-31, between 9:27 and 9:32); until then `_held_years` stands in."""
+    from api.services.cache import cache
+    repair = (cache.get(f"idxbars_{sym}_{tf}") or {}).get("repair") or {}
+    if repair.get("pending") or (repair.get("deep") or {}).get("pending"):
         _kick_bg_refresh(sym, tf)
 
 
-def _follower_fresh_or_none(mem: Optional[dict], tf: str, ttl: float, now: float) -> Optional[dict]:
+def _follower_fresh_or_none(mem: Optional[dict], tf: str, ttl: float, now: float, sym: Optional[str] = None) -> Optional[dict]:
     """In a bars-api FOLLOWER (review of #2962, M2) this process's memory copy is only ever a read of the leader's
     disk copy, so one that is no longer fresh is dropped and the disk is read again (the leader's refresh / warm
     loop has usually replaced it). Anywhere else: `mem` unchanged. ⛔ In session a D copy is asked for on disk again
@@ -2083,7 +2178,8 @@ def _follower_fresh_or_none(mem: Optional[dict], tf: str, ttl: float, now: float
     fresh = (now - float(mem.get("saved_at") or 0) <= ttl
              and not _settled_since_saved(tf, mem.get("saved_at"), now)
              and not _reread_due(tf, mem.get("saved_at"), now)
-             and not _copy_behind_since_saved(mem["series"], tf, mem.get("saved_at"), now))
+             and not _copy_behind_since_saved(mem["series"], tf, mem.get("saved_at"), now)
+             and not (sym and _lacks_the_open(sym, tf, mem["series"], mem.get("saved_at"), now)))
     return mem if fresh else None
 
 
@@ -2109,7 +2205,10 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
     ⭐ AND ONE STORED WITHOUT THE BAR NOW FORMING (2026-11-20, the re-probe after D8, rails D9a-D9b): a refresh the
     vendor answered one second into a minute, before it published that minute, is behind once that bar ends, though
     its own newest bar had ended before it was stored (`_missing_bar_ended_since_saved`, inside the session only).
-    Both cases are one test, `_copy_behind_since_saved`."""
+    Both cases are one test, `_copy_behind_since_saved`.
+
+    ⭐ AND ONE STORED BEFORE THE SESSION'S FIRST CANDLE (2027-01-02, `_first_candle`): asked again every 15 s until it holds it, off
+    the request, which waits for it a second at the most. (One over an hour old is read in the request, as ever.)"""
     from api.services.cache import cache
     ttl = _TTL.get(tf, 300)
     now = _now()
@@ -2126,15 +2225,20 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         info["repair"] = entry.get("repair")
         info["proxy"] = entry.get("proxy")
 
-    mem = _follower_fresh_or_none(_in_memory(sym, tf), tf, ttl, now)
+    mem = _follower_fresh_or_none(_in_memory(sym, tf), tf, ttl, now, sym)
     if mem and mem.get("series"):
         info["saved_at"] = mem.get("saved_at")
         info["repair"] = mem.get("repair")
         info["proxy"] = mem.get("proxy")
         ended = _copy_behind_since_saved(mem["series"], tf, mem.get("saved_at"), now)
+        cold = _cold_stale(tf, mem.get("saved_at"), now)
+        opened = [] if ended or cold else _first_candle(sym, tf, mem, now)
+        if opened:
+            _stored()
+            return opened, "index-yf"
         if now - mem.get("saved_at", 0) <= ttl and not ended and not _settled_since_saved(tf, mem.get("saved_at"), now):
             return mem["series"], "index-mem"
-        if (ended or _cold_stale(tf, mem.get("saved_at"), now)) and not _just_failed(sym, tf):
+        if (ended or cold) and not _just_failed(sym, tf):
             fresh = _refresh_in_request(sym, tf, mem.get("saved_at"))
             if fresh:
                 _stored()
@@ -2149,9 +2253,14 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         info["proxy"] = disk.get("proxy")
         cache.set(mkey, dict(disk, loaded_at=now), ttl=max(ttl, 60))
         ended = _copy_behind_since_saved(disk["series"], tf, disk.get("saved_at"), now)
+        cold = _cold_stale(tf, disk.get("saved_at"), now)
+        opened = [] if ended or cold else _first_candle(sym, tf, disk, now)
+        if opened:
+            _stored()
+            return opened, "index-yf"
         if now - disk.get("saved_at", 0) <= ttl and not ended and not _settled_since_saved(tf, disk.get("saved_at"), now):
             return disk["series"], "index-disk"
-        if (ended or _cold_stale(tf, disk.get("saved_at"), now)) and not _just_failed(sym, tf):
+        if (ended or cold) and not _just_failed(sym, tf):
             fresh = _refresh_in_request(sym, tf, disk.get("saved_at"))
             if fresh:
                 _stored()
