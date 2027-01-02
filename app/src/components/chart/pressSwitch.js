@@ -135,6 +135,11 @@
 //     way, and shown (doubleBuffer `scaleStands`, StockChart restoreView). Once dragged, the scale had turned every later press on that
 //     chart into the full redraw, through reloads too. ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the server's
 //     kill for everybody.
+//   A TICKER PRESS IN A REPLAY GETS THE PREPARED CHART TOO   localStorage 'uct.press.replayDay'   (no build constant)
+//     (2027-01-02) Change-date mode was made instant on 2026-11-27; the step bar of 2026-12-08 reports it as a running replay, and every press
+//     in it was the full redraw again. Only ▶ (playing) refuses now; the hidden chart must be cut at the very candle shown
+//     (doubleBuffer `viewBlocked`, flipDecision `shown`). ⭐ ON FOR EVERYONE: '0' in the key turns it off for that browser, the
+//     server's kill for everybody.
 //   ENTER IN A GRID'S CELL SHOWS THE HIDDEN CHART IN THE PRESS'S OWN FRAME   localStorage 'uct.grid.ownFrame'   (no build constant)
 //     (2026-12-31) The cell swaps to its hidden chart in the key's own task (hooks/useSymbolHandoff swapInPress), as a linked board's
 //     charts do, instead of after React's second render, one or two screen frames later. Only where the typed layer above is.
@@ -686,6 +691,24 @@ export function pressHandScaleOn() {
 }
 /** Tests: force the switch (null re-reads it); the kill still wins. */
 export function __setPressHandScaleForTests(v) { _handScale = v === null || v === undefined ? null : !!v }
+
+export const PRESS_REPLAY_DAY_KEY = 'uct.press.replayDay'
+
+function _storedReplayDay() {
+  try { return globalThis.localStorage?.getItem(PRESS_REPLAY_DAY_KEY) ?? null } catch { return null }
+}
+
+let _replayDay = null
+/** Is the hidden chart shown at a ticker press while a date replay stands on the chart (not while it plays), when it is cut at the very
+ *  candle shown (chart/doubleBuffer `viewBlocked`, `flipDecision`)? Yes, unless the browser turned it off; never under the server's
+ *  kill, as above. Off: every press in a replay is the full redraw, as before. */
+export function pressReplayDayOn() {
+  if (chartSpeedKilled()) return false
+  if (_replayDay === null) _replayDay = resolvePressSwitchOn({ stored: _storedReplayDay() })
+  return _replayDay
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressReplayDayForTests(v) { _replayDay = v === null || v === undefined ? null : !!v }
 
 export const GRID_AXIS_KEEP_KEY = 'uct.grid.axisKeep'
 

@@ -40,6 +40,7 @@ import { resolvePressSwitch, resolvePressSwitchOn, pressFreshenOn, PRESS_FRESHEN
   gridTypedLayerOn, GRID_TYPED_LAYER_KEY, __setGridTypedLayerForTests,
   pressRowAfterOn, PRESS_ROW_AFTER_KEY, __setPressRowAfterForTests,
   pressHandScaleOn, PRESS_HAND_SCALE_KEY, __setPressHandScaleForTests,
+  pressReplayDayOn, PRESS_REPLAY_DAY_KEY, __setPressReplayDayForTests,
   gridOwnFrameOn, GRID_OWN_FRAME_KEY, __setGridOwnFrameForTests,
   pressOwnDrawOn, PRESS_OWN_DRAW_KEY, __setPressOwnDrawForTests, resolvePressIndexDay, pressIndexDayOn } from './pressSwitch'
 
@@ -69,6 +70,7 @@ const SWITCHES = [
   ['ownDraw', PRESS_OWN_DRAW_KEY, 'uct.press.ownDraw', pressOwnDrawOn, __setPressOwnDrawForTests, false],
   ['rowAfter', PRESS_ROW_AFTER_KEY, 'uct.press.rowAfter', pressRowAfterOn, __setPressRowAfterForTests, true],
   ['handScale', PRESS_HAND_SCALE_KEY, 'uct.press.handScale', pressHandScaleOn, __setPressHandScaleForTests, true],
+  ['replayDay', PRESS_REPLAY_DAY_KEY, 'uct.press.replayDay', pressReplayDayOn, __setPressReplayDayForTests, true],
   ['gridAxisKeep', GRID_AXIS_KEEP_KEY, 'uct.grid.axisKeep', gridAxisKeepOn, __setGridAxisKeepForTests, true],
   ['gridTypedLayer', GRID_TYPED_LAYER_KEY, 'uct.grid.typedLayer', gridTypedLayerOn, __setGridTypedLayerForTests, true],
   ['gridOwnFrame', GRID_OWN_FRAME_KEY, 'uct.grid.ownFrame', gridOwnFrameOn, __setGridOwnFrameForTests, true],
@@ -237,6 +239,7 @@ describe('the press switches', () => {
     ['work for tickers left', PRESS_LEFT_WORK_KEY, pressLeftWorkOn, __setPressLeftWorkForTests],
     ['a clicked row marked after the picture', PRESS_ROW_AFTER_KEY, pressRowAfterOn, __setPressRowAfterForTests],
     ['the prepared chart under a dragged price scale', PRESS_HAND_SCALE_KEY, pressHandScaleOn, __setPressHandScaleForTests],
+    ['the prepared chart while a date replay stands', PRESS_REPLAY_DAY_KEY, pressReplayDayOn, __setPressReplayDayForTests],
     ['dayReturn', PRESS_DAY_RETURN_KEY, pressDayReturnOn, __setPressDayReturnForTests],
     ['priceDispute', PRESS_PRICE_DISPUTE_KEY, pressPriceDisputeOn, __setPressPriceDisputeForTests],
   ])('S8 the server\'s kill turns a switch off over the browser\'s own 1: %s', (_, key, on, reset) => {
