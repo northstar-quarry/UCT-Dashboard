@@ -144,6 +144,9 @@ _last_daily: dict[str, tuple] = {}
 #: sym -> the bucket (unix s) from which its stored 5m series may be incomplete: where
 #: the feed of the epoch that last covered it stopped. Absent = never covered here.
 _gap_from: dict[str, int] = {}
+#: Those of them no live minute stands behind: none was known when their epoch ended (a night, a holiday, a silent vendor), so its
+#: boundary bucket took the minute's place. Their repair begins at a candle the store really has before it (`_backfill_one`).
+_gap_unseen: set[str] = set()
 #: The boundary bucket of the current epoch, minute by minute.
 #: Stream minutes: sym -> minute_s -> (o, h, l, c, v). Provider minutes likewise.
 _b0_stream: dict[str, dict[int, tuple]] = {}
@@ -1140,6 +1143,8 @@ def _adopt_restored_locked(r: dict) -> None:
     for sym in r["covered"]:
         if sym not in _gap_from:                # (else: covered, but for a minute it still waited for: repaired from there)
             _covered5.add(sym)
+        elif not r["watermark_ms"]:
+            _gap_unseen.add(sym)                # (no live minute stands behind that start either)
     # 1m likewise: every acknowledged push's minutes were committed before its ack.
     if enabled1():
         for sym in r.get("covered1") or ():
@@ -1160,7 +1165,7 @@ def _gaps_from_restored_locked(r: dict) -> None:
     feed stopped (or in full, when that is older than BACKFILL_DAYS)."""
     if enabled1():
         _gaps1_from_restored_locked(r)
-    # (no minute yet in this database's life: a covered ticker is whole up to that epoch's boundary bucket)
+    # (no minute known: a covered ticker was repaired up to that epoch's boundary bucket. `_gap_unseen`)
     wm = r.get("watermark_ms") or (r.get("first_full_bucket_ms") or 0) - BUCKET_S * 1000
     if wm <= 0:
         return
@@ -1170,6 +1175,8 @@ def _gaps_from_restored_locked(r: dict) -> None:
     for sym in r["covered"]:
         prev = _gap_from.get(sym)
         _gap_from[sym] = stop if prev is None else min(prev, stop)
+    if not r.get("watermark_ms"):
+        _gap_unseen.update(r["covered"])
 
 
 def _gaps1_from_restored_locked(r: dict) -> None:
@@ -1215,7 +1222,7 @@ def _checkpoint_body_locked() -> Optional[dict]:
             "first_full_bucket_ms": _state["first_full_bucket_ms"],
             "watermark_ms": _state["watermark_ms"], "covered": sorted(_covered5),
             "b0_over": _state["past_b0"] >= 2,
-            "gaps": gaps, "complete": sorted(_history5_complete)}
+            "gaps": gaps, "unseen": sorted(_gap_unseen), "complete": sorted(_history5_complete)}
     if enabled1():
         # Additive fields, same `v`: a body without them (older, or 1m off) still loads.
         gaps1: dict[str, list[str]] = {}
@@ -1398,6 +1405,7 @@ def load_checkpoint() -> int:
                 prev = _gap_from.get(sym)
                 _gap_from[sym] = g if prev is None else min(prev, g)
                 n += 1
+        _gap_unseen.update(s_ for s_ in body.get("unseen") or () if s_ in _gap_from)    # (an older body has none)
         _history5_complete.update(body.get("complete") or ())
         covered = set(body.get("covered") or ())
         n += len(covered)
@@ -1430,12 +1438,17 @@ def load_checkpoint() -> int:
 def _begin_epoch_locked(epoch: int, ffb: Optional[int]) -> None:
     """A new socket (or a resync). Every ticker covered so far keeps a note of where
     its series may have stopped being complete, so its repair is a small refetch."""
-    wm = _state["watermark_ms"]
-    if wm and _covered5:
+    # (no minute known, in a night, on a weekend or a holiday: a covered ticker was repaired up to the boundary bucket of the
+    # epoch that ends here, as in `_gaps_from_restored_locked`. It had no note then and was repaired in full, 14 days of every
+    # ticker: 2027-01-02 01:21Z, 3,957 of them in 209 s where a pass over the gap takes 20 to 60)
+    wm = _state["watermark_ms"] or (_state["first_full_bucket_ms"] or 0) - BUCKET_S * 1000
+    if wm > 0 and _covered5:
         stop = (int(wm) // 1000) // BUCKET_S * BUCKET_S
         for sym in _covered5:
             prev = _gap_from.get(sym)
             _gap_from[sym] = stop if prev is None else min(prev, stop)
+        if not _state["watermark_ms"]:
+            _gap_unseen.update(_covered5)
     _state["epoch_ms"] = epoch
     _state["first_full_bucket_ms"] = ffb
     _state["past_b0"] = 0
@@ -2212,6 +2225,14 @@ def _fetch(sym: str, mult: int, frm, to) -> list[dict]:
     return bars_fetch._fetch_intraday_range(sym, str(mult), str(frm), str(to), raise_errors=True)
 
 
+def _newest_stored5(sym: str, before_s: int) -> Optional[int]:
+    """The start of the newest 5m candle stored for `sym` before `before_s`, or None."""
+    from api.services import bars_sqlite
+    row = bars_sqlite._conn().execute("SELECT MAX(ts) FROM ohlcv WHERE ticker=? AND tf='5' AND ts<?",
+                                      (sym.upper(), int(before_s))).fetchone()
+    return int(row[0]) if row and row[0] is not None else None
+
+
 def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     """Repair `sym` for the current epoch (ownership rules in the module doc)."""
     from api.services import bars_sqlite
@@ -2219,6 +2240,13 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     _t0 = time.time()                     # this backfill's provider check instant
     unread = _unread(_t0)                 # (the minutes this process was not sent: in the answer already?)
     gap = _gap_from.get(sym)
+    if gap is not None and sym in _gap_unseen:
+        # Only an earlier repair stands behind this start, and a repair takes an answer without bars for "no bars", also from a vendor
+        # that is silent just then. So it begins at the newest candle stored before it, and one from before the minutes that are asked
+        # for again (`_read_again`, RECENT1_S at most) where there is one: a minute of that silence may have made a candle of its own
+        # since. With nothing stored: where a full repair does. One call, as ever.
+        last = _newest_stored5(sym, gap - RECENT1_S - BUCKET_S) or _newest_stored5(sym, gap) or 0
+        gap = min(gap, max(last, (int(_t0) - BACKFILL_DAYS * 86400) // BUCKET_S * BUCKET_S))
     if gap is None:
         now = datetime.now(_ET)
         frm = (now - timedelta(days=BACKFILL_DAYS)).strftime("%Y-%m-%d")
@@ -2286,6 +2314,7 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
         # rebuilt by its push (the ticker was not covered yet): rebuild it now.
         stale = _b0_ver.get(sym, 0) != ver
         _gap_from.pop(sym, None)
+        _gap_unseen.discard(sym)
         _state["backfill_full" if full else "backfill_gap_repairs"] += 1
         if full:
             # The range above starts BACKFILL_DAYS back; a ticker that returned fewer
@@ -5140,6 +5169,7 @@ def _reset_for_tests() -> None:
         _contig.clear()
         _last_daily.clear()
         _gap_from.clear()
+        _gap_unseen.clear()
         _extra.update(day=None, names=[], at=None, asked=0, got=0)
         _final.update(day=None, tried_at=None, written=0, differed=0, result=None)
         _b0_stream.clear()

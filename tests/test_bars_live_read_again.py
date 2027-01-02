@@ -48,6 +48,10 @@ The same world as in tests/test_bars_live_half_candle.py: the real forwarder's p
   R26 a ticker's first 1m chart after a new socket: what the old one had sent is not written over the vendor's word; its repair looks
       a minute further back than that chart's answer, also where it comes minutes later
   R27 a ticker whose 1m minute was still to come when the process ended is repaired at once, not at the loop's next turn
+  R28 a vendor that is silent while both servers are replaced, and its REST is back before its socket: a minute asked for again has made
+      a candle by itself. The next socket's repair does not take that one for the end of what is there
+  R29 the same silence, and the tier alone is replaced, on the same socket, while a minute is still noted: that ticker's repair does not
+      begin at the noted minute, for no live minute stands behind what lies before it
 """
 from __future__ import annotations
 
@@ -1904,3 +1908,58 @@ def test_R14_random_hours(w, monkeypatch, quiet, seed):
             wrong += [(s, "1", (m - B0) // 60, _stored(s, m, "1"), mins.get(m)) for m in range(B0, B0 + 60 * LENGTH, 60)
                       if _stored(s, m, "1") != mins.get(m)]
     assert wrong == []
+
+
+def _both_replaced_in_a_silence(w, monkeypatch, back):
+    """A feed since 11:30. From 12:05 on no minute comes, and REST has none of them either until `back`. At 12:17 both servers are
+    replaced: the repair of then covers every ticker up to 12:15, and only the last five minutes are noted, to be asked for again."""
+    for s in NAMES:
+        w.bars[s].update({B0 + 60 * k: (*(round(p + k / 100, 2) for p in (98, 98.5, 97.5, 98.1)), 2000 + k) for k in range(-50, -5)})
+    w.connect(B0 - 3000)
+    w.pushes()
+    bls._backfill_pass()
+    for k in range(-50, -15):
+        w.minute(k)
+        w.pushes()
+    half._the_vendor_is_silent(w, monkeypatch, B0 - 900, back)
+    monkeypatch.setattr(bf, "market_published_through", lambda now: B0 - 900 if now < back else (now - half.LAG_S) // 60 * 60)
+    w.save()
+    w.connect(B0 - 180)
+    w.restart()
+    w.pushes()
+    bls._backfill_pass()
+    assert bls._covered5 == set(NAMES) and bls._state["watermark_ms"] is None, "NON-VACUITY: covered, and no minute known"
+    assert _stored("AAA", B0 - 1200) == _whole(w, "AAA", range(-20, -15)) and _stored("AAA", B0 - 900) is None, "NON-VACUITY: 12:05 is missing"
+
+
+def _the_silence_is_filled(w):
+    return {(s, k): _stored(s, B0 + 60 * k) for s in NAMES for k in (-15, -10)} == {
+        (s, k): _whole(w, s, range(k, k + 5)) for s in NAMES for k in (-15, -10)}
+
+
+def test_R28_rest_is_back_before_the_socket(w, monkeypatch):
+    monkeypatch.setattr(bls, "READ_AGAIN_WORKERS", 1)             # (the silent vendor of this test is asked by one thread at a time)
+    _both_replaced_in_a_silence(w, monkeypatch, B0 - 30)
+    for at in (B0 - 115, B0 - 55, B0 - 20):                       # the loop's turns; at the last one REST answers again
+        _ask_again(w, at)
+    assert _stored("AAA", B0 - 600) is not None and _stored("AAA", B0 - 900) is None, "NON-VACUITY: a 12:10 candle stands before the gap's start"
+    w.connect(B0 - 10, new_process=False)                         # 12:19:50, and no minute has come yet
+    w.pushes()
+    w.calls.clear()
+    bls._backfill_pass()
+    assert _the_silence_is_filled(w) and w.calls.count(("BBB", 5)) == 1 and bls._state["backfill_full"] == 0
+
+
+def test_R29_the_tier_alone_is_replaced_after_such_a_repair(w, monkeypatch):
+    _both_replaced_in_a_silence(w, monkeypatch, B0 + 70)
+    for s in (61, 64):                                            # (12:15 is over, and two pushes prove it)
+        w.now = B0 + s
+        w.pushes()
+    assert ("AAA", B0 - 240) in bls._again_at, "NON-VACUITY: 12:16 is still to be asked for again"
+    w.save()
+    w.now = B0 + 75
+    w.restart()
+    w.pushes()
+    assert bls._state["past_b0"] > 2 and bls._covered5 == set(), "NON-VACUITY: taken over on the same socket, each with its noted minute"
+    bls._backfill_pass()
+    assert _the_silence_is_filled(w) and bls._state["backfill_full"] == 0 and bls._gap_unseen == set()

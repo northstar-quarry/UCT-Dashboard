@@ -21,9 +21,12 @@ Against the rule before this one H1 to H4 and H7 to H10 are red; H5, H6, H11 and
       minutes
   H8  pushes in the seconds after the end prove nothing: the last minute's bars may still be on their way
   H9  nothing was acknowledged (the answer got lost): the same push comes again, nothing is missing, no resync
-  H10 no minute yet in this database's life: each ticker costs its candle's minutes, never a repair of all its days
+  H10 no minute yet in this database's life: each ticker costs its candle's minutes and one call for what lies before it, never a
+      repair of all its days
   H11 taken over once in a quiet night and replaced again three seconds later: taken over again
   H12 1m: the minutes of a 1m-covered name are all there after such a restart, and it is repaired, not forgotten
+  H13 the vendor was silent, on its socket and over REST, while both were replaced: the repair of then got nothing and vouches for
+      nothing. The next socket's repair begins at the newest candle the store has, whoever was replaced in between
 """
 from __future__ import annotations
 
@@ -329,7 +332,7 @@ def test_H9_nothing_acknowledged_nothing_missed(w):
     assert {s: _stored(s) for s in NAMES} == {s: _whole(w, s) for s in NAMES}
 
 
-def test_H10_without_any_minute_so_far_only_the_candles_minutes_are_read_again(w):
+def test_H10_without_any_minute_so_far_never_all_the_days_are_read_again(w, monkeypatch):
     for s in NAMES:
         w.bars[s] = {B0 + 60 * k: MINUTES[k] for k in range(-5, 2)}
     w.connect(CONNECT)                                            # a new database: no epoch before this one
@@ -341,9 +344,13 @@ def test_H10_without_any_minute_so_far_only_the_candles_minutes_are_read_again(w
     w.restart()
     w.now += 3
     w.pushes()
+    spans = []
+    monkeypatch.setattr(bls, "_fetch", lambda sym, mult, frm, to: spans.append((sym, mult, frm, to)) or w.fetch(sym, mult, frm, to))
     bls._backfill_pass()
-    assert sorted(w.calls) == [("AAA", 1), ("BBB", 1)]
-    assert bls._covered5 == set(NAMES)
+    # the candle's minutes, and one call from the newest candle stored before it on (12:15)
+    assert sorted(w.calls) == [("AAA", 1), ("AAA", 5), ("BBB", 1), ("BBB", 5)]
+    assert {s[2:] for s in spans if s[1] == 5} == {((B0 - 300) * 1000, B0 * 1000 - 1)}
+    assert bls._state["backfill_full"] == 0 and bls._covered5 == set(NAMES)
 
 
 def test_H11_taken_over_and_replaced_again_at_once(w):
@@ -379,3 +386,52 @@ def test_H12_control_the_minutes_of_a_1m_chart(w, monkeypatch):
         w.pushes()
     assert bls._covered1 == {"AAA"}
     assert {k: _stored("AAA", B0 + 60 * k, "1") for k in range(7)} == {k: MINUTES[k] for k in range(7)}
+
+
+def _the_vendor_is_silent(w, monkeypatch, frm, to):
+    """From `frm` to `to` its REST knows no minute that ended after `frm`; it answers all the same."""
+    def fetch(sym, mult, a, b):
+        known = w.bars
+        if w.now < to:
+            w.bars = {s: {m: r for m, r in mins.items() if m + 60 <= frm} for s, mins in known.items()}
+        try:
+            return w.fetch(sym, mult, a, b)
+        finally:
+            w.bars = known
+    monkeypatch.setattr(bls, "_fetch", fetch)
+
+
+@pytest.mark.parametrize("replaced", ["nobody", "before the next socket", "in the middle of its repair"])
+def test_H13_a_vendor_that_was_silent_while_both_were_replaced(w, monkeypatch, replaced):
+    """No minute comes from 12:22 on, and REST has none of them either. Both servers are replaced at 12:33 (a release, or somebody
+    who sees the charts stand still), so neither knows a newest minute. The repair gets an answer without them and the tickers count
+    as covered. At 12:40 the vendor is back with all of it, and a new socket comes up before its first minute: 12:20 and 12:25 lie
+    before the candle 12:33 is in, where that repair seemed to have left nothing open."""
+    for s in NAMES:
+        w.bars[s].update({B0 + 60 * k: (*(round(p + k / 100, 2) for p in (103, 103.5, 102.5, 103.1)), 1000 + k) for k in range(7, 20)})
+    _an_hour_of_feed(w)                                           # (... to 12:21)
+    _the_vendor_is_silent(w, monkeypatch, B0 + 120, B0 + 1200)
+    w.save()
+    w.connect(B0 + 780)
+    w.restart()
+    w.pushes()
+    bls._backfill_pass()
+    assert bls._covered5 == set(NAMES) and bls._state["watermark_ms"] is None, "NON-VACUITY: covered, and no minute known"
+    assert _stored("AAA") == _whole(w, "AAA", (0, 1)) and _stored("AAA", B0 + 300) is None, "NON-VACUITY: the hole"
+    if replaced == "before the next socket":
+        w.save()
+        w.restart()
+    w.connect(B0 + 1230, new_process=False)                       # 12:40:30
+    w.pushes()
+    if replaced == "in the middle of its repair":
+        w.repair("AAA")
+        w.save()
+        w.restart()
+        w.now += 3
+        w.pushes()
+    w.calls.clear()
+    bls._backfill_pass()
+    assert {(s, k): _stored(s, B0 + 60 * k) for s in NAMES for k in (0, 5, 10, 15)} == {
+        (s, k): _whole(w, s, range(k, k + 5)) for s in NAMES for k in (0, 5, 10, 15)}
+    assert bls._state["backfill_full"] == 0 and w.calls.count(("BBB", 5)) == 1, "one call a ticker, never all its days"
+    assert bls._gap_from == {} and bls._gap_unseen == set()
