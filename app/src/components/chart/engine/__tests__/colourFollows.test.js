@@ -1,7 +1,7 @@
 // A colour setting moves the line it is named for, from the run's own description to the colour the chart draws (2027-01-01).
 import { describe, it, expect } from 'vitest'
 import { definitionFromScript } from '../../builder/authoring/jsScriptAnswer'
-import { coloursFollow } from './colourFollows'
+import { coloursFollow } from '../jsLane/colourFollows'
 import { resolvePlotForInstance } from '../pool'
 import * as registry from '../nativeRegistry'
 
