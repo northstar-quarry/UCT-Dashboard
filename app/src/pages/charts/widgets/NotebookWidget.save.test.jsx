@@ -46,15 +46,19 @@ beforeEach(() => {
     if (server.line === 'down') throw new TypeError('Failed to fetch')
     if (patch.baseUpdatedAt !== server.note.updatedAt) throw Object.assign(new Error('note changed — refresh and retry'), { status: 409 })
     server.n += 1
-    server.note = { ...server.note, title: patch.title, bodyJson: patch.bodyJson, updatedAt: when(server.n) }
+    server.note = { ...server.note, title: patch.title.trim(), bodyJson: patch.bodyJson, updatedAt: when(server.n) }
     act(() => at.show(server.note))
     return server.note
   })
   vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
     if (server.line === 'down') throw new TypeError('Failed to fetch')
-    if (init.method === 'POST') { server.made.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ note: { id: 'copy' } }) } }
+    const answer = (said) => ({ ok: true, json: async () => structuredClone(said) })
+    if (init.method === 'POST') { server.made.push(JSON.parse(init.body)); return answer({ note: { id: 'copy' } }) }
+    if (url === '/api/j2/notes?sort=created&limit=10') return answer({ notes: server.made.map(({ title }, n) => ({ id: `copy${n}`, title })) })
+    const copy = /copy(\d)$/.exec(url)
+    if (copy) return answer({ note: server.made[copy[1]] })
     expect(url).toBe('/api/j2/notes/n1')
-    return { ok: true, json: async () => ({ note: server.note }) }
+    return answer({ note: server.note })
   }))
 })
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -223,6 +227,117 @@ describe('a save that does not get through', () => {
     vi.stubGlobal('fetch', whole); await pass(10_100)
     expect(words(server.made[0].bodyJson)).toEqual(['Plan', 'from the board'])
     expect(page.textContent).toBe('Planfrom the calendar')
+  })
+})
+
+describe('⛔ Undo after a newer version was taken in does not save the old text over it', () => {
+  const back = async () => { await act(async () => { window.dispatchEvent(new Event('focus')) }); await pass(50) }
+  const undo = async (page) => { act(() => { fireEvent.keyDown(page, { key: 'z', code: 'KeyZ', keyCode: 90, ctrlKey: true }) }); await pass(900) }
+  const NEWEST = ['Plan', 'from the calendar']
+
+  it.each([
+    ['nothing was typed here', () => {}],
+    ['a word was', ({ type }) => type('mine')],
+    ['all of it was selected and written anew', ({ page }) => act(() => { page.editor.chain().selectAll().insertContent('All new').run() })],
+  ])('%s', async (_what, before) => {
+    const view = await open()
+    before(view); await pass(3000)
+    elsewhere({ bodyJson: body(...NEWEST) })
+    await back()
+    expect(view.page.textContent).toBe('Planfrom the calendar')
+    await undo(view.page)
+    expect(words(server.note.bodyJson)).toEqual(NEWEST)
+    view.type('a slip'); await pass(900)
+    await undo(view.page); await undo(view.page)
+    expect(words(server.note.bodyJson)).toEqual(NEWEST)
+  })
+
+  it('nor after a copy was made', async () => {
+    const { page, type } = await open()
+    elsewhere({ bodyJson: body(...NEWEST) })
+    type('from the board'); await pass(900)
+    await undo(page)
+    expect(words(server.note.bodyJson)).toEqual(NEWEST)
+    expect(server.made).toHaveLength(1)
+  })
+
+  it('my own steps can still be undone', async () => {
+    const { page, type } = await open()
+    type('one'); await pass(1500)
+    type('two'); await pass(1500)
+    await undo(page)
+    expect(words(server.note.bodyJson)).toEqual(['Plan', 'one'])
+  })
+})
+
+describe('closed while a save is on its way', () => {
+  const onItsWay = async (view) => {
+    let go; server.hold = new Promise((r) => { go = r })
+    view.type('from the board'); await pass(900)
+    return async () => { await pass(50); server.hold = null; go(); await pass(3000) }
+  }
+
+  it('that is refused: the copy has the letters typed since', async () => {
+    const view = await open()
+    elsewhere({ bodyJson: body('Plan', 'from the calendar') })
+    const answered = await onItsWay(view)
+    view.type('and the rest'); view.unmount()
+    await answered()
+    expect(server.made.map((m) => words(m.bodyJson))).toEqual([['Plan', 'from the board', 'and the rest']])
+    expect(words(server.note.bodyJson)).toEqual(['Plan', 'from the calendar'])
+  })
+
+  it('that gets through: all of it is saved, and nothing twice', async () => {
+    const view = await open()
+    const answered = await onItsWay(view)
+    view.type('and the rest'); view.unmount()
+    await answered()
+    expect(words(server.note.bodyJson)).toEqual(['Plan', 'from the board', 'and the rest'])
+    expect([server.made, server.puts.length]).toEqual([[], 2])
+  })
+
+  it('that breaks off: it is sent again', async () => {
+    const view = await open()
+    at.update.mockImplementationOnce(async () => { await server.hold; throw new TypeError('Failed to fetch') })
+    const answered = await onItsWay(view)
+    view.unmount()
+    await answered()
+    expect(words(server.note.bodyJson)).toEqual(['Plan', 'from the board'])
+  })
+
+  it('...and when it says "Not saved"', async () => {
+    const view = await open()
+    at.update.mockImplementationOnce(async () => { throw Object.assign(new Error('no'), { status: 403 }) })
+    view.type('from the board'); await pass(900)
+    expect(screen.getByText('Not saved')).toBeTruthy()
+    view.unmount(); await pass(50)
+    expect(words(server.note.bodyJson)).toEqual(['Plan', 'from the board'])
+  })
+})
+
+describe('no copy more than is needed', () => {
+  it('the copy was made and only the answer got lost: it is not made a second time', async () => {
+    const { page, type } = await open()
+    elsewhere({ bodyJson: body('Plan', 'from the calendar') })
+    const whole = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => { const said = await whole(url, init); if (init.method === 'POST') throw new TypeError('Failed to fetch'); return said }))
+    type('from the board'); await pass(900)
+    expect(screen.getByText('Not saved')).toBeTruthy()
+    vi.stubGlobal('fetch', whole); await pass(10_200)
+    expect(server.made).toHaveLength(1)
+    expect(page.textContent).toBe('Planfrom the calendar')
+  })
+
+  it('a title that ends in a blank is the one the server keeps without it', async () => {
+    const { type } = await open()
+    at.update.mockImplementationOnce(async (patch) => {                         // stored, and then the server was restarted
+      elsewhere({ title: patch.title.trim(), bodyJson: patch.bodyJson })
+      throw Object.assign(new Error('502'), { status: 502 })
+    })
+    fireEvent.change(screen.getByLabelText('Note title'), { target: { value: 'Fed day ' } }); await pass(900)
+    type('second'); await pass(12_000)
+    expect(server.made).toEqual([])
+    expect(words(server.note.bodyJson)).toEqual(['Plan', 'second'])
   })
 })
 

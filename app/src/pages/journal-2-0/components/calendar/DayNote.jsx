@@ -151,15 +151,18 @@ export default function DayNote({ date, toCome = false, options = '' }) {
     const was = field.current?.getBoundingClientRect().bottom
     flushSync(() => setShown(true))
     if (field.current) {
-      ready.view.focus()
-      if ([field.current, document.body].includes(document.activeElement) && now.asked < FRAMES_TO_FOCUS) {
+      // Who went on to another field of the page meanwhile keeps the keyboard there.
+      const free = () => [field.current, document.body].includes(document.activeElement)
+      const ours = free()
+      if (ours) ready.view.focus()
+      if (ours && free() && now.asked < FRAMES_TO_FOCUS) {
         now.asked += 1
         field.current.focus()   // Safari had let go of it
         keepInPlace(field.current, was)
         takeSoon()
         return
       }
-      writeAtEnd(ready, now.text.trim() ? now.text.split('\n') : [])
+      writeAtEnd(ready, now.text.trim() ? now.text.split('\n') : [], ours)
       type('')
       keepInPlace(ready.view.dom.lastElementChild, was)
     }
@@ -253,8 +256,9 @@ export default function DayNote({ date, toCome = false, options = '' }) {
       })
       const caret = field.current ?? heading.current
       caret.focus()   // inside the press: an iPhone opens its keyboard only then
-      // Words that this device still holds go along, but into a note that others can read only on the member's own yes.
-      const mine = field.current && (pressed || !note?.shared) ? notThereYet(takeWords(account, date), atServer) : ''
+      // Words that this device still holds go along, but into a note that others can read only on the member's own yes. Of a day that
+      // could not be read nobody knows who can.
+      const mine = field.current && (pressed || (note !== undefined && !note?.shared)) ? notThereYet(takeWords(account, date), atServer) : ''
       if (field.current) type([mine, now.text].filter(Boolean).join('\n'))
       editorDoor.preload().catch(() => {})
       if (note) dropCopy(note.id)

@@ -56,6 +56,8 @@ def _a_book(c):
     _trade(c, "u1-of-p6", "p6", None)                                 # another member's position
     _position(c, "p7", "The second purchase", closed=False, source="broker", bought="2026-12-20T15:00:00+00:00")
     _trade(c, "of-the-first", "p7", None)                             # a part of the first was closed by hand; the broker's row went on
+    _position(c, "p11", "The second purchase, and it is closed too", source="broker", bought="2026-12-20T15:00:00+00:00")
+    _trade(c, "of-the-first-too", "p11", None)
     _position(c, "p8", "Another stock by now", symbol="AMD")
     _trade(c, "was-nvda", "p8", None)
     _trade(c, "gone", "deleted-since", None)                          # nothing is left to give
@@ -126,6 +128,49 @@ def test_nothing_is_half_done_when_it_breaks_off(conn):
     with pytest.raises(sqlite3.Error):
         ow.give(conn)
     assert _notes(conn) == before and ow.count(conn)["givenSoFar"] == 0
+
+
+def test_broken_off_between_two_parts_the_next_time_goes_on(conn, monkeypatch):
+    _a_book(conn)
+    before = _notes(conn)
+    monkeypatch.setattr(ow, "_PART", 2)
+    conn.execute("CREATE TRIGGER broken BEFORE UPDATE ON j2_trades WHEN NEW.id = 'kept' BEGIN SELECT RAISE(ABORT, 'no'); END")
+    with pytest.raises(sqlite3.Error):
+        ow.give(conn)
+    now = _notes(conn)
+    done = {k for k in now if now[k] != before[k]}
+    assert 0 < len(done) < 5 and done == {r[0] for r in conn.execute("SELECT trade_id FROM j2_trades_given_words")}
+    conn.execute("DROP TRIGGER broken")
+    assert ow.give(conn)["trades"] == 5 - len(done) and ow.count(conn)["givenSoFar"] == 5
+    assert ow.take_back(conn)["trades"] == 5 and _notes(conn) == before
+
+
+@pytest.mark.parametrize("step", ["give", "take-back"])
+def test_a_save_gets_in_between_two_parts(tmp_path, monkeypatch, step):
+    """The one write lock of the site is not held for the whole run. A word typed on a trade whose turn has not come stands."""
+    path = str(tmp_path / "auth.db")
+    a = sqlite3.connect(path)
+    a.row_factory = sqlite3.Row
+    j2db.ensure_schema(a)
+    _a_book(a)
+    if step == "take-back":
+        ow.give(a)
+    member = sqlite3.connect(path, timeout=0)
+    saved = []
+
+    def rest(_seconds):
+        if not saved:
+            last = a.execute("SELECT id FROM j2_trades WHERE id IN ('t1', 't2', 't4', 't6', 'kept') AND notes IS " + ("NULL" if step == "give" else "NOT NULL")).fetchall()[-1][0]
+            member.execute("UPDATE j2_trades SET notes = 'Typed just now' WHERE id = ?", (last,))
+            member.commit()
+            saved.append(last)
+
+    monkeypatch.setattr(ow, "_PART", 2)
+    monkeypatch.setattr(ow.time, "sleep", rest)
+    assert ow.STEPS[step](a)["trades"] == 4
+    assert _notes(a)[saved[0]] == "Typed just now"
+    member.close()
+    a.close()
 
 
 def test_a_word_typed_meanwhile_is_never_lost(tmp_path):

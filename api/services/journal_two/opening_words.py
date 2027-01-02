@@ -14,7 +14,9 @@ Left alone: a trade in an account that is shared with the Community, where other
 """
 from __future__ import annotations
 
+import json
 import sqlite3
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -26,14 +28,17 @@ TAKEN_ALONG_SINCE = "2027-01-01T06:20:00"
 
 _JOIN, _IS_SHARED = shared_only("x")
 _HAND = "t.source IS NULL AND t.created_at < :since"
-#: (`+`: with the index on user_id this took half a second on 40,000 trades, with the one on id 4 ms.) A broker's row that is still open can have
-#: gone on for a second purchase, with the words of that one: then the day of the first purchase is another.
+#: So many at a time. Every save on the site waits for the one write lock and gives up after three seconds (auth_db.get_connection): 19,000 trades
+#: under one lock took 20 seconds on a busy machine.
+_PART, _REST = 200, 0.02      # seconds between two parts: who waited goes first
+#: (`+`: with the index on user_id this took half a second on 40,000 trades, with the one on id 4 ms.) Until 2026-12-30 a broker's row could go on for
+#: a second purchase, with the words of that one: then the day of the first purchase is another, and a trade of it was closed before that day.
 _CLOSED_BY_HAND = f"""
     SELECT t.id, t.user_id, t.notes AS own, p.notes AS opening, EXISTS (SELECT 1 FROM j2_trades x {_JOIN} WHERE x.id = t.id AND {_IS_SHARED}) AS shared
       FROM j2_trades t JOIN j2_positions p ON p.id = t.position_id AND p.user_id = +t.user_id AND p.symbol = t.symbol AND p.side = t.side
      WHERE t.created_at < :since AND (t.source IS NULL
             OR EXISTS (SELECT 1 FROM j2_broker_dup_flags f WHERE f.user_id = t.user_id AND f.broker_trade_id = t.id AND f.status = 'merged'))
-       AND (p.source IS NULL OR p.closed_at IS NOT NULL OR p.entry_date = t.entry_date)
+       AND (p.source IS NULL OR p.entry_date = t.entry_date OR (p.closed_at IS NOT NULL AND p.entry_date <= t.exit_date))
        AND NOT EXISTS (SELECT 1 FROM j2_trades_given_words g WHERE g.trade_id = t.id)
 """
 #: Closed by hand, without a word, and the position was deleted since: nothing is left to give.
@@ -43,10 +48,11 @@ _NOTHING_LEFT = f"""
 """
 
 
-def _closed_by_hand(conn: sqlite3.Connection) -> dict[str, list[sqlite3.Row]]:
+def _closed_by_hand(conn: sqlite3.Connection, only: list[str] | None = None) -> dict[str, list[sqlite3.Row]]:
     """The trades whose position has words, by what is to be done: `give`, or left alone since they are `shared`, `emptied` or have their `own`."""
+    some = "" if only is None else " AND t.id IN (SELECT value FROM json_each(:only))"
     out: dict[str, list[sqlite3.Row]] = {"give": [], "shared": [], "emptied": [], "own": []}
-    for r in conn.execute(_CLOSED_BY_HAND, {"since": TAKEN_ALONG_SINCE}):
+    for r in conn.execute(_CLOSED_BY_HAND + some, {"since": TAKEN_ALONG_SINCE, "only": json.dumps(only)}):
         opening = (r["opening"] or "").strip()
         if not opening or (r["own"] and opening in r["own"]):
             continue
@@ -76,22 +82,27 @@ def count(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
 
 
 def give(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
-    """Look and write under one lock: a word that a member types meanwhile comes before it or after it, never under it."""
+    """In parts, each looked up again and written under one lock: a word that a member types meanwhile comes before it or after it, never under
+    it. Broken off in the middle, the next `give` goes on."""
     own_conn = conn is None
     conn = conn or get_connection()
     try:
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            found = _closed_by_hand(conn)
-            now = datetime.now(timezone.utc).isoformat()
-            for r in found["give"]:
-                conn.execute("INSERT INTO j2_trades_given_words (trade_id, user_id, given, given_at) VALUES (?, ?, ?, ?)", (r["id"], r["user_id"], r["opening"], now))
-                conn.execute("UPDATE j2_trades SET notes = ? WHERE id = ? AND user_id = ?", (r["opening"], r["id"], r["user_id"]))
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        return _said("give", found["give"], conn, found)
+        found, given = _closed_by_hand(conn), []
+        ids = [r["id"] for r in found["give"]]
+        for i in range(0, len(ids), _PART):
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                part, now = _closed_by_hand(conn, ids[i:i + _PART])["give"], datetime.now(timezone.utc).isoformat()
+                for r in part:
+                    conn.execute("INSERT INTO j2_trades_given_words (trade_id, user_id, given, given_at) VALUES (?, ?, ?, ?)", (r["id"], r["user_id"], r["opening"], now))
+                    conn.execute("UPDATE j2_trades SET notes = ? WHERE id = ? AND user_id = ?", (r["opening"], r["id"], r["user_id"]))
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            given += part
+            time.sleep(_REST)
+        return _said("give", given, conn, found)
     finally:
         if own_conn:
             conn.close()
@@ -101,17 +112,21 @@ def take_back(conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     own_conn = conn is None
     conn = conn or get_connection()
     try:
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            rows = conn.execute("SELECT g.trade_id, g.user_id FROM j2_trades_given_words g JOIN j2_trades t ON t.id = g.trade_id AND t.user_id = +g.user_id "
-                                "WHERE t.notes = g.given").fetchall()
-            for r in rows:
-                conn.execute("UPDATE j2_trades SET notes = NULL WHERE id = ? AND user_id = ?", (r["trade_id"], r["user_id"]))
-                conn.execute("DELETE FROM j2_trades_given_words WHERE trade_id = ?", (r["trade_id"],))
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
+        rows, part = [], [None] * _PART
+        while len(part) == _PART:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                part = conn.execute("SELECT g.trade_id, g.user_id FROM j2_trades_given_words g JOIN j2_trades t ON t.id = g.trade_id AND t.user_id = +g.user_id "
+                                    "WHERE t.notes = g.given LIMIT ?", (_PART,)).fetchall()
+                for r in part:
+                    conn.execute("UPDATE j2_trades SET notes = NULL WHERE id = ? AND user_id = ?", (r["trade_id"], r["user_id"]))
+                    conn.execute("DELETE FROM j2_trades_given_words WHERE trade_id = ?", (r["trade_id"],))
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            rows += part
+            time.sleep(_REST)
         return _said("take-back", rows, conn)
     finally:
         if own_conn:

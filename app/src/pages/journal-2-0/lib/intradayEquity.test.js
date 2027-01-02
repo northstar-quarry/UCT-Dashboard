@@ -57,6 +57,30 @@ describe('a coin that was bought on Friday evening and sold on Saturday, on Sund
   })
 })
 
+describe('a coin that was sold on Saturday, on Saturday', () => {
+  standAt('2026-12-19T17:30:00Z')
+  const at = (iso) => Date.parse(iso) / 1000
+  const prices = { BTC: { asset_class: 'crypto', price: 121, prev_close: 119, change_pct: 1.7, day_close: null } }
+  it.each([
+    ['held for long', { from: null, fromAt: null, fromDay: null }],
+    ['bought on Friday evening', { from: 100, fromAt: at('2026-12-18T23:00:00Z'), fromDay: '2026-12-18' }],
+  ])('%s: it counts from London\'s close on Friday, as in "Today"', (_how, o) => {
+    const sold = [{ symbol: 'BTC', side: 'Long', shares: 10, to: 120, at: at('2026-12-19T17:00:00Z'), day: '2026-12-21', ...o }]
+    expect(madeAfter(at('2026-12-18T21:00:00Z'), { positions: [], sold, prices, session: '2026-12-18' })).toBeCloseTo(10, 6)
+  })
+})
+
+describe('bought in the evening, at the broker\'s own price and not at ours', () => {
+  standAt('2026-12-29T02:00:00Z')
+  it('stands at it', () => {
+    const bell = Date.parse('2026-12-28T21:00:00Z') / 1000
+    const bought = { symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 101, entryDate: '2026-12-28T22:00:00Z', source: 'broker', brokerPrice: 102, brokerPricePrev: 100,
+      brokerPriceSession: '2026-12-28', brokerPrevSession: '2026-12-24', openedInSession: [{ shares: 10, price: 101, at: bell + 3600, day: '2026-12-28' }] }
+    const prices = { AAA: { price: 102, prev_close: 100, change_pct: 2, ext_price: 103.5, ext_session: 'post_market', day_close: 102 } }
+    expect(madeAfter(bell, { positions: [bought], prices, session: '2026-12-28', preferBroker: true })).toBeCloseTo(10, 6)
+  })
+})
+
 describe('what was sold in the session', () => {
   const at = (clock, day = '2026-12-18') => Date.parse(`${day}T${clock}:00-05:00`) / 1000
   const NVDA = [['09:30', 60.5], ['14:00', 61.5], ['14:05', 63], ['15:55', 64]].map(([clock, c]) => ({ t: at(clock), l: c - 0.3, h: c + 0.3, c }))

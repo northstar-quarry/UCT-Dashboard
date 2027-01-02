@@ -581,6 +581,21 @@ describe('a note others can read', () => {
     expect(localStorage).toHaveLength(0)
   })
 
+  it('⛔ ...nor by "Try again" on a day that could not be read: nobody knows then who can read its note', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(`uct.j2.dayWords.${user.id}.${PAST}`, 'I broke my own rule')
+    const s = serve({ [PAST]: { note: { id: 'n1', title: PAST, lines: [text('a')], shared: true } } })
+    s.on[`read ${PAST}`] = s.on[`words for ${PAST}`] = () => s.reply({}, 502)
+    open(PAST)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your words are still here. Try again')
+    delete s.on[`read ${PAST}`]                                                 // the server is back
+    await press('Try again')
+    await takes()
+    expect(inEditor()).toEqual(['a', ''])
+    expect(await screen.findByText(/Others can read this note, so these words were not added to it/)).toBeInTheDocument()
+    expect(screen.getByText('I broke my own rule')).toBeInTheDocument()
+  })
+
   it('takes the old words on the member\'s own press, from reading', async () => {
     shared()
     open(PAST)
@@ -749,6 +764,19 @@ describe('the letters typed while the editor loads', () => {
       await takes()
       expect(inEditor()).toEqual(['The last line', 'Sold half'])
       expect(asked.mock.calls.length).toBeLessThan(4)
+      other.remove()
+    })
+
+    it.each([['with letters', 'Sold half'], ['without any', '']])('the member went on in another field of the page: the keyboard stays there, %s', async (_how, typed) => {
+      await loaded()
+      if (typed) await letters(typed)
+      const other = document.body.appendChild(document.createElement('input'))
+      act(() => other.focus())
+      await act(async () => { last().ready() })
+      await takes()
+      await pass(120)
+      expect(inEditor()).toEqual(['The last line', typed])
+      expect(document.activeElement).toBe(other)
       other.remove()
     })
 

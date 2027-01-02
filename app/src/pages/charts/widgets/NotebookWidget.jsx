@@ -51,13 +51,26 @@ const EMPTY_BODY = { type: 'doc', content: [] }
 /** What the Notebook's own page says (CHANGED_ELSEWHERE_MESSAGE there; NotebookWidget.save.test.jsx holds the two together). */
 const CHANGED_ELSEWHERE = 'This note was changed somewhere else. Your version is kept as a separate note, marked “(conflicted copy)”.'
 
-const sameWords = (a, b) => (a.title || '') === (b.title || '')
+const sameWords = (a, b) => (a.title || '').trim() === (b.title || '').trim()   // the server trims a title
   && JSON.stringify(a.bodyJson || EMPTY_BODY) === JSON.stringify(b.bodyJson || EMPTY_BODY)
 
 async function askNotes(path, init) {
   const res = await fetch(`/api/j2/notes${path}`, { credentials: 'include', ...init })
   if (!res.ok) throw Object.assign(new Error(`${res.status}`), { status: res.status })
-  return (await res.json()).note
+  return res.json()
+}
+
+/** The server can have made a copy and only its answer got lost. */
+async function copyIsThere(copy) {
+  const { notes = [] } = await askNotes('?sort=created&limit=10')
+  for (const { id, title } of notes) if (title === copy.title && sameWords((await askNotes(`/${id}`)).note, copy)) return true
+  return false
+}
+
+/** No Undo leads back over this moment: after a newer version was taken in, it would put the old text over the newest words. */
+function forgetSteps(editor) {
+  const steps = editor.state.plugins.find((plugin) => plugin.key === 'history$')
+  if (steps) editor.view.dispatch(editor.state.tr.setMeta(steps, { historyState: steps.spec.state.init() }))
 }
 
 function fmtWhen(iso) {
@@ -103,6 +116,8 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
   const takeInRef = useRef(() => {})
   const baseRef = useRef(note)               // the version the words on screen came from
   const edits = useRef({ made: 0, saved: 0 })
+  const asked = useRef(null)                 // the newest words a save was asked for: an editor that is closed can be read no more
+  const copies = useRef([])                  // the copies that were asked for
   const queue = useRef(Promise.resolve())    // one save at a time: two at once would name the same version, and the second be refused
   const unanswered = useRef([])              // what was sent and got no answer: the server may have it all the same
   const [copying, setCopying] = useState(false)   // the copy is being made: neither the title nor the text takes a letter
@@ -135,9 +150,9 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
       titleRef.current = newest.title || ''
       setTitle(titleRef.current)
       const at = editor.state.selection.from
-      if (replaceDocument(editor, newest.bodyJson || EMPTY_BODY, { emitUpdate: false }) && editor.isFocused) {
-        editor.commands.setTextSelection(Math.min(at, editor.state.doc.content.size))
-      }
+      if (!replaceDocument(editor, newest.bodyJson || EMPTY_BODY, { emitUpdate: false })) return
+      forgetSteps(editor)
+      if (editor.isFocused) editor.commands.setTextSelection(Math.min(at, editor.state.doc.content.size))
     }
     commitRef.current = () => {
       if (saveTimer.current) clearTimeout(saveTimer.current)
@@ -145,6 +160,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
       if (!editor || isUnreadable(editor)) return queue.current
       // Read now: an editor that is being closed is empty by the time its turn comes.
       const mine = { title: titleRef.current, bodyJson: editor.getJSON() }
+      asked.current = mine
       const upTo = edits.current.made
       const send = async () => {
         try {
@@ -156,19 +172,19 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
         }
       }
       const changed = async () => {
-        const newest = await askNotes(`/${note.id}`)
+        const { note: newest } = await askNotes(`/${note.id}`)
         if (sameWords(newest, mine)) { baseRef.current = newest; return }
         if ([baseRef.current, ...unanswered.current].some((v) => sameWords(newest, v))) { baseRef.current = newest; await send(); return }
         // No letter may fall between the copy and the newest version.
         const open = !editor.isDestroyed && editor.isEditable
         if (open) { editor.setEditable(false, false); setCopying(true) }
         try {
-          const last = open ? { title: titleRef.current, bodyJson: editor.getJSON() } : mine
-          await askNotes('', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...last, title: conflictedCopyTitle(last.title), folderId: newest.folderId || null }),
-          })
+          const last = open ? { title: titleRef.current, bodyJson: editor.getJSON() } : asked.current
+          const copy = { ...last, title: conflictedCopyTitle(last.title), folderId: newest.folderId || null }
+          if (!copies.current.some((c) => sameWords(c, copy)) || !await copyIsThere(copy)) {
+            copies.current.push(copy)
+            await askNotes('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(copy) })
+          }
           if (saveTimer.current) clearTimeout(saveTimer.current)
           saveTimer.current = null
           edits.current.saved = edits.current.made
@@ -212,9 +228,9 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
     return () => { window.removeEventListener('focus', look); document.removeEventListener('visibilitychange', look) }
   })
 
-  // Flush any pending save on unmount / note switch (this instance is per-note).
+  // What is not saved goes now, on unmount / note switch (this instance is per-note): also when a save is on its way, it may fail.
   useEffect(() => () => {
-    if (saveTimer.current) commitRef.current()
+    if (saveTimer.current || unsaved()) commitRef.current()
   }, [])
 
   const notice = changedElsewhere && (

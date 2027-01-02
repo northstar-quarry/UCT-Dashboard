@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { yourPositionModel, statsModel, analystModel, fmtVolume } from './positionDetail'
+import { buildEquityRows } from './holdingsRows'
+import { combinePositions } from '../components/position/PositionDetailPage'
+import { standAt } from '../../../testing/clock'
 
 const TODAY = '2026-07-02'
 
@@ -53,6 +56,30 @@ describe('a position bought in several goes', () => {
     expect(of('Short').todayDollar).toBe(-70 - 20)
     expect(of('Long').todayPct).toBeCloseTo(90 / (1030 + 1080), 10)
     expect(of('Long').totalReturnDollar).toBeCloseTo(20 * (110 - 94), 10)
+  })
+})
+
+describe('with all accounts together it is the sum of its rows in the list, in the evening too', () => {
+  standAt('2026-12-29T02:00:00Z')
+  const snap = { price: 102, prev_close: 100, change_pct: 2, ext_price: 103.5, ext_session: 'post_market', day_close: 102 }
+  const typed = (o) => ({ id: 2, symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 80, entryDate: '2026-12-01T15:00:00Z', source: 'manual', ...o })
+  const linked = (o) => typed({ id: 1, source: 'broker', brokerPrice: 102, brokerPricePrev: 100, brokerPriceSession: '2026-12-28', brokerPrevSession: '2026-12-24', ...o })
+  it.each([
+    ['a linked account and one kept by hand', [linked(), typed()], true, [2055, 455, 55]],
+    ['the one kept by hand first', [typed(), linked()], true, [2055, 455, 55]],
+    ['two linked ones whose brokers sent different prices', [linked(), linked({ id: 2, brokerPrice: 101.9, brokerPricePrev: 99.9 })], true, [2039, 439, 40]],
+    ['two shorts', [linked({ side: 'Short' }), typed({ side: 'Short' })], true, [2055, -455, -55]],
+    ['at the prices of our feed', [linked(), typed()], false, [2070, 470, 70]],
+    ['one alone', [linked()], true, [1020, 220, 20]],
+  ])('%s', (_what, lots, preferBroker, figures) => {
+    const rows = buildEquityRows(lots, { AAA: snap }, '2026-12-28', preferBroker)
+    const its = yourPositionModel(combinePositions(lots)[0], snap, 10_000, '2026-12-28', preferBroker)
+    const keys = ['marketValue', 'totalReturnDollar', 'todayDollar'], cents = (x) => Math.round(x * 100) / 100
+    expect(keys.map((k) => cents(rows.reduce((sum, row) => sum + row[k], 0)))).toEqual(figures)
+    expect(keys.map((k) => cents(its[k]))).toEqual(figures)
+  })
+  it('a stock that only the broker has a price for stands at that one in both', () => {
+    expect(yourPositionModel(combinePositions([linked(), typed()])[0], null, 10_000, '2026-12-28', true).marketValue).toBe(2040)
   })
 })
 

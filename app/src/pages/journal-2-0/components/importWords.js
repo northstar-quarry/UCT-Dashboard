@@ -62,6 +62,7 @@ const says = (v) => (v ? `, it says “${v}”` : '')
 const REPORTS = [
   [/^(.+) must be a number \(got '(.*)'\)$/, (m) => `${name(m[1])} is not a number${says(m[2])}`],
   [/^(.+) must be ISO date \S+ \(got '(.*)'\)$/, (m) => (m[2] ? `${name(m[1])} has to look like ${A_DAY}${says(m[2])}` : `${name(m[1])} is missing`)],
+  [/^(.+) is in the future \(got '(.*)'\)$/, (m) => `${name(m[1])} has not come yet${says(m[2])}`],
   [/^side must be Long or Short \(got '(.*)'\)$/, (m) => (m[1] ? `Side has to be Long or Short${says(m[1])}` : 'Side is missing')],
   [/^(.+) is required$/, (m) => `${name(m[1])} is missing`],
   [/^symbol missing/, () => 'Symbol is missing'],
