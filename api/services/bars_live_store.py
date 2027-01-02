@@ -1430,8 +1430,11 @@ def load_checkpoint() -> int:
 def _begin_epoch_locked(epoch: int, ffb: Optional[int]) -> None:
     """A new socket (or a resync). Every ticker covered so far keeps a note of where
     its series may have stopped being complete, so its repair is a small refetch."""
-    wm = _state["watermark_ms"]
-    if wm and _covered5:
+    # (not one minute since this process began, in a night, on a weekend or a holiday: a covered ticker is whole up to the
+    # boundary bucket of the epoch that ends here, as in `_gaps_from_restored_locked`. It had no note then and was repaired in
+    # full, 14 days of every ticker: 2027-01-02 01:21Z, 3,957 of them in 209 s where a pass over the gap takes 20 to 60)
+    wm = _state["watermark_ms"] or (_state["first_full_bucket_ms"] or 0) - BUCKET_S * 1000
+    if wm > 0 and _covered5:
         stop = (int(wm) // 1000) // BUCKET_S * BUCKET_S
         for sym in _covered5:
             prev = _gap_from.get(sym)

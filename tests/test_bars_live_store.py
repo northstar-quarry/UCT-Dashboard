@@ -270,6 +270,33 @@ def test_back_to_back_reconnects_keep_the_EARLIEST_stop(live):
     assert live._gap_from["AAA"] == B + 600
 
 
+def test_a_second_socket_before_this_process_has_had_one_minute_repairs_the_gap_only(live, monkeypatch):
+    """A night, a weekend, a holiday after a restart of this tier: the socket changes and not one live minute has come since.
+    What the last epoch's repair covered is whole up to that epoch's boundary candle, so the next one asks from that candle
+    on, and not for fourteen days of every ticker."""
+    _epoch(1, B)                                     # (no watermark: nothing has traded)
+    live._covered5.add("AAA")
+    live._gap_from["CCC"] = B - 3000                 # not repaired yet: its own stop stays
+    _epoch(2, B + 1500)
+    assert live._gap_from == {"AAA": B - 300, "CCC": B - 3000}
+    calls = _fake_fetch(monkeypatch)
+    _capture_writes(monkeypatch)
+    assert live._backfill_one("AAA", 2, B + 1500) is True
+    assert calls[0][1:] == (5, str((B - 300) * 1000), str((B + 1200) * 1000 - 1))
+    assert (live._state["backfill_gap_repairs"], live._state["backfill_full"]) == (1, 0)
+
+
+def test_an_epoch_that_named_no_first_bucket_leaves_no_gap_to_go_by(live, monkeypatch):
+    live.ingest({"epoch_ms": 1, "seq": 1, "first_full_bucket_ms": None, "watermark_ms": None, "rows": [], "minutes": []})
+    live._covered5.add("AAA")
+    _epoch(2, B + 1500)
+    assert live._gap_from == {}
+    calls = _fake_fetch(monkeypatch)
+    _capture_writes(monkeypatch)
+    assert live._backfill_one("AAA", 2, B + 1500) is True
+    assert "-" in calls[0][2] and live._state["backfill_full"] == 1      # in full, as before
+
+
 def _fake_fetch(monkeypatch, five=(), one=(), fail=False):
     calls = []
 
