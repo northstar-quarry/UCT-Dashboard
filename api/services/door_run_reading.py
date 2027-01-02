@@ -196,6 +196,15 @@ def asks(message: Any) -> bool:
     return bool(words.strip()) and bool(_ASKS.search(left) or _RESULT.search(words))
 
 
+def wants(message: Any) -> bool:
+    """Are this message's figures going to be read off the run (`notes`)? Then the run is made on the longer history. Never raises."""
+    return on() and asks(message)
+
+
+#: (2027-01-02, tfresh-024) "the high came in the first hour on 1 of 2 days" over the member's own table of five days
+INTRADAY_NOTE = ("\nThis is a minute chart. Its table counts the sessions loaded on the member's own chart, which can be fewer or more than "
+                 "this run's: give the figure with its dates, and say in one short sentence that the table counts the sessions on their chart.")
+
 NOTE = ("The member asked for a result, and UCT RAN the code now on the chart on the member's own bars. What that run showed:\n"
         "<run>\n{said}\n</run>\n"
         "ANSWER THE QUESTION IN THE FIRST SENTENCE, with the figure, the name or the date from these lines, and say the span "
@@ -214,7 +223,9 @@ def notes(message: Any, verdict: Any) -> str:
         if not on() or not asks(message):
             return ""
         said = of(verdict)
-        return NOTE.format(said=said[:6000]) if said else ""
+        tf = str((getattr(verdict, "facts", None) or {}).get("tf") or "")
+        minutes = tf.isdigit() and "A table on the chart" in said
+        return NOTE.format(said=said[:6000]) + (INTRADAY_NOTE if minutes else "") if said else ""
     except Exception:                                  # noqa: BLE001
         return ""
 

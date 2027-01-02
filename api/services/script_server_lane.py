@@ -452,6 +452,8 @@ def parse_read_key(key: str) -> Optional[Dict[str, Any]]:
         # (2026-12-22) the start of a finished week or month of the chart's own symbol: allowed wherever its values are
         return ({"base": f"|{tf}|close", "sym": "", "tf": tf, "field": field, "back": back, "start": True}
                 if not sym and tf in ("W", "M") else None)
+    if tf and read_helper(field):                      # (2027-01-02) a helper k closed periods back (``bar.tfTa(..., k)``)
+        return {"base": f"{sym}|{tf}|close", "sym": sym, "tf": tf, "field": field, "back": back, "helper": True}
     return {"base": f"{sym}|{tf}|{field}", "sym": sym, "tf": tf, "field": field, "back": back}
 
 
@@ -705,7 +707,7 @@ def read_tree(sym: str, tf: str, field: str, back: int = 0, inside: bool = False
     if helper:
         node = {"type": "call", "name": helper["fn"],
                 "args": [_source_tree(s) for s in helper["series"]] + [{"type": "num", "value": helper["len"]}]}
-    elif back > 0:
+    if back > 0:
         node = {"type": "offset", "value": back, "args": [node]}
     if tf == "D":
         if sym:

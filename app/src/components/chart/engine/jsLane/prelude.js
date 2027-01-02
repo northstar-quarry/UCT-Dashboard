@@ -2317,7 +2317,7 @@ var __READ_BACK_MAX = 260;   // crossContext.json::scriptReadBackMax (held equal
 var __READ_HELPERS = { sma: "src", ema: "src", rma: "src", wma: "src", hma: "src", rsi: "src", highest: "src", lowest: "src",
   stdev: "src", percentrank: "src", atr: "len", adx: "len", cci: "len", mfi: "len" };
 var __READ_HELPER_LEN_MAX = 500;
-function __tfTa(code, name, a, b, inside) {
+function __tfTa(code, name, a, b, inside, back) {
   var f = __tfOf(code, "bar.tfTa");
   if (!f) throw new Error("bar.tfTa needs a timeframe from the indicator's timeframes list");
   var kind = Object.prototype.hasOwnProperty.call(__READ_HELPERS, name) ? __READ_HELPERS[name] : null;
@@ -2327,8 +2327,14 @@ function __tfTa(code, name, a, b, inside) {
   var who = function () { return "bar.tfTa(" + JSON.stringify(f) + ", " + JSON.stringify(name) + (kind === "src" ? ", " + JSON.stringify(src) : "") + ", " + JSON.stringify(len) + ")"; };
   if (src !== null && __BUILTIN.indexOf(src) < 0) throw new Error(who() + ": the source is one of " + __BUILTIN.join(", ") + " (a higher timeframe's own bars)");
   if (typeof len !== "number" || Math.floor(len) !== len || len < 1 || len > __READ_HELPER_LEN_MAX) throw new Error(who() + ": the length is a whole number from 1 to " + __READ_HELPER_LEN_MAX);
+  // ⭐⭐ (2027-01-02, tfresh-025) k closed periods before the last one, as bar.tf reads them: on a chart of five sessions a weekly
+  // average has one value or two, so its direction kept in bar.state never showed
+  var ago = back === undefined || back === null ? 0 : back;
+  if (typeof ago !== "number" || Math.floor(ago) !== ago || ago < 0 || ago > __READ_BACK_MAX) {
+    __refuse("script:tf-back", who() + ": the count back after the length is a whole number from 0 (the last closed one) to " + __READ_BACK_MAX);
+  }
   if (__readsSupplied === null) return null;
-  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", inside === true && (f === "D" || f === "W" || f === "M") ? "now" : 0)[__i]);
+  return __num(__readCol("", f, name + "(" + (src !== null ? src + "," : "") + len + ")", inside === true && (f === "D" || f === "W" || f === "M") ? "now" : ago)[__i]);
 }
 // ⭐⭐ (2026-12-21, set n capability-N134: "list every distribution day of the last 25 sessions: its date, ...") THE DATE OF
 // A FINISHED DAY. bar.tf('D', 'day', k) is the day ("2026-12-04", as bar.session.day spells it) whose values
@@ -5670,7 +5676,8 @@ function __run(IN) {
     // tf(src[k], code)), so a daily ATR on a 5 minute chart reads its 15 days at once, never 15 sessions of the chart's bars
     // ⭐⭐ (2026-12-13) bar.tfTa(code, name, src, len): a helper computed ON the higher timeframe's closed periods, Pine's
     // request.security(syminfo.tickerid, code, ta.atr(14)): bar.tfTa('D', 'atr', 14), bar.tfTa('W', 'ema', 'close', 10)
-    tfTa: function (code, name, a, b) { return __tfTa(code, name, a, b); },
+    // (2027-01-02) ...and k closed periods before the last one, after the length: bar.tfTa('W', 'ema', 'close', 20, 1), bar.tfTa('D', 'atr', 14, 1)
+    tfTa: function (code, name, a, b, c) { return __READ_HELPERS[name] === "len" ? __tfTa(code, name, a, undefined, false, b) : __tfTa(code, name, a, b, false, c); },
     // ⭐⭐ (2026-12-13, set d multi_timeframe-D007 "count each week's up days") bar.intrabars(code, src): the values of the
     // LOWER timeframe's bars INSIDE this bar, oldest first: the days of this week on a weekly chart (of this month on a
     // monthly one), the day itself on a daily chart. Pine's request.security_lower_tf. The bar still forming holds the days

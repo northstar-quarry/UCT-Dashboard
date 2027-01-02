@@ -189,6 +189,13 @@ const TRACKERS = Object.freeze({
   DXY: ['UUP', 'the dollar ETF'], BTC: ['IBIT', 'the bitcoin ETF'], BTCUSD: ['IBIT', 'the bitcoin ETF'], ETH: ['ETHA', 'the ether ETF'],
 })
 
+/** (2027-01-02, tfresh-029) the same markets said by name: "S&P futures" carries no root, so no fund was offered. */
+const TRACKED_NAMES = Object.freeze([[/s&p/i, 'ES'], [/nasdaq/i, 'NQ'], [/russell/i, 'RTY'], [/\bdow\b/i, 'YM'], [/crude|\boil\b/i, 'CL'], [/\bgold\b/i, 'GC'],
+  [/silver/i, 'SI'], [/natural gas/i, 'NG'], [/bond|treasury/i, 'ZB'], [/\bvix\b|volatility/i, 'VIX'], [/bitcoin/i, 'BTC']])
+/** An index future's night session is asked for; the fund that follows the index has hours of its own before the open. */
+const NIGHT = /\b(?:overnight|globex|night|pre-?market|before the open)\b/i
+const INDEX_FUNDS = ['SPY', 'QQQ', 'IWM', 'DIA']
+
 /** Named indicators UCT cannot build to its tested version yet, and the closest thing it can. */
 const NEAREST = Object.freeze([
   [/schaff/i, [['MACD with its signal line', 'MACD 23 50 with a 10 signal line'], ['Stochastic of price', 'Stochastic 10 3 3']]],
@@ -280,14 +287,19 @@ export function friendlyRefusal({ gate = null, reason = '', lines = [], words = 
   if (g === 'unsupported:market-data' || /does not serve price bars/i.test(reason)) {
     const m = clean(reason).match(/price bars for ([^(:,]+?)(?:\s*\(|:|,| so)/i)
     const what = titleOf((m && m[1]) || words)
-    const code = (what.match(/\b([A-Z]{2,6})\b/) || [])[1] || ''
+    const code = (what.match(/\b([A-Z]{2,6})\b/) || [])[1] || (TRACKED_NAMES.find(([re]) => re.test(what)) || [])[1] || ''
     const tracker = TRACKERS[code] || TRACKERS[code.replace(/USD$/, '')] || null
     const steps = []
+    const fund = tracker && INDEX_FUNDS.includes(tracker[0]) && NIGHT.test(words) ? tracker[0] : null
+    if (fund) {
+      steps.push({ label: `Draw ${fund}’s own overnight high and low`,
+        message: `On ${fund}, draw the high and the low of its extended hours, from 4:00 pm the day before to 9:30 am New York time, as two lines that run from 9:30 am to the close, labelled ${fund} overnight high and ${fund} overnight low` })
+    }
     if (tracker) steps.push({ label: `Use ${tracker[0]}, ${tracker[1]}`, message: `${tracker[0]} on this chart` })
     if (/commitments of traders|cftc|cot\b/i.test(reason)) steps.push({ label: `${code || what} positioning (weekly COT report)`, message: `${code || what} commitments of traders net positioning` })
     steps.push({ label: 'Describe it a different way', action: 'describe' })
     return { tone: 'cant',
-      text: `I can’t draw ${what}. UCT has price bars for US stocks and ETFs, not futures or currencies, so nothing on your chart changed.`,
+      text: `I can’t draw ${what}. UCT has price bars for US stocks and ETFs, not futures or currencies, so nothing on your chart changed.${fund ? ` ${fund} itself trades before the open and after the close, so I can mark the range of those hours instead.` : ''}`,
       steps: steps.slice(0, 3) }
   }
   if (g === 'cost:user') {

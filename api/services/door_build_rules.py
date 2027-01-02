@@ -920,6 +920,16 @@ CASES_COUNTED_RULE = (
     "A RATE OR AN AVERAGE SAYS HOW MANY CASES IT IS OF. A table that gives a hit rate, a share or an average outcome has a row (or the same "
     "cell) for the number of cases it counted and the day of the first one, and no rate at all below 5 cases: the count, and \"too few\". "
     "A table of the last N days, trades or events that holds fewer says in its title how many it holds.")
+#: (2027-01-02, tfresh-040) a saying about SPY settled with the returns of the AAPL chart it was asked on
+NAMED_SYMBOL_RULE = (
+    "A COUNT OR AN AVERAGE ABOUT A SYMBOL THE MEMBER NAMES IS MADE ON THAT SYMBOL. \"Are Mondays bad for SPY\" asked on another chart reads "
+    "`bar.symbol(bar.input.sym, 'close')` and its value one bar back (`bar.symbol(bar.input.sym, 'close', undefined, 1)`), with `sym` a `symbol` "
+    "setting that starts at the one named, and its table is titled with it. Only trades (`bar.trade`) are always the chart's own symbol.")
+#: (2027-01-02, tfresh-035) "a strip along the bottom" made of a marker each day: squares keep clear of each other, so every second day was missing
+STRIP_RULE = (
+    "A STRIP OR ROW WITH A COLOUR FOR EVERY BAR IS NEVER MADE OF MARKERS: marks that would touch are spaced out, so days go missing. In a pane of its "
+    "own it is a `histogram` of one constant height with `barColor: true` and a colour on every bar; on the price chart it is a small pane under it, or one "
+    "`bar.box` for each run of bars with the same colour.")
 #: (2027-01-02, sfresh-004) the lunch range's lines began at 11:30, two hours before the range was known
 WINDOW_LEVEL_RULE = (
     "THE HIGH AND LOW OF A STRETCH OF TIME ARE KNOWN WHEN IT ENDS. Lines for the levels of an opening range, a lunch hour, a premarket or any "
@@ -932,7 +942,7 @@ TESTED_ON_RULE = (
     "or rules worded in days while the chart is intraday, build it on the chart's and say so in the reply's FIRST sentence, with what to open to get "
     "the other. Never give the totals as the named symbol's. A symbol that only decides WHEN to trade (an index above its average) is read with "
     "`bar.symbol`, and an average of days on an intraday chart with `bar.tf('D', ...)`.")
-ONLY_IN["js"] += (VERSUS_HOLDING_RULE, FLIPPING_LINE_RULE, CASES_COUNTED_RULE, TESTED_ON_RULE, WINDOW_LEVEL_RULE)
+ONLY_IN["js"] += (VERSUS_HOLDING_RULE, FLIPPING_LINE_RULE, CASES_COUNTED_RULE, TESTED_ON_RULE, WINDOW_LEVEL_RULE, NAMED_SYMBOL_RULE, STRIP_RULE)
 ONLY_IN["js"] += (OWN_MEASURE_RULE, STAGE_RULE, LEVEL_SET_RULE, LISTING_RULE, ALERT_EACH_RULE)
 ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE,
                   STATED_EXTREME_RULE, RETEST_RULE, HOW_MANY_RULE)
@@ -991,6 +1001,9 @@ JS_GATES = (
                           r"backtest|strategy"),
     (CASES_COUNTED_RULE, r"how often|hit.?rate|win.?rate|percent(age)? of (the )?time|what (percent|share)|odds|probabilit|on average|average (gain|loss|return|move)|"
                          r"\bstats?\b|statistic|\b(last|past|previous) (\d+|five|ten|twenty) (trades|days|sessions|gaps|signals|events|earnings)\b"),
+    (NAMED_SYMBOL_RULE, r"how often|average (return|gain|loss|move|change)|\bprove\b|is it true|right or wrong|\b(mon|tues|wednes|thurs|fri)days?\b|"
+                        r"weekday|season|percent(age)? of|hit.?rate|win.?rate|odds|\bstat(s|istics?)?\b"),
+    (STRIP_RULE, r"\b(strips?|ribbons?|heat ?maps?|heat strips?|row of (squares|blocks|cells|dots)|colou?r bar|timeline)\b"),
     (WINDOW_LEVEL_RULE, r"opening range|\borb\b|initial balance|\blunch|pre-?market|after.?hours|overnight|\bfirst (\w+ )?(\d+|five|ten|fifteen|"
                         r"thirty|sixty|half|hour|minutes?)\b|\b(london|asian?|tokyo|new york) (session|range|open)|\d{1,2}(:\d\d)? ?(am|pm)? ?(to|-|until|till) ?\d{1,2}:\d\d"),
     (TESTED_ON_RULE, r"back.?test|strateg(y|ies)|buy.{0,40}\bsell\b|equity curve|\btrades? (it|this|that|the)\b"),

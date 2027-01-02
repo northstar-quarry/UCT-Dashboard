@@ -87,6 +87,26 @@ describe('bar.tfTa(code, name, src, len): the formula lane\'s tf(<name>(src, len
     expect(new Set(atr).size).toBe(3)
   })
 
+  it('⭐⭐ k closed periods back: the value of the day before, from the first bar of a chart of three sessions', () => {
+    const src = `indicator({ timeframes: ['D'], outputs: { now: {}, was: {}, atr: {} }, compute(bar) {
+      return { now: bar.tfTa('D', 'ema', 'close', 10), was: bar.tfTa('D', 'ema', 'close', 10, 1), atr: bar.tfTa('D', 'atr', 14, 2) } } })`
+    const d = script(src, ['now', 'was', 'atr'])
+    const cols = computeFor(d, FIVE, {}, ctxOf(d))
+    expect(columnErrors(cols)).toEqual({})
+    for (const [key, field, k] of [['now', 'ema(close,10)', 0], ['was', 'ema(close,10)', 1], ['atr', 'atr(14)', 2]]) {
+      const f = formula(readTree('', 'D', field, k), `u_tfta_${key}`)
+      expect(vals(cols[key]), key).toEqual(vals(computeFor(f, FIVE, {}, ctxOf(f)).v))
+    }
+    const now = vals(cols.now); const was = vals(cols.was)
+    expect(was.every((v) => v !== null)).toBe(true)
+    // the day before's own value: what the read at 0 showed one session earlier, and another number than today's
+    expect(was[120]).toBe(now[0])
+    expect(was[240]).toBe(now[120])
+    expect(was[0]).not.toBe(now[0])
+    expect(parseReadKey('|W|ema(close,20)|1')).toEqual({ base: '|W|close', sym: '', tf: 'W', field: 'ema(close,20)', back: 1 })
+    expect(readTree('', 'D', 'ema(close,10)', 1).args[0]).toEqual({ type: 'offset', value: 1, args: [readTree('', 'D', 'ema(close,10)').args[0]] })
+  })
+
   it('⛔ a name, source or length it cannot compute is refused by name', () => {
     const run = (call) => {
       const d = script(`indicator({ timeframes: ['D'], outputs: { v: {} }, compute(bar) { return { v: ${call} } } })`, ['v'])
@@ -96,5 +116,6 @@ describe('bar.tfTa(code, name, src, len): the formula lane\'s tf(<name>(src, len
     expect(run("bar.tfTa('D', 'ema', 'typical', 12)")).toMatch(/the source is one of/)
     expect(run("bar.tfTa('D', 'atr', 0)")).toMatch(/the length is a whole number from 1 to 500/)
     expect(run("bar.tfTa('W', 'atr', 14)")).toMatch(/not declared in the indicator's timeframes list/)
+    expect(run("bar.tfTa('D', 'atr', 14, 1.5)")).toMatch(/the count back after the length is a whole number from 0/)
   })
 })

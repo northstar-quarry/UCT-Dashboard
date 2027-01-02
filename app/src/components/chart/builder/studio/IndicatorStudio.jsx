@@ -64,6 +64,7 @@ import { ASK_NEW, ASK_DISCARD, startedOverNote } from './benchWords'
 import { STUDIO_PREVIEW_DEF_ID } from './chartPreview'
 import { attachInPlaceOf, BOTH_STAY_LINE, TOOK_PLACE_NOTE } from './benchReplace'
 import { saveReceipt as receiptOf } from './saveOutcomeReceipt'
+import { alertOffer } from './alertOffer'
 import { attachConversation, storeScriptDefinition } from '../conversationSave'
 import { asVersionOf, editsSavedPine } from '../authoring/workingScript'
 import { useScriptLaneOpen, SCRIPT_LANE_CLOSED_NOTE } from './scriptLane'
@@ -980,7 +981,7 @@ function StudioBody({
     setStandInProblem(null)
     try { await run() } catch { setStandInProblem(failed) } finally { standInBusyRef.current = false; setStandInBusy(false) }
   }, [])
-  const addStandIn = useCallback((definition) => (!definition || saving ? undefined : oneSave(async () => {
+  const addStandIn = useCallback((definition, alertOn = null) => (!definition || saving ? undefined : oneSave(async () => {
     // the one definition writer, through the conversation save door (never a write of its own here)
     const res = await storeScriptDefinition(definition)
     if (!res || !res.ok) { setStandInProblem(whyNotSaved(res, 'nothing was added')); return }
@@ -1000,7 +1001,8 @@ function StudioBody({
       attached = { outcomes: [{ kind: 'chart', ok: false, text: 'Saved, but it could not be added to the chart. Add it from Indicators.' }] }
     }
     conv.discard()
-    onClose?.({ receipt: receiptOf({ storedDoc, created: true, outcomes: attached.outcomes || [] }) })
+    // (2027-01-02) an alert was asked for: the toolbar opens its form on this signal once the chart holds the indicator
+    onClose?.({ receipt: receiptOf({ storedDoc, created: true, outcomes: attached.outcomes || [] }), ...(alertOn ? { alertOn: { plotKey: alertOn.plotKey } } : {}) })
   }, 'It could not be saved just now, so nothing was added. Try again in a moment.')), [saving, oneSave, clearPreview, onChange, conv, onClose, takesPlaceOf, standIn, open])
 
   /** ⭐⭐ (2026-12-12, canary multi_part-008 checked in a browser) ADD A COMPANION BESIDE THE INDICATOR BEING BUILT. A second
@@ -1167,6 +1169,18 @@ function StudioBody({
     )
   }
 
+  // (2027-01-02) AN ALERT ASKED FOR: one press under the newest reply adds the program and opens the alert form (`alertOffer.js`)
+  const alertButton = (t, lead) => {
+    if (!standIn || scriptEdit || !onChange || !sym || t !== transcript[transcript.length - 1]) return null
+    const offer = alertOffer(standIn, memberWordsOf(t), lead)
+    return offer && (
+      <div className={styles.cardActions}>
+        <button type="button" className={styles.stepBtn} data-testid="create-indicator-alert-offer" disabled={busy || saving || standInBusy}
+          onClick={() => addStandIn(standIn, offer)}>{standInBusy ? 'Adding...' : offer.label}</button>
+      </div>
+    )
+  }
+
   // ─── ONE REPLY ───
   const renderUct = (t) => {
     const words = memberWordsOf(t)
@@ -1281,6 +1295,7 @@ function StudioBody({
                 disabled={busy || saving || besideBusy || !onChange} onClick={() => addBeside(js.definition)}>Add to chart</button>
             </div>
           )}
+          {live && alertButton(t, lead)}
           {standInProblem && (live || beside) && standInProblemLine}
           {typeof js.source === 'string' && (
             <details className={styles.support}><summary>View code</summary><pre className={styles.code}>{js.source}</pre></details>
@@ -1300,6 +1315,7 @@ function StudioBody({
                 onClick={() => takeOffer(t)}>{d.steps[0].label}</button>
             </div>
           )}
+          {!t.offer && alertButton(t, lead)}
           {!t.offer && d.steps.length > 0 && (
             <div className={styles.nextSteps} data-testid="create-indicator-next-steps">
               {d.steps.map((s) => (

@@ -1405,6 +1405,8 @@ function ChartToolbar({
   const [saveReceipt, setSaveReceipt] = useState(null)
   const [comparePopoverOpen, setComparePopoverOpen] = useState(false)
   const [alertPopoverOpen, setAlertPopoverOpen] = useState(false)
+  // (2027-01-02) a save that asked for an alert (`alertOffer.js`): kept until the chart holds the saved copy, then the form opens on it
+  const [alertAfterSave, setAlertAfterSave] = useState(null)
   // ⭐ chart-UX-walls TASK 4 — WHICH CHIP OPENED IT. `{instanceId, plotKey}` when
   // the legend chip's "Add alert…" row opened this popover, else null (the 🔔
   // button, which names no indicator). The popover resolves it to a served
@@ -1741,6 +1743,16 @@ function ChartToolbar({
     if (!onUpdateSettings || !cs) return
     onUpdateSettings({ ...cs, comparisonSymbols: arr, preset: 'custom' })
   }, [cs, onUpdateSettings])
+
+  useEffect(() => {
+    if (!alertAfterSave) return
+    const target = receiptAlertTarget(alertAfterSave.receipt, chartInstances, currentSym)
+    if (!target) return
+    setAlertAfterSave(null)
+    setSaveReceipt(null)                         // the form takes the receipt's place: one window, not two
+    setAlertInitial(alertAfterSave.plotKey ? { ...target, plotKey: alertAfterSave.plotKey } : target)
+    setAlertPopoverOpen(true)
+  }, [alertAfterSave, chartInstances, currentSym])
 
   // Click-outside handler for compare popover
   useEffect(() => {
@@ -2334,7 +2346,7 @@ function ChartToolbar({
               /* ⭐ (2026-12-02) "Open in editor" on an UNSAVED draft: its formula opens in the one builder; the studio's
                  conversation is kept (closing it keeps the draft) */
               onOpenDraftInEditor={({ source }) => { setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false); setBuilderEditRow(null); openBuilder(null, { draft: { source } }) }}
-              onClose={(res) => { setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false); if (res && res.receipt) setSaveReceipt(res.receipt) }}
+              onClose={(res) => { setCreateOpen(false); setCreateEditRow(null); setCreateSeed(null); setCreateSendSeed(false); if (res && res.receipt) setSaveReceipt(res.receipt); setAlertAfterSave(res && res.receipt && res.alertOn ? { receipt: res.receipt, plotKey: res.alertOn.plotKey } : null) }}
               seed={createSeed}
               sendSeed={!!createSeed && createSendSeed}
               openOnCode={createOnCode}

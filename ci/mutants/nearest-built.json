@@ -1,0 +1,149 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "NB-1",
+      "mutant": "a count is answered off the newest bars",
+      "file": "api/services/door_self_verify.py",
+      "from": "or door_run_reading.wants(message)):",
+      "to": "):",
+      "rail": "python -m pytest tests/test_nearest_built.py",
+      "expectRed": "test_a_count_asked_for_is_read_off_the_longer_history"
+    },
+    {
+      "id": "NB-2",
+      "mutant": "a minute chart's figure never says whose sessions it counts",
+      "file": "api/services/door_run_reading.py",
+      "from": "(INTRADAY_NOTE if minutes else \"\")",
+      "to": "\"\"",
+      "rail": "python -m pytest tests/test_nearest_built.py",
+      "expectRed": "test_a_count_asked_for_is_read_off_the_longer_history"
+    },
+    {
+      "id": "NB-3",
+      "mutant": "a named symbol brings no rule",
+      "file": "api/services/door_build_rules.py",
+      "from": "(NAMED_SYMBOL_RULE, r\"how often|average (return|gain|loss|move|change)|\\bprove\\b|is it true|right or wrong|\\b(mon|tues|wednes|thurs|fri)days?\\b|\"",
+      "to": "(NAMED_SYMBOL_RULE, r\"zzzz|\"",
+      "rail": "python -m pytest tests/test_nearest_built.py",
+      "expectRed": "test_a_rule_comes_with_its_words_only"
+    },
+    {
+      "id": "NB-4",
+      "mutant": "a strip brings no rule",
+      "file": "api/services/door_build_rules.py",
+      "from": "(STRIP_RULE, r\"\\b(strips?|",
+      "to": "(STRIP_RULE, r\"\\b(zzzz|",
+      "rail": "python -m pytest tests/test_nearest_built.py",
+      "expectRed": "test_a_rule_comes_with_its_words_only"
+    },
+    {
+      "id": "NB-5",
+      "mutant": "the order book is declined with no way on",
+      "file": "api/services/data_catalogue.py",
+      "from": "out[\"reason\"] = f\"{said} {BOOK_OFFER}\".strip()",
+      "to": "out[\"reason\"] = said",
+      "rail": "python -m pytest tests/test_nearest_built.py",
+      "expectRed": "test_the_order_book_declined_ends_on_what_can_be_built"
+    },
+    {
+      "id": "NB-6",
+      "mutant": "the sector found is never named",
+      "file": "api/services/definition_conversation.py",
+      "from": "recorded_reads.sector_lines(out.get(\"reply\"), built, symbol) + ",
+      "to": "",
+      "rail": "python -m pytest tests/test_nearest_built.py",
+      "expectRed": "test_the_sector_it_found_is_named_once"
+    },
+    {
+      "id": "NB-7",
+      "mutant": "the server reads no helper a period back",
+      "file": "api/services/script_server_lane.py",
+      "from": "    if back > 0:\n        node = {\"type\": \"offset\"",
+      "to": "    if back > 0 and not helper:\n        node = {\"type\": \"offset\"",
+      "rail": "python -m pytest tests/test_nearest_built.py",
+      "expectRed": "test_a_higher_timeframes_helper_is_read_periods_back_on_the_server_too"
+    },
+    {
+      "id": "NB-8",
+      "mutant": "the chart reads no helper a period back",
+      "file": "app/src/components/chart/engine/jsLane/scriptReads.js",
+      "from": "  if (back > 0) node = { type: 'offset'",
+      "to": "  if (back > 0 && !helper) node = { type: 'offset'",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/jsLaneTfTa.test.js",
+      "expectRed": "k closed periods back: the value of the day before"
+    },
+    {
+      "id": "NB-9",
+      "mutant": "the sandbox drops the count back",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "(f === \"D\" || f === \"W\" || f === \"M\") ? \"now\" : ago)[__i]);",
+      "to": "(f === \"D\" || f === \"W\" || f === \"M\") ? \"now\" : 0)[__i]);",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/jsLaneTfTa.test.js",
+      "expectRed": "k closed periods back: the value of the day before"
+    },
+    {
+      "id": "NB-10",
+      "mutant": "a future named by its market has no fund",
+      "file": "app/src/components/chart/builder/studio/plainWords.js",
+      "from": "(TRACKED_NAMES.find(([re]) => re.test(what)) || [])[1] || ''",
+      "to": "''",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/studio/plainWords.test.js",
+      "expectRed": "a future named by its market offers the fund"
+    },
+    {
+      "id": "NB-11",
+      "mutant": "a fund's own night is offered to everyone",
+      "file": "app/src/components/chart/builder/studio/plainWords.js",
+      "from": "INDEX_FUNDS.includes(tracker[0]) && NIGHT.test(words)",
+      "to": "INDEX_FUNDS.includes(tracker[0])",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/studio/plainWords.test.js",
+      "expectRed": "a future named by its market offers the fund"
+    },
+    {
+      "id": "NB-12",
+      "mutant": "an alert taken away is offered as one to set",
+      "file": "app/src/components/chart/builder/studio/alertOffer.js",
+      "from": " && !NOT_ASKED.test(String(words || ''))",
+      "to": "",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/studio/alertOffer.test.js",
+      "expectRed": "CONTROL: remove the alert"
+    },
+    {
+      "id": "NB-13",
+      "mutant": "two marks named equally is guessed",
+      "file": "app/src/components/chart/builder/studio/alertOffer.js",
+      "from": "if (scored[0].n > scored[1].n) return",
+      "to": "if (scored[0].n >= scored[1].n) return",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/studio/alertOffer.test.js",
+      "expectRed": "CONTROL: neither or both named is no guess"
+    },
+    {
+      "id": "NB-14",
+      "mutant": "the signal named never leaves the window",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "onClick={() => addStandIn(standIn, offer)}",
+      "to": "onClick={() => addStandIn(standIn)}",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/studio/alertOffer.studio.test.jsx",
+      "expectRed": "is one press: saved once"
+    },
+    {
+      "id": "NB-15",
+      "mutant": "the form opens on no signal",
+      "file": "app/src/components/chart/ChartToolbar.jsx",
+      "from": "alertAfterSave.plotKey ? { ...target, plotKey: alertAfterSave.plotKey } : target",
+      "to": "target",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/ChartToolbar.alertAfterSave.test.jsx",
+      "expectRed": "waits for the saved copy, then opens on the signal named"
+    },
+    {
+      "id": "NB-16",
+      "mutant": "the alert asked for is dropped at the save",
+      "file": "app/src/components/chart/ChartToolbar.jsx",
+      "from": "setAlertAfterSave(res && res.receipt && res.alertOn ?",
+      "to": "setAlertAfterSave(false ?",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/ChartToolbar.alertAfterSave.test.jsx",
+      "expectRed": "waits for the saved copy, then opens on the signal named"
+    }
+  ]
+}

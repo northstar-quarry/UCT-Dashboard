@@ -71,4 +71,4 @@ def test_a_refusal_or_answer_is_untouched():
 
 
 def test_converse_applies_the_caveats():
-    assert "result = with_read_caveats_said(result)" in inspect.getsource(conv.converse)
+    assert "result = with_read_caveats_said(result, " in inspect.getsource(conv.converse)
