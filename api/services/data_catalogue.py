@@ -1101,6 +1101,26 @@ def impossible_asked(text: Any) -> List[Dict[str, Any]]:
     return asked + ([market] if market else [])
 
 
+#: (2027-01-02, tfresh-020) "no stand-in for it" and no way on, to a member who asked for the order book
+BOOK_OFFER = "Want me to draw volume by price instead, brightest at the prices that traded most?"
+
+
+def with_book_offer(result: Mapping[str, Any], message: Any) -> Dict[str, Any]:
+    """A DECLINED REQUEST FOR THE ORDER BOOK ENDS ON THE NEAREST THING UCT CAN BUILD, as the question the window turns into a button
+    (`plainWords.js::offeredBuild`). A reply that already ends on a question keeps its own. Never raises."""
+    out = dict(result)
+    try:
+        reason = out.get("reason")
+        if (out.get("ok") is not False or out.get("disposition") != "unsupported" or not isinstance(reason, str) or not book_asked(message)
+                or reason.rstrip().endswith("?")):
+            return out
+        said = re.sub(r",?\s+(?:and|so)\s+(?:there is\s+)?no stand-in(?:\s+for it)?(?=[.;,])", "", reason.strip())
+        out["reason"] = f"{said} {BOOK_OFFER}".strip()
+    except Exception:                                  # noqa: BLE001 -- the reply as it came
+        return dict(result)
+    return out
+
+
 def impossible_notes(text: Any) -> List[Dict[str, str]]:
     """The ``impossible_data`` note every lane is handed for a request asking for data nobody holds here (one entry per
     family: ``{family, not_held, stand_in}``), [] for any other. ONE construction: the formula turn's notes and the

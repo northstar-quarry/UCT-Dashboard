@@ -209,7 +209,7 @@ export function parseReadKey(key) {
   }
   // (2026-12-22) the start of a finished week or month of the chart's own symbol: allowed wherever its values are
   if (field === 'time') return !sym && (tf === 'W' || tf === 'M') ? { base: `|${tf}|close`, sym, tf, field, back, start: true } : null
-  return { base: `${sym}|${tf}|${field}`, sym, tf, field, back }
+  return { base: tf && readHelperOf(field) ? `${sym}|${tf}|close` : `${sym}|${tf}|${field}`, sym, tf, field, back }   // (2027-01-02) a helper k periods back too
 }
 
 /** Every read a declaration supplies: each symbol at the chart's timeframe and at each declared timeframe, and the
@@ -235,7 +235,8 @@ export function readTree(sym, tf, field, back = 0, inside = false) {
   const helper = readHelperOf(field)
   let node = helper
     ? { type: 'call', name: helper.fn, args: [...helper.series.map(sourceTree), { type: 'num', value: helper.len }] }
-    : back > 0 ? { type: 'offset', value: back, args: [{ type: 'series', name: field }] } : { type: 'series', name: field }
+    : { type: 'series', name: field }
+  if (back > 0) node = { type: 'offset', value: back, args: [node] }
   if (tf === SCRIPT_DAILY_READ) {
     if (sym) node = { type: 'sym', value: sym, args: [node] }
     return inside ? { type: 'tf', value: tf, inside: true, args: [node] } : { type: 'tf', value: tf, args: [node] }

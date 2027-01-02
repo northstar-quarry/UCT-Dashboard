@@ -40,7 +40,7 @@ const BAR_BASE = Object.freeze([
   ['use', '(name)', 'number | null', "one of your saved indicators on this bar; list its name in uses: ['My indicator']"],
   ['symbol', "(ticker, src = 'close', tf)", 'number | null', "another symbol's value on this bar; list the ticker in symbols"],
   ['tf', "(code, src = 'close', k = 0)", 'number | null', 'this symbol on the last closed period of a higher timeframe; list the code in timeframes'],
-  ['tfTa', '(code, name, src, len)', 'number | null', 'a helper computed on a higher timeframe: bar.tfTa(\'D\', \'atr\', 14)'],
+  ['tfTa', '(code, name, src, len, k)', 'number | null', 'a helper computed on a higher timeframe, k closed periods back: bar.tfTa(\'D\', \'atr\', 14)'],
   ['intrabars', "('5', src = 'close', { extended })", 'number[]', "the bars inside this one, oldest first: '1', '5', '15', '30' or '60' minutes, or 'D' in a weekly or monthly bar"],
   ['label', '(id, x, y, text, {color, textColor, style, size})', 'id', 'a text callout at a bar and a price'],
   ['shape', '(id, x, y, kind, {size, height, angle, color, border, offsetX, offsetY})', 'id', 'a circle, square, diamond, triangle, star or heart of so many pixels'],

@@ -46,6 +46,28 @@ def _said(reply: str, day: str) -> bool:
     return bool(re.search(rf"{day}|\b{month} 0?{d.day}\b|\b0?{d.day} {month}", reply, re.I))
 
 
+def sector_lines(reply: Any, built: Any, symbol: Any) -> List[str]:
+    """(2027-01-02, tfresh-032) WHICH SECTOR IT FOUND: a build that reads the chart symbol's own
+    sector names it and its fund, unless the reply already names the fund. Never raises."""
+    try:
+        sym = str(symbol or "").strip().upper()
+        if not sym or not any(f == "SECTOR" for f, _n in _READ.findall(str(built or ""))):
+            return []
+        from contextlib import closing
+
+        from api.services import universe_pit as up
+        with closing(up._connect()) as c:
+            rows = up._membership(c, sym, "sector")
+        sector = rows[-1]["value"] if rows else None
+        fund = up.etf_of_sector(sector) if sector else None
+        if not fund or re.search(rf"\b{re.escape(fund)}\b", str(reply or "")):
+            return []
+        return [f"{sym}'s sector is {sector}, and its fund is {fund}."]
+    except Exception:                                  # noqa: BLE001 -- nothing is said
+        logger.info("[recorded-reads] the sector was not read", exc_info=True)
+        return []
+
+
 def lines(reply: Any, built: Any) -> List[str]:
     """The sentences a reply about ``built`` (its ops or its script, as text) still owes."""
     try:
