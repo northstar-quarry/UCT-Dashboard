@@ -54,6 +54,35 @@ it('over New Year "YTD" draws the year the tile beside it counts, not the whole 
   }
 })
 
+it('a history that starts late says since when, without the year of its own session', () => {
+  const late = [{ ...trades[0], id: 't9', entryDate: '2026-11-02', exitDate: '2026-11-10' }]
+  const label = (today, session) => [...at(Overview, today, { session, sold: late }).querySelectorAll('small[data-since=""]')].map((e) => e.textContent)
+  expect(label('2027-01-02', '2026-12-31')).toEqual(label('2026-12-31', '2026-12-31'))
+})
+
+describe('a linked account’s day in the calendar', () => {
+  const linked = { id: 'b', name: 'Broker', balanceSource: 'broker', brokerTotalEquity: 21000, brokerCash: 21000 }
+  const perf = { b: { equitySeries: [{ date: '2026-12-15', value: 20000 }, { date: '2026-12-16', value: 20200 }, { date: '2026-12-17', value: 21000 }], flows: [] } }
+  const sold = (more) => ({ id: 's', accountId: 'b', symbol: 'BBB', side: 'Long', shares: 10, entryPrice: 50, exitPrice: 350, pnlDollar: 3000, pnlDollarNet: 3000, source: 'broker', entryDate: '2026-12-16', exitDate: '2026-12-16', ...more })
+  function day(trade, more = {}) {
+    const book = buildBook({ accounts: [linked], positions: [], trades: [trade], options: [], prices, marks: null, perf, today: FRIDAY, sessionClosed: true, lastClosedSessionET: FRIDAY })
+    return render(<MemoryRouter><Calendar {...{ book, view: viewOf({}), today: FRIDAY, session: FRIDAY, f: writer(), set: nothing, open: nothing, setMonth: nothing, setDay: nothing, month: null, day: '2026-12-16', ...more }} /></MemoryRouter>).container
+  }
+  it('bought and sold that day: what the rest of the account did is the difference', () => {
+    expect(day(sold({ pnlDollar: 150, pnlDollarNet: 150 })).textContent).toMatch(/Everything else that day\+\$50\.00/)
+  })
+  it('held for longer: the difference is nobody’s result, and it says so (2027-01-02: "Everything else that day -$2,800.00")', () => {
+    const el = day(sold({ entryDate: '2026-11-02' }))
+    expect(el.textContent).toContain('A trade shows all it made. The day counts only what it did that day.')
+    expect(el.textContent).not.toContain('Everything else')
+  })
+  it('in percent it is of what the account was worth without it, as on the overview', () => {
+    const el = day(sold(), { view: viewOf({ unit: 'pct' }) })
+    const cell = [...el.querySelectorAll('button')].find((b) => b.querySelector('small')?.textContent === '16')
+    expect(cell.querySelector('b').textContent).toBe('+1.00%')        // 200 of 20,000
+  })
+})
+
 it('after midnight a day’s list has the trades its sum has, also one dated the new day', () => {
   const el = at(Calendar, FRIDAY, { session: '2026-12-17', day: '2026-12-17' })
   expect(el.textContent).toContain('Sold 10 at 60.00')

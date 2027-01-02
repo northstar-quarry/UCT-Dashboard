@@ -401,14 +401,14 @@ function nameLabel(r) {
   return null
 }
 
-function nameEnd(r) {
+function nameEnd(r, day) {
   if (r.earnings && isNum(r.earnings.expectedMovePct)) return `exp. move ±${r.earnings.expectedMovePct}%`
   if (r.buzzHigh && isNum(r.mentions)) return `${r.mentions} mentions`
-  if (isNum(r.price)) return `at ${r.price}`
+  if (isNum(r.price)) return `${r.source === 'close' && r.asOf < day ? 'closed at' : 'at'} ${r.price}`
   return ''
 }
 
-function NamesCard({ names, reason, onChanged }) {
+function NamesCard({ names, day, reason, onChanged }) {
   const [adding, setAdding] = useState(false)
   // M7: a names read that failed is said with a retry -- never the "add tickers" ask to a member who has names.
   if (!names) return <Card id="names" title="Your names"><Unavailable reason={reason} onRetry={onChanged} /></Card>
@@ -431,7 +431,7 @@ function NamesCard({ names, reason, onChanged }) {
       {!empty && (
         <ul className={s.rows} aria-label="Your names">
           {rows.map((r) => {
-            const end = nameEnd(r)
+            const end = nameEnd(r, day)
             return (
               <li key={r.symbol} className={`${s.row} ${styles.nameRow}`} data-static="">
                 <span className={styles.tk}>{r.symbol}</span>
@@ -754,7 +754,7 @@ export default function TodayHome({
       case 'setups': return (
         <SetupsCard key={id} setups={data.setups} reason={reasons.setups} onOpenNote={onOpenNote} onRetry={refresh} />
       )
-      case 'names': return <NamesCard key={id} names={data.names} reason={reasons.names} onChanged={refresh} />
+      case 'names': return <NamesCard key={id} names={data.names} day={data.day} reason={reasons.names} onChanged={refresh} />
       case 'yesterday': return (
         <YesterdayCard key={id} open={data.openFromYesterday} reason={reasons.openFromYesterday} onOpenNote={onOpenNote}
           onRetry={refresh} />

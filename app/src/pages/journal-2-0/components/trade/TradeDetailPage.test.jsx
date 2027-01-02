@@ -179,6 +179,9 @@ const swrData = {
     brokerActivities: [],
   },
   '/api/j2/trades/missing': null,
+  // Of another account than the one chosen above, with a list of its own.
+  '/api/j2/trades/tira': { trade: { ...T1, id: 'tira', accountId: 'a2' }, brokerActivities: [] },
+  '/api/j2/accounts/a2/settings': { setups: ['Flag'], mistakeTags: [], emotionTags: [] },
 }
 
 // SWR's own refresh for the whole app: what lib/invalidateJournal.js is handed.
@@ -256,6 +259,18 @@ describe('TradeDetailPage', () => {
     expect(figure('R-multiple')).toHaveTextContent('No stop was logged, so there is no risk to measure by.')
     expect(within(figure('R-multiple')).getByText('—')).toHaveAttribute('title', 'No stop was logged, so there is no risk to measure by.')
     expect(screen.getByRole('button', { name: '+ Add stop' })).toBeInTheDocument()
+  })
+
+  it('the setups and tags on offer are those of the trade\'s own account (2027-01-02)', () => {
+    const offered = (id) => {
+      cleanup()
+      renderPage(id)
+      fireEvent.click(screen.getByRole('button', { name: /^Setup/ }))
+      return screen.getAllByRole('option').map((o) => o.textContent.replace('✓', ''))
+    }
+    expect(offered('tira')).toEqual(['No setup', 'VCP', 'Flag'])      // VCP is the one it has
+    expect(screen.getByText(/You have no mistake or feeling tags yet/)).toBeInTheDocument()
+    expect(offered('t1')).toEqual(['No setup', 'VCP', 'HTF'])
   })
 
   it.each([

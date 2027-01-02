@@ -109,7 +109,7 @@ function MiniHub({ overview, mutateOverview, onExit, onOpenSection }) {
         <button className={styles.backBtn} onClick={onExit}>‹ Model Book</button>
         <h1 className={styles.heading}>My Playbook</h1>
         {totals != null && totals.entries > 0 && (
-          <span className={styles.count}>{totals.entries} entries · {totals.charts} charts</span>
+          <span className={styles.count}>{totals.entries} {totals.entries === 1 ? 'entry' : 'entries'} · {totals.charts} {totals.charts === 1 ? 'chart' : 'charts'}</span>
         )}
       </div>
 

@@ -7,17 +7,13 @@ import { ownDays, ownRange, rangeDays } from '../lib/rangeDays'
 import { todayET } from '../lib/tradingDay'
 import { CLEARED, LISTS, SIDES, SYMBOL_MOST, cleanSymbol, filterCount, toggled, viewOf } from './filters'
 import { Choice, Panel, Tick } from './panelKit'
+import { apartWords } from './apartWords'
 import s from './Board.module.css'
 
 const YOURS = { setups: 'your setups', mistakes: 'your mistake tags', emotions: 'your feeling tags' }
 const [SETUPS, MISTAKES, FEELINGS] = LISTS
 const NONE = Object.freeze([])
 export const FILTER_HINT = 'Every widget on this board that reads trades follows these.'
-/** "Recent trades keeps its own dates.", or '' when all follow the board's. */
-export function apartWords(names) {
-  const said = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names
-  return !said.length ? '' : said.length === 1 ? `${said[0]} keeps its own dates.` : `${said.slice(0, -1).join(', ')} and ${said.at(-1)} keep their own dates.`
-}
 
 function List({ list, read: { data, isLoading, error }, chosen, onToggle }) {
   // A value chosen earlier and since gone from the member's own list can still be unticked.

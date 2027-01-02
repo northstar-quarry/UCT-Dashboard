@@ -50,7 +50,7 @@ function read(figure, card, hide) {
   return {
     ...figure, label: measures[k].label || figure.label, text: none && !c.hidden && !c.full ? '—' : c.text, none, small: c.small,
     tone: none ? null : signedValue(c), count, short: count.split(', ')[0], dates: figure.id === 'max_drawdown' ? datesOf(p) : '',
-    said: [count, c.small ? SMALL_SAMPLE : '', more].filter(Boolean).join(', '),
+    said: [count, c.small ? SMALL_SAMPLE : '', more, typeof p.notice === 'string' ? p.notice : ''].filter(Boolean).join(', '),
     params: { ...p, measures: exact.measures, live: true }, empty: emptyOf(card),
   }
 }

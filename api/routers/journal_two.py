@@ -457,8 +457,9 @@ def get_data_version(user: dict = Depends(get_current_user)) -> dict[str, Any]:
 @router.get("/settings")
 def get_settings(user: dict = Depends(get_current_user)) -> dict[str, Any]:
     """Read the current user's Journal 2.0 settings, seeding defaults on
-    first read (spec §5)."""
-    return settings_service.get_settings(user["id"])
+    first read (spec §5). The page asks here while "All accounts" is chosen (hooks/useJ2Settings.js), and this row is from before there
+    were accounts: until 2027-01-02 it offered no setup and no tag to a member who keeps them on an account."""
+    return {**settings_service.get_settings(user["id"]), **accounts_service.words_of_all_accounts(user["id"])}
 
 
 @router.put("/settings")

@@ -164,6 +164,10 @@ function ShareTrade() {
   const { trades } = useJ2Trades()
   const { accountId } = useJ2SelectedAccount()
   const { settings } = useJ2Settings()
+  // The setups and tags on offer are those of the trade's own account, whichever is chosen above.
+  const its = trade?.accountId && trade.accountId !== accountId ? trade.accountId : null
+  const { data: itsSettings } = useSWR(its ? `/api/j2/accounts/${its}/settings` : null, fetcher, { revalidateOnFocus: false, shouldRetryOnError: false })
+  const words = its ? itsSettings : settings
   const isPaid = useIsPaid()
   const { prefs } = usePreferences()
 
@@ -316,11 +320,11 @@ function ShareTrade() {
     const cur = trade[field] || []
     if (!cur.includes(tag)) patchTrade({ [field]: [...cur, tag] })
   }
-  const mistakes = settings?.mistakeTags || []
-  const emotions = settings?.emotionTags || []
-  const noTags = settings && !mistakes.length && !emotions.length && !trade.mistakeTags?.length && !trade.emotionTags?.length
+  const mistakes = words?.mistakeTags || []
+  const emotions = words?.emotionTags || []
+  const noTags = words && !mistakes.length && !emotions.length && !trade.mistakeTags?.length && !trade.emotionTags?.length
   const addSome = openSettings && <button type="button" className={p.link} onClick={openSettings}>Add some</button>
-  const setups = settings?.setups || []
+  const setups = words?.setups || []
   const setupChoices = [{ value: '', label: 'No setup' }, ...(trade.setup && !setups.includes(trade.setup) ? [trade.setup] : []).concat(setups).map((v) => ({ value: v, label: v }))]
 
   // One form for a stop that is missing and for one that is not right. ⛔ It stays open, with what was typed, until the answer is in: it used

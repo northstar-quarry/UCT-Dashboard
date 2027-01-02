@@ -91,7 +91,7 @@ export function Overview({ book, view, set, f, today, session, edit, setBalance 
           const p = periodOf(book, k, session)
           return (
             <button key={k} type="button" className={s.tile} style={tint(p.pct ?? p.v, full)} title="Switch between dollars and percent" onClick={() => set({ unit: view.unit === 'usd' ? 'pct' : 'usd' })}>
-              <small data-since={p.since ? '' : undefined}>{label}{p.since && <i> since {nice(p.since, today)}</i>}</small>
+              <small data-since={p.since ? '' : undefined}>{label}{p.since && <i> since {nice(p.since, session)}</i>}</small>
               <b>{view.unit === 'usd' ? f.usd(p.v, true) : f.pct(p.pct)}</b>
             </button>
           )
@@ -213,9 +213,9 @@ export function Calendar({ book, view, set, f, today, session, open, month: at, 
   const weeks = monthWeeks(book.days, month, session)
   const known = weeks.flatMap((w) => w.cells).filter((c) => c.v != null)
   const total = known.reduce((a, c) => a + c.v, 0)
-  // a day's percent is of what the account was worth that morning
-  const worth = (d) => { const p = book.curve.filter((x) => x.date < d).at(-1) || book.curve[0]; return p?.value || 0 }
-  const pctOf = (v, d) => (worth(d) > 0 ? v / worth(d) * 100 : null)
+  // In percent as the overview's tiles have it (periodOf): of what the account was worth at the end without what it made, so money put in counts.
+  const worth = (v, d) => { const p = book.curve.filter((x) => x.date <= d).at(-1); return p ? p.value - v : 0 }
+  const pctOf = (v, d) => (worth(v, d) > 0 ? v / worth(v, d) * 100 : null)
   const show = (v, d) => (view.unit === 'usd' ? f.usd(v, true, 0) : f.pct(pctOf(v, d)))
   const first = [...book.days.keys()].sort()[0]?.slice(0, 7) || month
   const go = (by) => { setMonth(shiftMonth(month, by)); setDay(null) }
@@ -223,6 +223,10 @@ export function Calendar({ book, view, set, f, today, session, open, month: at, 
   const trades = !day ? [] : day === session ? book.closedToday : book.done.filter((t) => t.closed < session && t.day === day)
   const dayV = day ? book.days.get(day) || 0 : 0
   const fromTrades = trades.reduce((a, t) => a + (t.pnl || 0), 0)
+  // ⛔ (2027-01-02) The day of a linked account is how far its value moved. Of a trade held for longer only its last day is in that, while its line
+  // has all it made: what is left between the two is nobody's result ("Everything else that day -$2,800" beside a sale that had made $3,000).
+  const linked = new Set(book.books.filter((b) => b.broker).map((b) => b.account.id))
+  const older = trades.some((t) => linked.has(t.accountId) && t.opened !== t.closed)
   return (
     <div className={s.pad}>
       <div className={s.nav}>
@@ -237,11 +241,11 @@ export function Calendar({ book, view, set, f, today, session, open, month: at, 
           ...w.cells.map((c) => (c.v == null
             ? <div key={c.day} className={`${s.day} ${s.off}`}><small>{c.n}</small></div>
             : <button key={c.day} type="button" className={`${s.day} ${day === c.day ? s.picked : ''}`} style={tint(pctOf(c.v, c.day) ?? c.v, 2)} onClick={() => setDay(day === c.day ? null : c.day)}><small>{c.n}</small><b>{show(c.v, c.day)}</b></button>)),
-          <div key={`w${w.cells[0].day}`} className={`${s.day} ${s.week}`}><small>Week</small><b className={tone(w.v)}>{w.v == null ? '' : show(w.v, w.cells[0].day)}</b></div>,
+          <div key={`w${w.cells[0].day}`} className={`${s.day} ${s.week}`}><small>Week</small><b className={tone(w.v)}>{w.v == null ? '' : show(w.v, w.cells.filter((c) => c.v != null).at(-1).day)}</b></div>,
         ])}
       </div>
       <div className={`${s.kv} ${s.three}`}>
-        <Tile label={monthName(month).split(' ')[0]} color={tone(total)}>{show(total, `${month}-01`)}</Tile>
+        <Tile label={monthName(month).split(' ')[0]} color={tone(total)}>{show(total, `${month}-31`)}</Tile>
         <Tile label="Green days">{known.filter((c) => c.v > 0).length}</Tile>
         <Tile label="Red days">{known.filter((c) => c.v < 0).length}</Tile>
       </div>
@@ -250,7 +254,8 @@ export function Calendar({ book, view, set, f, today, session, open, month: at, 
           <div className={s.head}><span>{nice(day, today)}</span><span className={tone(dayV)}>{f.usd(dayV, true)}</span></div>
           <div className={s.bleed}>
             {trades.map((t) => <TradeLine key={t.id} t={t} f={f} view={view} open={open} />)}
-            {book.linked && Math.abs(dayV - fromTrades) >= 0.005 && <div className={s.line}><span className={s.grow}>Everything else that day</span><b className={tone(dayV - fromTrades)}>{f.usd(dayV - fromTrades, true)}</b></div>}
+            {older && <p className={s.none}>A trade shows all it made. The day counts only what it did that day.</p>}
+            {book.linked && !older && Math.abs(dayV - fromTrades) >= 0.005 && <div className={s.line}><span className={s.grow}>Everything else that day</span><b className={tone(dayV - fromTrades)}>{f.usd(dayV - fromTrades, true)}</b></div>}
             {!trades.length && <p className={s.none}>No trades closed that day.</p>}
           </div>
         </>
