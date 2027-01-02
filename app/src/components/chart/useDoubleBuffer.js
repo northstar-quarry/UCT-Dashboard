@@ -44,7 +44,7 @@ export { shadowWhole, reportWindow }
 import { subscribeScanNeighbors, typedNextFor, typedNextAt, typedNextDecided, typedNextFromRow, TYPED_NEXT_MS, derivedRowOf } from './neighborFrames'
 import { recordPaint, viewNeed, memberViewSpan, rowsLeftOfDate } from './paintLog'
 import { setFlipProbe, flipAwaited, noteFlipReport, setFlipSwap, setFlipFreshen } from './flipReady'
-import { pressTfShortOn, pressFreshenOn } from './pressSwitch'
+import { pressTfShortOn, pressFreshenOn, pressHandScaleOn } from './pressSwitch'
 import { samePictureRefusal } from './samePicture'
 import { swapLayerDom, LAYER_REST_ATTR } from './boardLayer'
 import { heldRows, historyComplete, deviceHold, savedHold } from '../../data/barStore/prefetch'
@@ -1097,7 +1097,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     return { sym: tg.sym, tf: tg.tf, ...(tg.anch != null || heldDate(b, i) != null ? { anch: tg.anch ?? null, dated: true } : {}), symMoved: String(b.syms[i] || '').toUpperCase() !== String(tg.sym || '').toUpperCase(),
       was: r ? { report: r, at: timesRef.current.report[i] } : (issuedRef.current[i]?.was ?? null) }
   }
-  const [reporters] = useState(() => IDX.map((i) => (r) => {
+  const [reporters] = useState(() => IDX.map((i) => Object.assign((r) => {
     // ⛔⛔ (re-review of #3704) A RE-TARGET IS ISSUED AND PENDING FOR THIS LAYER: only a report of THAT row counts. The old
     // chart is still committed and still ticks; its late pass would write the old row's report back and make the layer
     // flippable to the old row while its component has already rendered the new one (the F1 hole, by another door).
@@ -1177,7 +1177,11 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       else mirrorSoon(i)
       scheduleMirror()
     }
-  }))
+  }, {
+    // (2027-01-02, `uct.press.handScale`) the chart says that the view it KEEPS changed (StockChart persistViewLock: a dragged price scale, a
+    // double click on it, a reset): only the front's counts, as of a zoom (`viewChanged`)
+    viewKept: () => { if (i === bufRef.current.front && pressHandScaleOn()) scheduleMirror() },
+  })))
   // each layer's view changed (its time range moved: a zoom, a pan, a range): the front's moves the shadow's
   const [viewChanged] = useState(() => (i) => { if (i === bufRef.current.front) scheduleMirror() })
   // (review of #2932) the pane shown NOW takes the focus: ChartPane's refocus after a typed Enter calls this when its own
@@ -1267,6 +1271,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (starve) { starve(); starve = null }
       // (RETARGET_STARVE_MS) how this re-target commits: the typed name's and a starved page's as a plain update
       const plain = urgent || retargetCommitsPlain()
+      // (2027-01-02) does this target prepare a SYMBOL press: another symbol at the front's own timeframe? That press keeps the front's view,
+      // whatever timeframe the chart held before (StockChart `_tfPin`). The aim marks below do not say it of every name: one that is never
+      // decided (MS, GOOG) and one that a pause in the typing aimed carry none.
+      const symAim = (tg) => tg.sym !== f && ftf != null && String(tg.tf) === String(ftf)
       const holds = []
       for (const [i, tg] of plan) {
         // ⛔⛔ (review of #3704, F1) THE LAYER'S REPORT GOES WHEN THE RE-TARGET IS ISSUED, never later. The report proves
@@ -1286,6 +1294,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
           sinceSched: timesRef.current.sched != null ? Math.round(_now() - timesRef.current.sched) : null }), at: _now() }
         // (lane C) the layer's FIRST pass of its new row is rendered in its own task, not left for idle time
         handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
+        handles[i].symAim = symAim(tg)
         handles[i].ownLet = false; handles[i].ownDrawn = false   // (another row: pressBoard `uct.press.ownDraw`)
         handles[i].hot = hotTarget(full, tg)
       }
@@ -1300,7 +1309,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const p2 = x.front !== b.front ? [] : planRetarget(x, targets)
         for (const [j, tg] of p2) {
           if (plan.some(([i]) => i === j)) continue
-          if (takeHold(issuedRef.current, j, tg, () => holdFor(j, tg, x))) { reportsRef.current[j] = null; timesRef.current.report[j] = null }
+          if (takeHold(issuedRef.current, j, tg, () => holdFor(j, tg, x))) { reportsRef.current[j] = null; timesRef.current.report[j] = null; handles[j].symAim = symAim(tg) }
         }
         if (!p2.length) return x
         const syms = x.syms.slice()

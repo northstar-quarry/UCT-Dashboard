@@ -5,6 +5,7 @@ import { LayerFrontFocusContext } from '../layerPaint'
 import { useLayerOpen } from '../widgetChoices'
 import { samePaneProps } from './samePaneProps'
 import { HIDDEN_LAYER_SELECTOR } from '../boardLayer'
+import { keysToChart } from '../keysToChart'
 import { useLayerBoard, boardHiddenNow } from '../boardVisibility'
 import useHistoryUserId from '../useHistoryUserId'
 import { recordIndicatorChange } from '../indicatorHistoryStore'
@@ -1313,6 +1314,8 @@ function ChartPane({
       else el?.focus({ preventScroll: true })
     })
   }, [onSymbolChange, focusFront])
+  // (2027-01-02) ...and after a timeframe chosen with the mouse or in the menu (the bar is outside the region that hears a typed ticker)
+  const handleTfChosen = useCallback((from) => { keysToChart(focusableRef.current, from, focusFront) }, [focusFront])
   // The header's search (a ticker typed and entered, or one of its results picked): the same handler, with the
   // switch-speed instrument told the switch was TYPED (lib/switchSpeed.js: a picked result is a pointer event, and
   // the event alone would file it under `click`). Set, switch, cleared: one task.
@@ -1880,6 +1883,7 @@ function ChartPane({
       onTf={handleTf}
       onTfIntent={onTfChange ? onTfIntent : null}
       onTfsNear={onTfChange ? tfsNear : null}
+      onChosen={onSymbolChange ? handleTfChosen : null}
       pending={tfPending}
       /* An explicit tfCodes set is a LOCK, so the overflow menu goes away
          with it — otherwise the host restricts the row and the user reaches
