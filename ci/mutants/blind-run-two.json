@@ -135,6 +135,15 @@
       "to": "(\\d\\d\\d\\d)\")",
       "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
       "expectRed": "test_the_line_a_warning_is_measured_against_is_asked_for"
+    },
+    {
+      "id": "BT-16",
+      "mutant": "a base told without its name is written by hand",
+      "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+      "from": "flat.?top|table.?top|",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_bases_gate.py",
+      "expectRed": "test_an_ask_about_bases_is_handed_the_helper_its_steer_and_its_example"
     }
   ]
 }
