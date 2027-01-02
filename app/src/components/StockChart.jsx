@@ -14565,6 +14565,9 @@ function StockChartBody({
       // net-change wrap so it runs first and the net wrap keeps its colour.
       if (isOhlcType(cs.chartType)) wrapSeriesForBarColours(priceSeries, () => barColoursRef.current)
       prevChartTypeRef.current = _priceStyleKey
+      // (the Pre/Post lines died with the series before this one: put back at once, with the candle's own tag beside them or not. Another ticker's stay
+      // away, its own come with the effect)
+      if (prevBarsSymRef.current === sym) _applySessionTagsRef.current?.(sessionTagsInRef.current)
     }
 
     // ── Live color apply (no recreate) ── Colors are NOT in the price-style key, so
@@ -17359,6 +17362,9 @@ function StockChartBody({
     // check below tears down any existing session price lines.
     // (`lastBarOffRef`, the state's authority: a view the app asks for applies these before the state lands, see `tagsFor`)
     sessionTagsInRef.current = activeSessionTags
+    // (2027-01-02) the candle's own tag makes room for them, or comes back, HERE: a quote places and takes the Pre/Post line between two
+    // renders too (`_onLiveTick`), and two prices stood on the axis until the next render
+    try { const own = candleTagOn(lastBarOffRef.current); if (series.options?.()?.lastValueVisible !== own) series.applyOptions({ lastValueVisible: own }) } catch { /* older LWC */ }
     const tags = (cs.showPriceLabels === false || lastBarOffRef.current) ? [] : (activeSessionTags || [])
     const opts = (t) => ({
       price: (sessionTagsIntraday && showExtended && t._sessionTag === 'ext' ? _tagClose() : null) ?? t.price,
@@ -17590,8 +17596,9 @@ function StockChartBody({
   // exactly one price label. Gated on the tag actually existing (a pre-market
   // session with no prints yet has none) — otherwise the scale would go bare.
   const intradayExtTagActive = !!intradaySessionTagLines?.length
-  // THE candle tag's rule, ONE copy: this effect and the tags effect's asked-view path (`candleTagOnRef`, no render) apply it.
-  const candleTagOn = (off) => !hideLastValue && !sessionTagsActive && !intradayExtTagActive && cs.showPriceLabels !== false && !off
+  // THE candle tag's rule, ONE copy: this effect, the Pre/Post applier above and the tags effect's asked-view path (`candleTagOnRef`, no
+  // render) apply it. `sessionTagsInRef` = the Pre/Post tags now on the axis, whoever placed them.
+  const candleTagOn = (off) => !hideLastValue && !sessionTagsActive && !sessionTagsInRef.current?.length && cs.showPriceLabels !== false && !off
   useLayoutEffect(() => { candleTagOnRef.current = candleTagOn })   // (the committed render's rule: review R4 F4)
   useEffect(() => {
     if (!chartReady || !candleSeriesRef.current) return
