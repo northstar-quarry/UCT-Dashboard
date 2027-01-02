@@ -32,6 +32,8 @@ import os from 'node:os'
 import { startApp, sleep, BASE, browserVersion } from './launch.mjs'
 import { ACT_KINDS, runActs, OPEN_PROBE_JS, LIVE_HOOK_JS, PAINT_ALL_JS } from './interactions.mjs'
 import { STREAM_LOG_JS } from './live_after_switch.mjs'
+import { PAGE_COUNT_JS, PAGE_COUNT_READ } from './page_count.mjs'
+import { AFTER_ARM_JS, AFTER_TAKE_JS, readAfter } from './after_paint.mjs'
 import { settleAfterSamplerStart } from './samplerSettle.mjs'
 
 // ── THE SCRUB: every line printed and every file written passes through it ─────────────────────────────────────────
@@ -131,6 +133,7 @@ const HEAP_SAMPLE_N = Number(arg('heap-sample-flips', '0'))
 // Any change AFTER the first frame that shows the new symbol is flagged with its frame and size. Frames -> <out>.jump.json
 const JUMP_MS = Number(arg('jump-probe', '0'))
 const STREAM_LOG = arg('stream-log', '') === '1'   // live_after_switch.mjs reads what it records
+const AFTER_PAINT = arg('after-paint', '') === '1'   // (typed Enters) each chart's candles at its first frame against the end of the dwell: after_paint.mjs
 // (2026-12-29) --jump-in-dwell=1: an arrow walk at its true pace: the probe's frames are the dwell's own (without it every
 // arrow waits --jump-probe + 200 ms more, so a walk at a row a second was one at 3.2 s)
 const JUMP_IN_DWELL = arg('jump-in-dwell', '') === '1'
@@ -210,6 +213,12 @@ const UPDOWN = arg('pattern', 'down') // down | downup (down N then back up N: r
 // board's header favourites are set to the sequence), key = the click, frames sampled by the jump probe; each flip
 // records its tf, the tf it left, the view after the dwell and whether its key was fetched before the click
 const TF_SEQ = arg('tf-seq', '1,5,15,30,45,60,120,240,D,W,M').split(',').map((s) => s.trim()).filter(Boolean)
+// --tf-back=1 (2026-12-30): the sequence as written, a timeframe may come again (5m between the others); without it one press for each
+const TF_BACK = arg('tf-back', '') === '1'
+// --tf-mouse=1 (2026-12-30): a hand's press, trusted input: the pointer moves onto the button, rests 150 ms, presses, lets go after 80 ms.
+// A chart too narrow for the button: the same hand on the arrow beside the buttons, then on its entry in the menu (`via` mouse-menu).
+// The flip's key time is the CLICK. Without it the button is clicked by script, with nothing before it (the hardest case)
+const TF_MOUSE = arg('tf-mouse', '') === '1'
 // --tf-syms=all (2026-11-30, COV-tf-axis): walk EVERY row of the list (a fixed list from --tickers, or the axis scan's
 // wide draw), stopping at the last row instead of refusing
 const TF_SYMS_ALL = arg('tf-syms', '3') === 'all'
@@ -233,6 +242,9 @@ let humanSeed = 7
 const humanGap = () => { humanSeed = (humanSeed * 1664525 + 1013904223) >>> 0; return 150 + Math.floor((humanSeed / 4294967296) * 101) }
 const JUMP = Number(arg('jump', '9'))
 const HOVER = Number(arg('hover', '250'))
+// --jump-mouse=1 (2026-12-30): a hand's press on the row, trusted input: the pointer moves onto it, rests --hover ms, presses, lets go after
+// 80 ms. The flip's key time is the CLICK. Without it the row is pointed at and clicked by script
+const JUMP_MOUSE = arg('jump-mouse', '') === '1'
 const AUTOREPEAT = arg('autorepeat', '') === '1' // a held key (repeat key-downs, one key-up), not taps
 // --cadence=ms (the canary's, pixels-both e2de491, verbatim): the next key is pressed this long after the previous one (the
 // per-flip reads are inside it), instead of a dwell AFTER each read: 33 ms with --autorepeat=1 is a held key at the OS rate.
@@ -1063,6 +1075,8 @@ try {
   // --stream-log=1 (2026-12-29, a member: the current candle and price come a moment late after every switch): the live bar
   // stream around each press. When the page opened and closed each connection, the pairs it asked for, every bar it was sent.
   if (STREAM_LOG) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: STREAM_LOG_JS })
+  // (2026-12-30) ...and the page's own count of its switches (page_count.mjs reads it beside the stopwatch)
+  if (STREAM_LOG) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: PAGE_COUNT_JS })
   // THE PRESENTATION STAMP: every chart paint (lightweight-charts' rAF draw) and when its frame was presented
   if (PIXELS) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('./paint-probe.js', import.meta.url), 'utf8') })
   await c.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(new URL('./phase-hooks.js', import.meta.url), 'utf8') })   // (cold-arch) per-request phases
@@ -1563,6 +1577,7 @@ try {
         if (GO_TO_DATE) { try { await run(DATE_FRAMES_ARM_JS) } catch { /* a diagnostic */ } }
       if (JUMP_MS > 0) { await run(`(()=>{const ids=['flip-chart','flip-chart-2'];const J=window.__jump={frames:[],on:true};const hl0=(id)=>{const W=document.querySelector('[data-widget-id="'+id+'"]');const e=W?[...W.querySelectorAll('[data-testid="sym-label"]')].find((x)=>!__inHidden(x)):null;return e?e.textContent.trim():null};const rowSel=()=>(document.querySelector('[data-board-current]')||document).querySelector('[data-watch-sym][aria-selected="true"],[data-watch-sym][data-selected="true"],[data-watch-sym][class*="listRowSelected"]');const scroller=(el)=>{for(let n=el&&el.parentElement;n;n=n.parentElement){const s=getComputedStyle(n);if((s.overflowY==='auto'||s.overflowY==='scroll')&&n.scrollHeight>n.clientHeight)return n}return null};const rect=(id)=>{const W=document.querySelector('[data-widget-id="'+id+'"]');if(!W)return null;let best=null,area=0;for(const c of W.querySelectorAll('canvas')){if(__inHidden(c))continue;const r=c.getBoundingClientRect();if(r.width*r.height>area){area=r.width*r.height;best=r}}return best?[Math.round(best.x),Math.round(best.y),Math.round(best.width),Math.round(best.height)]:null};const gch=new MessageChannel();const gq=[];gch.port1.onmessage=()=>{const g=gq.shift();if(!g)return;for(const id of ids){if(g.c[id]){g.c[id].r=rect(id);try{const hh=(window.__uctChartDebug||{})[id];if(hh){g.c[id].lrRaf=g.c[id].lr;g.c[id].niRaf=g.c[id].ni;const v=hh.visibleRange();g.c[id].lr=v?[Math.round(v.from*100)/100,Math.round(v.to*100)/100]:null;g.c[id].ni=hh.newestIndex()}}catch(e){}const W=document.querySelector('[data-widget-id="'+id+'"]');const vis=(sel)=>W?[...W.querySelectorAll(sel)].find((e)=>!__inHidden(e)):null;const box=(e)=>{if(!e)return null;const q=e.getBoundingClientRect();return q.width>0&&q.height>0?[Math.round(q.x),Math.round(q.y),Math.round(q.width),Math.round(q.height)]:null};g.c[id].rb=box(vis('[data-guide="chart.range"]'));g.c[id].lg=box(vis('[class*="volLegend"]'))}}const sel=rowSel();const sc=sel?scroller(sel):null;g.wl=sel?{s:sel.getAttribute('data-watch-sym'),o:sel.offsetTop,top:Math.round(sel.getBoundingClientRect().top),st:sc?Math.round(sc.scrollTop):null}:null};J.geo=(g)=>{gq.push(g);gch.port2.postMessage(0)};const t0=performance.now();const tick=()=>{if(!J.on)return;const t=performance.now();const f={t:Math.round(t*10)/10,c:{}};for(const id of ids){const h=(window.__uctChartDebug||{})[id];if(!h)continue;let lr=null,nb=null,ni=null,y0=null,y1=null,vt=null;try{lr=h.visibleRange()}catch(e){}try{const v=h.visibleTimeRange();vt=v?v.from:null}catch(e){}try{nb=h.newestBar()}catch(e){}try{ni=h.newestIndex()}catch(e){}if(nb&&nb.close!=null){try{y0=h.priceToY(nb.close);y1=h.priceToY(nb.close*1.01)}catch(e){}}if(h.autoscaleSources){J.st=J.st||{};J.as=J.as||[];const st=J.st[id]||(J.st[id]={});const idk=(hl0(id)||'')+'|'+(nb?String(nb.time):'');if(st.idk!==idk&&nb&&nb.close!=null){st.idk=idk;st.ref=nb.close;try{st.cache=t-t0>=${JUMP_MS}+200?h.autoscaleSources():null}catch(e){st.cache=null}try{st.yr=h.priceToY(st.ref);st.yr1=h.priceToY(st.ref*1.01)}catch(e){}}else if(st.ref!=null){let yr=null,yr1=null;try{yr=h.priceToY(st.ref);yr1=h.priceToY(st.ref*1.01)}catch(e){}if(yr!=null&&st.yr!=null&&(Math.abs(yr-st.yr)>0.5||Math.abs(yr1-st.yr1)>0.5)){let now=null;if(t-t0>=${JUMP_MS}+200){try{now=h.autoscaleSources()}catch(e){}}if(J.as.length<60)J.as.push({t:Math.round(performance.now()*10)/10,id:id,prev:st.cache||null,now:now,y:[st.yr,st.yr1,yr,yr1]});st.cache=now;st.yr=yr;st.yr1=yr1}}}const HW=document.querySelector('[data-widget-id="'+id+'"]');const hl=HW?[...HW.querySelectorAll('[data-testid="sym-label"]')].find((e)=>!__inHidden(e)):null;f.c[id]={hs:hl?hl.textContent.trim().slice(0,16):null,lr:lr?[Math.round(lr.from*100)/100,Math.round(lr.to*100)/100]:null,nb:nb?[nb.time,nb.close]:null,ni:ni,hx:(()=>{try{J.hn=J.hn||{};J.ht=J.ht||{};const hk=String(ni)+'|'+(nb?String(nb.time)+'|'+String(nb.close):'')+'|'+(h.historyKey?h.historyKey():'');if(J.hn[id]===hk&&t-(J.ht[id]||0)<250)return undefined;J.hn[id]=hk;J.ht[id]=t;return h.history?h.history():undefined}catch(e){return undefined}})(),y0:y0==null?null:Math.round(y0*10)/10,y1:y1==null?null:Math.round(y1*10)/10,vt:vt,r:null}}J.frames.push(f);J.geo(f);if(t-t0<${JUMP_MS + 3500})requestAnimationFrame(tick);else J.on=false};requestAnimationFrame(tick);return true})()`) }; await castStart(i)
         if (ORIGIN) await run(ARM_ORIGIN_JS)
+        if (AFTER_PAINT) await run(AFTER_ARM_JS)
         await run(`(()=>{try{window.__uctDeviceDiag&&window.__uctDeviceDiag.clear()}catch(e){}return true})()`)
         const ttraceAlign = TRACE_FLIPS.has(i) ? await traceStart() : null
         const enterGapMs = lastCharAt ? Date.now() - lastCharAt : null
@@ -1575,6 +1590,7 @@ try {
         if (ttraceAlign != null) await traceStop(i)
         const got = await run(`(()=>{const F=window.__flip;return {key:F.keys[0]||null,keyWall:(function(){var k=F.keys[0],p=k==null?null:(F.kw||[]).find(function(x){return x[0]===k});return p?p[1]:null})(),frames:F.frames.slice(),res:F.res.slice(),dom:F.dom.slice(),long:F.long.slice(),loaf:F.loaf?F.loaf.slice():null,end:F.sigOf(F.chart),end2:F.chart2?F.sigOf(F.chart2):null,title:document.title,...(F.take?F.take():{})}})()`)
         if (ORIGIN) Object.assign(got, await run(ORIGIN_END_JS))
+        if (AFTER_PAINT) got.after = Object.fromEntries(Object.entries((await run(AFTER_TAKE_JS)) || {}).map(([id, x]) => [id, readAfter(x)]))
         got.device = await run(`(()=>{try{return window.__uctDeviceDiag?window.__uctDeviceDiag.log():null}catch(e){return 'diag threw'}})()`)
         // --dump-times: every candle time the chart holds at the end of the dwell (to find a hole in its history)
         if (process.argv.includes('--dump-times')) {
@@ -1592,6 +1608,8 @@ try {
         // virtualizer's own `data-index`, the list scrolled until that index is mounted, then pointed at.
         const pick2 = JUMP > 12 ? await run(`(async()=>{const W=document.querySelector('[data-widget-id="flip-wl"]')||document;const sel=W.querySelector('[data-watch-sym][aria-selected="true"],[data-watch-sym][data-selected="true"],[data-watch-sym][class*="listRowSelected"]');const wrapOf=(el)=>el&&el.closest('[data-index]');const sw=wrapOf(sel)||W.querySelector('[data-index]');if(!sw)return null;const from=Number(sw.getAttribute('data-index'));const total=Number(W.querySelectorAll('[data-index]').length);const scr=(()=>{for(let p=sw.parentElement;p;p=p.parentElement){const cs=getComputedStyle(p);if((cs.overflowY==='auto'||cs.overflowY==='scroll')&&p.scrollHeight>p.clientHeight)return p}return null})();if(!scr)return null;const h=sw.getBoundingClientRect().height||30;const want=from+${JUMP};const frame=()=>new Promise((r)=>requestAnimationFrame(()=>r()));let tw=null;for(let i=0;i<40&&!tw;i++){tw=W.querySelector('[data-index="'+want+'"]');if(tw)break;const max=scr.scrollHeight-scr.clientHeight;if(scr.scrollTop>=max-1){break}scr.scrollTop=Math.min(max,scr.scrollTop+Math.max(h*20,scr.clientHeight*0.8));await frame();await frame()}if(!tw){scr.scrollTop=0;await frame();await frame();tw=W.querySelector('[data-index="'+(${JUMP}%Math.max(1,total))+'"]')||W.querySelector('[data-index]')}const r=tw.querySelector('[data-watch-sym]')||tw;r.scrollIntoView({block:'center'});await frame();for(const t of ['pointerover','pointerenter','mouseover','mouseenter'])r.dispatchEvent(new (t.startsWith('pointer')?PointerEvent:MouseEvent)(t,{bubbles:t.endsWith('over')}));return r.getAttribute('data-watch-sym')})()`) : await run(`(()=>{const rows=[...(document.querySelector('[data-board-current]')||document).querySelectorAll('[data-watch-sym]')];const sel=rows.findIndex(r=>/listRowSelected/.test(String(r.className))||r.getAttribute('aria-selected')==='true');const at=((sel<0?0:sel)+${JUMP})%rows.length;const r=rows[at];r.scrollIntoView({block:'center'});for(const t of ['pointerover','pointerenter','mouseover','mouseenter'])r.dispatchEvent(new (t.startsWith('pointer')?PointerEvent:MouseEvent)(t,{bubbles:t.endsWith('over')}));return r.getAttribute('data-watch-sym')})()`)
         target = pick2
+        const row = JUMP_MOUSE ? await run(`(()=>{const r=(document.querySelector('[data-board-current]')||document).querySelector('[data-watch-sym=${JSON.stringify(String(target))}]');if(!r)return null;const b=r.getBoundingClientRect();r.addEventListener('click',(e)=>window.__flip.keys.push(e.timeStamp),{capture:true,once:true});return {x:b.x+Math.min(40,b.width/3),y:b.y+b.height/2}})()`) : null
+        if (row) await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y })
         await sleep(HOVER)
         const before = await run(`(()=>{const F=window.__flip;F.arm0&&F.arm0();F.frames.length=0;F.keys.length=0;return {sig:F.sigOf(F.chart),sig2:F.chart2?F.sigOf(F.chart2):null}})()`)
         // --trace on a jump too (2026-11-21, the post-paint backlog): the same capture as the list loop's
@@ -1611,7 +1629,12 @@ try {
           jtraceAlign = await run(`(()=>{const t=performance.now();performance.mark('__flipAlign');if(window.__paintProbe)window.__paintProbe.marks=true;return t})()`)
         }
         await run(`(()=>{try{window.__uctDeviceDiag&&window.__uctDeviceDiag.clear()}catch(e){}return true})()`)   // (2026-11-20) the device record per jump too
-        await run(`(()=>{const r=(document.querySelector('[data-board-current]')||document).querySelector('[data-watch-sym=${JSON.stringify(String(target))}]');window.__flip.keys.push(performance.now());r.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));r.click();return true})()`)
+        if (JUMP_MS > 0) { await run(`(()=>{const ids=['flip-chart','flip-chart-2'];const J=window.__jump={frames:[],on:true};const hl0=(id)=>{const W=document.querySelector('[data-widget-id="'+id+'"]');const e=W?[...W.querySelectorAll('[data-testid="sym-label"]')].find((x)=>!__inHidden(x)):null;return e?e.textContent.trim():null};const rowSel=()=>(document.querySelector('[data-board-current]')||document).querySelector('[data-watch-sym][aria-selected="true"],[data-watch-sym][data-selected="true"],[data-watch-sym][class*="listRowSelected"]');const scroller=(el)=>{for(let n=el&&el.parentElement;n;n=n.parentElement){const s=getComputedStyle(n);if((s.overflowY==='auto'||s.overflowY==='scroll')&&n.scrollHeight>n.clientHeight)return n}return null};const rect=(id)=>{const W=document.querySelector('[data-widget-id="'+id+'"]');if(!W)return null;let best=null,area=0;for(const c of W.querySelectorAll('canvas')){if(__inHidden(c))continue;const r=c.getBoundingClientRect();if(r.width*r.height>area){area=r.width*r.height;best=r}}return best?[Math.round(best.x),Math.round(best.y),Math.round(best.width),Math.round(best.height)]:null};const gch=new MessageChannel();const gq=[];gch.port1.onmessage=()=>{const g=gq.shift();if(!g)return;for(const id of ids){if(g.c[id]){g.c[id].r=rect(id);try{const hh=(window.__uctChartDebug||{})[id];if(hh){g.c[id].lrRaf=g.c[id].lr;g.c[id].niRaf=g.c[id].ni;const v=hh.visibleRange();g.c[id].lr=v?[Math.round(v.from*100)/100,Math.round(v.to*100)/100]:null;g.c[id].ni=hh.newestIndex()}}catch(e){}const W=document.querySelector('[data-widget-id="'+id+'"]');const vis=(sel)=>W?[...W.querySelectorAll(sel)].find((e)=>!__inHidden(e)):null;const box=(e)=>{if(!e)return null;const q=e.getBoundingClientRect();return q.width>0&&q.height>0?[Math.round(q.x),Math.round(q.y),Math.round(q.width),Math.round(q.height)]:null};g.c[id].rb=box(vis('[data-guide="chart.range"]'));g.c[id].lg=box(vis('[class*="volLegend"]'))}}const sel=rowSel();const sc=sel?scroller(sel):null;g.wl=sel?{s:sel.getAttribute('data-watch-sym'),o:sel.offsetTop,top:Math.round(sel.getBoundingClientRect().top),st:sc?Math.round(sc.scrollTop):null}:null};J.geo=(g)=>{gq.push(g);gch.port2.postMessage(0)};const t0=performance.now();const tick=()=>{if(!J.on)return;const t=performance.now();const f={t:Math.round(t*10)/10,c:{}};for(const id of ids){const h=(window.__uctChartDebug||{})[id];if(!h)continue;let lr=null,nb=null,ni=null,y0=null,y1=null,vt=null;try{lr=h.visibleRange()}catch(e){}try{const v=h.visibleTimeRange();vt=v?v.from:null}catch(e){}try{nb=h.newestBar()}catch(e){}try{ni=h.newestIndex()}catch(e){}if(nb&&nb.close!=null){try{y0=h.priceToY(nb.close);y1=h.priceToY(nb.close*1.01)}catch(e){}}if(h.autoscaleSources){J.st=J.st||{};J.as=J.as||[];const st=J.st[id]||(J.st[id]={});const idk=(hl0(id)||'')+'|'+(nb?String(nb.time):'');if(st.idk!==idk&&nb&&nb.close!=null){st.idk=idk;st.ref=nb.close;try{st.cache=t-t0>=${JUMP_MS}+200?h.autoscaleSources():null}catch(e){st.cache=null}try{st.yr=h.priceToY(st.ref);st.yr1=h.priceToY(st.ref*1.01)}catch(e){}}else if(st.ref!=null){let yr=null,yr1=null;try{yr=h.priceToY(st.ref);yr1=h.priceToY(st.ref*1.01)}catch(e){}if(yr!=null&&st.yr!=null&&(Math.abs(yr-st.yr)>0.5||Math.abs(yr1-st.yr1)>0.5)){let now=null;if(t-t0>=${JUMP_MS}+200){try{now=h.autoscaleSources()}catch(e){}}if(J.as.length<60)J.as.push({t:Math.round(performance.now()*10)/10,id:id,prev:st.cache||null,now:now,y:[st.yr,st.yr1,yr,yr1]});st.cache=now;st.yr=yr;st.yr1=yr1}}}const HW=document.querySelector('[data-widget-id="'+id+'"]');const hl=HW?[...HW.querySelectorAll('[data-testid="sym-label"]')].find((e)=>!__inHidden(e)):null;f.c[id]={hs:hl?hl.textContent.trim().slice(0,16):null,lr:lr?[Math.round(lr.from*100)/100,Math.round(lr.to*100)/100]:null,nb:nb?[nb.time,nb.close]:null,ni:ni,hx:(()=>{try{J.hn=J.hn||{};J.ht=J.ht||{};const hk=String(ni)+'|'+(nb?String(nb.time)+'|'+String(nb.close):'')+'|'+(h.historyKey?h.historyKey():'');if(J.hn[id]===hk&&t-(J.ht[id]||0)<250)return undefined;J.hn[id]=hk;J.ht[id]=t;return h.history?h.history():undefined}catch(e){return undefined}})(),y0:y0==null?null:Math.round(y0*10)/10,y1:y1==null?null:Math.round(y1*10)/10,vt:vt,r:null}}J.frames.push(f);J.geo(f);if(t-t0<${JUMP_MS + 3500})requestAnimationFrame(tick);else J.on=false};requestAnimationFrame(tick);return true})()`) }; await castStart(i)
+        if (row) {
+          await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: row.x, y: row.y, button: 'left', clickCount: 1 })
+          await sleep(80)
+          await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: row.x, y: row.y, button: 'left', clickCount: 1 })
+        } else await run(`(()=>{const r=(document.querySelector('[data-board-current]')||document).querySelector('[data-watch-sym=${JSON.stringify(String(target))}]');window.__flip.keys.push(performance.now());r.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));r.click();return true})()`)
         await sleep(DWELL)
         if (jtrace) {
           const T2 = globalThis.__traceSink
@@ -1627,6 +1650,7 @@ try {
         got.device = await run(`(()=>{try{return window.__uctDeviceDiag?window.__uctDeviceDiag.log():null}catch(e){return 'diag threw'}})()`)
         if (SCAN_TRACE) got.scanTrace = await run(`(()=>{const t=window.__uctScanWarmTrace;return Array.isArray(t)?t.splice(0):null})()`)
         out.flips.push({ i, dir: 'jump', sym: target, before: before.sig, before2: before.sig2, ...got, ...(jtraceAlign != null ? { traceAlign: jtraceAlign } : {}) })
+        if (JUMP_MS > 0) { await sleep(Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,autoscale:J.as||[],db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); if (GO_TO_DATE) { try { fl.dateFrames = await run(DATE_FRAMES_TAKE_JS) } catch { /* a diagnostic */ } } fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; if (jf.autoscale && jf.autoscale.length) fl.jump.autoscale = jf.autoscale; jumpRaw.push({ i: fl.i, dir: fl.dir, sym: fl.sym, key: fl.key, frames: jf.frames, ...(STREAM_LOG ? { stream: await run('window.__streamLog?window.__streamLog.splice(0):null') } : {}) }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)); save() }
       }
       save()
     }
@@ -1664,7 +1688,7 @@ try {
       }
       const sym = await run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');const e=W?[...W.querySelectorAll('[data-testid="sym-label"]')].find((x)=>!__inHidden(x)):null;return e?e.textContent.trim().split(/\\s+/)[0]:null})()`)
       out.tfPass.syms.push(sym)
-      const seq = TF_SEQ.filter((c) => c !== cur)
+      const seq = TF_SEQ.filter((c, k) => c !== (TF_BACK && k ? TF_SEQ[k - 1] : cur))
       for (const code of seq) {
         const i = fi++
         const label = tfButtonLabel(code)
@@ -1680,7 +1704,29 @@ try {
         const profiling = PROFILE_FLIPS.has(i)
         if (profiling) { await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 100 }); await c.send('Profiler.start') }
         const profAlign = profiling ? await run(`(()=>{const t0=performance.now();const end=t0+3;function __flipAlign(){let x=0;while(performance.now()<end){x++}return x};__flipAlign();return t0})()`) : null
-        const clicked = await run(`(async()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');if(!W)return null;const bs=[...W.querySelectorAll('[data-guide="chart.timeframe"] button')].filter((b)=>!__inHidden(b));const b=bs.find((x)=>x.textContent.trim()===${JSON.stringify(label)});if(b){const t=performance.now();window.__flip.keys.push(t);b.click();return {t,via:'bar'}}const more=[...W.querySelectorAll('[aria-label="More timeframes"]')].find((x)=>!__inHidden(x));if(!more)return {miss:bs.map((x)=>x.textContent.trim()).join(' ')};more.click();await new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)));await new Promise((r)=>setTimeout(r,250));const menu=document.querySelector('[data-guide="chart.timeframeMenu"]');const it=menu?[...menu.querySelectorAll('button')].find((x)=>x.textContent.trim()===${JSON.stringify(label)}):null;if(!it){more.click();return {miss:'menu: '+(menu?[...menu.querySelectorAll('button')].map((x)=>x.textContent.trim()).filter(Boolean).join(' '):'no menu')}}await new Promise((r)=>setTimeout(r,150));const t=performance.now();window.__flip.keys.push(t);it.click();return {t,via:'menu'}})()`)
+        // the button on the bar; on a chart too narrow to show it, the arrow beside the buttons and its entry in the menu
+        const spot = (where, key) => run(`(()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');const b=[...((${where === 'menu' ? 'document' : 'W'})?.querySelectorAll(${JSON.stringify(where === 'menu' ? '[data-guide="chart.timeframeMenu"] button' : where === 'more' ? '[aria-label="More timeframes"]' : '[data-guide="chart.timeframe"] button')})||[])].find((x)=>!__inHidden(x)&&(${where === 'more'}||x.textContent.trim()===${JSON.stringify(label)}));if(!b)return null;const r=b.getBoundingClientRect();if(${!!key})b.addEventListener('click',(e)=>window.__flip.keys.push(e.timeStamp),{capture:true,once:true});return {x:r.x+r.width/2,y:r.y+r.height/2}})()`)
+        const press = async (at) => {
+          await c.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y })
+          await sleep(150)
+          await c.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+          await sleep(80)
+          await c.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 })
+        }
+        let hand = null
+        if (TF_MOUSE) {
+          let at = await spot('bar', true)
+          if (at) hand = 'mouse'
+          else if ((at = await spot('more'))) {
+            await press(at)
+            await sleep(250)
+            at = await spot('menu', true)
+            hand = at ? 'mouse-menu' : null
+            if (!at) throw new Error(`no ${label} in the timeframes menu`)
+          }
+          if (at) await press(at)
+        }
+        const clicked = hand ? { via: hand } : await run(`(async()=>{const W=document.querySelector('[data-widget-id="flip-chart"]');if(!W)return null;const bs=[...W.querySelectorAll('[data-guide="chart.timeframe"] button')].filter((b)=>!__inHidden(b));const b=bs.find((x)=>x.textContent.trim()===${JSON.stringify(label)});if(b){const t=performance.now();window.__flip.keys.push(t);b.click();return {t,via:'bar'}}const more=[...W.querySelectorAll('[aria-label="More timeframes"]')].find((x)=>!__inHidden(x));if(!more)return {miss:bs.map((x)=>x.textContent.trim()).join(' ')};more.click();await new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(r)));await new Promise((r)=>setTimeout(r,250));const menu=document.querySelector('[data-guide="chart.timeframeMenu"]');const it=menu?[...menu.querySelectorAll('button')].find((x)=>x.textContent.trim()===${JSON.stringify(label)}):null;if(!it){more.click();return {miss:'menu: '+(menu?[...menu.querySelectorAll('button')].map((x)=>x.textContent.trim()).filter(Boolean).join(' '):'no menu')}}await new Promise((r)=>setTimeout(r,150));const t=performance.now();window.__flip.keys.push(t);it.click();return {t,via:'menu'}})()`)
         if (!clicked || clicked.miss != null) throw new Error(`no ${label} button on the flip chart's toolbar (front layer has: ${clicked && clicked.miss})`)
         // (2026-11-30, --inject-shift=1: the instrument's control) a genuine view change two frames after the press, a wheel on the
         // front chart's plot: the grader must still flag it after the first paint (the post-frame view read does not hide it)
@@ -1701,7 +1747,7 @@ try {
         // was this timeframe's (base) data asked before the click (a dwell warm, a habitual-tf warm), and had it answered?
         got.warm = await run(`(()=>{const s=${JSON.stringify(sym || '')};const base=${JSON.stringify(baseOf(code))};const k=window.__flip.keys[0]||0;const enc=encodeURIComponent(s);const hits=performance.getEntriesByType('resource').filter((e)=>e.name.indexOf('/api/')>=0&&e.name.indexOf('rig=deep')<0&&e.name.indexOf(enc)>=0&&(e.name.indexOf('tf='+base+'&')>=0||e.name.slice(-('tf='+base).length)==='tf='+base||e.name.indexOf('/'+base+'/')>=0));const pre=hits.filter((e)=>e.startTime<k);const done=pre.filter((e)=>e.responseEnd<=k);return {state:done.length?'warm':(pre.length?'in-flight':'cold'),before:pre.length,after:hits.length-pre.length,urls:hits.slice(-4).map((e)=>e.name.replace(location.origin,'').slice(0,90))}})()`)
         out.flips.push({ i, dir: 'tf', sym, tf: code, fromTf: cur, via: clicked.via, before: before.sig, before2: before.sig2, ...got, ...(profAlign != null ? { profAlign } : {}) })
-        if (JUMP_MS > 0) { await sleep(Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); if (GO_TO_DATE) { try { fl.dateFrames = await run(DATE_FRAMES_TAKE_JS) } catch { /* a diagnostic */ } } fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; jumpRaw.push({ i: fl.i, dir: 'tf', sym: fl.sym, tf: code, fromTf: cur, key: fl.key, frames: jf.frames }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)) }
+        if (JUMP_MS > 0) { await sleep(Math.max(0, JUMP_MS + 200)); const jf = await run(`(()=>{const J=window.__jump||{frames:[]};J.on=false;const db=window.__uctDoubleBuffer;return {frames:J.frames,db:db&&Array.isArray(db.last)?db.last.slice(-4):null,dblog:db&&Array.isArray(db.log)?db.log.slice(-6):null}})()`); const fl = out.flips[out.flips.length - 1]; fl.jump = analyzeJump(jf.frames, fl.key, JUMP_MS); if (GO_TO_DATE) { try { fl.dateFrames = await run(DATE_FRAMES_TAKE_JS) } catch { /* a diagnostic */ } } fl.jump.db = jf.db; fl.jump.dblog = jf.dblog; jumpRaw.push({ i: fl.i, dir: 'tf', sym: fl.sym, tf: code, fromTf: cur, key: fl.key, frames: jf.frames, ...(STREAM_LOG ? { stream: await run('window.__streamLog?window.__streamLog.splice(0):null') } : {}) }); writeFileSync(OUT.replace(/\.json$/, '') + '.jump.json', JSON.stringify(jumpRaw)) }
         // (NO_DATA) at a date, after the frame window (the jump capture above): the deep earliest of this symbol at the pressed timeframe, the grader's independent source
         if (GO_TO_DATE) {
           try {
@@ -1835,6 +1881,7 @@ try {
   }
   if (MEM_PROBE) { out.memEnd = await memNow(); console.log(`memory at the end: ${JSON.stringify(out.memEnd)}`); save() }
   if (replay) { out.replay = await replay.finalReport(); save() }
+  if (STREAM_LOG) { try { out.pageCount = await run(PAGE_COUNT_READ) } catch (e) { out.pageCount = null }; save() }
   try { out.pageClockEnd = await run('({timeOrigin:performance.timeOrigin,dateNow:Date.now(),perfNow:performance.now()})') } catch (e) { /* none */ }
   // --ladder-trace=1: the page's one-row header ladder log (the product's opt-in diagnostic, #3332), last document
   if (arg('ladder-trace', '') === '1') {

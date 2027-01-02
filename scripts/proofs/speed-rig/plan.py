@@ -55,7 +55,7 @@ FC = ["--focus-check=1", "--human-type=1"]
 BOARDS = [("dd", "test-board"), ("tc", "tc2000-sw-board"), ("m1", "one-fifteen-board"), ("m5h1", "m5h1-board"),
           ("d30", "d30-board"), ("h4h2", "h4h2-board"), ("wm", "wm-board")]
 #: a pass's wall time on the PC (2026-11-28 coverage run: ~85-95 s a switching pass, ~150 s the tab pass), for lanes
-SECONDS = {"arrows": 90, "typed": 92, "reopen": 92, "tabs": 155, "zoom": 100, "date": 95, "mem": 175, "tf": 200, "tf-scan": 480, "act": 150, "act-long": 330}
+SECONDS = {"arrows": 90, "typed": 92, "reopen": 92, "tabs": 155, "zoom": 100, "date": 95, "mem": 175, "tf": 200, "tf-scan": 480, "act": 150, "act-long": 330, "stay": 1300}
 
 
 def passes() -> list[dict]:
@@ -123,23 +123,47 @@ def live_passes() -> list[dict]:
     (rig.mjs --stream-log, read by live_after_switch.mjs): typed Enters, the same with the charts in extended hours (a member's
     default; the boards' own charts are regular) and on a computer three times slower, arrow walks
     at a row a second, two a second and five a second (a scan: what the stream pool's bound allows), and a four-chart board left
-    alone for a minute. Each pass twice: as members have it, and `-off` with the change's own switch off, so one sweep holds
-    both sides. In market hours only; liquid names through the workflow's `tickers`. OPT-IN: only when the select names "LIVE"."""
+    alone for a minute. Each pass three times: as members have it, `-off` with the change's own switch off, so one sweep holds
+    both sides, and (2026-12-30) `-drawn` with a regular-hours chart's first read asked in the rows it draws (the page's
+    data/barStore/drawnRows.js; a build without it ignores the key). In market hours only; liquid names through the workflow's
+    `tickers`. OPT-IN: only when the select names "LIVE"."""
     files = {**dict(BOARDS), "four": "mem4-board"}
     out = []
 
-    def add(name, board, args, lst, typed, kind):
-        for sfx, ls in (("", []), ("-off", ["uct.liveSoon=0"])):
+    def add(name, board, args, lst, typed, kind, typed_from=0):
+        for sfx, ls in (("", []), ("-off", ["uct.liveSoon=0"]), ("-drawn", ["uct.drawnRows=1"])):
             out.append({"name": f"LIVE-{board}-{name}{sfx}", "args": [f"--board={BOARDS_DIR}/{files[board]}.json", *args, "--stream-log=1", *J],
-                        "list": lst, "typed": typed, "kind": kind, "board": board, "zoom": "live", "ls": ls})
+                        "list": lst, "typed": typed, "typed_from": typed_from, "kind": kind, "board": board, "zoom": "live", "ls": ls})
     typed = ["--pattern=typed", "--dwell=2500", *FC]
     add("typed", "m5h1", typed, 3, 12, "typed")
     add("typed", "m1", typed, 3, 12, "typed")
     add("typed-ext", "m5h1", [*typed, "--ext-hours=1"], 3, 12, "typed")
+    add("typed-ext-b", "m5h1", [*typed, "--ext-hours=1"], 3, 12, "typed", 12)      # (the next dozen of the names given)
     add("typed-slow", "m5h1", [*typed, "--cpu-throttle=3"], 3, 12, "typed")
     for board, sfx, ms in (("m5h1", "", 1000), ("m5h1", "-fast", 500), ("m1", "-scan", 200)):
         add(f"arrows{sfx}", board, ["--pattern=down", "--flips=12", f"--dwell={ms}", "--jump-in-dwell=1"], 13, 0, "arrows")
+    # (2026-12-31) ...and a row a second with the extended hours shown, as members have it until they switch them off
+    add("arrows-ext", "m5h1", ["--pattern=down", "--flips=12", "--dwell=1000", "--jump-in-dwell=1", "--ext-hours=1"], 13, 0, "arrows")
+    # (2026-12-30) the timeframe buttons of the 5m chart, by a hand's mouse: a timeframe new to the ticker and back to 5m, on three rows
+    tfs = ["--pattern=tf", "--tf-syms=3", "--tf-seq=15,5,60,5,30,5,1,5", "--tf-back=1", "--tf-mouse=1", "--dwell=2500"]
+    add("tf", "m5h1", tfs, 3, 0, "tf")
+    add("tf-ext", "m5h1", [*tfs, "--ext-hours=1"], 3, 0, "tf")
+    # (2026-12-30) a member's mouse on the list: the pointer onto a row eleven below, a rest of 150 ms, a click
+    click = ["--pattern=jump", "--jump=11", "--hover=150", "--jump-mouse=1", "--flips=12", "--dwell=2500"]
+    add("click", "m5h1", click, 13, 0, "arrows")
+    add("click-ext", "m5h1", [*click, "--ext-hours=1"], 13, 0, "arrows")
+    add("click-m1", "m1", click, 13, 0, "arrows")
     add("rest", "four", ["--pattern=typed", "--dwell=60000", *FC], 3, 1, "typed")
+    # (2026-12-30) WHAT CHANGES AFTER THE PICTURE IS THERE (rig.mjs --after-paint, read by after_paint.mjs): every candle of a chart's
+    # first frame against five seconds later, at the boards' own zoom and zoomed all the way out. Reading them costs the page some
+    # ms at the paint, so these passes say nothing about speed
+    after = ["--pattern=typed", "--dwell=5000", "--after-paint=1", *FC]
+    for board in ("m5h1", "m1"):
+        add("after", board, after, 3, 12, "typed")
+        add("after-zo", board, [*after, "--zoom-out-max=1"], 3, 12, "typed")
+    # (2026-12-31) A CHART NOBODY TOUCHES, longer than the servers' host lets a connection live (15 minutes): both sides open at once on one
+    # machine, on the first name given (stay_open.mjs; read by stay_read.mjs): the live price and every minute's volume at the connection's end
+    out.append({"name": "LIVE-stay", "args": ["--minutes=20"], "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": []})
     return out
 
 
@@ -339,7 +363,7 @@ def build(args, led: dict) -> tuple[dict, dict]:
         for p in sel:
             if p["name"].startswith("LIVE-"):   # a LIVE pass TYPES the names it is given, or WALKS them
                 names = [t for t in fixed if t not in LIVE_LIST]
-                picks[p["name"]].update(list=list(LIVE_LIST) if p["typed"] else LIVE_LIST[:1] + names, typed=names[:p["typed"]])
+                picks[p["name"]].update(list=list(LIVE_LIST) if p["typed"] else LIVE_LIST[:1] + names, typed=names[p.get("typed_from", 0):][:p["typed"]])
         at = L.now()
         for p in sel:
             led.setdefault("runs", []).append({"id": f"cloud/{args.sweep_id}/{p['name']}", "at": at, "source": "cloud", "tickers": list(fixed), "reused": list(fixed)})
