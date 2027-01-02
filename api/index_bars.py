@@ -1802,6 +1802,36 @@ def _just_failed(sym: str, tf: str) -> bool:
     return index_live.coming(index_live.held(INDEX_MAP[sym][0]), now)
 
 
+#: The live price stands in for Yahoo over this many candles at the most (`_live_to_now`).
+CARRY_CANDLES = 2
+
+
+def _live_to_now(sym: str, tf: str, entry: dict, now: float) -> bool:
+    """Does the index's live price carry this stored copy up to now: the prices still come, and the newest one is in the chart
+    (`index_live.fold`, which stops at the first candle it cannot make whole)? Then nobody waits for Yahoo: the copy is refreshed
+    behind the answer.
+    ⚰️ 2026-12-31: whoever opened an index chart after a candle had ended waited for Yahoo's answer, up to four seconds. With the live
+    price on, one answer of every candle of an open chart would have waited for it, and its price stood still.
+    ⛔ Not for a copy older than `CARRY_CANDLES` of its candles, which an open chart's never is: a candle made of prices has no volume
+    until Yahoo's is in. That picture is worth the wait, unless Yahoo gave nothing when it was last asked. ⛔ Nor for VIX's from before the
+    open: it trades until 9:15, and the end of its night would be missing."""
+    try:
+        from api.services import index_live
+        if index_live.mode() != "on" or entry.get("proxy") is True:         # (an ETF in the index's place gets no live price)
+            return False
+        yahoo_sym, saved = INDEX_MAP[sym][0], float(entry.get("saved_at") or 0)
+        if now - saved > CARRY_CANDLES * _INTRADAY_STEP_S[tf] and f"{sym}_{tf}" not in _refresh_failed_at:
+            return False
+        minutes = index_live.held(yahoo_sym)
+        if not index_live.coming(minutes, now) or (yahoo_sym == "^VIX" and saved < index_live.session_of(now)[0]):
+            return False
+        live = index_live.fold(sym, tf, entry["series"], entry["saved_at"], now)
+        return live is not None and live["says"].get("live_as_of", 0.0) >= minutes[-1][0] + minutes[-1][6]
+    except Exception as e:  # noqa: BLE001 - never a chart lost to its live price: it waits as before
+        logger.warning(f"[index_bars] live price of {sym} {tf} not looked at: {type(e).__name__}: {e}")
+        return False
+
+
 def refresh_for_follower(sym: str, tf: str) -> None:
     """A follower's `_kick_bg_refresh`, in the leader. ⛔ A D / W / M copy this process has read lately is not read again:
     the follower asks on its own older copy, at every request."""
@@ -2068,7 +2098,7 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         ended = _copy_behind_since_saved(mem["series"], tf, mem.get("saved_at"), now)
         if now - mem.get("saved_at", 0) <= ttl and not ended and not _settled_since_saved(tf, mem.get("saved_at"), now):
             return mem["series"], "index-mem"
-        if (ended or _cold_stale(tf, mem.get("saved_at"), now)) and not _just_failed(sym, tf):
+        if (ended or _cold_stale(tf, mem.get("saved_at"), now)) and not _just_failed(sym, tf) and not _live_to_now(sym, tf, mem, now):
             fresh = _refresh_in_request(sym, tf, mem.get("saved_at"))
             if fresh:
                 _stored()
@@ -2085,7 +2115,7 @@ def _cached_series(sym: str, tf: str, info: Optional[dict] = None):
         ended = _copy_behind_since_saved(disk["series"], tf, disk.get("saved_at"), now)
         if now - disk.get("saved_at", 0) <= ttl and not ended and not _settled_since_saved(tf, disk.get("saved_at"), now):
             return disk["series"], "index-disk"
-        if (ended or _cold_stale(tf, disk.get("saved_at"), now)) and not _just_failed(sym, tf):
+        if (ended or _cold_stale(tf, disk.get("saved_at"), now)) and not _just_failed(sym, tf) and not _live_to_now(sym, tf, disk, now):
             fresh = _refresh_in_request(sym, tf, disk.get("saved_at"))
             if fresh:
                 _stored()
