@@ -1,0 +1,300 @@
+[
+ {
+  "name": "asked at every request while the copy is young",
+  "file": "api/index_bars.py",
+  "old": "if (now - float(saved_at) < age\n            or float(saved_at)",
+  "new": "if (False\n            or float(saved_at)",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "asked for ever when the vendor has no candle",
+  "file": "api/index_bars.py",
+  "old": "            or float(saved_at) >= hours[0] + index_live.LATE_S.get(name, index_live.LATE_OTHERS_S)):",
+  "new": "            or False):",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "RUT and VIX asked before they can have it",
+  "file": "api/index_bars.py",
+  "old": "not hours[0] + index_live.BEHIND_S.get(name, 0) <= now < hours[1]",
+  "new": "not hours[0] <= now < hours[1]",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "asked after the close",
+  "file": "api/index_bars.py",
+  "old": "not hours[0] + index_live.BEHIND_S.get(name, 0) <= now < hours[1]",
+  "new": "not hours[0] + index_live.BEHIND_S.get(name, 0) <= now",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "a copy with the first candle counts as without",
+  "file": "api/index_bars.py",
+  "old": "or series[-1][\"t\"] >= hours[0]:",
+  "new": "or series[-1][\"t\"] > hours[0]:",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "asked although the live price comes",
+  "file": "api/index_bars.py",
+  "old": "    return not (index_live.mode() == \"on\" and index_live.coming(index_live.held(name), now))",
+  "new": "    return True",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "the hidden watch counts as live",
+  "file": "api/index_bars.py",
+  "old": "    return not (index_live.mode() == \"on\" and index_live.coming(index_live.held(name), now))",
+  "new": "    return not (index_live.mode() != \"off\" and index_live.coming(index_live.held(name), now))",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "a stopped live price counts as coming",
+  "file": "api/index_bars.py",
+  "old": "    return not (index_live.mode() == \"on\" and index_live.coming(index_live.held(name), now))",
+  "new": "    return not (index_live.mode() == \"on\")",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "a second question while the first runs",
+  "file": "api/index_bars.py",
+  "old": "if ask is None or (ask.done() and now - at >= OPENING_AGAIN_S):",
+  "new": "if ask is None or (now - at >= OPENING_AGAIN_S):",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "no pause after a question that failed",
+  "file": "api/index_bars.py",
+  "old": "if ask is None or (ask.done() and now - at >= OPENING_AGAIN_S):",
+  "new": "if ask is None or ask.done():",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "no limit to the wait",
+  "file": "api/index_bars.py",
+  "old": "ask.result(timeout=max(0.0, at + REFRESH_WAIT_S - now))",
+  "new": "ask.result(timeout=None)",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "everybody waits a whole second",
+  "file": "api/index_bars.py",
+  "old": "ask.result(timeout=max(0.0, at + REFRESH_WAIT_S - now))",
+  "new": "ask.result(timeout=REFRESH_WAIT_S)",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "a follower serves its old memory copy",
+  "file": "api/index_bars.py",
+  "old": "             and not (sym and _lacks_the_open(sym, tf, mem[\"series\"], mem.get(\"saved_at\"), now)))",
+  "new": "             )",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "a follower starts a question",
+  "file": "api/index_bars.py",
+  "old": "    _roles.leader_only(\"index first candle of the day\")      # a follower's request is answered by the leader\n",
+  "new": "",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "daily charts too",
+  "file": "api/index_bars.py",
+  "old": "if tf not in _INTRADAY_UI_TFS or not series or saved_at is None",
+  "new": "if not series or saved_at is None",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "the old copy goes out as a new one",
+  "file": "api/index_bars.py",
+  "old": "return (entry.get(\"series\") or []) if float(entry.get(\"saved_at\") or 0) > float(saved_at or 0) else []",
+  "new": "return entry.get(\"series\") or []",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "a new copy is not handed out",
+  "file": "api/index_bars.py",
+  "old": "return (entry.get(\"series\") or []) if float(entry.get(\"saved_at\") or 0) > float(saved_at or 0) else []",
+  "new": "return []",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "one question for all timeframes",
+  "file": "api/index_bars.py",
+  "old": "at, ask = _opening_asks.get(key, (0.0, None))",
+  "new": "at, ask = next(iter(_opening_asks.values()), (0.0, None))",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "not for a copy in memory",
+  "file": "api/index_bars.py",
+  "old": "opened = [] if ended or cold else _first_candle(sym, tf, mem, now)",
+  "new": "opened = []",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "not for a copy from disk",
+  "file": "api/index_bars.py",
+  "old": "opened = [] if ended or cold else _first_candle(sym, tf, disk, now)",
+  "new": "opened = []",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "an hour old copy in memory waits twice",
+  "file": "api/index_bars.py",
+  "old": "opened = [] if ended or cold else _first_candle(sym, tf, mem, now)",
+  "new": "opened = [] if ended else _first_candle(sym, tf, mem, now)",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "an hour old copy from disk waits twice",
+  "file": "api/index_bars.py",
+  "old": "opened = [] if ended or cold else _first_candle(sym, tf, disk, now)",
+  "new": "opened = [] if ended else _first_candle(sym, tf, disk, now)",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "the answer tells the old copy's age",
+  "file": "api/index_bars.py",
+  "old": "        opened = [] if ended or cold else _first_candle(sym, tf, mem, now)\n        if opened:\n            _stored()\n",
+  "new": "        opened = [] if ended or cold else _first_candle(sym, tf, mem, now)\n        if opened:\n",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "the same for one from disk",
+  "file": "api/index_bars.py",
+  "old": "        opened = [] if ended or cold else _first_candle(sym, tf, disk, now)\n        if opened:\n            _stored()\n",
+  "new": "        opened = [] if ended or cold else _first_candle(sym, tf, disk, now)\n        if opened:\n",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "the question is marked as a request's",
+  "file": "api/index_bars.py",
+  "old": "    try:\n        return bool(_refresh(sym, tf))\n    finally:\n        _release(key)\n",
+  "new": "    try:\n        with _on_request_thread():\n            return bool(_refresh(sym, tf))\n    finally:\n        _release(key)\n",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "a refresh under way is not waited for",
+  "file": "api/index_bars.py",
+  "old": "        return done is not None and done.wait(REFRESH_WAIT_S)\n",
+  "new": "        return False\n",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "the question never frees the copy",
+  "file": "api/index_bars.py",
+  "old": "    try:\n        return bool(_refresh(sym, tf))\n    finally:\n        _release(key)\n",
+  "new": "    return bool(_refresh(sym, tf))\n",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "a second read beside one under way",
+  "file": "api/index_bars.py",
+  "old": "    if busy:\n        return done is not None and done.wait(REFRESH_WAIT_S)\n",
+  "new": "",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "sixty days stay after the first read of a morning",
+  "file": "api/index_bars.py",
+  "old": "    if repair.get(\"pending\") or (repair.get(\"deep\") or {}).get(\"pending\"):\n",
+  "new": "    if repair.get(\"pending\"):\n",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "a refresh behind every read in a request",
+  "file": "api/index_bars.py",
+  "old": "    if repair.get(\"pending\") or (repair.get(\"deep\") or {}).get(\"pending\"):\n",
+  "new": "    if True:\n",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "two write into one temp file",
+  "file": "api/index_bars.py",
+  "old": "    tmp = f\"{_disk_path(sym, tf)}.{os.getpid()}.{threading.get_ident()}.tmp\"\n",
+  "new": "    tmp = _disk_path(sym, tf) + \".tmp\"\n",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "a temp file stays behind",
+  "file": "api/index_bars.py",
+  "old": "        logger.warning(f\"[index_bars] disk save failed {sym} {tf}: {e}\")\n        try:\n            os.remove(tmp)\n",
+  "new": "        logger.warning(f\"[index_bars] disk save failed {sym} {tf}: {e}\")\n        try:\n            pass\n",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ]
+ },
+ {
+  "name": "CONTROL: a comment less",
+  "file": "api/index_bars.py",
+  "old": "#: Its own two threads: a vendor that hangs then holds up neither a request nor the background refreshes.\n",
+  "new": "",
+  "tests": [
+   "tests/test_index_first_candle.py"
+  ],
+  "survives": true
+ }
+]
