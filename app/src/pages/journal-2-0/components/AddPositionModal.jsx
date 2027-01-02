@@ -120,6 +120,7 @@ export default function AddPositionModal({ settings, onSave, onClose, prefill, a
     const entry = Number(entryPrice)
     if (!(entry > 0)) return { field: 'entryPrice', words: 'Enter the entry price.' }
     if (!entryDate) return { field: 'entryDate', words: 'Enter the entry date.' }
+    if (entryDate > todayET()) return { field: 'entryDate', words: 'The entry can’t be after today.' }
     if (stopPrice === '') return null
     const stop = Number(stopPrice)
     if (!(stop >= 0)) return { field: 'stopPrice', words: 'A stop can’t be below zero.' }

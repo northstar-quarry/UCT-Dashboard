@@ -9,7 +9,7 @@
  */
 import { useId, useRef, useState } from 'react'
 import { realStop, stopInProfit } from '../../../lib/journal-2-0'
-import { tradeDay } from '../lib/calendar'
+import { todayET, tradeDay } from '../lib/calendar'
 import { AreaField, CancelButton, FormRow, FormWindow, MainButton, NumberField, SetupField, SideField, TextField } from './formParts'
 import f from './formParts.module.css'
 
@@ -43,6 +43,7 @@ export default function EditPositionModal({ position, settings, onSave, onClose,
 
   const problemWith = () => {
     if (!entryDate) return { field: 'entryDate', words: 'Enter the entry date.' }
+    if (changed.current.has('entryDate') && entryDate > todayET()) return { field: 'entryDate', words: 'The entry can’t be after today.' }
     if (!(Number(shares) > 0)) return { field: 'shares', words: 'Enter how many shares.' }
     const [entry, stop] = [Number(entryPrice), Number(stopPrice)]
     if (!(entry > 0)) return { field: 'entryPrice', words: 'Enter the entry price.' }

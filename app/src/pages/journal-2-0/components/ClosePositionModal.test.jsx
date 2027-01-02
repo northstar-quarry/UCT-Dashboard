@@ -162,6 +162,15 @@ describe('ClosePositionModal: the exit day', () => {
     else expect(screen.getByRole('alert')).toHaveTextContent('The exit can’t be before the entry.')
     expect(onSave).toHaveBeenCalledTimes(fits ? 1 : 0)
   })
+  it('a day that has not come is refused at its field (2027-01-02: a slip of the year put the result into a month to come)', () => {
+    const onSave = vi.fn()
+    render(<ClosePositionModal position={YSS} currentPrice={35.53} onSave={onSave} onClose={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('Exit date *'), { target: { value: '2126-04-09' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close position' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('The exit can’t be after today.')
+    expect(screen.getByLabelText('Exit date *')).toHaveFocus()
+    expect(onSave).not.toHaveBeenCalled()
+  })
 })
 
 describe('ClosePositionModal: while figures are hidden', () => {

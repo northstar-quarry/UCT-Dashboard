@@ -52,6 +52,14 @@ describe('Log option strategy', () => {
     expect(onSave.mock.calls[0][0].legs.map((l) => [l.side, l.contract_type, l.strike, l.expiration, l.qty])).toEqual([['sell', 'put', 500, JAN, 1], ['buy', 'put', 495, JAN, 1]])
   })
 
+  it('an entry on a day that has not come is refused', () => {
+    const { onSave } = open()
+    type('Symbol', 'SPY'); type('Expiration *', '2127-01-15'); type('Leg 1 strike', '690'); type('Leg 1 price', '2'); type('Entry date *', '2126-01-15')
+    press('Save strategy')
+    expect(screen.getByRole('alert')).toHaveTextContent('The entry can’t be after today.')
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
   it('says what is missing at its field, and stops saying it once something is typed', () => {
     const { onSave } = open()
     press('Save strategy')
@@ -226,6 +234,16 @@ describe('Close a strategy', () => {
     const ranOut = filled()
     await pick(user, 'How it ended', 'Expired'); type('Exit date *', '2026-12-01'); press('Close strategy')
     await waitFor(() => expect(ranOut).toHaveBeenCalledTimes(1))
+  })
+
+  it('no ending on a day that has not come, however it ended', async () => {
+    const user = userEvent.setup(), onSave = open()
+    type('Leg 1 exit price', '12'); type('Leg 2 exit price', '4'); type('Exit date *', '2126-01-15')
+    for (const way of ['Closed', 'Expired']) {
+      await pick(user, 'How it ended', way); press('Close strategy')
+      expect(screen.getByRole('alert')).toHaveTextContent('The exit can’t be after today.')
+    }
+    expect(onSave).not.toHaveBeenCalled()
   })
 
   it('a missing price is said at its field', () => {

@@ -42,6 +42,7 @@ export default function CloseOptionStrategyModal({ strategy, defaultFeePerContra
     const leg = legs.find((l) => priceOf(l) === '' || !(Number(priceOf(l)) >= 0))
     if (leg) return { field: leg.legIndex, words: priceOf(leg) === '' ? 'Enter the exit price.' : 'A price can’t be below zero.' }
     if (!exitDate) return { field: 'exitDate', words: 'Enter the exit date.' }
+    if (exitDate > todayET()) return { field: 'exitDate', words: 'The exit can’t be after today.' }
     // As for shares; not for one that ran out, nor while nobody knows since when it is held (options.close_strategy).
     if (status !== 'expired' && strategy.entryDate && !strategy.entryEstimated && exitDate < tradeDay(strategy.entryDate)) return { field: 'exitDate', words: 'The exit can’t be before the entry.' }
     return null

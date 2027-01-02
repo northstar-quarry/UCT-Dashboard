@@ -54,7 +54,7 @@ export default function AddOptionStrategyModal({ defaultFeePerContract = 0, setu
   const save = async () => {
     const no = !symbol.trim() ? { field: 'symbol', words: 'Enter a symbol.' }
       : symbol.trim().length > 16 ? { field: 'symbol', words: 'This symbol is too long.' }
-        : ticketProblem(ticket, entryDate) || (!entryDate ? { field: 'entryDate', words: 'Enter the entry date.' } : null)
+        : ticketProblem(ticket, entryDate) || (!entryDate ? { field: 'entryDate', words: 'Enter the entry date.' } : entryDate > todayET() ? { field: 'entryDate', words: 'The entry can’t be after today.' } : null)
     setWrong(no)
     if (no) return
     setSaving(true)

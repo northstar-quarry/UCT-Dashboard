@@ -32,6 +32,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
     if (!(Number(exitPrice) > 0)) return { field: 'exitPrice', words: 'Enter the exit price.' }
     if (!exitDate) return { field: 'exitDate', words: 'Enter the exit date.' }
     if (exitDate < tradeDay(position.entryDate)) return { field: 'exitDate', words: 'The exit can’t be before the entry.' }
+    if (exitDate > todayET()) return { field: 'exitDate', words: 'The exit can’t be after today.' }
     if (Number(fees) < 0) return { field: 'fees', words: 'Fees can’t be below zero.' }
     return null
   }

@@ -115,7 +115,7 @@ def test_a_trade_that_closes_today_reads_like_one_that_got_them_back(conn):
     _trade(conn, "old", "p1", None)
     conn.commit()
     ow.give(conn)
-    new = trades.close_position("u1", "p1", {"shares": 5, "exitPrice": 111, "exitDate": "2027-01-04"}, {"breakevenRange": {"enabled": False, "unit": "$", "value": 0}}, conn=conn)["trade"]
+    new = trades.close_position("u1", "p1", {"shares": 5, "exitPrice": 111, "exitDate": "2026-12-31"}, {"breakevenRange": {"enabled": False, "unit": "$", "value": 0}}, conn=conn)["trade"]
     assert new["notes"] == _notes(conn)["old"] == "Breakout over the 50 day, tight"
 
 
