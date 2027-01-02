@@ -93,6 +93,20 @@ def _states(spec: Mapping[str, Any], col: Sequence[Any], year: bool) -> Optional
     return (f"over the newest {YEAR} bars: {newest}; " if newest else "") + f"over all bars: {full}"
 
 
+def newest_line(bars: Sequence[Mapping[str, Any]]) -> str:
+    """The chart's own newest close and the one before it, as one sentence; "" where it cannot be read. Never raises."""
+    try:
+        from api.services import door_self_verify as dsv
+        close, was = bars[-1].get("c"), bars[-2].get("c") if len(bars) > 1 else None
+        if not _number(close):
+            return ""
+        before = (f"; the bar before closed at {dsv._fact_number(float(was))} (a change of {(close / was - 1) * 100:+.2f}%)"
+                  if _number(was) and was > 0 else "")
+        return f"The chart itself: close {dsv._fact_number(float(close))} on {dsv._fact_day(dsv.session_date(bars))}, its newest bar{before}."
+    except Exception:                                  # noqa: BLE001
+        return ""
+
+
 def text(meta: Any, columns: Any, bars: Sequence[Mapping[str, Any]], said: Any, tf: Any) -> str:
     """What the run says beside its facts, as plain lines; "" for nothing. Never raises."""
     try:
@@ -104,6 +118,8 @@ def text(meta: Any, columns: Any, bars: Sequence[Mapping[str, Any]], said: Any, 
         def day(i: int) -> str:
             on_ = dsv.session_date(bars, i) if 0 <= i < n else None
             return dsv._fact_day(on_) if on_ else "ahead of the newest bar"
+        # ⭐⭐ (2027-01-02, two blind questions: "are we above it?", "is it rising?") the newest close, and each line the bar before
+        lines += [x for x in (newest_line(bars),) if x]
         said = said if isinstance(said, Mapping) else {}
         for rows in said.get("tables") or []:
             lines.append("A table on the chart, row by row: " + " // ".join(" | ".join(r) for r in rows) + ".")
@@ -128,7 +144,9 @@ def text(meta: Any, columns: Any, bars: Sequence[Mapping[str, Any]], said: Any, 
             low, high = min(at, key=lambda i: col[i]), max(at, key=lambda i: col[i])
             lines.append(f"{dsv._label(key, spec)}: first value on bar {at[0] + 1:,} of {n:,}, {len(at):,} bars with a value; "
                          f"lowest {dsv._fact_number(float(col[low]))} on {day(low)}, "
-                         f"highest {dsv._fact_number(float(col[high]))} on {day(high)}.")
+                         f"highest {dsv._fact_number(float(col[high]))} on {day(high)}"
+                         + (f"; newest {dsv._fact_number(float(col[-1]))}, the bar before {dsv._fact_number(float(col[-2]))}"
+                            if at[-2:] == [n - 2, n - 1] else "") + ".")
         return "\n".join(lines)
     except Exception:                                  # noqa: BLE001 -- nothing is said
         return ""
@@ -163,7 +181,10 @@ _RESULT = re.compile(r"\bback.?test|\btest (?:this|the|my|an?|it)\b|\b(?:total|w
                      re.I)
 _ASKS = re.compile(r"\?|^\s*(?:what|whats|why|when|where|how|hows|which|who|is|are|does|do|did|has|have|was|were)\b"
                    r"|(?:[.!;,]\s+|\band\s+|\balso\s+)(?:what|whats|how\s+(?:many|much|often|far|long|high|low)|did|does|was|were)\b"
-                   r"|\b(?:tell|give)\s+me\s+(?:the|both|how|what|its|todays?)\b", re.I)
+                   r"|\b(?:tell|give)\s+me\s+(?:the|both|how|what|its|todays?)\b|\b(?:tell|show)\s+me\s+(?:if|whether|when|which|where|why)\b"
+                   # (2027-01-02, sfresh-040) a saying to be settled: "prove him wrong or right", "show what the next day did"
+                   r"|\bprove\b|\b(?:right\s+or\s+wrong|wrong\s+or\s+right|true\s+or\s+(?:not|false)|settle\s+(?:it|this|a\s+bet))\b"
+                   r"|\bshow\s+(?:me\s+)?what\b[^.?!]{0,60}\b(?:did|does|do|happen(?:s|ed)?)\b", re.I)
 #: "can you make it red?" asks for a change and for no figure
 _COURTESY = re.compile(r"\b(?:can|could|would|will)\s+(?:you|u|we|i)\b[^?.!]*\?", re.I)
 

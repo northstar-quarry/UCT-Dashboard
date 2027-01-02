@@ -1,0 +1,140 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "BT-1",
+      "mutant": "a table the member calls a box is a rectangle again",
+      "file": "api/services/reply_claims.py",
+      "from": "if not in_table and _TABLE_CALLED_BOX.search(s):",
+      "to": "if False and _TABLE_CALLED_BOX.search(s):",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_fifth_blind_set.py",
+      "expectRed": "test_a_table_called_a_box_is_not_a_rectangle_nobody_drew"
+    },
+    {
+      "id": "BT-2",
+      "mutant": "the word box excuses a build with no table",
+      "file": "api/services/reply_claims.py",
+      "from": "in_table = bool((visuals and \"table\" in visuals) or",
+      "to": "in_table = bool(True or",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_fifth_blind_set.py",
+      "expectRed": "test_CONTROL_a_rectangle_nobody_drew_is_still_a_claim"
+    },
+    {
+      "id": "BT-3",
+      "mutant": "a series without its own scale is a series UCT lacks",
+      "file": "api/services/data_catalogue.py",
+      "from": "(i, None if h is not None and _PLACED",
+      "to": "(i, None if False and h is not None and _PLACED",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_fifth_blind_set.py",
+      "expectRed": "test_a_series_missing_only_its_own_scale_is_no_claim_about_data"
+    },
+    {
+      "id": "BT-4",
+      "mutant": "everything else is always cut",
+      "file": "api/services/reply_voice.py",
+      "from": "\\b(?:everything|all)\\s+else\\s+(?:(?:is",
+      "to": "\\b(?:everything|all)\\s+else\\b|\\b(?:everything|all)\\s+else\\s+(?:(?:is",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_fifth_blind_set.py",
+      "expectRed": "test_everything_else_is_a_rule_and_stays"
+    },
+    {
+      "id": "BT-5",
+      "mutant": "a see-through bar colour is a tint",
+      "file": "api/services/door_crowded_marks.py",
+      "from": "return float(v) == 0xFFFFFFFF",
+      "to": "return False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_fifth_blind_set.py",
+      "expectRed": "test_a_see_through_bar_colour_hides_and_does_not_tint"
+    },
+    {
+      "id": "BT-6",
+      "mutant": "an ask to settle something wants no figure",
+      "file": "api/services/door_run_reading.py",
+      "from": "r\"|\\bprove\\b|",
+      "to": "r\"|\\bproveZ\\b|",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_fifth_blind_set.py",
+      "expectRed": "test_an_ask_to_settle_something_wants_the_figures"
+    },
+    {
+      "id": "BT-7",
+      "mutant": "the cost rule is never sent",
+      "file": "api/services/door_build_rules.py",
+      "from": "    (CENTS_A_SHARE_RULE, r\"(cents?",
+      "to": "    (CENTS_A_SHARE_RULE, r\"(zzents",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_fifth_blind_set.py",
+      "expectRed": "test_a_cost_in_cents_a_share_is_held_to_a_ceiling"
+    },
+    {
+      "id": "BT-8",
+      "mutant": "never fired is settled on six years",
+      "file": "api/services/door_chart_depth.py",
+      "from": "return bool(codes) and codes <= _QUIET",
+      "to": "return False",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+      "expectRed": "test_THE_FINDING_a_rare_mark_is_looked_for_on_every_bar_the_chart_holds"
+    },
+    {
+      "id": "BT-9",
+      "mutant": "a silence is dropped unlooked",
+      "file": "api/services/door_self_verify.py",
+      "from": "v.findings = confirmed(v.findings, js_checks(source, m_, c_, rows_, intent_of(message), None, drew_, None))",
+      "to": "v.findings = []",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+      "expectRed": "test_a_mark_no_bar_of_the_chart_meets_is_still_a_finding_and_names_every_bar"
+    },
+    {
+      "id": "BT-10",
+      "mutant": "a build with a longer chart is never run over the whole history",
+      "file": "api/services/door_self_verify.py",
+      "from": "fits = not empty and (not supplied or door_chart_depth.reads_fit(reads_clock, tf))",
+      "to": "fits = not empty and not supplied",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+      "expectRed": "test_THE_FINDING_a_build_that_reads_a_longer_chart_is_counted_over_the_whole_history"
+    },
+    {
+      "id": "BT-11",
+      "mutant": "a shorter history is not said",
+      "file": "api/services/door_self_verify.py",
+      "from": "if isinstance(facts.get(\"short_of\"), int) and facts[\"short_of\"] > int(facts[\"bars\"]):",
+      "to": "if False:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+      "expectRed": "test_THE_FINDING_a_build_that_reads_a_longer_chart_is_counted_over_the_whole_history"
+    },
+    {
+      "id": "BT-12",
+      "mutant": "no fallback when the clock stops the run",
+      "file": "api/services/door_chart_depth.py",
+      "from": "if longer is None or not window < len(longer) < len(deep):",
+      "to": "if True:",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+      "expectRed": "test_THE_FINDING_a_run_the_clock_stops_falls_back_to_the_longer_history_and_says_what_the_chart_holds"
+    },
+    {
+      "id": "BT-13",
+      "mutant": "the deep run has the time it had",
+      "file": "api/services/door_chart_depth.py",
+      "from": "DEPTH_RUN_MAX_S = 4.0",
+      "to": "DEPTH_RUN_MAX_S = 1.5",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
+      "expectRed": "test_the_deep_run_has_the_time_a_long_backtest_takes_and_never_the_whole_checks"
+    },
+    {
+      "id": "BT-14",
+      "mutant": "a small chart never reads older bars for a program that remembers them",
+      "file": "app/src/components/chart/engine/listingDeepen.js",
+      "from": "return (def.compute && def.compute.kind === 'script') ||",
+      "to": "return (def.compute && def.compute.kind === 'none') ||",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/StockChart.deepHistoryPrepend.test.jsx",
+      "expectRed": "reads the older windows a chart opened on its own reads"
+    },
+    {
+      "id": "BT-15",
+      "mutant": "an indicator switched off still makes a small chart read more",
+      "file": "app/src/components/StockChart.jsx",
+      "from": "i && i.hidden !== true && definitionRemembersBars(",
+      "to": "i && definitionRemembersBars(",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/StockChart.deepHistoryPrepend.test.jsx",
+      "expectRed": "CONTROL: switched off, it asks for nothing"
+    }
+  ]
+}

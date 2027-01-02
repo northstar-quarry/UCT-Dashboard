@@ -52,6 +52,7 @@ import { maxLookback, nodeCount, sessionAnchoredIn, TableRefusal, isDailyRead, d
 // ⭐ THE CAP READS THE SESSION CONSTANT FROM THE TABLE'S OWN READER, not from a
 // digit of its own — see `DEFAULT_BUDGET`. `parse.js` is already in this module's
 // graph through `interpret.js`, so this adds no reach: it names what was implicit.
+import { SCRIPT_READ_BUDGET } from '../jsLane/scriptReadBudget.js'
 import { SESSION_MAX_BARS, RECURRENCES, MULTI_STATES, SUPERLINEAR_WINDOWS } from './parse.js'
 
 // --------------------------------------------------------------------------- //
@@ -321,6 +322,14 @@ const RUNTIME_KEPT_IN_ORDER = Object.freeze(['median'])
 const RUNTIME_REACH_BUDGET = Object.freeze({ ...DEFAULT_BUDGET, maxLookback: RUNTIME_LOOKBACK })
 const runtimeColumnCaps = (ast) => (workCallsIn(ast).every((n) => RUNTIME_KEPT_IN_ORDER.includes(n)) ? RUNTIME_REACH_BUDGET : DEFAULT_BUDGET)
 
+/** ⭐⭐ (2027-01-02) THE BUDGET OF ONE READ OF A JAVASCRIPT INDICATOR (`bar.tf('M', 'close', k)`). The read is a column the engine
+ *  builds itself (`scriptReads.js::readDefinition`): one field, k finished periods back, k held to `scriptReadBackMax` where the key
+ *  is read. Its reach in bars is k times the period's length, and it costs one pass over the chart however large k is. ⚰️ It was held
+ *  to a member's formula's lookback, so past about 219 months the whole indicator was refused on a chart with a long history.
+ *  ⛔ Known by identity, as the run's column is: no stored budget can ask for it. A tree holding running work keeps its own cap. */
+export { SCRIPT_READ_BUDGET }
+const SCRIPT_READ_CAPS = Object.freeze({ ...DEFAULT_BUDGET, maxLookback: Number.MAX_SAFE_INTEGER })
+
 /** ⭐⭐ E1b — THE BUDGET A WHOLE DOCUMENT'S TREES RUN UNDER: its stored `compute.budget`, and when ANY
  *  part of the document holds a running value or a superlinear reducer, that budget with the lookback
  *  clamped to the recurrence class's cap for EVERY tree in it (plots, colours, the object program).
@@ -547,7 +556,8 @@ function whyOverBudget(key, ast, value) {
 }
 
 export function checkBudget(ast, budget, held) {
-  const caps = budget === RUNTIME_COLUMN_BUDGET ? runtimeColumnCaps(ast) : effectiveBudget(budget, budgetCeiling(ast))
+  const caps = budget === RUNTIME_COLUMN_BUDGET ? runtimeColumnCaps(ast)
+    : budget === SCRIPT_READ_BUDGET && !workCallsIn(ast).length ? SCRIPT_READ_CAPS : effectiveBudget(budget, budgetCeiling(ast))
   const measured = {}
   for (const key of CAP_ORDER) {
     // ⭐ C19 — `held` reaches ONLY the node count: the columns a pass already

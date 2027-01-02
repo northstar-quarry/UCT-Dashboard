@@ -76,7 +76,9 @@ def test_CONTROL_a_slow_short_run_is_not_run_again_for_a_late_throw(monkeypatch)
     asked = _store(monkeypatch)
     monkeypatch.setattr(dsv, "LONGER_RUN_MAX_S", 0.0)
     v = dsv.verify_js(RECYCLED, "draw a line at each close", CHART)
-    assert v.ran and asked == []                        # 20 alive of 260 and no time for it: no longer run
+    # 20 alive of 260 and no time for it: no longer run. (2027-01-02: the store is asked how many bars the chart holds, so the reply
+    # can say what the run fell short of; nothing is run on them)
+    assert v.ran and asked == [12500] and v.facts["bars"] == 260
 
 
 # ⭐⭐ (2026-12-14, set d event_memory-D001 / picture-D003) A PROGRAM THAT THROWS ONLY FURTHER BACK than the check's 260 bars

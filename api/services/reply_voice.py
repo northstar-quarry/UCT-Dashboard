@@ -650,7 +650,11 @@ REPAIR_DEFECT = re.compile(
 #: on a FIRST build only (nothing was built before): a CLAUSE that carries something over from a build the member never
 #: had ("everything else is unchanged", "same measure as before", "no longer")
 FIRST_CARRYOVER = re.compile(
-    r"\bas\s+before\b|\b(?:everything|all)\s+else\b|"
+    # ⚰️ (2027-01-02, sfresh-034) the bare words were cut too: "Partly cloudy: everything else" is a RULE, and the member read "Partly
+    # cloudy." with nothing behind it. What is carried over is said to be kept, or to be the same
+    r"\bas\s+before\b|\b(?:everything|all)\s+else\s+(?:(?:is|are|was|were|stays?|stayed|remains?|remained|keeps?|kept|works?|looks?|reads?)\s+)?"
+    r"(?:still\s+|exactly\s+|just\s+|left\s+)?(?:unchanged|untouched|unaltered|identical|intact|preserved|kept|the\s+same|as\s+(?:it|they|is|was|you)|in\s+place|alone)\b|"
+    r"\b(?:kept|keeps?|keeping|left|leaves?|leaving|preserv(?:ed|es|ing))\s+(?:everything|all)\s+else\b|"
     r"\b(?:the\s+)?(?:rest|labels?|lines?|rules?|logic|measure|colou?rs|settings|inputs|averages?|markers?|shading|band|"
     r"levels?|counts?|table|triangles?|arrows?|zones?|boxes)\b[^.;,]*\b(?:is|are|stays?|remains?)\s+(?:still\s+)?unchanged\b|"
     r"\bnothing\s+about\s+the\s+(?:rules?|colou?rs|numbers)\b|\bonly\s+(?:changed|renamed)\b",

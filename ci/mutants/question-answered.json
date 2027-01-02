@@ -1,0 +1,104 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "QA-1",
+      "mutant": "a question runs no formula",
+      "file": "api/services/door_formula_reading.py",
+      "from": "if not on() or not reading.asks(message)",
+      "to": "if True or not reading.asks(message)",
+      "rail": "python -m pytest tests/test_formula_question.py",
+      "expectRed": "test_a_question_reads_the_formula_as_it_stands"
+    },
+    {
+      "id": "QA-2",
+      "mutant": "every message on the bench runs the formula",
+      "file": "api/services/door_formula_reading.py",
+      "from": "not reading.asks(message) or ",
+      "to": "",
+      "rail": "python -m pytest tests/test_formula_question.py",
+      "expectRed": "test_nothing_is_run_for_a_change_an_empty_bench_or_a_formula_not_sent"
+    },
+    {
+      "id": "QA-3",
+      "mutant": "the newest close is not said",
+      "file": "api/services/door_run_reading.py",
+      "from": "lines += [x for x in (newest_line(bars),) if x]",
+      "to": "lines += []",
+      "rail": "python -m pytest tests/test_formula_question.py",
+      "expectRed": "test_a_question_is_handed_the_newest_close_and_the_bar_before"
+    },
+    {
+      "id": "QA-4",
+      "mutant": "a line says nothing of the bar before",
+      "file": "api/services/door_run_reading.py",
+      "from": "if at[-2:] == [n - 2, n - 1] else \"\"",
+      "to": "if False else \"\"",
+      "rail": "python -m pytest tests/test_formula_question.py",
+      "expectRed": "test_a_question_is_handed_the_newest_close_and_the_bar_before"
+    },
+    {
+      "id": "QA-5",
+      "mutant": "a part is called missing on a guess",
+      "file": "api/services/output_budget.py",
+      "from": "if not parts and by_name_on() and ",
+      "to": "if not parts and ",
+      "rail": "python -m pytest tests/test_formula_question.py",
+      "expectRed": "test_no_part_is_called_missing_on_a_guess"
+    },
+    {
+      "id": "QA-6",
+      "mutant": "tell me if is not heard",
+      "file": "api/services/door_run_reading.py",
+      "from": "(?:if|whether|when|which|where|why)",
+      "to": "(?:zzz)",
+      "rail": "python -m pytest tests/test_formula_question.py",
+      "expectRed": "test_tell_me_if_is_a_question"
+    },
+    {
+      "id": "QA-7",
+      "mutant": "nothing changed on the chart is not heard",
+      "file": "api/services/reply_says_once.py",
+      "from": "(?:in|on|about)",
+      "to": "(?:in)",
+      "rail": "python -m pytest tests/test_formula_question.py",
+      "expectRed": "test_nothing_changed_is_heard_however_it_is_put"
+    },
+    {
+      "id": "QA-8",
+      "mutant": "a number label is as wide as its name",
+      "file": "api/services/door_self_verify.py",
+      "from": "    if isinstance(named, Mapping):\n        col = list((columns or {}).get(text) or [])",
+      "to": "    if False:\n        col = list((columns or {}).get(text) or [])",
+      "rail": "python -m pytest tests/test_door_labels_overlap_agrees.py",
+      "expectRed": "test_a_mark_declared_small_is_the_charts_own_glyph_and_its_count_is_as_wide_as_the_number"
+    },
+    {
+      "id": "QA-9",
+      "mutant": "a small dot counts as the library drawing it",
+      "file": "api/services/door_self_verify.py",
+      "from": "if shape in LIBRARY_MARK_SHAPES and (size in",
+      "to": "if False and (size in",
+      "rail": "python -m pytest tests/test_door_labels_overlap_agrees.py",
+      "expectRed": "test_a_mark_declared_small_is_the_charts_own_glyph_and_its_count_is_as_wide_as_the_number"
+    },
+    {
+      "id": "QA-10",
+      "mutant": "a deep read keeps the formula limit",
+      "file": "app/src/components/chart/engine/jsLane/scriptReads.js",
+      "from": "...(back > 0 && !readHelperOf(field) ? { budget: SCRIPT_READ_BUDGET } : {})",
+      "to": "...({})",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/deepMonthlyReads.test.js",
+      "expectRed": "draws, with the value of that month"
+    },
+    {
+      "id": "QA-11",
+      "mutant": "any stored budget may ask for the reach",
+      "file": "app/src/components/chart/engine/ast/budget.js",
+      "from": "budget === SCRIPT_READ_BUDGET && !workCallsIn(ast).length",
+      "to": "budget && budget.scriptRead && !workCallsIn(ast).length",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/deepMonthlyReads.test.js",
+      "expectRed": "only such a read has the wider reach"
+    }
+  ]
+}

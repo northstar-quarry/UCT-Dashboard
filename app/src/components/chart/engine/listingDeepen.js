@@ -49,6 +49,16 @@ export function definitionWithholdsOffListing(def) {
   return copyWithholds(def)
 }
 
+/** ⭐⭐ (2027-01-02, blind ask sfresh-031) DOES THIS DEFINITION REMEMBER EARLIER BARS IN A WAY NO WINDOW SAYS? A JavaScript indicator
+ *  (`bar.state`, a running list, a trade book) or a Pine script (`var`) is computed from the first bar the chart holds. A small
+ *  chart holds about 600 intraday bars, three sessions of a five-minute chart with its extended hours, so "today against the last ten
+ *  sessions" drew an empty pane there, and an average of ten drew the average of three with nothing to say so. Such a chart reads the
+ *  older windows a chart opened on its own reads (`useBarSnapshotBars`, the same two windows at the same rank). */
+export function definitionRemembersBars(def) {
+  if (!def || typeof def !== 'object') return false
+  return (def.compute && def.compute.kind === 'script') || (!!def.meta && def.meta.recurrenceOrigin === PINE_ORIGIN)
+}
+
 function copyWithholds(def) {
   if (def.compute && def.compute.kind === 'script') return definitionWithholdsOffListing(def)
   if (!def.meta || def.meta.recurrenceOrigin !== PINE_ORIGIN) return false

@@ -96,7 +96,7 @@ More output types, each drawn by the chart:
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
   HOLLOW candles: declare `hollow: true` and an up candle is an outline with an open body; return `hollow: true` or `false` with the bar to choose
   which ones yourself.
-  Candles that REPLACE the chart's own (Heikin Ashi, an opacity or colour set per bar) also HIDE the chart's: declare
+  Candles that REPLACE the chart's own (Heikin Ashi, plain bars without wicks, an opacity or colour set per bar) also HIDE the chart's: declare
   `hide: { type: 'barcolor', color: '#00000000', label: 'Hide chart candles' }` and return `true` for it on every bar, or the chart's solid candles
   show through yours and the look you built cannot be seen.
 

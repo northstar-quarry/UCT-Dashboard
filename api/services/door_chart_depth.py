@@ -53,8 +53,12 @@ SAID_ENV = "DOOR_CHART_DEPTH_SAID"
 REACH_ENV = "DOOR_LISTING_REACH"
 #: `off`: the deep run is judged only by the check's first-run time counted from its own start, as before 2026-12-23
 CLOCK_ENV = "DOOR_DEPTH_RUN_CLOCK"
-#: the clock the deep run is given; a run it stops says nothing (a clock is not the chart's measure of work)
-DEPTH_RUN_MAX_S = 1.5
+#: the clock the deep run is given; a run it stops says nothing (a clock is not the chart's measure of work).
+#: ⭐⭐ (2027-01-02, blind asks sfresh-003 and -028) 4 s, was 1.5: a backtest over forty-six years takes 1 to 3, was stopped, and the
+#: member was told the totals of the newest six years, or of one, beside a table on their own chart that counts all forty-six
+DEPTH_RUN_MAX_S = 4.0
+#: what the deep run leaves of the check's own ceiling for what follows it
+DEPTH_LEAVES_S = 2.0
 #: a check that has already held the turn this long makes no further run
 SPENT_MAX_S = 3.0
 #: a deepest daily page within this many bars of full is full: the newest session may not be held yet, and a holiday
@@ -95,6 +99,55 @@ def affordable(clocks: Any, confirm: Any, own_bars: bool) -> bool:
         return any(isinstance(n, int) and n > 0 and _num(s) and 0 <= s < pace * n for n, s in (clocks or ()))
     except Exception:                                  # noqa: BLE001 -- not known: the deep run is not made
         return False
+
+
+#: the reads of the whole history (another symbol, a longer chart) are worked out in this process, outside the run's clock: they are
+#: asked for only where the shorter run's own took this share of it, by the bars. (A month read many periods back took 37 s.)
+READS_MAX_S = 1.0
+#: a silence the chart's whole history may settle: a mark that never fired, drawings that met no bar, a figure written on few bars
+#: (a backtest's "result of the last trade" kept its table's totals six years short of the chart's)
+_QUIET = frozenset({"never-fires", "drawings-none", "plots-sparse"})
+
+
+def quiet_only(findings: Any) -> bool:
+    """Is every finding a silence (`_QUIET`) the chart's whole history may settle? Never raises (False)."""
+    try:
+        codes = {str(getattr(f, "code", "")) for f in findings or ()}
+        return bool(codes) and codes <= _QUIET
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
+def reads_fit(clock: Any, tf: Any) -> bool:
+    """Would the build's reads over the chart's whole history stay inside `READS_MAX_S`? ``clock``: (bars, seconds) of the same
+    reads over the check's longer history, None when it made none. Never raises (False)."""
+    try:
+        n, took = clock
+        cap = chart_bars(tf)
+        return bool(cap and n > 0 and took * cap / n <= READS_MAX_S)
+    except Exception:                                  # noqa: BLE001 -- not known: not made
+        return False
+
+
+def short_of(sym: str, tf: str, covered: int, read: Optional[Callable[[], Sequence[Any]]] = None) -> Dict[str, int]:
+    """``{"short_of": n}`` where the chart holds more bars than the ``covered`` ones a run read, else {}. ``read``: the check's own read of
+    the chart's whole history, made once. Never raises."""
+    try:
+        from api.services import door_self_verify as dsv
+        cap = chart_bars(tf)
+        held = len(read() if read else dsv.read_history(sym, tf, cap)) if depth_on() and cap and covered else 0
+        return {"short_of": held} if held > covered else {}
+    except Exception:                                  # noqa: BLE001
+        return {}
+
+
+def clock_for(spent: float) -> float:
+    """The clock one deep run is given now: `DEPTH_RUN_MAX_S`, or what this check has left. Never raises."""
+    try:
+        from api.services import door_self_verify as dsv
+        return max(0.5, min(DEPTH_RUN_MAX_S, dsv._within_turn(dsv.ceiling_now()) - float(spent) - DEPTH_LEAVES_S))
+    except Exception:                                  # noqa: BLE001
+        return 1.5
 
 
 def chart_bars(tf: Any) -> Optional[int]:
@@ -185,7 +238,8 @@ def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]
              facts: Mapping[str, Any], supply: Callable[[List[Any]], Mapping[str, Any]],
              spent: float, history: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None,
              judge: Optional[Callable[[Mapping[str, Any], Mapping[str, Any]], None]] = None,
-             told: Optional[Callable[..., None]] = None) -> Optional[Dict[str, Any]]:
+             told: Optional[Callable[..., None]] = None, always: bool = False,
+             read: Optional[Callable[[], Sequence[Any]]] = None) -> Optional[Dict[str, Any]]:
     """Run a clean JavaScript build once more on the chart's depth and read it against the run in hand (``rows``,
     ``columns``, ``facts``). ``history``: the check's own read of its longer history (`confirm_cap` bars, read once per
     check); where the store answered that ask with fewer bars it holds nothing deeper, and no further read is made.
@@ -197,12 +251,15 @@ def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]
         the span, what differed and any `held_over` signal) for the reply's line, its record, and the bars and reads it
         ran on (``given`` carries the depth, so a later run of the same build on ``rows`` is as deep).
 
-    Never raises."""
+    ``always``: the deep run's facts are handed back even where the two runs agree.
+    ``read``: as in `short_of`. Never raises."""
+    short: Dict[str, Any] = {}
     try:
         cap = chart_bars(tf)
         if not depth_on() or cap is None or spent > SPENT_MAX_S:
             return None
         from api.services import door_self_verify as dsv
+        from api.services import door_chart_reads as der
         from api.services import script_server_lane as ssl
         window = len(rows)
         confirm = dsv.confirm_cap(tf)
@@ -210,13 +267,14 @@ def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]
         if longer is not None and len(longer) < confirm:
             deep = longer                              # the store ran out before the longer ask: nothing deeper is held
         else:
-            deep = dsv.read_history(sym, tf, cap)
+            deep = list(read()) if read else dsv.read_history(sym, tf, cap)
         if len(deep) <= window:
             return None                                # the store holds no more: the run in hand is as deep as is known
+        began = time.monotonic()
         try:
             given = supply(list(deep))
             started = time.perf_counter()
-            full = ssl.run(source, deep, max_bars=len(deep), time_limit_s=DEPTH_RUN_MAX_S, **given)
+            full = ssl.run(source, deep, max_bars=len(deep), time_limit_s=clock_for(spent), **given)
             took = time.perf_counter() - started
         except ssl.ScriptRefused as refused:
             if refused.guard == ssl.GUARD_RUN or refused.guard in dsv.PROGRAM_GUARDS:
@@ -225,7 +283,24 @@ def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]
                 return {"threw": f"on the chart's {len(deep)} bars: {refused.sentence}", "bars": len(deep)}
             logger.info("[self-verify] %s %s: the run at the chart's depth (%d bars) did not finish (%s); the shorter "
                         "run stands", sym, tf, len(deep), refused.guard)
-            return None
+            # ⭐⭐ (2027-01-02) too much work for the clock: the check's own longer history is tried before a year stands for the
+            # chart, and what is then said carries how many bars the chart counts (`door_self_verify.run_facts_text`)
+            if refused.guard != ssl.GUARD_DEADLINE:
+                return None
+            short = {"short_of": len(deep)}
+            if longer is None or not window < len(longer) < len(deep):
+                return short
+            spent += time.monotonic() - began
+            deep = longer
+            try:
+                given = supply(list(deep))
+                started = time.perf_counter()
+                full = ssl.run(source, deep, max_bars=len(deep), time_limit_s=min(ssl.TIME_LIMIT_S, clock_for(spent)), **given)
+                took = time.perf_counter() - started
+            except ssl.ScriptRefused:
+                return short
+        except der.NotSupplied:                        # its reads over the whole history are not in hand
+            return {"short_of": len(deep)}
         meta, cols = full.get("meta") or {}, full.get("columns") or {}
         if judge is not None:
             judge(meta, cols)                          # what only the chart's whole history shows, whether or not the newest bars differ
@@ -234,11 +309,12 @@ def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]
                                       "results": dsv.result_rows(full.get("drawings")), "table_rows": dsv.table_rows(full.get("drawings")),
                                       "drawn": dsv.drawn_fact(full.get("drawings"), deep)}
         deep_facts.update(dsv.last_values(meta, cols, deep))
+        deep_facts.update(short)
         if told is not None:                           # (2027-01-01) a member's question is answered from the chart's depth,
             told(deep_facts, meta, cols, deep, full.get("drawings"))   # whether or not the newest bars differ
         what = differs(located(facts, columns, window), located(deep_facts, cols, window))
-        if not what:
-            return None
+        if not what and not always:                    # (``always``: a signal that never fired is settled by this run either way)
+            return short or None
         held = held_over(source, facts, deep_facts, window)
         deep_facts["depth"] = {"bars": len(deep), "was": window, "differs": what[:6], "ms": int(took * 1000),
                                **({"held": held} if held else {})}

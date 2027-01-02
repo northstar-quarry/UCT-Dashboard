@@ -16,6 +16,7 @@
 import CROSS from '../../builder/authoring/crossContext.json'
 import { checkData, indexSentence, breadthReadSentence } from '../dataRegistry.js'
 import { portReadsOf, uctReadOf } from './deepvueReads.js'
+import { SCRIPT_READ_BUDGET } from './scriptReadBudget.js'
 import { crossSymbolCode, fanOutSentence, OTHER_SYMBOL_FAN_OUT, OTHER_SYMBOL_UNSERVABLE, OTHER_SYMBOL_AMBIGUOUS } from '../crossSymbolCode.js'
 
 /** The higher timeframes a script may declare (`crossContext.json::scriptTimeframes`). */
@@ -264,7 +265,8 @@ export function scriptReadTrees(def) {
 export function readDefinition(def, sym, tf, field, back = 0, inside = false) {
   const key = readKey(sym, tf, field, back, inside)
   return { schemaVersion: 1, id: `__script-read:${def && def.id}:${key}`, version: 1,
-    compute: { kind: 'ast', fn: `script-read:${key}`, rev: 1, ast: readTree(sym, tf, field, back, inside) },
+    compute: { kind: 'ast', fn: `script-read:${key}`, rev: 1, ast: readTree(sym, tf, field, back, inside),
+      ...(back > 0 && !readHelperOf(field) ? { budget: SCRIPT_READ_BUDGET } : {}) },
     meta: { name: key }, placement: { target: 'pane', pane: { height: 0.15 } }, inputs: [],
     plots: [{ key: 'v', label: key, style: 'line', role: 'primary' }] }
 }

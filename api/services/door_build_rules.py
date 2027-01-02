@@ -538,6 +538,14 @@ DRAWING_LIFECYCLE_RULE = (
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (DRAWING_LIFECYCLE_RULE,) for k in ("script", "js")})
 #: The regular-session rule is in every lane, each in its own spelling (`regular_session_rule`).
 ONLY_IN.update({k: ONLY_IN.get(k, ()) + (regular_session_rule(k), day_range_rule(k)) for k in REGULAR_SESSION_SPELLING})
+#: (2027-01-02, sfresh-029) two cents a share, charged as cents over the close: the bars of 1980, adjusted for every split since, close near
+#: ten cents, so each side cost a fifth of the account and a strategy over forty-six years read -100%
+CENTS_A_SHARE_RULE = (
+    "A COST IN CENTS A SHARE is a percent of the price per side (cents / bar.close, the cents as cents), and old bars are ADJUSTED FOR "
+    "SPLITS: a stock that traded at 30 dollars reads as 10 cents, where 2 cents would be a fifth of the account on every fill. Hold the percent to "
+    "a ceiling that is a setting (Most a side may cost %, default 0.1) before bar.trade.costs, and say so in the reply. The same for any fixed "
+    "dollar amount a share (a tick of slippage, a stop so many cents away) over a long history.")
+ONLY_IN.update({"js": ONLY_IN.get("js", ()) + (CENTS_A_SHARE_RULE,)})
 #: Rules a lane's own instructions already state in that lane's terms, so the block leaves them out there (one
 #: authority per lane): the formula lane's instructions carry `UP_DAY_RULE` in its own spelling, sum from a pivot by
 #: `ANCHORED_SUM_FORMULA` (its pivot is written on the pivot bar, so "drawn from the confirmation" is not its case,
@@ -981,6 +989,7 @@ JS_GATES = (
     (SIGNED_COLUMNS_RULE, r"\bnet\b|difference|minus|\bspread\b|histogram|columns?\b|oscillator|\bless\b"),
     (TIME_SLOT_RULE, r"time.of.day|same (time|minute|hour|slot)|time slot|by (the )?(hour|minute)\b|each (hour|minute)\b|"
                      r"relative volume|\brvol\b|seasonal"),
+    (CENTS_A_SHARE_RULE, r"(cents?|pennies|penny|\$ ?0?\.\d+|dollars?|¢) ?(a|per|each|/) ?share|\bslippage\b.{0,30}(cents?|ticks?|penn)|(cents?|ticks?|penn\w*) (of )?slippage|per.share (cost|fee|commission)"),
     (MARKET_HOURS_RULE, r"london|\basian?\b|tokyo|hong kong|sydney|frankfurt|europe|kill.?zone|(new york|\bny\b) session"),
     (SEVERAL_LANGUAGES_RULE, r"\b(all|three|both|each|every) (of the )?(three |two )?(lanes?|languages?)\b|"
                              r"\b(pine|javascript|js|formula)( script)?( version)?,? (and|&) (also )?(in )?(a |the )?"
