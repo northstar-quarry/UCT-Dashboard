@@ -145,7 +145,6 @@ test('the check sees the rules that restyled the whole page, and passes their ne
 const KNOWN = [
   'components/chart/builder/BuilderSheet.module.css: .footWhy:not(:empty) + span',
   'pages/OptionsFlow.mobile.css: .of-mroot h1 + span',
-  'pages/journal-2-0/components/CoachWriting.module.css: .found dl + :is(div, p, ul)',
   'pages/journal-2-0/components/notebook/widgetBuilder/WidgetBuilderSheet.module.css: .sections .section :is(div, label) + :is(div, label)',
   'pages/journal-2-0/components/trust/SyncTrustCenter.module.css: .facts > span + span::before',
 ]
