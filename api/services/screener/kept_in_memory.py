@@ -1,11 +1,12 @@
 """The two tables every list is read from stay in the server's memory (2027-01-02).
 
-⚰️ WHY (production, 2027-01-02). A list reads two tables, 38 MB in some 10,000 small pieces: a quarter of a second while they are in
-memory. The boot thread puts them there once (`snapshot_db.read_into_memory`). But that memory is shared with every file the server's
-tasks read, more than 20 GB in ten minutes that night, and what was read only once was gone after seven to eight minutes (measured
-there). One piece then took 1 ms, 10 to 33 ms on average: the first list after two starts took 14.0 and 23.1 s.
+⚰️ WHY (production, 2027-01-02). A list reads two tables, 38 MB in some 10,000 small pieces, many of them side by side: a quarter of a
+second while they are in memory. The boot thread puts them there once (`snapshot_db.read_into_memory`). But that memory is shared with
+every file the server's tasks read, more than 20 GB in ten minutes that night, and 38 MB that were read only once were gone after seven
+to eight minutes (measured there, on another file). A single piece from the disk took 1 ms in the median and 10 to 33 ms on average:
+the first list after two starts took 14.0 and 23.1 s.
 
-⭐ SO THEY ARE READ AGAIN EVERY MINUTE. Measured on the same server on a piece of the same size: read every minute, it never left. The
+⭐ SO THEY ARE READ AGAIN EVERY MINUTE. Measured beside the other: 38 MB that were read every minute never left. The
 file cache is the container's and not a process's, so this runs in web's jobs process (`jobs_main.KEEPERS`), beside no member
 request, and serves them all. One statement a table: about 0.2 s, and sqlite3 lets Python's lock go for the whole of it.
 WEB_JOBS_KEEP=screener_in_memory switches it off.
@@ -37,7 +38,7 @@ def read_again() -> float | None:
     mb = (after - before) / 1e6
     if mb >= FROM_DISK_MB and (_said is None or now - _said > SAY_EVERY_S):
         _said = now
-        print(f"[screener-memory] {mb:.1f} MB of the tables came from the disk again, in {now - began:.1f} s ({read})", flush=True)
+        print(f"[screener-memory] {mb:.1f} MB of the tables came from the disk, in {now - began:.1f} s ({read})", flush=True)
     return mb
 
 

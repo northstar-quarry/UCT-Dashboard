@@ -24,8 +24,9 @@ second way to observe "what's currently running" -- never changes add_job's
 return value, never swallows a job's exception, and a failure in the
 tracking itself is always discarded so it can never break a scheduled job.
 
-Remove this file + its three call sites (api/main.py, api/routers/
-screener.py, api/services/screener/query.py) once the natural-load
+Remove this file + its call sites (api/main.py, api/routers/screener.py,
+api/services/screener/query.py, live_tier.py; kept_in_memory.py uses
+`disk_bytes`) once the natural-load
 observation window has produced enough evidence. Not a permanent feature.
 """
 import contextvars

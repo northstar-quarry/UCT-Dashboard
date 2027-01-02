@@ -30,7 +30,12 @@ def test_it_waits_then_reads_and_one_failed_read_does_not_end_it(monkeypatch, ca
     kept.loop(sleep=order.append, rounds=3)
 
     assert order == [kept.EVERY_S, "read"] * 3
-    assert capsys.readouterr().out == "[screener-memory] not read: OperationalError: disk I/O error\n"
+    assert said_in(capsys) == ["[screener-memory] not read: OperationalError: disk I/O error"]
+
+
+def said_in(capsys):
+    """Its own lines: a thread another test left running may print too."""
+    return [line for line in capsys.readouterr().out.splitlines() if line.startswith("[screener-memory]")]
 
 
 def test_the_wait_is_well_under_the_time_the_server_keeps_what_nobody_uses_again():
@@ -42,19 +47,19 @@ def test_the_wait_is_well_under_the_time_the_server_keeps_what_nobody_uses_again
 def test_what_the_disk_had_to_bring_is_said_in_the_log(monkeypatch, capsys, brought, said):
     """By the system's own count and not by the clock: these reads take 30 s each, a slow one from memory is not called one from the disk."""
     assert reads(monkeypatch, [brought]) == [pytest.approx(brought)]
-    line = f"[screener-memory] {brought:.1f} MB of the tables came from the disk again, in 30.0 s ({{'screener_rows': 11951}})\n"
-    assert capsys.readouterr().out == (line if said else "")
+    line = f"[screener-memory] {brought:.1f} MB of the tables came from the disk, in 30.0 s ({{'screener_rows': 11951}})"
+    assert said_in(capsys) == ([line] if said else [])
 
 
 def test_where_the_system_does_not_count_nothing_is_claimed(monkeypatch, capsys):
     assert reads(monkeypatch, [None]) == [None]
-    assert capsys.readouterr().out == ""
+    assert said_in(capsys) == []
 
 
 def test_the_log_says_it_once_in_a_while_and_not_every_minute(monkeypatch, capsys):
     """Fourteen such reads, a minute apart, over 21 minutes: said at the first, then again when the last word is over ten minutes old."""
     reads(monkeypatch, [38.0] * 14)
-    assert capsys.readouterr().out.count("came from the disk again") == 2
+    assert len(said_in(capsys)) == 2
 
 
 def reads(monkeypatch, brought):
