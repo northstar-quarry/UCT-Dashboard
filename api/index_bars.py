@@ -1464,10 +1464,26 @@ def _build_deep_prefix(sym: str, rtf: str, data: dict, first_day, divisor: float
     return [b for day in reversed(run) for b in day], len(run), oldest, fills
 
 
+def _held_years(sym: str, tf: str, rows: list) -> tuple:
+    """(series, record) for a read on a request when the years are not built for the day that Yahoo's `rows` begin with: behind the older
+    candles of the copy held until now, if that one reaches into them. `pending` has a refresh behind the answer join them from the store.
+    ⚰️ 2027-01-02, read in the code: they were left out. Yahoo's sixty days begin a day later from every morning's first candle on, and a
+    new process has nothing built, so whoever opened SPX first then got sixty days alone. The page kept them until `history_rev` next
+    rose (an answer that names none makes the next one's no rise: `barStore/reducer.js`), a follower until the copy ran out."""
+    from api.services.cache import cache
+    held = cache.get(f"idxbars_{sym}_{tf}") or _load_disk(sym, tf) or {}
+    rec, series = (held.get("repair") or {}).get("deep") or {}, held.get("series") or []
+    n = bisect.bisect_left(series, rows[0]["t"], key=lambda b: b["t"])
+    if rec.get("joined") and 0 < n < len(series):
+        return series[:n] + rows, dict(rec, pending=True)
+    return rows, {"src": DEEP_SOURCE, "joined": False, "sessions": 0, "from": None,
+                  "reason": "the prefix is built off the request", "pending": True}
+
+
 def _merge_deep(sym: str, tf: str, out: list) -> tuple:
     """(series, record): Yahoo's intraday `out` with the store's contiguous settled history before its first day,
     behind the seam check; the record is None when deep history does not apply (another tf or index, switched off,
-    nothing stored). ⛔ On a request thread the store is never parsed: a prefix not already built is skipped."""
+    nothing stored). ⛔ On a request thread the store is never parsed: see `_held_years` for a prefix not built yet."""
     rtf = DEEP_TFS.get(tf)
     if rtf is None or sym not in DEEP_SERVED_SYMS or not out or not deep_enabled():
         return out, None
@@ -1493,8 +1509,7 @@ def _merge_deep(sym: str, tf: str, out: list) -> tuple:
     if hit and hit[0] == (sig, first_day, junction):
         prefix, rec = hit[1], hit[2]
     elif not _vendor_repair_allowed():
-        return out, {"src": DEEP_SOURCE, "joined": False, "sessions": 0, "from": None,
-                     "reason": "the prefix is built off the request", "pending": True}
+        return _held_years(sym, tf, rows)
     else:
         data = _load_deep(path)
         if junction is None:
@@ -2140,8 +2155,7 @@ def _first_candle(sym: str, tf: str, held: dict, now: float) -> list:
 def _kick_pending_repair(sym: str, tf: str) -> None:
     """A refresh on a request thread left something to be done off the member's request: sessions the repair vendor has not been
     asked about (`repair["pending"]`), or the years before Yahoo's first day. `_merge_deep` builds those anew when that day has
-    moved on, which it does with a morning's first candle (2026-12-31, between 9:27 and 9:32): whoever opened SPX first on 15, 30 or
-    60 minutes got Yahoo's sixty days alone, and so did everybody else until the copy ran out."""
+    moved on, which it does with a morning's first candle (2026-12-31, between 9:27 and 9:32); until then `_held_years` stands in."""
     from api.services.cache import cache
     repair = (cache.get(f"idxbars_{sym}_{tf}") or {}).get("repair") or {}
     if repair.get("pending") or (repair.get("deep") or {}).get("pending"):
