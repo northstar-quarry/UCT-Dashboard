@@ -128,7 +128,7 @@ def pieces(held: float, fills: list[dict]) -> tuple[list[dict], list[dict]]:
     old = round(held - sum(f["units"] for f in fills), 6)
     if abs(old) > _EPS:
         queue.append({"units": old, "fill": None})
-    closed = []
+    closed = []      # a price keeps 12 decimals: 20,000,000 of a coin at $0.00000449 came to $80.00 and not to $89.80 with six
     for f in fills:
         left = f["units"]
         while abs(left) > _EPS and queue and queue[0]["units"] * left < 0:
@@ -137,8 +137,8 @@ def pieces(held: float, fills: list[dict]) -> tuple[list[dict], list[dict]]:
             way, own = (1 if first["units"] > 0 else -1), first["fill"]
             closed.append({
                 "symbol": f["symbol"], "side": "Long" if way > 0 else "Short", "shares": round(n, 6),
-                "from": None if own is None else round(own["price"] + way * own["fee"], 6), "fromAt": own and _moment(own), "fromDay": own and _day(own),
-                "to": round(f["price"] - way * f["fee"], 6), "at": _moment(f), "day": _day(f)})
+                "from": None if own is None else round(own["price"] + way * own["fee"], 12), "fromAt": own and _moment(own), "fromDay": own and _day(own),
+                "to": round(f["price"] - way * f["fee"], 12), "at": _moment(f), "day": _day(f)})
             first["units"] -= way * n
             left += way * n
             if abs(first["units"]) <= _EPS:

@@ -136,7 +136,8 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
   // ⛔ (2027-01-02) The member's own lock. The server takes the words all the same and leaves it to the editor (lib/lockedNote.js), and this one
   // did not look: a locked note could be written in from the board.
   const locked = noteIsLocked(note)
-  useEffect(() => { if (editor && !isUnreadable(editor)) editor.setEditable(!locked, false) }, [editor, locked])
+  const lockedNow = useRef(false)            // for a copy that is being made when the lock comes or goes
+  useEffect(() => { lockedNow.current = locked; if (editor && !isUnreadable(editor)) editor.setEditable(!locked, false) }, [editor, locked])
 
   // Ref-latched (updated in an effect, not during render) so the frozen onUpdate
   // closure + the setTimeout always run against the LATEST editor/update.
@@ -188,7 +189,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
           return
         }
         // No letter may fall between the copy and the newest version.
-        const open = !editor.isDestroyed && editor.isEditable
+        const open = !editor.isDestroyed      // closed by a lock too: the letters typed just before it stand only here
         if (open) { editor.setEditable(false, false); setCopying(true) }
         try {
           const last = open ? { title: titleRef.current, bodyJson: editor.getJSON() } : asked.current
@@ -206,7 +207,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
           refresh?.()
         } finally {
           if (open) setCopying(false)
-          if (open && !isUnreadable(editor)) editor.setEditable(!noteIsLocked(baseRef.current), false)
+          if (open && !isUnreadable(editor)) editor.setEditable(!lockedNow.current, false)
         }
       }
       queue.current = queue.current.then(async () => {
@@ -233,7 +234,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
     if (!editor || unsaved() || !(note.updatedAt > baseRef.current.updatedAt)) return
     if (sameWords(note, baseRef.current)) baseRef.current = note
     else takeInRef.current(note)
-  }, [note, editor])
+  }, [note, editor, copying])
   useEffect(() => {
     const look = () => { if (document.visibilityState !== 'hidden' && !unsaved()) refresh?.() }
     // ⛔ (2027-01-02) The page is put away, perhaps for good: what waits for its save goes now. Closing the tab within 0.8 seconds lost the last words.
@@ -256,6 +257,15 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
     if (saveTimer.current || unsaved()) commitRef.current()
   }, [])
 
+  // ⛔ (2027-01-02) A press into the empty space under the text goes on at its end. The caret went where it had stood last, and in a note that was
+  // just opened that is before the first letter. A selection that was drawn in the text and let go down there still has the keyboard: it stays.
+  const goOn = (e) => {
+    if (!editor) return
+    const below = editor.isEditable && !editor.view.hasFocus() && e.clientY > editor.view.dom.getBoundingClientRect().bottom
+    if (below) editor.view.dispatch(editor.state.tr)   // TipTap's TrailingNode: an empty line after a chart that stands last, or the next letter would replace the chart
+    editor.chain().focus(below ? 'end' : null).run()
+  }
+
   const says = status === 'saving' ? 'Saving…' : status === 'failed' ? 'Not saved' : locked ? 'Locked' : null
   const toUnlock = says === 'Locked' ? 'Unlock it in the Journal to write in it' : undefined
 
@@ -271,7 +281,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
       <div className={styles.editorPane}>
         {unreadable && <UnreadableNoteNotice editor={editor} />}
         {notice}
-        <div className={styles.editorScroll} onClick={() => editor?.chain().focus().run()}>
+        <div className={styles.editorScroll} onClick={goOn}>
           <input
             className={styles.uEdTitle}
             readOnly={unreadable || copying || locked}
@@ -318,7 +328,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
         placeholder="Untitled note"
         aria-label="Note title"
       />
-      <div className={styles.editorScroll} onClick={() => editor?.chain().focus().run()}>
+      <div className={styles.editorScroll} onClick={goOn}>
         {editor
           ? <EditorContent editor={editor} className={styles.editorBody} />
           : <div className={styles.empty}>Loading…</div>}

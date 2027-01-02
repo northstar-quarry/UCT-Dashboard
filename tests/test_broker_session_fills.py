@@ -197,6 +197,14 @@ def test_a_coin_counts_only_under_the_name_of_its_pair(broker, name, kind, count
     assert ([p["shares"] for p in got["opened"].get(row, [])], [p["shares"] for p in got["closed"]]) == (([0.5], [0.1]) if counts else ([], []))
 
 
+def test_a_price_of_a_fraction_of_a_cent_stays_what_it_is(broker):  # noqa: F811
+    """With six decimals a sale that brought $89.80 counted as $80.00."""
+    its = {"symbol": {"symbol": "PEPEUSD", "type": {"code": "crypto"}}}
+    books(broker, record("r1", "BUY", 20_000_000, 0.0000043, at(WED, "10:00")) | its, record("r2", "SELL", 20_000_000, 0.00000449, at(WED, "11:00")) | its)
+    [sale] = of(broker)["closed"]
+    assert [sale["shares"] * sale[end] for end in ("from", "to")] == pytest.approx([86.0, 89.8])
+
+
 @pytest.mark.parametrize("trade, sides", [(False, []), (True, ["Short"])])
 def test_bought_without_a_row_is_a_short_one_only_where_there_was_one(broker, trade, sides):  # noqa: F811
     """Between the record and the row there are seconds, and a holding can be missing from the broker's list."""

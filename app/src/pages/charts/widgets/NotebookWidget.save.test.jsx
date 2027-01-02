@@ -7,7 +7,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const at = vi.hoisted(() => ({ note: null, show: null, update: null, refresh: null }))
 vi.mock('../../journal-2-0/hooks/useJ2Notes', async () => {
@@ -441,6 +441,81 @@ describe('⛔ a note its member locked', () => {
     expect(server.made.map((m) => words(m.bodyJson))).toEqual([['Plan', 'from the board']])
     expect(page.textContent).toBe('Planfrom the calendar')
     expect(closed(page)).toEqual([false, true])
+  })
+})
+
+describe('a lock, or one more change, that comes in the very moment', () => {
+  const closed = (page) => [page.editor.isEditable, screen.getByLabelText('Note title').readOnly]
+  const learn = () => act(() => at.show(server.note))
+  /** The copy takes its time, and meanwhile this happens. */
+  const whileCopied = async (fn) => {
+    const answer = globalThis.fetch
+    let go; const hold = new Promise((r) => { go = r })
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => { if (init?.method === 'POST') await hold; return answer(url, init) }))
+    await pass(900); fn(); go(); await pass(50)
+  }
+
+  it('the lock arrives while a save is on its way: the copy has the letters typed since, and the newest version is shown', async () => {
+    const { page, type } = await open()
+    let go; server.hold = new Promise((r) => { go = r })
+    type('first'); await pass(900)
+    type('second')
+    elsewhere({ locked: true, bodyJson: body('Plan', 'from the phone') }); learn()
+    server.hold = null; go(); await pass(900)
+    expect(server.made.map((m) => words(m.bodyJson))).toEqual([['Plan', 'first', 'second']])
+    expect([page.textContent, closed(page)]).toEqual(['Planfrom the phone', [false, true]])
+  })
+
+  it('unlocked again while the copy is made: the text is open again, as the title is', async () => {
+    const { page, type } = await open()
+    type('mine'); elsewhere({ locked: true, bodyJson: body('Plan', 'from the phone') })
+    await whileCopied(() => elsewhere({ locked: false }))
+    expect([server.made.length, closed(page)]).toEqual([1, [true, false]])
+  })
+
+  it('locked while the copy is made: closed', async () => {
+    const { page, type } = await open()
+    type('mine'); elsewhere({ bodyJson: body('Plan', 'from the phone') })
+    await whileCopied(() => { elsewhere({ locked: true }); learn() })
+    expect([server.made.length, closed(page)]).toEqual([1, [false, true]])
+  })
+
+  it('changed once more while the copy is made: the newest is shown', async () => {
+    const { page, type } = await open()
+    type('mine'); elsewhere({ bodyJson: body('Plan', 'from the phone') })
+    await whileCopied(() => { elsewhere({ bodyJson: body('Plan', 'from the phone', 'later') }); learn() })
+    expect(page.textContent).toBe('Planfrom the phonelater')
+  })
+})
+
+describe('⛔ a press into the empty space under the text', () => {
+  // jsdom gives every box the height 0: a press at 500 is under the text, one at 0 is not.
+  // (And it has no boxes at all for a piece of text, which the editor asks for when it scrolls to the caret.)
+  beforeAll(() => { const box = { left: 0, right: 0, top: 0, bottom: 0 }; Object.assign(Range.prototype, { getClientRects: () => [box], getBoundingClientRect: () => box }) })
+  const press = async (page, clientY = 500) => { fireEvent.click(page.parentElement.parentElement, { clientY }); await pass(50) }
+  const key = (page, text) => act(() => { page.editor.view.dispatch(page.editor.state.tr.insertText(text)) })     // into the selection, or over it
+
+  it('goes on at the end of the note. The caret stood before its first letter', async () => {
+    const { page } = await open()
+    await press(page); key(page, ' B')
+    expect(page.textContent).toBe('Plan B')
+  })
+
+  it('after a chart or a line that stands last, and not on it: the letter would replace it', async () => {
+    server.note.bodyJson = { type: 'doc', content: [...body('Plan').content, { type: 'horizontalRule' }] }
+    const { page } = await open()
+    await press(page); key(page, 'B')
+    expect(page.editor.getJSON().content.map((n) => [n.type, n.content?.[0].text])).toEqual([['paragraph', 'Plan'], ['horizontalRule', undefined], ['paragraph', 'B']])
+  })
+
+  it('leaves a selection that was drawn in the text and let go down there, and a caret beside which was pressed', async () => {
+    const { page } = await open()
+    act(() => { page.focus(); page.editor.commands.setTextSelection({ from: 2, to: 4 }) })
+    await press(page)
+    expect([page.editor.state.selection.from, page.editor.state.selection.to]).toEqual([2, 4])
+    act(() => { page.blur(); page.editor.commands.setTextSelection(3) })
+    await press(page, 0)
+    expect(page.editor.state.selection.from).toBe(3)
   })
 })
 

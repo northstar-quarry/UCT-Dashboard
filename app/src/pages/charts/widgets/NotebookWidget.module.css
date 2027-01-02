@@ -535,6 +535,9 @@
 .uFootBtn:hover { color: var(--u-text); background: var(--u-hover); }
 .uSaved { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--u-dim); white-space: nowrap; }
 .uSavedOn { color: var(--up, #3fd47a); }
+/* (2027-01-02) In a light look two thirds of the ink were too faint to read (3.1 to 3.8 to 1), and the green of "Saved" went under on white (1.9). */
+:global(:root[data-theme='light']) .uRoot { --u-dim: color-mix(in srgb, var(--u-muted) 88%, transparent); }
+:global(:root[data-theme='light']) .uSavedOn { color: inherit; }
 
 /* owner 11-14: the search row matches the Theme Tracker's / Watchlist's exactly — 36px row,
    12px sides, a 26px field (7px radius, the same soft fill + hairline, 12px text, glyph at 11px)

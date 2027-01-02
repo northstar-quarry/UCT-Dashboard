@@ -10,12 +10,15 @@
  * Pure, without fetching: hooks/useIntradayEquityCurve.js reads the bars, components/BrokerAccountHero.jsx draws the line.
  */
 import { closeBeforeFor, currentPriceFor, partsOfToday, soldFrom } from '../../../lib/journal-2-0'
+import { closeTime, isHalfDay } from '../../../lib/marketClock/sessionCalendar'
 
 const SLOT = 300      // seconds: a point every five minutes, like the bars
 const slotOf = (t) => Math.floor(t / SLOT)
 
 /** The calendar day in New York of a moment, in epoch seconds. */
 export const nyDate = (t) => new Date(t * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+
+const londonDay = (t) => new Date(t * 1000).toISOString().slice(0, 10)
 
 /** Everything the day is made of. With another holding, fill, sale or option, what was read and noted of it before does not fit any more. */
 export const bookOf = (positions, options = [], sold = []) => [
@@ -48,13 +51,18 @@ function until(bars, { at, to }, session, dawn) {
 export function holdingsOfTheDay({ positions, sold = [], barsOf, prices, session }) {
   const dawn = Math.min(...Object.values(barsOf).map((bars) => bars[0]?.t ?? Infinity))
   const way = (x) => (x.side === 'Short' ? -x.shares : x.shares)
+  // ⛔ (2027-01-02) All of a coin's day is in "Today" at the bell already: with its bars of the evening it counted twice. Not so one that was bought
+  // after the bell, or sold when London's day had turned (madeAfter). And on a half day the line goes on with its trades until 16:00.
+  const bell = isHalfDay(session) ? Infinity : (closeTime(session)?.getTime() ?? Infinity) / 1000
+  const ofTheDay = (symbol, bars, boughtAt, soldAt = 0) => (prices?.[symbol]?.asset_class !== 'crypto' || boughtAt >= bell || londonDay(soldAt) > session
+    ? bars : bars.filter((b) => b.t < bell))
   return [
     ...positions.flatMap((p) => partsOfToday(p, prices?.[p.symbol], session).map((part) => {
       const bars = barsOf[p.symbol] || [], held = part.price === null
-      return { shares: way({ ...p, shares: part.shares }), start: held ? closeBeforeFor(p, prices?.[p.symbol], session) : part.price, bars: held ? bars : since(bars, part.at, part.price) }
+      return { shares: way({ ...p, shares: part.shares }), start: held ? closeBeforeFor(p, prices?.[p.symbol], session) : part.price, bars: ofTheDay(p.symbol, held ? bars : since(bars, part.at, part.price), held ? null : part.at) }
     })),
     ...sold.map((c) => ({ c, start: soldFrom(c, prices?.[c.symbol], session), bars: barsOf[c.symbol] || [] })).filter((x) => x.start != null)
-      .map(({ c, start, bars }) => ({ shares: way(c), start, bars: until(start === c.from ? since(bars, c.fromAt, c.from) : bars, c, session, dawn) })),
+      .map(({ c, start, bars }) => ({ shares: way(c), start, bars: ofTheDay(c.symbol, until(start === c.from ? since(bars, c.fromAt, c.from) : bars, c, session, dawn), start === c.from ? c.fromAt : null, c.at) })),
   ]
 }
 
@@ -71,7 +79,7 @@ export function madeAfter(bell, { positions, sold = [], prices, session, preferB
     if (start == null) continue   // in no "Today" any more
     // A coin has no close at the bell: its row's `day_close` is its price of now. Sold when London's day had turned it starts there, which came after the
     // bell; sold before that, nobody knows what of it was made since.
-    const coin = snap?.asset_class === 'crypto', turned = coin && new Date(c.at * 1000).toISOString().slice(0, 10) > session
+    const coin = snap?.asset_class === 'crypto', turned = coin && londonDay(c.at) > session
     const from = c.fromAt >= bell || turned ? start : coin ? null : snap?.day_close
     if (c.day >= session && c.at >= bell && from > 0) made += way(c) * (c.to - from)
   }
