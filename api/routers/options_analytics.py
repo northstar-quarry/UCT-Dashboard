@@ -410,7 +410,9 @@ def market_tide_sectors(scope: str = Query("all", pattern="^(all|stocks|etfs)$")
             "filters": ex["filters"], "sectors": ex["sectors"], "partial": ex["partial"],
             "partial_reasons": ex["partial_reasons"], "stale": ex["stale"],
             "computed_at": ex["computed_at"],
-            "note": "Sectors are the flow tape's own Sector field; a print with none is 'Unclassified'."}
+            "note": "Sectors are the flow tape's own Sector field. A stock print with no sector "
+                    "is 'Unclassified'; an ETF or index print has no sector to give and is "
+                    "'Index & ETF', which is most of the ETF tape and is expected."}
 
 
 @router.get("/api/options/market-tide/minute",

@@ -15,7 +15,18 @@ Fed row by row from `market_tide.build` beside its own accumulator, so arming th
 no second read of the tape. Held per session; `result` answers for the session the tide answers.
 
 ⛔ The tape's own filters apply (50+ contracts, $10K+ premium): `market_tide.TAPE_FILTERS`.
-⛔ A sector the tape left blank is 'Unclassified' and NAMED, never dropped.
+⛔ A sector the tape left blank is NAMED, never dropped -- but WHICH name depends on the
+  tape it came from, because "no sector" means two different things:
+    - the ETF/index tape: correct and expected. SPY and QQQ HAVE no sector. -> 'Index & ETF'
+    - the stock tape: the sector is genuinely missing. -> 'Unclassified'
+  ⚠️ Measured on prod 2027-01-02, session 2026-12-31: the ETF tape is 99% sector-less
+  (108,606 of 109,620 prints) and the stock tape 30% (21,230 of 70,931). Folding the first
+  into 'Unclassified' would call the most liquid instruments on the tape unclassifiable;
+  keeping them apart is the whole point of the split.
+⛔ The tape writes a stringified Python None as the literal TEXT "None", which is truthy, so
+  `(x or "").strip() or UNCLASSIFIED` does NOT catch it -- it became its own sector holding 72%
+  of all prints, sitting next to 'Unclassified' in defiance of this file's own rule. Normalise
+  through `_norm_sector`, never with a bare `or`.
 ⛔ A cap is stated with the count it capped (`shown` of `count`).
 """
 from __future__ import annotations
@@ -30,12 +41,41 @@ MULTILEG_CAP = 100          # structures returned, largest total premium first
 MULTILEG_LEGS = 8           # legs shown per structure (the count seen is always stated)
 MULTILEG_GROUP_CAP = 20000  # structures held per session while reading; beyond it new ones are counted, not held
 UNCLASSIFIED = "Unclassified"
+ETF_NO_SECTOR = "Index & ETF"
+
+#: What the tape writes when it has no sector. Deliberately ONLY the stringified-null
+#: artifacts, every one of which was measured on the tape or is the same defect's spelling:
+#: a real GICS sector is never any of these (the eleven are Energy, Materials, Industrials,
+#: Consumer Discretionary, Consumer Staples, Health Care, Financials, Information Technology,
+#: Communication Services, Utilities, Real Estate).
+#: ⚠️ NOT "unknown" or "n/a": those have not been seen on this tape, and widening a
+#: normaliser past what was measured is how a real label quietly disappears into a bucket.
+_NO_SECTOR = {"", "none", "null", "nan"}
+
+
+def _norm_sector(raw, source: str = "") -> str:
+    """The sector to NAME this print under. `source` is the tape it was read from
+    (`market_tide.SOURCES`), not a field on the row: CLAUDE.md records that Massive live-worker
+    rows reach the tape with `StockEtf` unpopulated, so the row cannot be trusted to say whether
+    it is an ETF and the SOURCE can."""
+    s = raw.strip() if isinstance(raw, str) else ("" if raw is None else str(raw).strip())
+    if s.lower() in _NO_SECTOR:
+        return ETF_NO_SECTOR if source == "etfs" else UNCLASSIFIED
+    return s
 _FIELDS = ("Symbol", "CallPut", "Strike", "ExpirationDate", "Side", "Premium", "Volume", "Price",
            "Type", "CreatedTime", "Sector", "Spot", "OI")
 
 
-def _print(r: dict, prem: float) -> tuple:
-    return (prem, tuple((r.get(k) or "").strip() if isinstance(r.get(k), str) else r.get(k) for k in _FIELDS))
+def _print(r: dict, prem: float, source: str = "") -> tuple:
+    # Sector is resolved HERE, once, so a print carried into the minute and block lists shows the
+    # same name the sector table put it under. Resolving it again at render would be a second
+    # authority over one value, and this file already has the scar from the first one.
+    vals = []
+    for k in _FIELDS:
+        v = r.get(k)
+        v = v.strip() if isinstance(v, str) else v
+        vals.append(_norm_sector(v, source) if k == "Sector" else v)
+    return (prem, tuple(vals))
 
 
 def _as_dict(p: tuple) -> dict:
@@ -61,7 +101,11 @@ def _push(heap: list, item: tuple, cap: int, seq: int) -> None:
 
 
 class TideExtras:
-    def __init__(self):
+    def __init__(self, source: str = ""):
+        #: which tape fed this accumulator ("stocks" / "etfs"), used ONLY to name a
+        #: sector-less print. The merge target keeps "" -- by then every print has
+        #: already been named by the part that read it.
+        self._source = source
         self._s: dict = {}
         self._seq = 0
 
@@ -91,7 +135,7 @@ class TideExtras:
         s = self._sess(session)
         side = (r.get("Side") or "").strip().upper()
         sign = 1 if side in mt._ASK else -1 if side in mt._BID else 0
-        sector = (r.get("Sector") or "").strip() or UNCLASSIFIED
+        sector = _norm_sector(r.get("Sector"), self._source)
         sec = s["sectors"].setdefault(sector, {"minutes": {}, "prints": 0, "unsigned": 0})
         sec["prints"] += 1
         if sign == 0:
@@ -101,7 +145,7 @@ class TideExtras:
             b[0 if cp == "CALL" else 1] += sign * prem
         m = s["minutes"].setdefault(mn, {"heap": [], "n": 0})
         m["n"] += 1
-        p = _print(r, prem)
+        p = _print(r, prem, self._source)
         _push(m["heap"], p, MINUTE_CAP, self._seq)
         if (r.get("Type") or "").strip().upper() in ("BLOCK", "BLK"):
             s["blocks_n"] += 1
