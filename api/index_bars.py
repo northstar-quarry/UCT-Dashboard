@@ -1986,9 +1986,9 @@ def _copy_behind_since_saved(series: list, tf: str, saved_at, now: float) -> boo
 OPENING_AGAIN_S = 15
 
 
-def _lacks_the_open(sym: str, tf: str, series: list, saved_at, now: float) -> bool:
-    """True when the session runs, the vendor may have its first candle by now, and this intraday copy holds nothing of the session
-    because it was stored too early for it.
+def _lacks_the_open(sym: str, tf: str, series: list, saved_at, now: float, age: float = OPENING_AGAIN_S) -> bool:
+    """True when the session runs, the vendor may have its first candle by now, and this intraday copy, at least `age` seconds old, holds
+    nothing of the session because it was stored too early for it.
 
     ⚰️ 2026-12-31, production: the SPX and the NDX chart that stood open got the day's first candle with the answer of 9:32:30. Yahoo
     is at most 66 s late, but a copy stored a moment before it came was "fresh" for its whole TTL: its newest candle is yesterday's
@@ -2002,7 +2002,7 @@ def _lacks_the_open(sym: str, tf: str, series: list, saved_at, now: float) -> bo
     hours, name = index_live.session_of(now), INDEX_MAP[sym][0]
     if hours is None or not hours[0] + index_live.BEHIND_S.get(name, 0) <= now < hours[1] or series[-1]["t"] >= hours[0]:
         return False
-    if (now - float(saved_at) < OPENING_AGAIN_S
+    if (now - float(saved_at) < age
             or float(saved_at) >= hours[0] + index_live.LATE_S.get(name, index_live.LATE_OTHERS_S)):
         return False
     return not (index_live.mode() == "on" and index_live.coming(index_live.held(name), now))

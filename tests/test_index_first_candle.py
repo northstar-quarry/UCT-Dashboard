@@ -27,7 +27,7 @@ from api.services import fmp_client, index_live
 ET = ZoneInfo("America/New_York")
 WED, HALF, FRIDAY_OFF, SATURDAY = (2026, 12, 30), (2026, 12, 24), (2027, 1, 1), (2027, 1, 2)
 STEP = {"1": 60, "5": 300, "15": 900, "30": 1800, "60": 3600}
-WHOLE_READ = index_bars._fetch_full_series
+WHOLE_READ, WAIT = index_bars._fetch_full_series, index_bars.REFRESH_WAIT_S
 
 
 def at(hms, day=WED):
@@ -56,6 +56,7 @@ def v(monkeypatch, tmp_path):
             return getattr(time, name)
 
     monkeypatch.setattr(index_bars, "time", Clock())
+    monkeypatch.setattr(index_bars, "REFRESH_WAIT_S", 30.0)      # (a slow machine is no slow vendor; F3 is about the real one)
     monkeypatch.setattr(index_bars, "_DISK_DIR", str(tmp_path))
     for name in ("_opening_asks", "_refresh_failed_at", "_refresh_gave_up_at"):
         monkeypatch.setattr(index_bars, name, {})
@@ -177,6 +178,8 @@ def test_F1_asked(v, now, saved):
     assert not index_bars._lacks_the_open("SPX", "D", before("5"), at(saved), at(now))
     assert not index_bars._lacks_the_open("SPX", "5", [], at(saved), at(now))
     assert not index_bars._lacks_the_open("SPX", "5", before("5"), None, at(now))
+    assert not index_bars._lacks_the_open("SPX", "5", before("5"), at(now) - 14, at(now))
+    assert index_bars._lacks_the_open("SPX", "5", before("5"), at(now) - 14, at(now), 0) is (at(now) - 14 < at("9:32:00"))
 
 
 @pytest.mark.parametrize("sym", ["RUT", "VIX"])
@@ -271,6 +274,7 @@ def test_F2_every_index_and_timeframe_has_its_own_question(v):
 
 def test_F3_nobody_waits_longer_than_a_second_and_later_ones_not_at_all(v, monkeypatch):
     asks = []
+    monkeypatch.setattr(index_bars, "REFRESH_WAIT_S", WAIT)
 
     def submit(*_job):
         asks.append(Told())
@@ -293,7 +297,8 @@ def test_F3_nobody_waits_longer_than_a_second_and_later_ones_not_at_all(v, monke
     assert len(asks) == 2 and asks[1].waits == [1.0]
 
 
-def test_F3_the_real_wait_ends_while_the_vendor_still_hangs(v):
+def test_F3_the_real_wait_ends_while_the_vendor_still_hangs(v, monkeypatch):
+    monkeypatch.setattr(index_bars, "REFRESH_WAIT_S", WAIT)
     go_on = threading.Event()
     v.does = lambda: go_on.wait(30)
     v.put(at("9:30:07"))
