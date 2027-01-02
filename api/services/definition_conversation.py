@@ -90,6 +90,7 @@ from api.services import door_member_spec                     # ⭐⭐ (2026-12-
 from api.services import definition_composition               # ⭐⭐ (2026-12-03, frontier set) how a formula is composed
 from api.services import door_self_verify                        # ⭐⭐ (2026-12-07) a new build run on the chart's own bars
 from api.services import door_refused_formula                    # ⭐⭐ (2026-12-22) a formula the chart refuses twice
+from api.services import door_look                               # (2027-01-02) a repair of what the picture of the chart showed
 from api.services import door_check, door_spec                   # ⭐⭐ (2026-12-10) the intent spec, behind DOOR_SPEC
 from api.services import capability_registry                     # ⭐⭐ (2026-12-10) what each lane draws and UCT serves
 from api.services.ast_budget import (LOOKBACK_CAP, LOOKBACK_REACH, LOOKBACK_RECURRENCE, BudgetExceeded, check_budget,
@@ -19396,7 +19397,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
         if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
             return js({"round": script_refusal.get("round"),
                        "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
-                       "errors": [str(e)[:400] for e in (script_refusal.get("errors") or [])][:6]})
+                       "errors": [str(e)[:400] for e in (script_refusal.get("errors") or [])][:6], **door_look.refusal(script_refusal)})
         # ⭐⭐ (2026-12-03, frontier F089) the engine refused the second indicator this door wrote beside the one on the
         # bench: the assistant repairs it, as any script it offered
         refused = sc.script_refusal(script_refusal)
@@ -19482,7 +19483,7 @@ def _with_script_lane(formula_turn: Any, message: Any, *, user_id: Any, view: An
     # the sandbox refused a program this door offered: the assistant repairs it (ONE door for both kinds of refusal)
     if js_open and isinstance(script_refusal, Mapping) and script_refusal.get("lane") == "js":
         return js({"round": script_refusal.get("round"), "source": str(script_refusal.get("source") or "")[:sjs.MAX_SOURCE_CHARS],
-                   "errors": [str(e)[:400] for e in (script_refusal.get("errors") or [])][:6]})
+                   "errors": [str(e)[:400] for e in (script_refusal.get("errors") or [])][:6], **door_look.refusal(script_refusal)})
     refused = sc.script_refusal(script_refusal)
     if refused is not None:
         proven = pasted_translation(words, refused, revision=revision, trace=trace)
