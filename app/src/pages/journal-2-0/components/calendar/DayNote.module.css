@@ -1,18 +1,18 @@
 /* The day's note, to read and to write in one place. What stands here to read (`.lines`) has the sizes and margins that the Notebook's
    editor gets further down, so a press on "Write" brings its tools in and moves no word. */
-.note { position: relative; display: flex; flex-direction: column; gap: 10px; }
+.note { position: relative; display: flex; flex-direction: column; gap: 8px; }
 .note > * { min-width: 0; }
-/* The name keeps the height it has in every other card: the buttons beside it reach over the card's own margin. */
-.head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin-block: -5px; }
+/* The name and the first line stand where they do in every other card: the buttons beside the name reach over the card's own margin. */
+.head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; margin-block: -4px; }
 .head h2 { margin: 0; }
 
 /* ── To read ── */
 .lines, .host :global(.ProseMirror) { color: var(--set-text); font: 400 13px/1.5 var(--font-sans, inherit); overflow-wrap: anywhere; }
 .lines p { margin: 4px 0; }
-.lines h3 { margin: 14px 0 4px; color: var(--set-bright); font-size: 14px; font-weight: 600; line-height: 1.4; }
-.lines :is([data-level='0'], [data-level='1']) { font-size: 15px; }
+.lines h3 { margin: 12px 0 4px; color: var(--set-bright); font-size: 14px; font-weight: 600; line-height: 1.4; }
+.lines :is([data-level='0'], [data-level='1']) { font-size: 17px; }
 .lines [data-level='3'] { font-size: 13px; }
-.lines hr { height: 0; margin: 14px 0; border: 0; border-top: 1px solid var(--set-line); }
+.lines hr { height: 0; margin: 12px 0; border: 0; border-top: 1px solid var(--set-line); }
 .lines img { display: block; max-width: 100%; margin: 8px 0; border-radius: var(--radius-lg); }
 .lines > :first-child { margin-top: 0; }
 .lines > :last-child { margin-bottom: 0; }
@@ -31,51 +31,53 @@
   content: ''; position: absolute; left: 5.25px; top: calc(0.75em - 5.75px); width: 4px; height: 8px; border: solid var(--set-bright); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
 }
 
-/* ── The field that takes the first letters. It stands where the next line of the note will be. A day without a note has one wide button
-   that looks like a field, and the field takes its place. ── */
+/* ── The field that takes the first letters. It stands where the next line of the note will be, its bar in the margin. A day without a note
+   has one wide button that looks like a field, and the field takes its place: both are as high as their padding makes them, so the words
+   in them stand at the same height. ── */
 .field {
-  display: block; box-sizing: border-box; width: calc(100% + 12px); margin: -6px 0 0 -12px; padding: 0 0 0 10px; border: 0; border-left: 2px solid transparent;
+  display: block; box-sizing: border-box; width: calc(100% + 12px); margin: -4px 0 0 -12px; padding: 0 0 0 calc(12px - 2px); border: 0; border-left: 2px solid transparent;
   background: none; color: var(--set-text); font: 400 13px/1.5 var(--font-sans, inherit); resize: none; field-sizing: content;
 }
 .field:focus-visible { outline: none; border-color: var(--set-ring); }
 .field::placeholder { color: var(--set-dim); opacity: 1; }
 .wide, .field[data-boxed] {
-  display: block; box-sizing: border-box; width: 100%; min-height: 40px; margin: 0; padding: 9px 12px; border: 1px solid var(--field-edge); border-radius: 7px;
+  display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 8px 12px; border: 1px solid var(--field-edge); border-radius: var(--control-radius);
   background: var(--set-well); font: 400 13px/1.5 var(--font-sans, inherit); text-align: left;
 }
 .field[data-boxed]:focus-visible { outline: 2px solid var(--set-ring); outline-offset: -1px; }
 .wide { color: var(--set-dim); cursor: text; }
 .wide:hover { color: var(--set-text); }
 
-/* ── To write: the Notebook's editor as a part of this card, on the card's own ground and as wide as the card. The day stands at the head
-   of the page, so the note's title is shown only where the member gave it one; its subtitle and details are the Notebook's. ── */
-.host { --nb-ground: var(--set-card); margin-inline: -18px; }
-/* Loading: it has its width, so its charts measure themselves right, and takes no room. */
-.host:not([data-shown]) { position: absolute; inset: 0 0 auto; height: 0; margin: 0; overflow: hidden; visibility: hidden; }
+/* ── To write: the Notebook's editor as a part of this card, on the card's own ground. Its two rows and its text are as wide as the text
+   that stood here to read. The day stands at the head of the page, so the note's title is shown only where the member gave it one; its
+   subtitle and details are the Notebook's. ── */
+.host { --nb-ground: var(--set-card); }
+/* Loading: it has its width, so its charts measure themselves right, and takes no room (the margin is the gap to the part above). */
+.host:not([data-shown]) { height: 0; margin-top: -8px; overflow: hidden; visibility: hidden; }
 .host > div { min-height: 0; }
-.host > [role='status'], .host > [role='alert'] { padding: 12px 18px; }
-.host [data-note-header] { min-height: 36px; padding-inline: 10px; }
-.host [data-tour='note-toolbar'] { padding-inline: 10px; }
-.host [data-print-root] { margin: 10px 0 0; padding: 0 18px; }
+.host > [role='status'], .host > [role='alert'] { padding: 12px 0; }
+.host [data-note-header] { min-height: 36px; margin-right: -8px; padding-inline: 0; }
+.host [data-tour='note-toolbar'] { padding-inline: 0; }
+.host [data-print-root] { margin: 8px 0 0; padding: 0; }
 .host:not([data-named]) [data-note-title], .host [aria-label='Subtitle'], .host [data-note-details-line], .host [data-note-details] { display: none; }
-.host [data-note-title] { min-height: 0; padding: 0 0 4px; font: 600 15px/1.4 var(--font-sans, inherit); }
+.host [data-note-title] { min-height: 0; padding: 0 0 4px; font: 600 17px/1.4 var(--font-sans, inherit); }
 .host :global(.ProseMirror) { min-height: 96px; }
 
 /* The note's text at the size of this page. A chart or a card inside it keeps its own (the guard of lib/noteContent.css). */
 .host :global(.ProseMirror) > p { margin: 4px 0; }
-.host :global(.ProseMirror) :is(h1, h2, h3, h4, h5, h6):not(:where([data-widget-embed-view] *)) { margin: 14px 0 4px; color: var(--set-bright); font-size: 13px; font-weight: 600; line-height: 1.4; }
-.host :global(.ProseMirror) h1:not(:where([data-widget-embed-view] *)) { font-size: 15px; }
+.host :global(.ProseMirror) :is(h1, h2, h3, h4, h5, h6):not(:where([data-widget-embed-view] *)) { margin: 12px 0 4px; color: var(--set-bright); font-size: 13px; font-weight: 600; line-height: 1.4; }
+.host :global(.ProseMirror) h1:not(:where([data-widget-embed-view] *)) { font-size: 17px; }
 .host :global(.ProseMirror) h2:not(:where([data-widget-embed-view] *)) { font-size: 14px; }
 .host :global(.ProseMirror) :is(ul, ol):not(:where([data-widget-embed-view] *)), .host :global(.ProseMirror) ul[data-type='taskList'] { margin: 4px 0; }
 .host :global(.ProseMirror) ul[data-type='taskList'] li > label { height: 1.5em; }
-.host :global(.ProseMirror) hr:not(:where([data-widget-embed-view] *)) { margin: 14px 0; border-top-color: var(--set-line); }
+.host :global(.ProseMirror) hr:not(:where([data-widget-embed-view] *)) { margin: 12px 0; border-top-color: var(--set-line); }
 .host :global(.ProseMirror) img:not(:where([data-widget-embed-view] *)) { margin: 8px 0; }
 .host :global(.ProseMirror) > :first-child { margin-top: 0; }
 
 .foot { display: flex; align-items: center; gap: 4px; min-height: 28px; margin: -2px -8px -8px; }
 .foot:empty { display: none; }
 .tool {
-  display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 28px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 28px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px;
   background: none; color: var(--set-text); font: 500 12px var(--font-sans, inherit); white-space: nowrap; cursor: pointer;
 }
 .tool svg { margin: 0 !important; color: var(--set-dim); }
@@ -85,16 +87,11 @@
    written in, and it reads at the size it is written at. */
 @media (max-width: 1024px) {
   .head { min-height: var(--tap-min); margin-block: -8px; }
-  .wide, .field[data-boxed] { min-height: var(--tap-min); }
+  .wide, .field[data-boxed] { min-height: var(--tap-min); padding-block: 12px; }
   .tool { min-width: var(--tap-min); height: var(--tap-min); }
-  .lines, .wide, .host :global(.ProseMirror) { font-size: 16px; }
+  .lines, .wide, .host :global(.ProseMirror) { font-size: var(--text-typed); }
   .lines h3, .host :global(.ProseMirror) h2:not(:where([data-widget-embed-view] *)) { font-size: 17px; }
-  .lines :is([data-level='0'], [data-level='1']), .host :global(.ProseMirror) h1:not(:where([data-widget-embed-view] *)) { font-size: 18px; }
-  .lines [data-level='3'], .host :global(.ProseMirror) :is(h3, h4, h5, h6):not(:where([data-widget-embed-view] *)) { font-size: 16px; }
-  .host [data-note-title] { font-size: 18px !important; }   /* the editor's own rule for a finger is !important too */
-}
-@media (max-width: 640px) {
-  .host { margin-inline: -14px; }
-  .host [data-print-root] { padding-inline: 14px; }
-  .host > [role='status'], .host > [role='alert'] { padding-inline: 14px; }
+  .lines :is([data-level='0'], [data-level='1']), .host :global(.ProseMirror) h1:not(:where([data-widget-embed-view] *)) { font-size: 20px; }
+  .lines [data-level='3'], .host :global(.ProseMirror) :is(h3, h4, h5, h6):not(:where([data-widget-embed-view] *)) { font-size: var(--text-typed); }
+  .host [data-note-title] { font-size: 20px !important; }   /* the editor's own rule for a finger is !important too */
 }

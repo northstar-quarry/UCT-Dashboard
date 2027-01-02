@@ -789,6 +789,25 @@ describe('the letters typed while the editor loads', () => {
     expect(localStorage.getItem(`uct.j2.dayWords.member-2.${PAST}`)).toBe('Not mine')
   })
 
+  it('a text longer than the old boxes take is not cut: it stays on this device and goes into the note at the next press', async () => {
+    const LONG = 'NVDA over 450. '.repeat(900).trim()
+    nb.ready = false
+    const s = day()
+    s.on[`words for ${PAST}`] = () => s.reply({ detail: 'too long' }, 400)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    open(PAST)
+    await press('Write')
+    expect(field()).not.toHaveAttribute('maxlength')
+    await letters(LONG)
+    await act(async () => { go(`/calendar/${TODAY}`) })
+    await act(async () => { go(`/calendar/${PAST}`) })
+    expect(await screen.findByText(LONG)).toBeInTheDocument()
+    nb.ready = true
+    await press('Try again')
+    await takes()
+    expect(inEditor()).toEqual(['The last line', LONG])
+  })
+
   it('hold back a reload of the app while they stand in the field', async () => {
     nb.ready = false
     day()

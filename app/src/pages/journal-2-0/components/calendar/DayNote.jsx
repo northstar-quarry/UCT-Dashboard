@@ -7,6 +7,7 @@
  * ⛔ The server adds the old words to the end of the note, and this device is asked for unsent words of that note first. Where they cannot
  * go in they stay under the note, with a sentence that says why.
  * ⛔ Letters typed before the editor stands here go into the note once; if the page is left first, to the old boxes (lib/dayWords.js).
+ * The field has no limit: a browser cuts a longer text without a word. What the old boxes would not take stays on this device.
  * The page gives each day its own copy (its `key`): nothing typed for one day shows on another.
  */
 import { Suspense, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
@@ -48,7 +49,6 @@ const STAYS = {
   unreadable: 'This note can’t be read right now. These words stay here.',
   unsent: 'Words from this device are still being sent. These are added the next time you write here.',
 }
-const MAX_CHARS = 10000       // what the old boxes hold, where the letters go if the page is left
 const SHOW_ANYWAY_MS = 4000   // the editor has something to say itself then: no connection, a draft to decide on
 const WORD_PAUSE_MS = 1500
 const SAVING = 'a note being saved'   // the editor's own reason in lib/reloadHolds.js
@@ -386,7 +386,6 @@ export default function DayNote({ date, toCome = false, options = '' }) {
           placeholder={ask}
           value={text}
           rows={Math.min(12, text.split('\n').length)}
-          maxLength={MAX_CHARS}
           spellCheck="true"
           onChange={(e) => { type(e.target.value); takeSoon() }}
           onCompositionStart={() => { at.current.composing = true }}
