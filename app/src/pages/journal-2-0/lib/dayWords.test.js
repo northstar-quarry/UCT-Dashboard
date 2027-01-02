@@ -1,7 +1,7 @@
 // Letters typed on a day's page that found no editor: kept on this device until the server has said yes, sent once, and only by the member
 // who typed them. What the card does with them is in components/calendar/DayNote.test.jsx.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { leaveWords, sendAllWords, sendWords, takeWords, watchWords, wordsLeft, wordsOnTheWay } from './dayWords'
+import { leaveWords, notThereYet, sendAllWords, sendWords, takeWords, watchWords, wordsLeft, wordsOnTheWay } from './dayWords'
 import { setCurrentAccountId } from './offline/currentAccount'
 
 const DAY = '2026-12-30'
@@ -16,6 +16,16 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); setCurrentAccountId(null) })
+
+it.each([
+  ['nothing waits there', 'Sold half', undefined, 'Sold half'],
+  ['all of them are there', 'Sold half\n\nStop to 182.50', ['An older line', 'Sold half', 'Stop to 182.50'], ''],
+  ['more was typed behind them', 'Sold half\nStop to 182.50', ['Sold half'], 'Stop to 182.50'],
+  ['the same line stands further up: said again', 'Sold half', ['Sold half', 'Stop to 182.50'], 'Sold half'],
+  ['spaces at the ends', '  Sold half ', ['Sold half'], ''],
+])('the words of this device that the server does not have yet: %s', (_what, words, waiting, left) => {
+  expect(notThereYet(words, waiting)).toBe(left)
+})
 
 describe('words that are left behind', () => {
   it('stand on the device before the request is out, and are gone once the server has them', async () => {
@@ -42,6 +52,13 @@ describe('words that are left behind', () => {
     expect(await sendAllWords('m1')).toEqual([DAY])
     expect(wordsLeft('m1', DAY)).toBe('')
     expect(sent).toHaveLength(2)
+  })
+
+  it('what could not be sent stays when more is left behind', async () => {
+    answer = async () => { throw new TypeError('Failed to fetch') }
+    await leaveWords('m1', DAY, 'Sold half')
+    await leaveWords('m1', DAY, 'Stop to 182.50')
+    expect(wordsLeft('m1', DAY)).toBe('Sold half\nStop to 182.50')
   })
 
   it('more words left while the first are on their way are sent after them, each once', async () => {

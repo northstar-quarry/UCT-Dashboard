@@ -38,6 +38,7 @@ import json
 import logging
 import re
 import sqlite3
+from collections import Counter
 from datetime import date
 from typing import Any, Callable
 
@@ -193,8 +194,8 @@ def _words(content: Any, titles: dict[str, str]) -> list[str]:
 def _whole_lines(body: Any, titles: dict[str, str] | None = None, limit: int = WHOLE_LINES) -> tuple[list[dict[str, Any]], bool]:
     """Everything that stands in a stored body, in reading order, for the Calendar's day, and whether there is more than `limit` of it. Each
     line is `{kind, text}`: `heading` (with `level`), `text`, `task` (with `done`), `item` (with `n` in a numbered list), `image` (with
-    `src`), `rule`, or `block` for what has no words of its own here (a chart, a file). A row of a table is one line. An explicit stack, as
-    in `_glance_lines`."""
+    `src`, and the `width` and `align` its member gave it), `rule`, or `block` for what has no words of its own here (a chart, a file). A row
+    of a table is one line, and its pictures stand under it. An explicit stack, as in `_glance_lines`."""
     from api.services.journal_two import note_citation_text as ct, notes as notes_service
 
     titles = titles or {}
@@ -216,15 +217,20 @@ def _whole_lines(body: Any, titles: dict[str, str] | None = None, limit: int = W
                 if sign:
                     sign.clear()
         elif kind == "tableRow":
-            cells = [" ".join(line["text"] for line in _whole_lines(cell, titles, limit)[0]).strip() for cell in children]
+            inside = [_whole_lines(cell, titles, limit)[0] for cell in children]
+            cells = [" ".join(line["text"] for line in lines if line["kind"] != "image").strip() for lines in inside]
             if any(cells):
                 out.append({"kind": "text", "text": " \u00b7 ".join(c for c in cells if c)})
+            out.extend(line for lines in inside for line in lines if line["kind"] == "image" or line == {"kind": "block", "text": ""})
         elif kind in ct._LEAF_TYPES:
             src = attrs.get("src")
             if kind == "horizontalRule":
                 out.append({"kind": "rule", "text": ""})
             elif kind == "image" and isinstance(src, str) and re.match(r"(https?:)?/", src):
-                out.append({"kind": "image", "src": src, "text": str(attrs.get("alt") or "")})
+                wide, place = attrs.get("width"), attrs.get("align")
+                out.append({"kind": "image", "src": src, "text": str(attrs.get("alt") or ""),
+                            **({"width": wide} if isinstance(wide, int) and place != "full" else {}),
+                            **({"align": place} if place in ("center", "right", "full") else {})})
             elif kind != "tableOfContents":
                 said = " ".join(notes_service.extract_plain_text({"type": "doc", "content": [node]}).split())
                 out.append({"kind": "block", "text": "" if re.fullmatch(r"\[[a-z -]+\]", said) else said.strip("[]")})
@@ -264,7 +270,8 @@ def daily_note_glance(user_id: str, raw_date: Any, *, full: bool = False) -> dic
     from api.services.journal_two import note_publish, notes as notes_service
     from api.services.journal_two.note_personal_api import stored_doc
 
-    iso = parse_day(raw_date).isoformat()
+    day = parse_day(raw_date)
+    iso = day.isoformat()
     conn = get_connection()
     try:
         note_id = notes_service.find_daily_note_id(user_id, iso, conn)
@@ -290,7 +297,7 @@ def daily_note_glance(user_id: str, raw_date: Any, *, full: bool = False) -> dic
         lines = [{"kind": "block", "text": "This note can\u2019t be read right now."}]
     title = (row["title"] or "").strip()
     return {**said, "lines": lines, "locked": bool(row["locked"]), "shared": shared,
-            "named": bool(title) and not title.startswith(iso), "more": more}
+            "named": title not in ("", iso, daily_title(day)), "more": more}
 
 
 def _answer(user_id: str, note_id: str, conn: sqlite3.Connection, *, created: bool, missing: bool) -> dict[str, Any]:
@@ -453,11 +460,14 @@ def add_calendar_words(user_id: str, raw_date: Any, *, pressed: bool = False) ->
         if len(content) == 1 and _is_empty_paragraph(content[0]):
             content = []
         # A part that its member has copied into the note by hand stands there already. A heading or a rule to tick with the same words is
-        # not that.
-        there = {line["text"] for line in _whole_lines({"type": "doc", "content": content}, limit=100_000)[0] if line["kind"] in ("text", "item")}
+        # not that, and neither is a line that an earlier press has put there: said again, it is said twice. Only words of the page's own
+        # field (`notes`) come twice when nothing but an answer got lost.
+        there = Counter(line["text"] for line in _whole_lines({"type": "doc", "content": content}, limit=100_000)[0] if line["kind"] in ("text", "item"))
+        pressed_in = Counter(" ".join(line.split()) for column, _key, _heading in day_rows.DAY_PARTS for line in day_rows._lines(row[f"moved_{column}"]))
+        by_hand = there - pressed_in
         blocks: list[dict[str, Any]] = []
-        for _column, _key, heading, lines in waiting:
-            if not all(" ".join(line.split()) in there for line in lines):
+        for _column, key, heading, lines in waiting:
+            if not all(" ".join(line.split()) in (there if key == "notes" else by_hand) for line in lines):
                 blocks += [_block("heading", heading, level=2), *(_block("paragraph", line) for line in lines)]
         day_rows.remember_moved(conn, user_id, iso, waiting)
         if not blocks:

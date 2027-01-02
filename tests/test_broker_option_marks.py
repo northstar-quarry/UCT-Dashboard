@@ -409,6 +409,20 @@ def test_one_that_ran_out_counts_until_its_record_comes(env, monkeypatch, bought
         assert om.get_option_marks("u1") == ({} if made is None else {sid: said})
 
 
+def test_one_that_ran_out_the_week_before_is_no_part_of_today(env, monkeypatch):
+    """Its record never came. On Saturday it is the day that is shown, and on Tuesday nothing is said of it any more."""
+    sid = _insert_strategy(env, ext="bkopt:ba", qty=2, entry_price=1.5, entry_date="2026-08-10T14:00:05Z", expiration="2026-08-21")
+    with closing(auth_db.get_connection()) as conn, conn:
+        conn.execute("UPDATE j2_option_strategies SET broker_current_value = 0 WHERE id = ?", (sid,))
+    monkeypatch.setattr(om.massive, "get_daily_agg", lambda *a, **k: [_bar("2026-08-20", 0.90), _bar("2026-08-21", 0.01)])
+    seen = []
+    for day in (22, 25):
+        om._reset_cache_for_tests()
+        monkeypatch.setattr(om, "_now_et", lambda day=day: datetime(2026, 8, day, 12, 0, tzinfo=om._ET))
+        seen.append({k: v["made"] for k, v in om.get_option_marks("u1").items()})
+    assert seen == [{sid: -180.0}, {}]
+
+
 def test_a_multi_leg_strategy_is_omitted_never_last_leg_priced(tmp_path, monkeypatch):
     """The per-leg loop keyed out[id] — a multi-leg strategy's value silently
     became its LAST leg's (a debit spread priced as its long leg with no

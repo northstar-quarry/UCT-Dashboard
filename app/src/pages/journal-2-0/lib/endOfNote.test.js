@@ -34,6 +34,8 @@ describe('lines at the end of a note', () => {
     ['in an empty note, with no blank line over them', [P()], ['one', '', 'two']],
     ['after a list, not in it', [LIST], ['bulletList', 'one', '', 'two']],
     ['after a heading', [HEADING], ['heading', 'one', '', 'two']],
+    ['after an empty heading, which stays one', [P('a'), { type: 'heading', attrs: { level: 2 } }], ['a', 'heading', 'one', '', 'two']],
+    ['after a divider', [P('a'), { type: 'horizontalRule' }], ['a', 'horizontalRule', 'one', '', 'two']],
   ])('%s', (_where, content, after) => {
     open(...content)
     const before = editor.getJSON()

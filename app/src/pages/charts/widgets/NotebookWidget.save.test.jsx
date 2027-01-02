@@ -132,6 +132,53 @@ describe('the note was changed somewhere else', () => {
     expect(screen.getByText('Saved ✓')).toBeTruthy()
   })
 
+  it('...also when more was typed before the next save: nobody else wrote, so there is no copy', async () => {
+    const { type } = await open()
+    at.update.mockImplementationOnce(async (patch) => {                         // stored, and then the server was restarted
+      elsewhere({ title: patch.title, bodyJson: patch.bodyJson })
+      throw Object.assign(new Error('502'), { status: 502 })
+    })
+    type('first'); await pass(900)
+    type('second'); await pass(12_000)
+    expect(server.made).toEqual([])
+    expect(words(server.note.bodyJson)).toEqual(['Plan', 'first', 'second'])
+  })
+
+  it('...but a save that was refused is none of these: what stands there then is somebody else’s', async () => {
+    const { type } = await open()
+    at.update.mockImplementationOnce(async () => { throw Object.assign(new Error('no'), { status: 403 }) })
+    type('first'); await pass(900)
+    elsewhere({ bodyJson: body('Plan', 'first') })                              // the same words, and from there
+    type('second'); await pass(12_000)
+    expect(server.made).toHaveLength(1)
+  })
+
+  it('typed on while the refused save was on its way: the copy has the last word too, and the save that waited changes nothing', async () => {
+    const { page, type } = await open()
+    elsewhere({ bodyJson: body('Plan', 'from the calendar') })
+    let go; server.hold = new Promise((r) => { go = r })
+    type('from the board'); await pass(900)
+    type('and the rest'); await pass(900)
+    server.hold = null; go(); await pass(900)
+    expect(server.made.map((m) => words(m.bodyJson))).toEqual([['Plan', 'from the board', 'and the rest']])
+    expect(server.puts).toHaveLength(1)
+    expect(words(server.note.bodyJson)).toEqual(['Plan', 'from the calendar'])
+    expect(page.textContent).toBe('Planfrom the calendar')
+  })
+
+  it('no letter is lost while the copy is being made: neither the text nor the title takes one', async () => {
+    const { page, type } = await open()
+    let go; const wait = new Promise((r) => { go = r })
+    const real = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => { if (init.method === 'POST') await wait; return real(url, init) }))
+    elsewhere({ bodyJson: body('Plan', 'from the calendar') })
+    type('from the board'); await pass(900)
+    const title = () => screen.getByLabelText('Note title')
+    expect([title().readOnly, page.editor.isEditable]).toEqual([true, false])
+    go(); await pass(50)
+    expect([title().readOnly, page.editor.isEditable]).toEqual([false, true])
+  })
+
   it('with nothing unsaved here, the newer version is shown when the window comes back', async () => {
     const { page, type } = await open()
     elsewhere({ title: 'Renamed', bodyJson: body('Plan', 'from the calendar') })

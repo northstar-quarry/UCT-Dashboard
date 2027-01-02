@@ -1,6 +1,7 @@
 // The day's note on the day's own page. What it must never do: write while somebody only looks, lose or double a letter, or put words into
 // a note others can read without being asked to. The card, its hook, its two small helpers and the text editor are REAL here; the network,
 // the Notebook around the editor and the store on the device are not.
+import { readFileSync } from 'node:fs'
 import { StrictMode, useEffect } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -168,6 +169,17 @@ describe('to read', () => {
     expect(said.queryByText(PAST)).toBeNull()                                   // the title is the date, which the page says already
   })
 
+  it('a picture is as wide and stands where its member put it', async () => {
+    serve({ [PAST]: { note: { id: 'n1', title: PAST, lines: [
+      { kind: 'image', src: '/api/j2/a.png', text: 'Small', width: 240, align: 'center' }, { kind: 'image', src: '/api/j2/b.png', text: 'Plain' },
+    ] } } })
+    open(PAST)
+    const small = await screen.findByRole('img', { name: 'Small' })
+    expect([small.getAttribute('width'), small.dataset.align]).toEqual(['240', 'center'])
+    const plain = screen.getByRole('img', { name: 'Plain' })
+    expect([plain.hasAttribute('width'), plain.hasAttribute('data-align')]).toEqual([false, false])
+  })
+
   it('only looks: a day with old words, a day without a note and the days turned send nothing but reads', async () => {
     serve({ [TODAY]: { note: { id: 'n1', title: TODAY, lines: [text('Plan')] }, old: [PREP] } })
     open(TODAY)
@@ -228,6 +240,21 @@ describe('to read', () => {
     expect(screen.getByText('Sold half')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t open the note. Your words are still here. Try again')
     expect(screen.queryByText(/Couldn't load/)).toBeNull()
+  })
+
+  it('...and raise no alarm while they are on their way: only when that has failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(`uct.j2.dayWords.${user.id}.${PAST}`, 'Sold half')
+    const s = serve({ [PAST]: { note: { id: 'n1', title: PAST, lines: [text('a')] } } })
+    const { wait, free } = held()
+    s.on[`words for ${PAST}`] = async () => { await wait; return s.reply({}, 503) }
+    open(PAST)
+    expect(screen.getByText('Sold half')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()                              // the first drawing: nothing was tried yet
+    await pass()
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(async () => { free() })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Some words are still on this device only. Try again')
   })
 
   it('a later read that fails leaves the note on the page', async () => {
@@ -469,6 +496,57 @@ describe('old words that stay where they are', () => {
     await waitFor(() => expect(nb.opened).toHaveLength(1))
     expect(writes().map((w) => w.split(' ')[0])).toEqual(['move', 'make'])
   })
+
+  it('...and a note that was made just before is read anew: the copy held here is without the words of that tab', async () => {
+    const s = serve({ [TODAY]: { old: [PREP] } })
+    s.on.move = () => s.reply({ state: 'nothing', note: null })
+    open(TODAY)
+    await press('Write')
+    await waitFor(() => expect(nb.opened).toHaveLength(1))
+    expect(writes().map((w) => w.split(' ')[0])).toEqual(['make', 'move'])
+    expect(last().copy).toBeNull()
+  })
+})
+
+describe('"still being sent"', () => {
+  /** An open note whose editor had unsent words at the press, and has sent them since. */
+  const sentSince = async () => {
+    const s = serve({ [PAST]: { note: { id: 'n1', title: PAST, lines: [text('a')] }, old: [PREP] } })
+    open(PAST)
+    await screen.findByText('Stop 441')
+    nb.unsent = { unsent: true, why: 'dirty' }
+    await press('Write')
+    await takes()
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100) })
+    expect(screen.getByText(/Words from this device are still being sent/)).toBeInTheDocument()
+    expect(button('Add to the note')).toBeNull()
+    nb.unsent = { unsent: false, why: null }
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100) })
+    return s
+  }
+
+  it('is said only while it is so, and then the old words can be added', async () => {
+    await sentSince()
+    expect(screen.queryByText(/still being sent/)).toBeNull()
+    await press('Add to the note')
+    await waitFor(() => expect(nb.opened).toHaveLength(2))
+    expect(writes()).toEqual([`move ${JSON.stringify({ date: PAST, pressed: false })}`])
+    expect(screen.queryByText(/were not added/)).toBeNull()
+  })
+
+  it('⛔ that press is no yes for a note that was shared meanwhile: it says so, and the next one is', async () => {
+    const s = await sentSince()
+    s.on.move = (sent) => (sent.pressed ? null : s.reply({ state: 'shared', note: null }))
+    await press('Add to the note')
+    expect(await screen.findByText(/Others can read this note, so these words were not added to it/)).toBeInTheDocument()
+    await takes()
+    expect(inEditor()).toEqual(['a', ''])
+    await press('Add to the note')
+    await waitFor(() => expect(nb.opened).toHaveLength(3))
+    await takes()
+    expect(inEditor()).toEqual(['a', 'Pre-market prep', 'Watch NVDA over 450', 'Stop 441', ''])
+    expect(writes()).toEqual([false, true].map((pressed) => `move ${JSON.stringify({ date: PAST, pressed })}`))
+  })
 })
 
 describe('a note others can read', () => {
@@ -481,6 +559,26 @@ describe('a note others can read', () => {
     await press('Write')
     await takes()
     expect(screen.getByText('This note is shared. Others may read what you write here.')).toBeInTheDocument()
+  })
+
+  it('⛔ words that only this device holds stay out of it too, until the member adds them', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem(`uct.j2.dayWords.${user.id}.${PAST}`, 'I broke my own rule')
+    const s = serve({ [PAST]: { note: { id: 'n1', title: PAST, lines: [text('a')], shared: true } } })
+    s.on[`words for ${PAST}`] = () => s.reply({}, 503)
+    open(PAST)
+    expect(await screen.findByText(/Others can read this note, so these words were not added to it/)).toBeInTheDocument()
+    await pass()
+    expect(screen.queryByRole('alert')).toBeNull()
+    await press('Write')
+    await takes()
+    expect(inEditor()).toEqual(['a', ''])
+    expect(screen.getByText('I broke my own rule')).toBeInTheDocument()
+    await press('Add to the note')
+    await waitFor(() => expect(nb.opened).toHaveLength(2))
+    await takes()
+    expect(inEditor()).toEqual(['a', 'I broke my own rule'])
+    expect(localStorage).toHaveLength(0)
   })
 
   it('takes the old words on the member\'s own press, from reading', async () => {
@@ -607,6 +705,65 @@ describe('the letters typed while the editor loads', () => {
     expect(last().saves).toBe(0)
   })
 
+  describe('⛔ stay in the field until the editor really has the keyboard', () => {
+    const loaded = async () => {
+      nb.ready = false
+      day()
+      open(PAST)
+      await press('Write')
+      await waitFor(() => expect(nb.opened).toHaveLength(1))
+      return last().editor.view.dom
+    }
+
+    it('a browser refuses it for some frames, and the field has lost it too', async () => {
+      const editor = await loaded()
+      const refused = vi.spyOn(editor, 'focus').mockImplementation(() => { field().blur() })
+      await letters('Sold')
+      await act(async () => { last().ready() })
+      await pass(150)
+      expect(refused.mock.calls.length).toBeGreaterThan(1)
+      expect(document.activeElement).toBe(field())
+      expect(inEditor()).toEqual(['The last line'])
+      await letters('Sold half')
+      refused.mockRestore()
+      await takes()
+      expect(inEditor()).toEqual(['The last line', 'Sold half'])
+      expect(document.activeElement).toBe(editor)
+      expect(field()).toBeNull()
+    })
+
+    it('...and go into it after a second all the same', async () => {
+      vi.spyOn(await loaded(), 'focus').mockImplementation(() => {})
+      await letters('Sold half')
+      await act(async () => { last().ready() })
+      await waitFor(() => expect(inEditor()).toEqual(['The last line', 'Sold half']), { timeout: 4000 })
+      await waitFor(() => expect(field()).toBeNull())
+    })
+
+    it('another part of the page took the keyboard meanwhile: it is not fought over', async () => {
+      const editor = await loaded()
+      const other = document.body.appendChild(document.createElement('input'))
+      const asked = vi.spyOn(editor, 'focus').mockImplementation(() => { other.focus() })
+      await letters('Sold half')
+      await act(async () => { last().ready() })
+      await takes()
+      expect(inEditor()).toEqual(['The last line', 'Sold half'])
+      expect(asked.mock.calls.length).toBeLessThan(4)
+      other.remove()
+    })
+
+    it('while it loads the editor is out of reach, and not by `visibility`, which takes time to end under "Reduce Motion"', async () => {
+      const editor = await loaded()
+      const host = card().querySelector('[inert]')
+      expect(host).toContainElement(editor)
+      await act(async () => { last().ready() })
+      await takes()
+      expect(host).not.toHaveAttribute('inert')
+      const css = readFileSync('src/pages/journal-2-0/components/calendar/DayNote.module.css', 'utf8')
+      expect(css.match(/\.host:not\(\[data-shown\]\) \{[^}]*\}/)[0]).not.toMatch(/visibility|display/)
+    })
+  })
+
   it('wait for the editor to stand in the page', async () => {
     nb.attached = false
     day()
@@ -717,7 +874,31 @@ describe('the letters typed while the editor loads', () => {
     expect(inEditor()).toEqual(['The last line', 'and the rest'])
     await press('Add to the note')
     await waitFor(() => expect(nb.opened).toHaveLength(2))
-    expect(writes()[1]).toBe(`move ${JSON.stringify({ date: PAST, pressed: true })}`)
+    expect(writes()[1]).toBe(`move ${JSON.stringify({ date: PAST, pressed: false })}`)
+  })
+
+  it('⛔ the server has them and only its answer got lost: they stand here once, and go into the note once', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    nb.ready = false
+    const s = day()
+    s.on[`words for ${PAST}`] = () => {
+      s.days[PAST].old = [{ key: 'notes', name: 'General notes', lines: ['Sold half'] }]
+      throw new TypeError('Failed to fetch')
+    }
+    open(PAST)
+    await press('Write')
+    await letters('Sold half')
+    await act(async () => { go('/calendar/2026-11-13') })
+    await pass()
+    await act(async () => { go(`/calendar/${PAST}`) })
+    await screen.findByText('General notes')
+    await pass()
+    expect(screen.getAllByText('Sold half')).toHaveLength(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+    nb.ready = true
+    await press('Write')
+    await takes()
+    expect(inEditor()).toEqual(['The last line', 'General notes', 'Sold half', ''])
   })
 
   it('⛔ without a connection they stay on this device, are shown on the day, and go into the note at the next press', async () => {
@@ -732,7 +913,7 @@ describe('the letters typed while the editor loads', () => {
     await pass()
     await act(async () => { go(`/calendar/${PAST}`) })
     expect(await screen.findByText('Sold half')).toBeInTheDocument()
-    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t open the note. Your words are still here. Try again')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Some words are still on this device only. Try again')
     nb.ready = true
     await press('Try again')
     await takes()
@@ -834,6 +1015,22 @@ describe('the letters typed while the editor loads', () => {
     await act(async () => { last().ready() })
     await waitFor(() => expect(inEditor()).toEqual(['The last line', 'Sold half']))
   })
+})
+
+it('...and what was read stays on the page until the editor has the text of the note', async () => {
+  nb.ready = false
+  nb.attached = false                                                           // no connection: it shows that, and no text
+  serve({ [PAST]: { note: { id: 'n1', title: 'CPI day', named: true, lines: [text('The last line')] } } })
+  open(PAST)
+  await press('Write')
+  await waitFor(() => expect(nb.opened).toHaveLength(1))
+  await act(async () => { await vi.advanceTimersByTimeAsync(4100) })
+  expect(card()).toHaveAttribute('data-day-note')
+  expect(screen.getByText('The last line')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'CPI day' })).toBeInTheDocument()
+  await act(async () => { last().attach() })
+  await waitFor(() => expect(card().querySelector('[class*=lines]')).toBeNull())
+  expect(screen.getAllByText('The last line')).toHaveLength(1)
 })
 
 describe('another tab or device', () => {

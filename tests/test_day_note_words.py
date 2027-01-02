@@ -386,6 +386,60 @@ def test_words_sent_again_are_kept_once_and_the_same_words_later_are_new(member)
     assert waits(member) == {"notes": ["Typed early", "second line"]}
 
 
+def test_words_sent_again_with_more_behind_them_stand_once(member):
+    """The answer got lost, more was typed, and the device sends both in one text. Before, the first line stood there twice."""
+    cal.append_day_words(member, DAY, "Sold half NVDA", once=True)
+    cal.append_day_words(member, DAY, "Sold half NVDA\nStop to 182.50", once=True)
+    assert waits(member) == {"notes": ["Sold half NVDA", "Stop to 182.50"]}
+    cal.append_day_words(member, DAY, "Stop to 182.50\nOut at 185", once=True)
+    assert waits(member) == {"notes": ["Sold half NVDA", "Stop to 182.50", "Out at 185"]}
+    cal.append_day_words(member, DAY, "Sold half NVDA", once=True)                       # not the last line: said again
+    assert waits(member) == {"notes": ["Sold half NVDA", "Stop to 182.50", "Out at 185", "Sold half NVDA"]}
+
+
+def test_a_part_of_which_one_line_was_copied_by_hand_goes_in_whole(member):
+    note = note_with(member, p("Stop 441"))
+    box(member, prepNotes="Watch NVDA over 450\nStop 441")
+    assert move(member)["state"] == "done"
+    assert body_of(member, note["id"]) == [p("Stop 441"), RULE, h("Pre-market prep"), p("Watch NVDA over 450"), p("Stop 441")]
+
+
+def test_the_spaces_inside_a_line_make_no_other_line(member):
+    note = note_with(member, p("Stop 441"))
+    box(member, prepNotes="Stop   441")
+    move(member)
+    assert body_of(member, note["id"]) == [p("Stop 441")] and waits(member) == {}
+
+
+def test_the_move_remembers_only_this_members_day(member):
+    other = create_user(f"dayword_{uuid.uuid4()}@example.com", "p")["id"]
+    for uid, day in ((member, DAY), (member, "2026-11-13"), (other, DAY)):
+        box(uid, day, prepNotes="Plan")
+    move(member)
+    assert (waits(member), waits(member, "2026-11-13"), waits(other)) == ({}, {"prepNotes": ["Plan"]}, {"prepNotes": ["Plan"]})
+
+
+def test_the_same_words_on_another_occasion_go_in_again(member):
+    """What an earlier press put into the note is no copy by hand. Before, a mistake that was said again after the press was nowhere."""
+    box(member, midDayNotes="Mistake: chased")
+    note = move(member)["note"]
+    cal.append_day_words(member, DAY, "Mistake: chased", key="midDayNotes", gap="\n")
+    assert waits(member) == {"midDayNotes": ["Mistake: chased"]}
+    assert move(member)["state"] == "done"
+    assert body_of(member, note["id"]) == [h("Mid-day review"), p("Mistake: chased"), RULE, h("Mid-day review"), p("Mistake: chased")]
+    box(member, recapNotes="Mistake: chased")
+    assert move(member)["state"] == "done" and len(body_of(member, note["id"])) == 8
+
+
+def test_words_of_the_field_that_come_again_after_the_press_are_not_put_in_again(member):
+    """Only the answer got lost: another tab has moved them meanwhile, and the device sends them once more."""
+    cal.append_day_words(member, DAY, "Sold half", once=True)
+    note = move(member)["note"]
+    cal.append_day_words(member, DAY, "Sold half", once=True)
+    assert move(member) == {"state": "nothing", "note": None}
+    assert body_of(member, note["id"]) == [h("General notes"), p("Sold half")] and waits(member) == {}
+
+
 def test_the_voice_reads_what_waits_and_never_what_was_moved(member):
     from api.services import voice_journal_tools as voice
     box(member, prepNotes="Old secret plan")
@@ -489,9 +543,14 @@ def test_the_whole_note_in_lines(member):
         {"type": "table", "content": [
             {"type": "tableRow", "content": [{"type": "tableHeader", "content": [p("Level")]}, {"type": "tableHeader", "content": [p("Why")]}]},
             {"type": "tableRow", "content": [{"type": "tableCell", "content": [p("450")]}, {"type": "tableCell", "content": [p("Breakout"), p("on volume")]}]},
+            {"type": "tableRow", "content": [{"type": "tableCell", "content": [p("Setup")]}, {"type": "tableCell", "content": [
+                {"type": "image", "attrs": {"src": "/api/j2/attachments/x/in.png", "alt": "", "width": 320}}]}]},
+            {"type": "tableRow", "content": [{"type": "tableCell", "content": [p()]}, {"type": "tableCell", "content": [{"type": "widgetEmbed", "attrs": {}}]}]},
             {"type": "tableRow", "content": [{"type": "tableCell", "content": [p()]}, {"type": "tableCell", "content": [p()]}]}]},
         RULE,
         {"type": "image", "attrs": {"src": "/api/j2/attachments/x/y.png", "alt": "NVDA daily"}},
+        {"type": "image", "attrs": {"src": "/api/j2/attachments/x/small.png", "alt": "Small", "width": 240, "align": "center"}},
+        {"type": "image", "attrs": {"src": "/api/j2/attachments/x/wide.png", "alt": "Wide", "width": 240, "align": "full"}},
         {"type": "image", "attrs": {"src": "import-ref://chart.png"}},
         {"type": "widgetEmbed", "attrs": {"widgetId": "chart", "searchText": "NVDA chart, daily"}}, {"type": "widgetEmbed", "attrs": {}},
         {"type": "attachmentChip", "attrs": {"name": "plan.pdf"}}, {"type": "tableOfContents"},
@@ -506,7 +565,10 @@ def test_the_whole_note_in_lines(member):
         {"kind": "task", "done": True, "text": "Stops in"}, {"kind": "text", "text": "and checked"}, {"kind": "task", "done": False, "text": "Size halved"},
         {"kind": "item", "text": "Point"}, {"kind": "item", "n": 3, "text": "third"}, {"kind": "item", "n": 4, "text": "fourth"},
         {"kind": "text", "text": "Level · Why"}, {"kind": "text", "text": "450 · Breakout on volume"},
-        {"kind": "rule", "text": ""}, {"kind": "image", "src": "/api/j2/attachments/x/y.png", "text": "NVDA daily"}, {"kind": "block", "text": ""},
+        {"kind": "text", "text": "Setup"}, {"kind": "image", "src": "/api/j2/attachments/x/in.png", "text": "", "width": 320}, {"kind": "block", "text": ""},
+        {"kind": "rule", "text": ""}, {"kind": "image", "src": "/api/j2/attachments/x/y.png", "text": "NVDA daily"},
+        {"kind": "image", "src": "/api/j2/attachments/x/small.png", "text": "Small", "width": 240, "align": "center"},
+        {"kind": "image", "src": "/api/j2/attachments/x/wide.png", "text": "Wide", "align": "full"}, {"kind": "block", "text": ""},
         {"kind": "block", "text": "NVDA chart, daily"}, {"kind": "block", "text": ""}, {"kind": "block", "text": "file: plan.pdf"},
         {"kind": "text", "text": "a = 1"}, {"kind": "text", "text": "b = 2"}, {"kind": "text", "text": "Quoted"},
     ]
@@ -532,6 +594,10 @@ def test_the_day_says_that_its_note_is_locked_shared_named_or_unreadable(member,
     conn.commit()
     got = note_daily.daily_note_glance(member, DAY, full=True)
     assert (got["locked"], got["shared"], got["named"]) == (True, True, True)
+    for title, named in ((note["title"], False), (DAY, False), (f"{note['title']} FOMC, stayed flat", True), (f"{DAY} FOMC day", True)):
+        conn.execute("UPDATE j2_notes SET title = ? WHERE id = ?", (title, note["id"]))
+        conn.commit()
+        assert note_daily.daily_note_glance(member, DAY, full=True)["named"] is named, title
     _unreadable(member, note["id"], conn)
     conn.commit()
     assert note_daily.daily_note_glance(member, DAY, full=True)["lines"] == [{"kind": "block", "text": "This note can’t be read right now."}]

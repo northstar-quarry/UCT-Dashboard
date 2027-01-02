@@ -14,6 +14,7 @@ vi.mock('../TradeDrawer', () => ({ default: () => null }))
 vi.mock('../../hooks/useJ2OptionMarks', () => ({ default: () => ({ marks: null }) }))
 import DayDetailPage from './DayDetailPage'
 import { AuthContext } from '../../../../context/AuthContext'
+import { setCurrentAccountId } from '../../lib/offline/currentAccount'
 
 const D = '2026-12-21'
 const METRICS = { basis: 'closed', netPnlDollar: 0, pnlPercent: 0, rSum: 0, tradeCount: 0, winners: 0, losers: 0, winRate: null }
@@ -106,6 +107,29 @@ describe('a day with one note', () => {
   it('CONTROL: with the switch off an empty attachments card is there, as before', async () => {
     open(false)
     expect(await screen.findByRole('region', { name: 'Attachments' })).toBeInTheDocument()
+  })
+
+  it('with the switch off, letters that the card left on this device go to the boxes, and the day is read again', async () => {
+    localStorage.setItem(`uct.j2.dayWords.m1.${D}`, 'Sold half')
+    setCurrentAccountId('m1')
+    const asked = open(false)
+    const of = (method, end) => asked.filter((a) => a.startsWith(`${method} /api/j2/calendar/day/${D}${end}`)).length
+    await waitFor(() => expect([of('POST', '/words'), of('GET', '')]).toEqual([1, 2]))
+    expect(localStorage).toHaveLength(0)
+    setCurrentAccountId(null)
+  })
+
+  it.each(['uctBlockHandle', 'uctBlockMoveMenu'])('the arrow keys do not turn it from the editor\'s own %s, which stands outside the page', async (name) => {
+    open(true)
+    await screen.findByText('NVDA over 140')
+    const part = document.createElement('div')
+    part.className = name
+    part.append(document.createElement('button'))
+    document.body.append(part)
+    fireEvent.keyDown(part.firstChild, { key: 'ArrowRight' })
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(screen.getByTestId('address')).toHaveTextContent(`/journal-2-0/calendar/${D}`)
+    part.remove()
   })
 
   it('the arrow keys turn the day while the note is read, and not from inside its open editor', async () => {

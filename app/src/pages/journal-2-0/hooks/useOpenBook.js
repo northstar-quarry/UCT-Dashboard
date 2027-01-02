@@ -1,6 +1,6 @@
 // What is open right now and what it adds up to: the Open positions page, the board's open book and its summary
 // strip all read this one hook, so the same number cannot differ between two of them.
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import useJ2Positions from './useJ2Positions'
 import useJ2OptionStrategies from './useJ2OptionStrategies'
 import useJ2OptionMarks from './useJ2OptionMarks'
@@ -46,18 +46,16 @@ export default function useOpenBook(settings) {
   // broker app is showing, and a second vendor's closes can only disagree.
   // The hero and every row below it must share this one flag.
   const preferBrokerMarks = useBrokerMarkPreference(account, { accounts, positions: held })
-  const priceMap = useMemo(() => {
-    const m = {}
-    for (const p of positions) m[p.symbol] = currentPriceFor(p, prices, preferBrokerMarks)
-    return m
-  }, [positions, prices, preferBrokerMarks])
+  // ⛔ (2027-01-02) The price of a row, never of its stock: with all accounts together the same stock can stand at its broker's price in one and at
+  // our feed's in another. By its name, both had the price of the last one, and the figures over the list were not the sum of its rows.
+  const priceOf = useCallback((p) => currentPriceFor(p, prices, preferBrokerMarks), [prices, preferBrokerMarks])
 
   // Without a price for any of them, what the book is worth and has made is not known. An account of options alone whose contracts have no
   // mark yet read "Invested $0 0%, Unrealized $0" over rows of dashes (2026-12-28).
   const unpricedOptions = optionRows.filter((r) => r.optMarketValue == null).length
-  const noPrices = positions.length + optionRows.length > 0 && unpricedOptions === optionRows.length && positions.every((p) => priceMap[p.symbol] == null)
+  const noPrices = positions.length + optionRows.length > 0 && unpricedOptions === optionRows.length && positions.every((p) => priceOf(p) == null)
   const aggregates = useMemo(() => {
-    const base = portfolioAggregates(positions, priceMap, accountSize)
+    const base = portfolioAggregates(positions, priceOf, accountSize)
     if (optionRows.length === 0) return base
     // Fold options into Value / Unrealized / count (Risk/Heat: options add none).
     const optValue = optionRows.reduce((s, r) => s + (r.optMarketValue || 0), 0)
@@ -72,14 +70,14 @@ export default function useOpenBook(settings) {
       unrealized,
       invested: accountSize ? value / accountSize : base.invested,
     }
-  }, [positions, optionRows, unpricedOptions, priceMap, accountSize])
+  }, [positions, optionRows, unpricedOptions, priceOf, accountSize])
 
   // `held` / `heldOptions`: the whole book whatever the bar says. The account's value is cash plus ALL of it.
   // `leftOut`: what to say of a book that is empty only because its account shows one kind, or null.
   // `waiting`: shares and options are two answers, and a count of the first one alone ("2 positions", then "4") is wrong.
   return {
     held, heldOptions: written, inBook: ofShares.length + ofOptions.length, leftOut: ofShares.length + ofOptions.length ? null : leftOutWords({ shares: held.length, options: written.length }, 'position', mode),
-    positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, priceMap, noPrices, aggregates, accountSize, defaultSize,
+    positions, optionStrategies, optionRows, optionMarks, prices, isStreaming, preferBrokerMarks, noPrices, aggregates, accountSize, defaultSize,
     waiting: isLoading || optionsLoading, error, failed, optionsError, optionsFailed, refreshPositions, refreshOptions,
   }
 }

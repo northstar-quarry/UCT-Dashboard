@@ -363,6 +363,14 @@ def test_of_two_that_would_do_the_one_without_a_clock_is_the_delivery():
     assert session_fills._without_deliveries([bought, brought], [end | {"underlying": "SPX"}]) == [bought, brought]
 
 
+def test_two_records_of_one_contract_are_added(broker, monkeypatch):  # noqa: F811
+    """Two contracts exercised, and the broker writes one record for each: both brought their hundred shares."""
+    closes(monkeypatch, tue=9.0)
+    its = option(broker, "bkopt:1", entered=at("2026-08-10"), qty=2, sold=0.0, ended=f"{WED}T00:00:00Z")
+    books(broker, exercise("x1", 200.0), exercise("x2", 200.0))
+    assert option_marks.get_option_marks("u1", None)[its]["shares"] == 200
+
+
 def test_an_index_option_that_ends_in_cash_nobody_named_says_nothing(broker, monkeypatch):  # noqa: F811
     closes(monkeypatch, tue=9.0)
     option(broker, "bkopt:1", entered=at("2026-08-10"), qty=1, sold=0.0, ended=f"{WED}T00:00:00Z", stock="SPXW", strike=6000.0)

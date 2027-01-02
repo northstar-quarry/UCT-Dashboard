@@ -16,7 +16,8 @@ const PRICES = { AAA: { price: 102, prev_close: 100, ext_price: 103.5, ext_sessi
 const linked = (id, brokerBalanceSyncedAt) => ({ id, name: id, balanceSource: 'broker', brokerBalanceSyncedAt })
 const READ = '2026-12-28T22:10:00Z', NOON = '2026-12-28T17:00:00Z'      // 17:10 and 12:00 in New York
 const row = (o) => ({ id: 1, accountId: 'a', symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 80, stopPrice: 80, entryDate: '2026-12-01', source: 'broker', brokerPrice: 102, brokerPriceSession: '2026-12-28', ...o })
-const stands = () => { const { priceMap, preferBrokerMarks } = renderHook(() => useOpenBook(SETTINGS)).result.current; return [priceMap.AAA, preferBrokerMarks] }
+const HAND = { id: 2, accountId: 'm', source: 'manual', brokerPrice: null, brokerPriceSession: null }
+const stands = () => { const { aggregates, preferBrokerMarks } = renderHook(() => useOpenBook(SETTINGS)).result.current; return [aggregates.value / 10, preferBrokerMarks] }
 
 standAt('2026-12-29T02:00:00Z')      // Monday, 21:00 in New York
 beforeEach(() => { Object.assign(w, { chosen: null, accounts: [linked('a', READ), linked('b', READ), { id: 'm', name: 'By hand', balanceSource: 'manual' }], held: [row()] }) })
@@ -34,6 +35,16 @@ it('the account was read, and its holdings on the page are still those of before
   w.chosen = w.accounts[0]
   w.held = [row({ brokerPrice: 100, brokerPriceSession: '2026-12-24' })]
   expect(stands()).toEqual([103.5, false])
+})
+it.each([
+  ['linked first, by hand last', () => [row(), row(HAND)], 1020 + 1035],
+  ['by hand first, linked last', () => [row(HAND), row()], 1035 + 1020],
+  ['two linked ones whose brokers differ by four cents', () => [row(), row({ id: 3, accountId: 'b', brokerPrice: 102.04 })], 1020 + 1020.4],
+])('one stock in two accounts, %s: the figures over the list are the sum of its rows', (_what, held, value) => {
+  w.held = held()
+  const { aggregates } = renderHook(() => useOpenBook(SETTINGS)).result.current
+  expect(aggregates.value).toBeCloseTo(value, 6)
+  expect(aggregates.unrealized).toBeCloseTo(value - 1600, 6)
 })
 it('only accounts kept by hand: there is no broker’s price', () => {
   w.accounts = [{ id: 'm', name: 'By hand', balanceSource: 'manual' }]

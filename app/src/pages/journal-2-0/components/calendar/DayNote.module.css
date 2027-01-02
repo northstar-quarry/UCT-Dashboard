@@ -14,6 +14,9 @@
 .lines [data-level='3'] { font-size: 13px; }
 .lines hr { height: 0; margin: 12px 0; border: 0; border-top: 1px solid var(--set-line); }
 .lines img { display: block; max-width: 100%; margin: 8px 0; border-radius: var(--radius-lg); }
+.lines [data-align='center'] { margin-inline: auto; }
+.lines [data-align='right'] { margin-left: auto; }
+.lines [data-align='full'] { width: 100%; }
 .lines > :first-child { margin-top: 0; }
 .lines > :last-child { margin-bottom: 0; }
 
@@ -52,8 +55,10 @@
    that stood here to read. The day stands at the head of the page, so the note's title is shown only where the member gave it one; its
    subtitle and details are the Notebook's. ── */
 .host { --nb-ground: var(--set-card); }
-/* Loading: it has its width, so its charts measure themselves right, and takes no room (the margin is the gap to the part above). */
-.host:not([data-shown]) { height: 0; margin-top: -8px; overflow: hidden; visibility: hidden; }
+/* Loading: it has its width, so its charts measure themselves right, and takes no room (the margin is the gap to the part above). Nobody can
+   reach it then: it is `inert`. ⛔ Not hidden with `visibility`: under "Reduce Motion" the app gives every style a hair of time to change
+   (styles/tokens.css), Safari spends it once more for each step down to the text, and a text that is not visible yet takes no keyboard. */
+.host:not([data-shown]) { height: 0; margin-top: -8px; overflow: hidden; opacity: 0; }
 .host > div { min-height: 0; }
 .host > [role='status'], .host > [role='alert'] { padding: 12px 0; }
 .host [data-note-header] { min-height: 36px; margin-right: -8px; padding-inline: 0; }

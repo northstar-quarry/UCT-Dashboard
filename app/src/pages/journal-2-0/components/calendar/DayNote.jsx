@@ -19,8 +19,9 @@ import { useDayNote } from '../../hooks/useDailyNote'
 import usePreferences from '../../../../hooks/usePreferences'
 import { todayET } from '../../lib/calendar'
 import { DAILY_TEMPLATE_PREF, openDailyNote } from '../../lib/dailyNote'
-import { leaveWords, sendAllWords, takeWords, watchWords, wordsLeft, wordsOnTheWay } from '../../lib/dayWords'
+import { leaveWords, notThereYet, sendAllWords, takeWords, watchWords, wordsLeft, wordsOnTheWay } from '../../lib/dayWords'
 import { writeAtEnd } from '../../lib/endOfNote'
+import { pageReload } from '../../lib/heldModule'
 import { importWithOneRetry } from '../../lib/lazyChunk'
 import { noteHref } from '../../lib/noteHref'
 import { openNotebookDb } from '../../lib/offline/notebookDb'
@@ -31,6 +32,7 @@ import CompassAssistButton from '../../../../components/voice/CompassAssistButto
 import Textarea from '../../../../components/ui/Textarea'
 import { reloadHolds } from '../../../../lib/reloadHolds'
 import { useReloadHold } from '../../../../lib/useReloadHold'
+import { isStaleChunkError } from '../../../../utils/staleChunk'
 import Waiting from '../../board/Waiting'
 import LoadFailed from '../LoadFailed'
 import DayNoteLines from './DayNoteLines'
@@ -51,15 +53,21 @@ const STAYS = {
 }
 const SHOW_ANYWAY_MS = 4000   // the editor has something to say itself then: no connection, a draft to decide on
 const WORD_PAUSE_MS = 1500
+const LOOK_AGAIN_MS = 2000
+const FRAMES_TO_FOCUS = 60    // about a second
 const SAVING = 'a note being saved'   // the editor's own reason in lib/reloadHolds.js
 
 const hasUnsent = (id) => noteHasUnsentWork(id, { connect: openNotebookDb })
+/** A page that stood open over a release asks for a file of the editor that is gone. Trying again cannot help then, a reload does. */
+const whyNot = (e) => (isStaleChunkError(e) && navigator.onLine !== false ? 'gone' : 'failed')
 const pause = (ms) => new Promise((done) => setTimeout(done, ms))
 
-/** True once the open editor has sent everything it holds. It is waited for about six seconds. */
+/** Has the open editor sent everything it holds? */
+const sentAll = async (id) => !reloadHolds().includes(SAVING) && !holdsUnsentWork(await hasUnsent(id))
+/** ...waited for about six seconds. */
 async function isAtRest(id) {
   for (let i = 0; i < 30; i += 1) {
-    if (!reloadHolds().includes(SAVING) && !holdsUnsentWork(await hasUnsent(id))) return true
+    if (await sentAll(id)) return true
     await pause(200)
   }
   return false
@@ -69,11 +77,10 @@ async function isAtRest(id) {
 const standsInPage = (editor) => { try { return editor.view.dom.isConnected } catch { return false } }
 
 /** The editor's top row and toolbar come in above the text: the page scrolls by their height, so the line being written stays put. */
-function keepInPlace(editor, was) {
-  const text = editor.view.dom
-  let at = text.parentElement
+function keepInPlace(line, was) {
+  let at = line?.parentElement
   while (at && !(at.scrollHeight > at.clientHeight && /auto|scroll/.test(getComputedStyle(at).overflowY))) at = at.parentElement
-  if (at && text.lastElementChild) at.scrollTop += text.lastElementChild.getBoundingClientRect().bottom - was
+  if (at) at.scrollTop += line.getBoundingClientRect().bottom - was
 }
 
 /** Does the open note say this already? Asked again at every change of it. */
@@ -91,28 +98,32 @@ export default function DayNote({ date, toCome = false, options = '' }) {
   const navigate = useNavigate()
   const { search } = useLocation()
   const { mutate } = useSWRConfig()
-  const { prefs } = usePreferences()
+  const { prefs, loading: prefsLoading } = usePreferences()
   const { note, old, error, refresh } = useDayNote(date, true)
   const user = useContext(AuthContext)?.user
   const [account] = useState(user?.id ?? null)   // whose page this is: letters left behind go under this name
-  const left = useSyncExternalStore(watchWords, () => wordsLeft(account, date))
+  const atServer = old?.find((part) => part.key === 'notes')?.lines
+  const left = notThereYet(useSyncExternalStore(watchWords, () => wordsLeft(account, date)), atServer)
   const leaving = useSyncExternalStore(watchWords, () => wordsOnTheWay(account, date))
+  const [tried, setTried] = useState(false)      // this page has tried to send them
 
   // null: to read. 'field': pressed, a field takes the letters until the editor can. 'quiet': the editor opens without one. 'write'.
   const [stage, setStage] = useState(null)
   const [openId, setOpenId] = useState(null)   // the note the editor is on
   const [editor, setEditor] = useState(null)   // ...once it takes words
-  const [shown, setShown] = useState(false)    // ...or is shown before that
+  const [shown, setShown] = useState(false)    // ...or is shown before that. 'early': its text is not there yet
   const [busy, setBusy] = useState(false)
-  const [why, setWhy] = useState(null)         // a key of STAYS, 'failed' or 'template'
+  const [why, setWhy] = useState(null)         // a key of STAYS, 'failed', 'gone' or 'template'
   const [moved, setMoved] = useState(null)     // the old words that are in the open editor already
   const [text, setText] = useState('')
+  const host = useRef(null)
   const field = useRef(null)
   const heading = useRef(null)
   // What the handlers, the timers and the way out need as it is now, not as it was drawn.
-  const at = useRef({ busy: false, gone: false, text: '', composing: false, ready: null, live: null, frame: 0, timer: 0, wrote: false })
+  const at = useRef({ busy: false, gone: false, text: '', composing: false, ready: null, live: null, asked: 0, frame: 0, timer: 0, wrote: false })
 
-  const editing = Boolean(openId) && (stage === 'write' || shown)
+  const editing = Boolean(openId && shown)
+  const covers = editing && shown !== 'early'   // what was read stands here until the editor has its text
   const line = options.split('\n')[0]
   const hasOptions = useHolds(editor, line)
   useReloadHold(stage === 'field', 'words for a day')
@@ -128,23 +139,32 @@ export default function DayNote({ date, toCome = false, options = '' }) {
     leaveWords(account, date, words).then((there) => { if (there && !at.current.gone) refresh() })
   }
 
-  /** The editor can take words. The field keeps the caret until the text stands in the editor: a phone keeps its keyboard open that way. */
+  /** The editor can take words. The field keeps the caret until the editor has it: a phone keeps its keyboard open that way.
+   *  ⛔ A browser can refuse it the caret for some frames after it is shown. Safari did with "Reduce Motion" on, the field was gone by then, and
+   *  what was typed next went nowhere (2027-01-02). */
   const take = () => {
     const now = at.current
     const ready = now.ready
     if (now.gone || !ready || now.composing) return
     if (!standsInPage(ready)) { takeSoon(); return }
-    now.ready = null
-    if (!ready.isEditable) { leave(); setShown(true); setStage('quiet'); return }   // it shows why itself
-    now.live = ready
+    if (!ready.isEditable) { now.ready = null; leave(); setShown(true); setStage('quiet'); return }   // it shows why itself
     const was = field.current?.getBoundingClientRect().bottom
     flushSync(() => setShown(true))
     if (field.current) {
-      writeAtEnd(ready, now.text.trim() ? now.text.split('\n') : [])
       ready.view.focus()
+      if ([field.current, document.body].includes(document.activeElement) && now.asked < FRAMES_TO_FOCUS) {
+        now.asked += 1
+        field.current.focus()   // Safari had let go of it
+        keepInPlace(field.current, was)
+        takeSoon()
+        return
+      }
+      writeAtEnd(ready, now.text.trim() ? now.text.split('\n') : [])
       type('')
-      keepInPlace(ready, was)
+      keepInPlace(ready.view.dom.lastElementChild, was)
     }
+    now.ready = null
+    now.live = ready
     flushSync(() => { setEditor(ready); setStage('write') })
     refresh()
   }
@@ -173,15 +193,17 @@ export default function DayNote({ date, toCome = false, options = '' }) {
   const dropCopy = (id) => { if (navigator.onLine !== false) mutate(`/api/j2/notes/${id}`, undefined) }
 
   const make = async () => {
+    for (let i = 0; i < 30 && latest.current.template === null; i += 1) await pause(100)   // a page just loaded: the settings name the member's template
+    if (at.current.gone) return null
     const out = await openDailyNote({
-      templateId: prefs?.[DAILY_TEMPLATE_PREF] || '', today: () => date, seedToday: date === todayET(),   // the plan's lines are today's
+      templateId: latest.current.template || '', today: () => date, seedToday: date === todayET(),   // the plan's lines are today's
     })
     if (out.templateMissing && !at.current.gone) setWhy('template')
     await keepCopy(out.note)
     return out.note
   }
 
-  /** `pressed`: the member pressed "Add to the note", so the words go in although others can read it. */
+  /** `pressed`: the member pressed "Add to the note" under the sentence that others can read it, so the words go in all the same. */
   const move = async (pressed) => {
     const res = await fetch('/api/j2/notes/daily/move', {
       method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date, pressed }),
@@ -206,6 +228,7 @@ export default function DayNote({ date, toCome = false, options = '' }) {
     const { state, note: answered } = await move(pressed)
     if (state === 'busy') throw new Error('the server was busy')
     if (state === 'done') setMoved(old)
+    if (state === 'nothing' && open) dropCopy(open.id)   // another tab was first: the note is newer than the copy held here
     return { open: answered ?? open ?? await make(), state }
   }
 
@@ -224,14 +247,15 @@ export default function DayNote({ date, toCome = false, options = '' }) {
         if (!rests) { setWhy('unsent'); return }
       }
       const locked = note?.locked === true
-      now.live = null
-      now.ready = null
+      Object.assign(now, { live: null, ready: null, asked: 0 })
       flushSync(() => {
         setBusy(true); setWhy(null); setOpenId(null); setEditor(null); setShown(false); setStage(locked ? 'quiet' : 'field')
       })
       const caret = field.current ?? heading.current
       caret.focus()   // inside the press: an iPhone opens its keyboard only then
-      if (field.current) type([takeWords(account, date), now.text].filter(Boolean).join('\n'))
+      // Words that this device still holds go along, but into a note that others can read only on the member's own yes.
+      const mine = field.current && (pressed || !note?.shared) ? notThereYet(takeWords(account, date), atServer) : ''
+      if (field.current) type([mine, now.text].filter(Boolean).join('\n'))
       editorDoor.preload().catch(() => {})
       if (note) dropCopy(note.id)
       const { open, state } = await noteToOpen(pressed)
@@ -241,13 +265,13 @@ export default function DayNote({ date, toCome = false, options = '' }) {
       if (locked || state === 'locked' || state === 'unreadable') {
         leave()
         setStage('quiet')
-        setShown(true)
+        setShown('early')
       }
       setOpenId(open.id)
     } catch (e) {
       console.error('[calendar] the note of the day did not open', e)
       if (now.gone) return
-      setWhy('failed')
+      setWhy(whyNot(e))
       refresh()
     } finally {
       now.busy = false
@@ -271,7 +295,7 @@ export default function DayNote({ date, toCome = false, options = '' }) {
       setOpenId(id)
     } catch (e) {
       console.error('[calendar] the note with unsent words did not open', e)
-      if (!now.gone) setStage(null)
+      if (!now.gone) { setStage(null); setWhy(whyNot(e)) }
     } finally { now.busy = false }
   }
 
@@ -287,12 +311,16 @@ export default function DayNote({ date, toCome = false, options = '' }) {
   }
 
   const latest = useRef(null)
-  useEffect(() => { latest.current = { leave, openByItself } })
+  useEffect(() => { latest.current = { leave, openByItself, template: prefsLoading ? null : prefs?.[DAILY_TEMPLATE_PREF] } })
 
   useEffect(() => {
     const now = at.current
     now.gone = false
-    const sendLeft = () => sendAllWords(account).then((days) => { if (days.includes(date) && !now.gone) refresh() })
+    const sendLeft = () => sendAllWords(account).then((days) => {
+      if (now.gone) return
+      setTried(true)
+      if (days.includes(date)) refresh()
+    })
     const onHide = () => { if (document.visibilityState === 'hidden') latest.current.leave() }
     // The calendar's marks and the Today card, read again: at once, and when the editor's last save has landed.
     const readAgain = () => mutate((key) => typeof key === 'string' && /^\/api\/j2\/(calendar\?|notes\/daily\?date=)/.test(key))
@@ -319,10 +347,34 @@ export default function DayNote({ date, toCome = false, options = '' }) {
     return () => { off = true }
   }, [noteId])
 
+  // "Still being sent" is said only while it is so. After it the old words can be added.
+  useEffect(() => {
+    if (why !== 'unsent' || !openId) return undefined
+    let off = false
+    const look = async () => {
+      const sent = await sentAll(openId)
+      if (off) return
+      if (sent) setWhy((w) => (w === 'unsent' ? null : w))
+      else timer = setTimeout(look, LOOK_AGAIN_MS)
+    }
+    let timer = setTimeout(look, LOOK_AGAIN_MS)
+    return () => { off = true; clearTimeout(timer) }
+  }, [why, openId])
+
   useEffect(() => {
     if (!openId || shown) return undefined
-    const t = setTimeout(() => setShown(true), SHOW_ANYWAY_MS)
+    const t = setTimeout(() => setShown('early'), SHOW_ANYWAY_MS)
     return () => clearTimeout(t)
+  }, [openId, shown])
+
+  // Until the note's text is there the editor shows that it loads, or what went wrong: what was read stays on the page so long.
+  useEffect(() => {
+    if (!openId || shown !== 'early') return undefined
+    const look = () => { if (host.current.querySelector('.ProseMirror')) setShown(true) }
+    const watch = new MutationObserver(look)
+    watch.observe(host.current, { childList: true, subtree: true })
+    look()
+    return () => watch.disconnect()
   }, [openId, shown])
 
   // A link to another note inside the editor names it in this page's own address: that note is the Notebook's to open.
@@ -332,20 +384,21 @@ export default function DayNote({ date, toCome = false, options = '' }) {
   const lines = note?.lines ?? []
   const waiting = old && !(editing && old === moved) ? old : null
   const stays = STAYS[why] ? why : note?.locked ? 'locked' : note?.shared ? 'shared' : null
-  const says = waiting || why === 'locked' ? STAYS[stays] : null
+  const says = waiting || left || why === 'locked' ? STAYS[stays] : null
   const empty = note !== undefined && !lines.length && !note?.named && !waiting && !left
   const above = editing || lines.length > 0 || note?.named
   const toRead = [
-    ...(note?.named && !editing ? [{ kind: 'heading', level: 0, text: note.title }] : []),
-    ...(editing ? [] : lines),
-    ...(note?.more && !editing ? [{ kind: 'more' }] : []),
+    ...(note?.named && !covers ? [{ kind: 'heading', level: 0, text: note.title }] : []),
+    ...(covers ? [] : lines),
+    ...(note?.more && !covers ? [{ kind: 'more' }] : []),
     ...(waiting && above ? [{ kind: 'rule' }] : []),
     ...(waiting ?? []).flatMap((part) => [{ kind: 'heading', level: 2, text: part.name }, ...part.lines.map((t) => ({ kind: 'text', text: t }))]),
     ...(left ? left.split('\n').map((t) => ({ kind: 'text', text: t })) : []),
   ]
   const ask = toCome ? 'Write the plan for this day' : 'Write about this day'
-  const canAdd = stage === 'write' ? (waiting && (!stays || stays === 'shared')) || (left && !leaving) : waiting && stays === 'shared'
-  const failed = why === 'failed' || (left && !leaving && !stage)
+  const canAdd = (waiting || (left && !leaving)) && (stays === 'shared' || (stage === 'write' && !stays))
+  const stopped = why === 'failed' || why === 'gone'
+  const failed = stopped || (left && !leaving && !stage && tried && stays !== 'shared')
 
   return (
     <section className={`${p.card} ${styles.note}`} aria-labelledby={titleId} data-day-note={editing ? '' : undefined}>
@@ -353,7 +406,7 @@ export default function DayNote({ date, toCome = false, options = '' }) {
         <h2 id={titleId} ref={heading} tabIndex={-1} className={p.title}>Note</h2>
         <div className={p.acts}>
           {!editing && !empty && note !== undefined && (
-            <button type="button" className={p.btn} onClick={() => write()} disabled={Boolean(stage) && why !== 'failed'} aria-busy={busy || undefined}>Write</button>
+            <button type="button" className={p.btn} onClick={() => write()} disabled={Boolean(stage) && !stopped} aria-busy={busy || undefined}>Write</button>
           )}
           {(editing || note) && <Link className={p.act} to={noteHref(editing ? openId : note.id)}>Open in the Notebook</Link>}
         </div>
@@ -365,7 +418,7 @@ export default function DayNote({ date, toCome = false, options = '' }) {
       {why === 'template' && editing && <p className={p.quiet} role="status">Your daily template no longer exists, so this note started blank.</p>}
 
       {openId && (
-        <div className={styles.host} data-shown={editing ? '' : undefined} data-named={note?.named ? '' : undefined}>
+        <div ref={host} className={styles.host} inert={!editing} data-shown={editing ? '' : undefined} data-named={note?.named ? '' : undefined}>
           <Suspense fallback={null}><DoorBody door={editorDoor} noteId={openId} onReady={onReady} onBack={close} /></Suspense>
         </div>
       )}
@@ -373,7 +426,7 @@ export default function DayNote({ date, toCome = false, options = '' }) {
       {(says || canAdd) && (
         <p className={p.quiet} role="status">
           {says}{' '}
-          {canAdd && <button type="button" className={p.link} onClick={() => write(true)} disabled={busy}>Add to the note</button>}
+          {canAdd && <button type="button" className={p.link} onClick={() => write(stays === 'shared')} disabled={busy}>Add to the note</button>}
         </p>
       )}
 
@@ -395,8 +448,10 @@ export default function DayNote({ date, toCome = false, options = '' }) {
       {!stage && empty && <button type="button" className={styles.wide} onClick={() => write()}>{ask}</button>}
       {failed && (
         <p className={p.wrong} role="alert">
-          Couldn’t open the note. Your words are still here.{' '}
-          <button type="button" className={p.link} onClick={() => write()} disabled={busy}>Try again</button>
+          {stopped || (error && note === undefined) ? 'Couldn’t open the note. Your words are still here.' : 'Some words are still on this device only.'}{' '}
+          {why === 'gone'
+            ? <button type="button" className={p.link} onClick={() => { leave(); pageReload.run() }}>Reload the page</button>
+            : <button type="button" className={p.link} onClick={() => write()} disabled={busy}>Try again</button>}
         </p>
       )}
 

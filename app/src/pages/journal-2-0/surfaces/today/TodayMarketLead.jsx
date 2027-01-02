@@ -49,16 +49,10 @@ export default function TodayMarketLead({
   const preferBrokerMarks = useBrokerMarkPreference(account, { positions })
 
   // Current price per position: live tick if present, else the broker's last
-  // synced mark — mirrors OpenPositionsTab so after-hours numbers stay real.
-  const priceMap = useMemo(() => {
-    const m = {}
-    for (const p of positions) m[p.symbol] = currentPriceFor(p, prices, preferBrokerMarks)
-    return m
-  }, [positions, prices, preferBrokerMarks])
-
+  // synced mark — as in hooks/useOpenBook.js, so after-hours numbers stay real.
   const aggregates = useMemo(
-    () => portfolioAggregates(positions, priceMap, accountSize),
-    [positions, priceMap, accountSize],
+    () => portfolioAggregates(positions, (p) => currentPriceFor(p, prices, preferBrokerMarks), accountSize),
+    [positions, prices, preferBrokerMarks, accountSize],
   )
 
   const etToday = useShownSession()

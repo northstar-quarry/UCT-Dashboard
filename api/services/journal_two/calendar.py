@@ -1374,7 +1374,7 @@ def upsert_day_notes(
 def append_day_words(user_id: str, date: str, words: str, key: str = "notes", gap: str = "\n\n", once: bool = False) -> None:
     """Add words to the end of one text of a day (the voice; what was typed before the editor was there). Read and written in one step, so a
     save from the page in between is kept. `once`: words that are sent again because the answer got lost are kept once, as long as they still
-    wait; the same words on another occasion are words of their own."""
+    wait, also when more was typed behind them meanwhile."""
     words = words.strip()
     if not words:
         return
@@ -1384,8 +1384,12 @@ def append_day_words(user_id: str, date: str, words: str, key: str = "notes", ga
         row = conn.execute("SELECT * FROM j2_day_notes WHERE user_id = ? AND date = ?", (user_id, date)).fetchone()
         if row is not None and once:
             left = next((lines for _column, k, _heading, lines in waiting_words(row) if k == key), [])
-            if left[-len(_lines(words)):] == _lines(words):
+            mine = _lines(words)
+            there = next((n for n in range(min(len(left), len(mine)), 0, -1) if left[-n:] == mine[:n]), 0)
+            if there == len(mine):
                 return
+            if there:
+                words = "\n".join(mine[there:])
         column = next(c for c, k, _heading in DAY_PARTS if k == key)
         held = (row[column] or "").strip() if row is not None else ""
         upsert_day_notes(user_id, date, {key: f"{held}{gap}{words}" if held else words}, conn=conn)   # it commits

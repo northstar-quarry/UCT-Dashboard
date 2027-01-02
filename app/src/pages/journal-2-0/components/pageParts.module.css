@@ -113,6 +113,7 @@
   .act { min-width: var(--tap-min); height: var(--tap-min); }
   .acts { margin-right: -12px; }
   .acts > .btn:last-child { margin-right: 12px; }
+  .acts > a:last-child { margin-right: 4px; }   /* words have 8 px of room in front of their edge, a sign in its square 12 and more */
   .btn { min-width: var(--tap-min); min-height: var(--tap-min); }
   .foldBtn { min-height: var(--tap-min); }
   .back { display: inline-flex; align-items: center; min-height: var(--tap-min); }

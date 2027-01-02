@@ -6,7 +6,7 @@
  * (DayReflection.jsx) as it had until 2027-01-02.
  */
 
-import { Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom'
 import { AuthContext } from '../../../../context/AuthContext'
 import useJ2DayDetail from '../../hooks/useJ2DayDetail'
@@ -27,6 +27,7 @@ import FigureStrip, { Figure } from './FigureStrip'
 import TradeDrawer from '../TradeDrawer'
 import { optionClosedToRow, strategyFace } from '../../lib/optionCalcs'
 import { dayInWords, fmtSignedDollar, fmtSignedPct, fmtSignedR, todayET } from '../../lib/calendar'
+import { sendAllWords } from '../../lib/dayWords'
 import { RESULTS } from '../../lib/tradeLog'
 import { useWayBack } from '../../lib/wayBack'
 import { useFeatureFlag } from '../../featureFlags'
@@ -132,6 +133,15 @@ function Day({ date, from, turned }) {
   const auth = useContext(AuthContext)
   const [oneNote] = useState(auth?.journalDayNoteEnabled === true)
   const dailyNote = useDailyNote(oneNote ? null : date)
+  // With the switch off, letters that the note's card left on this device go to the boxes too: nobody else would send or show them.
+  const member = auth?.user?.id
+  const readDay = useRef(refresh)
+  useEffect(() => { readDay.current = refresh })
+  useEffect(() => {
+    if (oneNote || !member) return undefined
+    const t = setTimeout(() => { sendAllWords(member).then((days) => { if (days.includes(date)) readDay.current() }) }, 0)
+    return () => clearTimeout(t)
+  }, [oneNote, member, date])
   const Attachments = oneNote ? OldAttachments : DayAttachments
   // The rules this account trades by, offered for the day's checklist.
   const { rules: standing } = useJournalRules(accountId)
@@ -145,13 +155,14 @@ function Day({ date, from, turned }) {
     navigate(`/journal-2-0/calendar/${d}`, { state: by ? { from, turned: by, keepFocus: true } : { from } })
   }, [navigate, from])
 
-  // The left and right arrow keys turn the day, unless the key belongs to a field, a menu, a window or the note's open editor.
+  // The left and right arrow keys turn the day, unless the key belongs to a field, a menu, a window or the note's open editor (the handle
+  // of its paragraphs and that handle's menu stand outside the page's own tree).
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
       const el = e.target instanceof Element ? e.target : null
-      if (el?.closest('input, textarea, select, [contenteditable], [role="menu"], [role="listbox"], [role="dialog"], [data-day-note]')) return
+      if (el?.closest('input, textarea, select, [contenteditable], [role="menu"], [role="listbox"], [role="dialog"], [data-day-note], .uctBlockHandle, .uctBlockMoveMenu')) return
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       openDay(dayFrom(date, e.key === 'ArrowLeft' ? -1 : 1))
     }

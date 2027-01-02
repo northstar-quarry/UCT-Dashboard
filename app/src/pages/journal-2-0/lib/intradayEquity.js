@@ -67,6 +67,7 @@ export function madeAfter(bell, { positions, sold = [], prices, session, preferB
   const way = (x, shares = x.shares) => (x.side === 'Short' ? -shares : shares)
   let made = 0
   for (const c of sold) {
+    if (soldFrom(c, prices?.[c.symbol], session) == null) continue   // in no "Today" any more
     const from = c.fromAt >= bell ? c.from : prices?.[c.symbol]?.day_close
     if (c.day >= session && c.at >= bell && from > 0) made += way(c) * (c.to - from)
   }

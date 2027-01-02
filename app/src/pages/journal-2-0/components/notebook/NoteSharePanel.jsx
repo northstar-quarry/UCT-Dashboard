@@ -18,6 +18,7 @@
 // folder door (PublishFolderSheet) publish through the ONE `publishTarget`, find an existing page with the ONE
 // `findLivePublication`, and say what becomes public in the SAME sentences. Nothing here restates them.
 import { Component, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useSWRConfig } from 'swr'
 import ChoiceMenu from '../../../../components/chart/ChoiceMenu'
 import UIcon from '../../../../components/ui/UIcon'
 import { PanelTabs } from '../../board/panelKit'
@@ -98,6 +99,9 @@ class PreviewCatch extends Component {
 }
 
 export default function SharePanel({ title, noteId, noteTitle, shareOn, publishOn, onMessage, onClose }) {
+  const { mutate } = useSWRConfig()
+  // The day's page in the Calendar says whether others can read its note: it asks again once this window is closed.
+  useEffect(() => () => { mutate((key) => typeof key === 'string' && key.startsWith('/api/j2/notes/daily?date=')) }, [mutate])
   const [loading, setLoading] = useState(true)
   const [share, setShare] = useState(null)
   const [pubs, setPubs] = useState([])

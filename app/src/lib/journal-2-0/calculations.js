@@ -258,12 +258,13 @@ export const positionHeatAccountPercent = (p, current, accountSize) =>
 
 /**
  * Sum component functions across all open positions.
- * `prices` is a map of symbol → current price. A position without a price adds
- * nothing to value, unrealized or heat, and is counted in `unpriced` so the page
- * can say so. Risk is entry to stop: it needs no price, so it always counts.
+ * `prices` is a map of symbol → current price, or a function that gives a position
+ * its own (one stock can stand at two prices in two accounts). A position without a
+ * price adds nothing to value, unrealized or heat, and is counted in `unpriced` so the
+ * page can say so. Risk is entry to stop: it needs no price, so it always counts.
  *
  * @param {Position[]} openPositions
- * @param {Record<string, number>} prices
+ * @param {Record<string, number>|((p: Position) => number|null)} prices
  * @param {number} accountSize
  */
 export const portfolioAggregates = (openPositions, prices, accountSize) => {
@@ -274,7 +275,7 @@ export const portfolioAggregates = (openPositions, prices, accountSize) => {
   let unpriced = 0
 
   for (const p of openPositions) {
-    const current = prices[p.symbol]
+    const current = typeof prices === 'function' ? prices(p) : prices[p.symbol]
     const priced = current != null
     if (priced) {
       value += current * p.shares

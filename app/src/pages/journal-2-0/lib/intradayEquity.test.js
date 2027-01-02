@@ -1,5 +1,6 @@
 // The line of a broker account's day: what the shares did, held at both ends to the figures written above it.
 import { describe, it, expect } from 'vitest'
+import { standAt } from '../../../testing/clock'
 import { bookOf, buildIntradayEquitySeries, dayNotes, holdingsOfTheDay, lineOfTheDay, madeAfter } from './intradayEquity.js'
 
 const bars = (...pairs) => pairs.map(([t, c]) => ({ t, c }))
@@ -43,6 +44,16 @@ describe('what "Today" has in it from after the close', () => {
     const p = { symbol: 'AAA', side: 'Long', shares: 10, entryPrice: 80, entryDate: '2026-12-01', source: 'broker', brokerPrice: 102, openedInSession: [{ shares: 4, price: 100, at: later, day }] }
     const by = (o) => made({ positions: [{ ...p, ...o }], preferBroker: true })
     expect([by(), by({ side: 'Short' }), by({ openedInSession: [{ shares: 4, price: 100, at: bell - 60, day }] }), by({ openedInSession: undefined })]).toEqual([8, -8, 0, 0])
+  })
+})
+
+describe('a coin that was bought on Friday evening and sold on Saturday, on Sunday', () => {
+  standAt('2026-12-20T17:00:00Z')
+  it('is in no "Today" any more, and so the line does not stand lower at Friday\'s close for it', () => {
+    const at = (iso) => Date.parse(iso) / 1000
+    const sold = [{ symbol: 'BTC', side: 'Long', shares: 10, from: 100, fromAt: at('2026-12-18T23:00:00Z'), fromDay: '2026-12-18', to: 120, at: at('2026-12-19T17:00:00Z'), day: '2026-12-21' }]
+    const prices = { BTC: { asset_class: 'crypto', price: 120, prev_close: 119, day_close: null } }
+    expect(madeAfter(at('2026-12-18T21:00:00Z'), { positions: [], sold, prices, session: '2026-12-18' })).toBe(0)
   })
 })
 

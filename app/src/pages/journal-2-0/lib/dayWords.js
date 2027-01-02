@@ -53,6 +53,16 @@ export function takeWords(account, date) {
   return words
 }
 
+/** `words` of this device without those that the server has already: it took them, and only its answer got lost.
+ *  @param {string[]} [waiting] - the lines that wait in the day's old box for them */
+export function notThereYet(words, waiting = []) {
+  const mine = words.split('\n').filter((l) => l.trim())
+  for (let n = Math.min(waiting.length, mine.length); n > 0; n -= 1) {
+    if (mine.slice(0, n).every((l, i) => l.trim() === waiting[waiting.length - n + i])) return mine.slice(n).join('\n')
+  }
+  return words
+}
+
 /** Words that found no editor. Resolves true once the server has them. */
 export function leaveWords(account, date, words) {
   const key = keyOf(account, date)

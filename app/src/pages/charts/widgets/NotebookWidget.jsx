@@ -104,6 +104,8 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
   const baseRef = useRef(note)               // the version the words on screen came from
   const edits = useRef({ made: 0, saved: 0 })
   const queue = useRef(Promise.resolve())    // one save at a time: two at once would name the same version, and the second be refused
+  const unanswered = useRef([])              // what was sent and got no answer: the server may have it all the same
+  const [copying, setCopying] = useState(false)   // the copy is being made: neither the title nor the text takes a letter
 
   const editor = useEditor({
     extensions: buildExtensions(),
@@ -144,14 +146,22 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
       // Read now: an editor that is being closed is empty by the time its turn comes.
       const mine = { title: titleRef.current, bodyJson: editor.getJSON() }
       const upTo = edits.current.made
-      const send = async () => { baseRef.current = (await update({ ...mine, baseUpdatedAt: baseRef.current.updatedAt })) || baseRef.current }
+      const send = async () => {
+        try {
+          baseRef.current = (await update({ ...mine, baseUpdatedAt: baseRef.current.updatedAt })) || baseRef.current
+          unanswered.current = []
+        } catch (e) {
+          if (!e?.status || e.status >= 500) unanswered.current = [...unanswered.current.filter((v) => !sameWords(v, mine)), mine].slice(-20)
+          throw e
+        }
+      }
       const changed = async () => {
         const newest = await askNotes(`/${note.id}`)
         if (sameWords(newest, mine)) { baseRef.current = newest; return }
-        if (sameWords(newest, baseRef.current)) { baseRef.current = newest; await send(); return }
+        if ([baseRef.current, ...unanswered.current].some((v) => sameWords(newest, v))) { baseRef.current = newest; await send(); return }
         // No letter may fall between the copy and the newest version.
         const open = !editor.isDestroyed && editor.isEditable
-        if (open) editor.setEditable(false, false)
+        if (open) { editor.setEditable(false, false); setCopying(true) }
         try {
           const last = open ? { title: titleRef.current, bodyJson: editor.getJSON() } : mine
           await askNotes('', {
@@ -166,6 +176,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
           setChangedElsewhere(true)
           refresh?.()
         } finally {
+          if (open) setCopying(false)
           if (open && !isUnreadable(editor)) editor.setEditable(true, false)
         }
       }
@@ -221,7 +232,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
         <div className={styles.editorScroll} onClick={() => editor?.chain().focus().run()}>
           <input
             className={styles.uEdTitle}
-            readOnly={unreadable}
+            readOnly={unreadable || copying}
             value={title}
             onChange={e => onTitle(e.target.value)}
             onClick={e => e.stopPropagation()}
@@ -259,7 +270,7 @@ function NoteEditorInner({ note, update, refresh, journalUrl, onBack, board = fa
       {notice}
       <input
         className={styles.editorTitle}
-        readOnly={unreadable}
+        readOnly={unreadable || copying}
         value={title}
         onChange={e => onTitle(e.target.value)}
         placeholder="Untitled note"
