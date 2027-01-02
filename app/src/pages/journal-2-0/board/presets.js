@@ -35,8 +35,9 @@ export const PRESETS = Object.freeze([
       W('results', 0, 0, 12, 3),
       W('equity-curve', 0, 3, 8, 7), W('setup-net', 8, 3, 4, 7),
       W('daily-pnl', 0, 10, 4, 6), W('monthly-pnl', 0, 10, 4, 6, { tabOf: 3 }),
-      // ("Hour opened", as Insights has the hours closed: until 2026-12-31 it was "Hour", and 10 AM could be green here and red there)
-      W('weekday-net', 4, 10, 4, 6, { title: 'Day' }), W('hour-net', 4, 10, 4, 6, { tabOf: 5, title: 'Hour opened' }), W('hold-net', 4, 10, 4, 6, { tabOf: 5, title: 'Hold time' }),
+      // ("Hour opened", as Insights has the hours closed: until 2026-12-31 it was "Hour", and 10 AM could be green here and red there.
+      // "Held": with "Hold time" the three names were wider than their row on a tablet)
+      W('weekday-net', 4, 10, 4, 6, { title: 'Day' }), W('hour-net', 4, 10, 4, 6, { tabOf: 5, title: 'Hour opened' }), W('hold-net', 4, 10, 4, 6, { tabOf: 5, title: 'Held' }),
       W('symbol-table', 8, 10, 4, 6, { title: 'Symbol' }), W('long-short', 8, 10, 4, 6, { tabOf: 8, title: 'Side' }), W('r-distribution', 8, 10, 4, 6, { tabOf: 8, title: 'R multiple' }),
     ] },
   { id: 'compass', name: 'Compass', starter: true, section: true, blurb: 'Talk to your coach, with the reviews and recaps it wrote beside you.',

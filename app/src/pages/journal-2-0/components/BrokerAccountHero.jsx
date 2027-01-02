@@ -121,6 +121,8 @@ export default function BrokerAccountHero({
   const trading = sessionAt(clock * 1000) !== 'closed'
   // In the night before a session stocks trade too, and no bar tells of it: from 8 PM on the line goes on to what the account is worth now.
   const going = trading || (evening != null && sessionAt((clock + 8 * 3600) * 1000) !== 'closed')
+  // From 13:00 to 16:00 on a half day nothing is called "after hours" yet and "Today" has those trades in it: the line goes on with them.
+  const shortDayGoesOn = isHalfDay(todayIso) && trading && evening == null
   const ofOptions = liveSummary?.optionsToday ?? 0, firstFill = liveSummary?.optionsFrom ?? 0
   // Without a price and the close before it "Today" is $0.00, and that is no note of the day. In the background only the stream speaks, which
   // does not say that close.
@@ -135,9 +137,9 @@ export default function BrokerAccountHero({
     const close = (closeTime(todayIso)?.getTime() ?? Infinity) / 1000
     const open = close - (isHalfDay(todayIso) ? 3.5 : 6.5) * 3600
     return lineOfTheDay(intradaySeries, {
-      value: worth, made, options: ofOptions, optionsFrom: Math.max(open, firstFill), atClose, close, now: going ? clock : null, readAt, seen: notes.seen(notedOf),
+      value: worth, made, options: ofOptions, optionsFrom: Math.max(open, firstFill), atClose, close: shortDayGoesOn ? Infinity : close, now: going ? clock : null, readAt, seen: notes.seen(notedOf),
     })
-  }, [isIntraday, data, intradaySeries, readAt, worth, made, ofOptions, firstFill, atClose, todayIso, going, clock, notes, notedOf])
+  }, [isIntraday, data, intradaySeries, readAt, worth, made, ofOptions, firstFill, atClose, todayIso, shortDayGoesOn, going, clock, notes, notedOf])
 
   const model = useMemo(() => {
     if (series.length < 2) return null

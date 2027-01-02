@@ -282,6 +282,21 @@ describe('the Journal workspace', () => {
     expect(await within(win).findAllByRole('checkbox', { name: 'VCP' })).toHaveLength(3)
     expect(win.textContent).not.toContain("Couldn't")
   })
+  it('beside the dates it names what keeps its own: until 2027-01-01 it said that every widget follows them', async () => {
+    const said = async (types) => {
+      prefs.value = { [BOARDS_PREF]: JSON.stringify({ v: 1, boardId: 'b-1', settings: { sections: 1 }, boards: [{ id: 'b-1', name: 'One', widgets: types.map((w, i) => ({ id: `w-${i + 1}`, x: 0, y: i * 4, w: 4, h: 4, ...(typeof w === 'string' ? { type: w } : w) })) }] }) }
+      draw()
+      fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+      const words = (await screen.findByTestId('board-filters')).querySelector('p').textContent
+      cleanup()
+      return words
+    }
+    const ALL_FOLLOW = 'Every widget on this board that reads trades follows these.'
+    expect(await said(['net-pnl', 'win-rate'])).toBe(ALL_FOLLOW)
+    expect(await said(['net-pnl', 'recent-trades'])).toBe(`${ALL_FOLLOW} Recent trades keeps its own dates.`)
+    expect(await said(['net-pnl', 'recent-trades', { type: 'win-rate', title: 'This year', opts: { range: 'ytd' } }])).toBe(`${ALL_FOLLOW} Recent trades and This year keep their own dates.`)
+    expect(await said(['recent-trades'])).toBe(ALL_FOLLOW)                                 // no dates to choose here at all
+  })
   it('a filter window with nothing to tick says so when that is the answer', async () => {
     const answers = globalThis.fetch
     globalThis.fetch = vi.fn((url, init) => (String(url).includes('/vocabulary?field=') ? Promise.resolve(new Response(JSON.stringify({ field: 'setup', values: [] }), { status: 200, headers: { 'content-type': 'application/json' } })) : answers(url, init)))

@@ -91,7 +91,7 @@ export function Overview({ book, view, set, f, today, session, edit, setBalance 
           const p = periodOf(book, k, session)
           return (
             <button key={k} type="button" className={s.tile} style={tint(p.pct ?? p.v, full)} title="Switch between dollars and percent" onClick={() => set({ unit: view.unit === 'usd' ? 'pct' : 'usd' })}>
-              <small>{label}{p.since && <i> since {nice(p.since, today)}</i>}</small>
+              <small data-since={p.since ? '' : undefined}>{label}{p.since && <i> since {nice(p.since, today)}</i>}</small>
               <b>{view.unit === 'usd' ? f.usd(p.v, true) : f.pct(p.pct)}</b>
             </button>
           )

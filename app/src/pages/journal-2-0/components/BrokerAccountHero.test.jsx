@@ -329,6 +329,18 @@ describe('the line of the day', () => {
     expect(under(container, 1)).toMatch(/\$14,632\.18.*\+\$70\.00 .* 3:55 PM/)
     expect(under(container, 0)).toMatch(/\$14,562\.18/)
   })
+  it('on the afternoon of a half day it goes on with what still trades; in its evening the day ends at 1 PM', () => {
+    const series = [{ ...bar('2026-12-24T14:29:59Z', 950), baseline: true }, bar('2026-12-24T14:30:00Z', 1000), bar('2026-12-24T17:55:00Z', 1020), bar('2026-12-24T19:00:00Z', 1100)]
+    now('2026-12-24T19:30:00Z')
+    mockToday = { series, loading: false, failedSymbols: [] }
+    const { container, unmount } = render(hero({ ...live(150), prices: { AAPL: { price: 110, prev_close: 95 } } }))
+    expect(under(container, 1)).toMatch(/\+\$150\.00 .* 2:30 PM/)
+    expect(under(container, 0.5)).toMatch(/\+\$70\.00 .* 12:55 PM/)          // the start, 9:30, 12:55, 14:00, now
+    unmount()
+    now('2026-12-24T22:00:00Z')
+    const evening = render(hero({ ...live(150), prices: { AAPL: { price: 110, ext_price: 110, ext_session: 'post_market', day_close: 102, prev_close: 95 } } }))
+    expect(evening.container.querySelector('header')).toHaveTextContent(/\+\$70\.00.*\+\$80\.00/)
+  })
   it('on a losing day it is red, also when the shares’ own bars rose', () => {
     now('2026-12-19T17:00:00Z')
     mockToday = { series: SHARES, loading: false, failedSymbols: [] }

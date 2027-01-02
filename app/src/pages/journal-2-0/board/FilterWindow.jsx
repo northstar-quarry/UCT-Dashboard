@@ -13,6 +13,11 @@ const YOURS = { setups: 'your setups', mistakes: 'your mistake tags', emotions: 
 const [SETUPS, MISTAKES, FEELINGS] = LISTS
 const NONE = Object.freeze([])
 export const FILTER_HINT = 'Every widget on this board that reads trades follows these.'
+/** "Recent trades keeps its own dates.", or '' when all follow the board's. */
+export function apartWords(names) {
+  const said = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names
+  return !said.length ? '' : said.length === 1 ? `${said[0]} keeps its own dates.` : `${said.slice(0, -1).join(', ')} and ${said.at(-1)} keep their own dates.`
+}
 
 function List({ list, read: { data, isLoading, error }, chosen, onToggle }) {
   // A value chosen earlier and since gone from the member's own list can still be unticked.
@@ -65,8 +70,8 @@ function Dates({ range, api }) {
   )
 }
 
-/** `dated`: something on the board follows dates. `atDates`: opened for them, by "Custom dates" in the bar. */
-export default function FilterWindow({ settings, api, onClose, opener, dated = false, atDates = false }) {
+/** `dated`: something on the board follows dates. `apart`: the names of what keeps its own. `atDates`: opened for them, by "Custom dates" in the bar. */
+export default function FilterWindow({ settings, api, onClose, opener, dated = false, apart = NONE, atDates = false }) {
   const stored = settings.symbol || ''
   const [symbol, setSymbol] = useState(stored)
   // It can also be cleared from the bar or from a widget: the box says what is set.
@@ -79,7 +84,7 @@ export default function FilterWindow({ settings, api, onClose, opener, dated = f
     <Panel title="Filter this board" onClose={onClose} opener={opener} testId="board-filters" start={atDates ? 'input[type="date"]' : undefined}
       foot={<><button type="button" className={s.quiet} disabled={!count} onClick={() => Object.entries(CLEARED).forEach(([k, v]) => api.setSetting(k, v))}>Clear filters</button>
         <button type="button" className={s.quiet} onClick={() => { commit(); onClose() }}>Done</button></>}>
-      <p className={s.wNote}>{FILTER_HINT}</p>
+      <p className={s.wNote}>{FILTER_HINT}{dated && apart.length > 0 && ` ${apartWords(apart)}`}</p>
       <div className={s.card}>
         <div className={s.field}>
           <span className={s.fieldText}>Symbol</span>

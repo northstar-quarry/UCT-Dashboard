@@ -162,7 +162,7 @@ function ClosedTrades({ equity, performance, tradeCount, menu }) {
         <Figure label="Peak P&L" value={fmtSignedDollar(kpis.peakPnl)} sign={kpis.peakPnl} money />
         <Figure label="Max drawdown" value={fmtSignedDollar(kpis.maxDrawdown)} sign={kpis.maxDrawdown} money note={fmtSignedPct(kpis.maxDrawdownPct, 1)} />
         <Figure label="Drawdown now" value={fmtSignedDollar(kpis.currentDrawdown)} sign={kpis.currentDrawdown} money />
-        <Figure label="Longest drawdown" value={plural(kpis.longestUnderwaterDays, 'day')} />
+        <Figure label="Longest drawdown" value={plural(kpis.longestUnderwaterDays, 'day')} note={kpis.longestUnderwaterFrom && `${kpis.longestUnderwaterTo ? '' : 'since '}${dateWord(kpis.longestUnderwaterFrom)}${kpis.longestUnderwaterTo ? ` to ${dateWord(kpis.longestUnderwaterTo)}` : ''}`} />
         {book && <Figure label="Open positions" value={unrealized == null ? '—' : fmtSignedDollar(unrealized)} sign={unrealized} money note={openWords(book)} />}
       </Figures>
       {curve.length > 1 && (

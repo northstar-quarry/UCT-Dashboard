@@ -59,6 +59,15 @@ describe('EquityChart: one chart', () => {
     expect(legend()).toEqual([])                                   // one line needs no legend
   })
 
+  it('says which days the longest drawdown was, and that it still goes on', () => {
+    const kpis = { ...EQUITY.kpis, longestUnderwaterDays: 9, longestUnderwaterFrom: '2026-07-27', longestUnderwaterTo: '2026-08-05' }
+    const { unmount } = open({ ...EQUITY, kpis })
+    expect(screen.getByText('Jul 27 to Aug 5')).toBeInTheDocument()
+    unmount()
+    open({ ...EQUITY, kpis: { ...kpis, longestUnderwaterTo: null } })
+    expect(screen.getByText('since Jul 27')).toBeInTheDocument()
+  })
+
   it('before the first closed trade a connected account has its own lines and nothing else; without one there is no chart', () => {
     selected = { accountId: 'b', account: BROKER, accounts: [MANUAL, BROKER] }
     const before = () => render(<EquityChart equity={null} performance={null} tradeCount={0} />)

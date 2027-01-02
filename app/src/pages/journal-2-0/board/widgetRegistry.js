@@ -100,6 +100,11 @@ export function ownRangeOf(widget) {
   const def = widgetDef(widget?.type)
   return !def?.ownRange && !def?.ownDates && RANGE_KEYS.includes(widget?.opts?.range) ? widget.opts.range : null
 }
+/** The names of the widgets whose dates are their own, whatever the board's are: the filter window says so beside them. */
+export const withOwnDates = widgets => [...new Set(widgets.filter((w) => {
+  const def = widgetDef(w.type)
+  return def && !def.openNow && (def.ownDates || (def.ownRange && def.plan?.source === 'closed_trades') || ownRangeOf(w))
+}).map(widgetTitle))]
 function settingsFor(widget, def, board) {
   const own = ownRangeOf(widget)
   const settings = {}
