@@ -1938,6 +1938,7 @@ def _the_silence_is_filled(w):
 
 
 def test_R28_rest_is_back_before_the_socket(w, monkeypatch):
+    monkeypatch.setattr(bls, "READ_AGAIN_WORKERS", 1)             # (the silent vendor of this test is asked by one thread at a time)
     _both_replaced_in_a_silence(w, monkeypatch, B0 - 30)
     for at in (B0 - 115, B0 - 55, B0 - 20):                       # the loop's turns; at the last one REST answers again
         _ask_again(w, at)
