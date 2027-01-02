@@ -13929,7 +13929,8 @@ function StockChartBody({
     // (much larger) extent during setData, so reading it afterward is unreliable and
     // was letting the view snap back to default when deep history loaded.
     let _preUpdateRange = null
-    try { _preUpdateRange = _undrawn || chart?.timeScale().getVisibleLogicalRange() } catch { /* no chart yet */ }
+    let _reportedRange = null   // (what the library reported then, drawn or not: the restate at the end of this pass compares with it)
+    try { _reportedRange = chart?.timeScale().getVisibleLogicalRange(); _preUpdateRange = _undrawn || _reportedRange } catch { /* no chart yet */ }
 
     // ── WHOSE NUMBERS ARE THE CANDLES' `scaleMargins` RIGHT NOW? ──────────────
     //
@@ -17052,7 +17053,9 @@ function StockChartBody({
       const _r = _framedRange || _undrawn || _ts?.getVisibleLogicalRange()
       // Against the range BEFORE this pass's setData: on a switch LWC already reports the
       // re-based range after setData, so comparing with that would miss the very frame at fault.
-      const _base = _preUpdateRange || oldRange
+      // (a frame this pass set is compared with the library's own report, as ever: a second pass that frames the same row numbers before
+      // the first one is drawn is restated too, for an axis that gained points in between)
+      const _base = (_framedRange ? _reportedRange : _preUpdateRange) || oldRange
       if (_r && _base && (_r.from !== _base.from || _r.to !== _base.to)) {
         const _off = _framedRange ? _logicalOffsetOf(_ts, _framedRange) : null
         if (_off != null) _ts.scrollToPosition(_off, false)

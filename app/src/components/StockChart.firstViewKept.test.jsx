@@ -17,6 +17,7 @@
 //   F3 three phases before the first draw: likewise
 //   F4 (control) the longer history after the first draw: as before
 //   F5 another ticker before the first draw: the opening width is the one that is carried
+//   F8 each of those passes restates its frame as a distance from the newest bar, as before (an axis that gained points in between)
 //   F6 a view the member moved (drawn) is still what a later phase keeps
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
@@ -196,6 +197,15 @@ describe('StockChart opens with the view it asked for (lightweight-charts queue 
       view.unmount()
     })
   }
+  it('F8 a second pass that frames before the first draw says its frame as a distance from the newest bar too', async () => {
+    const view = render(<Chart bars={SHORT} />)
+    expect(lw.pending.map((p) => p[0]).slice(-2), 'the first pass: a range, then its restate').toEqual(['range', 'ro'])
+    const before = lw.pending.length
+    view.rerender(<Chart bars={LONG} />)
+    expect(lw.pending.length, 'non-vacuity: the second pass framed').toBeGreaterThan(before)
+    expect(lw.pending.map((p) => p[0]).slice(-2)).toEqual(['range', 'ro'])
+    view.unmount()
+  })
   it('F5 another ticker before the first draw: the opening width is carried to it', async () => {
     const want = await openingView(OTHER)
     const view = render(<Chart bars={SHORT} />)
