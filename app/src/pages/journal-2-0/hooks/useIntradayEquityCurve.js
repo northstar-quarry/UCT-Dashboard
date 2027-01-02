@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import useShownSession from '../../../hooks/useShownSession'
 import { serverNow } from '../../../lib/serverClock'
-import { bookOf, buildIntradayEquitySeries, holdingsOfTheDay, nyDate } from '../lib/intradayEquity'
+import { bookOf, buildIntradayEquitySeries, holdingsOfTheDay, londonDay, nyDate } from '../lib/intradayEquity'
 
 // TERM-033: the marker a FAILED bars read resolves to (never an empty session).
 const BARS_FAILED = Symbol('bars read failed')
@@ -43,6 +43,8 @@ export default function useIntradayEquityCurve({
   options = [],                                         // not in the line; but when one is bought or sold, the day is read once more
   sold = NONE,                                          // the account's `closedInSession`: until its sale each of them was held like the others
   prices = {},
+  bell,                                                 // where the day's part of the line ends, and is an evening said beside "Today"? (holdingsOfTheDay)
+  evening = false,
   enabled = false,
 }) {
   const [line, setLine] = useState(NOTHING)
@@ -77,7 +79,7 @@ export default function useIntradayEquityCurve({
   // A page that slept (the computer, or a tab in the background, where the options' prices stand still) has missed bars: read them once
   // more. And five minutes later again, when that failed or the session had no bar yet: a page opened before the market begins the line by
   // itself. A new session is read anyway, below.
-  const slot = Math.floor(serverNow() / 300_000)
+  const slot = Math.floor(serverNow() / 300_000), coinDay = londonDay(serverNow() / 1000)
   const away = document.hidden
   const last = useRef({ slot, session, heldKey, optionsKey })
   const readIn = useRef(slot)                           // the five minutes the bars were read in
@@ -128,7 +130,7 @@ export default function useIntradayEquityCurve({
       }
       // Each POSITION stands where its own "Today" starts: one bought in this session at its fill, not at the close before. A rule of its
       // own here put a stock without a trade yet at the close of two days ago, and one whose close is missing (the feed says 0) at nothing.
-      const points = buildIntradayEquitySeries(holdingsOfTheDay({ positions: held, sold: gone, barsOf, prices: pricesRef.current, session }))
+      const points = buildIntradayEquitySeries(holdingsOfTheDay({ positions: held, sold: gone, barsOf, prices: pricesRef.current, session }, { bell, evening, coinDay }))
       drawn.current = points && of
       again.current = points ? null : 'empty'
       setLine({ account, points, at })
@@ -138,7 +140,7 @@ export default function useIntradayEquityCurve({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, account, heldKey, prevKey, asked, session])
+  }, [enabled, account, heldKey, prevKey, asked, session, bell, evening, coinDay])
 
   // ⛔ (2027-01-01) Until its own bars are there, an account has no line. It wore the one of the account before it, under its own "Today".
   const mine = line.account === account

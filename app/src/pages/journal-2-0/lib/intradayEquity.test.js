@@ -106,7 +106,7 @@ describe('⛔ a coin in the evening: its whole day is in "Today" at the bell alr
   const prices = { AAA: { price: 103, prev_close: 100, change_pct: 3, day_close: 103, market_session: 'post_market', ext_session: 'post_market', ext_price: 104 }, BTCUSD: { price: 1100, prev_close: 1000, change_pct: 10, day_close: 1100, market_session: 'regular', asset_class: 'crypto' } }
   const AAA = { symbol: 'AAA', side: 'Long', shares: 10 }, BTC = { symbol: 'BTCUSD', side: 'Long', shares: 1 }
   const sale = (o) => ({ ...BTC, from: null, fromAt: null, fromDay: null, to: 1100, at: at('17:00'), day: '2026-12-16', ...o })
-  const made = (held, sold, atClose, all) => lineOfTheDay(buildIntradayEquitySeries(holdingsOfTheDay({ positions: held, sold, barsOf, prices, session: '2026-12-16' })),
+  const made = (held, sold, atClose, all) => lineOfTheDay(buildIntradayEquitySeries(holdingsOfTheDay({ positions: held, sold, barsOf, prices, session: '2026-12-16' }, { evening: true })),
     { value: 10000, made: all, close: at('16:00'), atClose, now: at('18:00') }).filter((p) => p.t >= at('15:55')).map((p) => Math.round(p.value - 10000 + all))
 
   it('held, and sold at 17:00: after the bell the line goes with the stock alone. It said +$230 where the account never stood', () => {
@@ -114,14 +114,41 @@ describe('⛔ a coin in the evening: its whole day is in "Today" at the bell alr
     expect(made([AAA], [sale()], 130, 140)).toEqual([130, 130, 140, 140, 140])
   })
   it('bought after the bell it has only the evening, held or sold again', () => {
-    const bars = (held, sold) => holdingsOfTheDay({ positions: held, sold, barsOf, prices, session: '2026-12-16' }).at(-1).bars.filter((b) => b.t >= at('16:00')).map((b) => b.c)
+    const bars = (held, sold) => holdingsOfTheDay({ positions: held, sold, barsOf, prices, session: '2026-12-16' }, { evening: true }).at(-1).bars.filter((b) => b.t >= at('16:00')).map((b) => b.c)
     expect(bars([{ ...BTC, openedInSession: [{ shares: 1, price: 1040, at: at('16:32'), day: '2026-12-16' }] }], [])).toEqual([1050, 1100, 1100])
     expect(bars([], [sale({ from: 1040, fromAt: at('16:32'), fromDay: '2026-12-16' })])).toEqual([1050, 1100, 1100, 1100])
     expect(bars([], [sale()])).toEqual([])
   })
-  it('on a half day the line goes on with it until 16:00', () => {
+  it('on a half day the line goes on with it until 16:00; then its evening begins, and all of the coin is in the day', () => {
     const BTCUSD = [['12:55', 1000], ['14:00', 1050]].map(([clock, c]) => ({ t: at(clock, '2026-11-27'), l: c, h: c, c }))
-    expect(holdingsOfTheDay({ positions: [BTC], barsOf: { BTCUSD }, prices, session: '2026-11-27' })[0].bars).toHaveLength(2)
+    const bars = (now) => holdingsOfTheDay({ positions: [BTC], barsOf: { BTCUSD }, prices, session: '2026-11-27' }, now)[0].bars.map((b) => b.c)
+    expect([bars({ bell: Infinity }), bars({ evening: true })]).toEqual([[1000, 1050], [1000]])
+  })
+})
+
+// Wednesday, 16 December: 10 AAA made $30 by the bell and $5 since. One coin stood at 1,000 until 17:00 and at 1,100 until 19:15, when it went to 1,130.
+// In London Thursday began at 19:00: of the coin "Today" has the $30 since then, and nothing of the $100 before.
+describe('⛔ a coin whose own day has turned, in the evening from 19:00 in New York on', () => {
+  standAt('2026-12-17T00:40:00Z')
+  const session = '2026-12-16', at = (clock, day = session) => Date.parse(`${day}T${clock}:00-05:00`) / 1000
+  const barsAt = (...list) => list.map(([clock, c]) => ({ t: at(clock), l: c, h: c, c }))
+  const barsOf = { AAA: barsAt(['09:30', 101], ['12:00', 102], ['15:55', 103], ['17:00', 103.5], ['19:35', 103.5]), BTCUSD: barsAt(['09:30', 1000], ['12:00', 1000], ['15:55', 1000], ['17:00', 1100], ['19:00', 1100], ['19:15', 1130], ['19:35', 1130]) }
+  const prices = { AAA: { price: 103, prev_close: 100, day_close: 103, market_session: 'post_market', ext_session: 'post_market', ext_price: 103.5 }, BTCUSD: coin(1130, 1100) }
+  const AAA = { symbol: 'AAA', side: 'Long', shares: 10 }, BTC = { symbol: 'BTCUSD', side: 'Long', shares: 1 }
+  const sale = { ...BTC, from: null, fromAt: null, fromDay: null, to: 1130, at: at('19:15'), day: session }
+  const line = (positions, sold, now, day) => lineOfTheDay(buildIntradayEquitySeries(holdingsOfTheDay({ positions, sold, barsOf, prices, session }, { coinDay: '2026-12-17', ...now })), { value: 10000 + day.made, close: at('16:00'), ...day })
+    .slice(1).map((p) => `${new Date(p.t * 1000 - 5 * 3600_000).toISOString().slice(11, 16)} ${Math.round(p.value - 10000)}`)
+
+  it('held, or sold by now: nothing falls in the morning that did not fall, and the evening goes with the stock alone', () => {
+    const wednesday = { made: 65, atClose: 60, now: at('19:40') }, seen = ['09:30 20', '12:00 40', '15:55 60', '17:00 65', '19:35 65', '19:40 65']
+    expect(line([AAA, BTC], [], { evening: true }, wednesday)).toEqual(seen)
+    expect(line([AAA], [sale], { evening: true }, wednesday)).toEqual(seen)
+  })
+  it('sold then, on a day when no evening is said beside "Today": it stands in the evening since London\'s midnight, and the stock\'s evening does not', () => {
+    expect(line([AAA], [sale], {}, { made: 60, atClose: 30 })).toEqual(['09:30 10', '12:00 20', '15:55 30', '19:00 30', '19:15 60', '19:35 60'])
+  })
+  it('an account of coins alone keeps a line', () => {
+    expect(line([BTC], [], {}, { made: 30, now: at('19:40') }).map((p) => p.slice(0, 5))).toEqual(['09:30', '12:00', '15:55', '19:40'])
   })
 })
 
@@ -249,6 +276,14 @@ describe('the line as it is drawn', () => {
     const day = buildIntradayEquitySeries([{ shares: 10, start: 95, bars: bars([CLOSE - 23400, 100], [CLOSE - 300, 102]) }])
     expect(values(lineOfTheDay(day, { value: 2050, made: 100, close: CLOSE, atClose: 70, now: CLOSE + 120 }))).toEqual([1950, 2000, 2020, 2050])
   })
+  // The page was opened after the bell, when "Today" said $10; by now it says $110, for a coin went up by $100 at 17:00.
+  it('left open in the evening, its notes go on from what "Today" says now: a coin moves all of the day, and not the evening', () => {
+    const read = buildIntradayEquitySeries([{ shares: 10, start: 95, bars: bars([CLOSE - 300, 96], [CLOSE, 96.5]) }]), t = (minutes) => CLOSE + minutes * 60
+    const seen = [[5, 15, 5], [10, 16, 6], [60, 117, 7]].map(([m, had, evening]) => [t(m) / 300, had, 0, t(m) + 240, evening]), now = { value: 3118, made: 118, atClose: 110, close: CLOSE, readAt: t(4), now: t(70) }
+    expect(lineOfTheDay(read, { ...now, seen }).slice(1).map((p) => p.value - 3000)).toEqual([110, 115, 115, 116, 117, 118])
+    // opened by day it has what was seen then: there the coin is where it was
+    expect(lineOfTheDay(read.slice(0, 2), { ...now, readAt: t(-1), seen: [[t(-5) / 300, 10, 0, t(-1), null], ...seen] }).slice(1).map((p) => p.value - 3000)).toEqual([10, 15, 16, 117, 118])
+  })
   it('bought in the evening, it has only the evening', () => {
     const night = buildIntradayEquitySeries([{ shares: 10, start: 101, bars: bars([CLOSE + 1800, 103], [CLOSE + 3600, 104]) }])
     expect(values(lineOfTheDay(night, { value: 2040, made: 30, close: CLOSE, atClose: 10 }))).toEqual([2010, 2030, 2040])
@@ -268,10 +303,10 @@ describe('the line as it is drawn', () => {
   it('what it has shown is noted once every five minutes, and another account or session begins anew', () => {
     const notes = dayNotes(), look = (key, from, to, made, options) => { for (let t = from; t <= to; t += 60) notes.put(key, t, { made, options }) }
     look('a|friday', 3480, 3600, 10); look('a|friday', 3660, 3840, 12); look('a|friday', 3900, 3960, 15, 4)
-    expect(notes.seen('a|friday')).toEqual([[12, 12, 0, 3840], [13, 15, 4, 3960]])
+    expect(notes.seen('a|friday')).toEqual([[12, 12, 0, 3840, null], [13, 15, 4, 3960, null]])
     expect(notes.seen('b|friday')).toEqual([])
     look('b|friday', 3900, 4020, 7)
-    expect([notes.seen('b|friday'), notes.seen('a|friday')]).toEqual([[[13, 7, 0, 4020]], []])
+    expect([notes.seen('b|friday'), notes.seen('a|friday')]).toEqual([[[13, 7, 0, 4020, null]], []])
   })
   it('nothing is noted in the first two minutes, nor in the first two after a pause: the prices are still arriving', () => {
     const notes = dayNotes(), put = (t, made) => notes.put('a', t, { made }), at = () => notes.seen('a').map(([slot, had]) => `${slot}: ${had}`)

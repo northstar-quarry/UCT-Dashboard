@@ -55,6 +55,24 @@ it('and one that arrives before the bars does not ask for them twice', async () 
   expect(reads()).toEqual(['AAA', 'BBB'])
 })
 
+// Wednesday evening; in London it is Thursday from 19:00 on.
+it('the evening begins, a coin’s own day turns: the line is drawn anew from the bars that are there', async () => {
+  const at = (clock) => `2026-12-16T${clock}:00-05:00`, BTC = [{ symbol: 'BTCUSD', shares: 1 }, { symbol: 'AAA', shares: 10 }]
+  vi.setSystemTime(new Date(at('18:58')))
+  globalThis.fetch.mockImplementation(async (url) => ({ ok: true, json: async () => ({ bars: /BTC/.test(url)
+    ? [bar(at('09:30'), 1000), bar(at('18:00'), 1100)] : [bar(at('09:30'), 101), bar(at('18:00'), 103)] }) }))
+  const coin = (prev_close) => ({ BTCUSD: { asset_class: 'crypto', price: 1100, day_close: 1100, prev_close }, AAA: { price: 101, day_close: 101, prev_close: 100 } })
+  const { result, rerender } = renderHook((props) => useIntradayEquityCurve({ positions: BTC, enabled: true, ...props }), { initialProps: { prices: coin(950) } })
+  const values = () => result.current.series?.map((p) => p.value)
+  await waitFor(() => expect(values()).toEqual([1950, 2010]))                    // nothing is said of an evening
+  rerender({ prices: coin(950), evening: true })
+  await waitFor(() => expect(values()).toEqual([1950, 2010, 2030]))              // the stock has one, the coin has not
+  vi.setSystemTime(new Date(at('19:01')))
+  rerender({ prices: coin(1100), evening: true })
+  await waitFor(() => expect(values()).toEqual([2100, 2110, 2130]))              // the coin stands at the price of London's midnight
+  expect(reads()).toEqual(['AAA', 'BTCUSD'])
+})
+
 it('back from another period it reads the day as it is now', async () => {
   const { result, rerender } = renderHook(({ enabled }) => useIntradayEquityCurve({ positions: POSITIONS, prices: PRICES, enabled }), { initialProps: { enabled: true } })
   await waitFor(() => expect(result.current.series).not.toBeNull())

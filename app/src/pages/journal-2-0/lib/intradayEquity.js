@@ -10,7 +10,7 @@
  * Pure, without fetching: hooks/useIntradayEquityCurve.js reads the bars, components/BrokerAccountHero.jsx draws the line.
  */
 import { closeBeforeFor, currentPriceFor, partsOfToday, soldFrom } from '../../../lib/journal-2-0'
-import { closeTime, isHalfDay } from '../../../lib/marketClock/sessionCalendar'
+import { closeTime } from '../../../lib/marketClock/sessionCalendar'
 
 const SLOT = 300      // seconds: a point every five minutes, like the bars
 const slotOf = (t) => Math.floor(t / SLOT)
@@ -18,7 +18,8 @@ const slotOf = (t) => Math.floor(t / SLOT)
 /** The calendar day in New York of a moment, in epoch seconds. */
 export const nyDate = (t) => new Date(t * 1000).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 
-const londonDay = (t) => new Date(t * 1000).toISOString().slice(0, 10)
+/** A coin's own day at a moment, in epoch seconds: it begins at midnight in London, 19:00 or 20:00 in New York. */
+export const londonDay = (t) => new Date(t * 1000).toISOString().slice(0, 10)
 
 /** Everything the day is made of. With another holding, fill, sale or option, what was read and noted of it before does not fit any more. */
 export const bookOf = (positions, options = [], sold = []) => [
@@ -47,23 +48,33 @@ function until(bars, { at, to }, session, dawn) {
  *
  * @param {{positions: object[], sold?: object[], barsOf: Record<string, Array<{t, l, h, c}>>, prices: object, session: string}} day  `sold`: the
  *   account's `closedInSession` (broker/session_fills.py)
+ * @param {{bell?: number, evening?: boolean, coinDay?: string}} [now]  `bell`: where the day's part of the line ends, epoch seconds (Infinity while a
+ *   half day goes on); `evening`: is an evening said beside "Today"? `coinDay`: the day it is in London now (londonDay)
  */
-export function holdingsOfTheDay({ positions, sold = [], barsOf, prices, session }) {
+export function holdingsOfTheDay({ positions, sold = [], barsOf, prices, session }, { bell = (closeTime(session)?.getTime() ?? Infinity) / 1000, evening = false, coinDay = session } = {}) {
   const dawn = Math.min(...Object.values(barsOf).map((bars) => bars[0]?.t ?? Infinity))
   const way = (x) => (x.side === 'Short' ? -x.shares : x.shares)
-  // ⛔ (2027-01-02) All of a coin's day is in "Today" at the bell already: with its bars of the evening it counted twice. Not so one that was bought
-  // after the bell, or sold when London's day had turned (madeAfter). And on a half day the line goes on with its trades until 16:00.
-  const bell = isHalfDay(session) ? Infinity : (closeTime(session)?.getTime() ?? Infinity) / 1000
-  const ofTheDay = (symbol, bars, boughtAt, soldAt = 0) => (prices?.[symbol]?.asset_class !== 'crypto' || boughtAt >= bell || londonDay(soldAt) > session
-    ? bars : bars.filter((b) => b.t < bell))
-  return [
+  // ⛔ (2027-01-02) After the bell a piece has only what the figures above have of it after the bell, or it counted twice, or moved a line that says it
+  // did not. A stock: the evening that is said beside "Today", and without one only what it made until its sale then (madeAfter). A coin: nothing, all
+  // of its day is in "Today"; but where no evening is said, what it made when London's day had turned and it was sold. Bought after the bell: all.
+  // And when a coin's day has turned, its "Today" starts at the price of London's midnight. Measured from there, every bar before it was a step that no
+  // price had made: until then it stands at its start.
+  const ofTheDay = (symbol, bars, boughtAt, soldAt, turns) => {
+    const coin = prices?.[symbol]?.asset_class === 'crypto', its = coin ? (soldAt ? londonDay(soldAt) : coinDay) : session, turned = its > session
+    const own = turned && turns ? bars.filter((b) => londonDay(b.t) >= its) : bars
+    return boughtAt >= bell || (coin ? soldAt && turned && !evening : evening || soldAt >= bell) ? own : own.filter((b) => b.t < bell)
+  }
+  const pieces = (turns) => [
     ...positions.flatMap((p) => partsOfToday(p, prices?.[p.symbol], session).map((part) => {
       const bars = barsOf[p.symbol] || [], held = part.price === null
-      return { shares: way({ ...p, shares: part.shares }), start: held ? closeBeforeFor(p, prices?.[p.symbol], session) : part.price, bars: ofTheDay(p.symbol, held ? bars : since(bars, part.at, part.price), held ? null : part.at) }
+      return { shares: way({ ...p, shares: part.shares }), start: held ? closeBeforeFor(p, prices?.[p.symbol], session) : part.price, bars: ofTheDay(p.symbol, held ? bars : since(bars, part.at, part.price), held ? null : part.at, null, turns) }
     })),
     ...sold.map((c) => ({ c, start: soldFrom(c, prices?.[c.symbol], session), bars: barsOf[c.symbol] || [] })).filter((x) => x.start != null)
-      .map(({ c, start, bars }) => ({ shares: way(c), start, bars: ofTheDay(c.symbol, until(start === c.from ? since(bars, c.fromAt, c.from) : bars, c, session, dawn), start === c.from ? c.fromAt : null, c.at) })),
+      .map(({ c, start, bars }) => ({ shares: way(c), start, bars: ofTheDay(c.symbol, until(start === c.from ? since(bars, c.fromAt, c.from) : bars, c, session, dawn), start === c.from ? c.fromAt : null, c.at, turns) })),
   ]
+  // (Coins alone: from London's midnight on nothing would be left of the day, and there was no line. Then it goes as its bars say.)
+  const own = pieces(true)
+  return own.some((h) => h.bars.length) ? own : pieces(false)
 }
 
 /**
@@ -125,8 +136,8 @@ export function buildIntradayEquitySeries(holdings) {
 
 /**
  * What the day had made, every five minutes, for as long as somebody looks at the page: the line goes on without reading the bars again.
- * `put` is called every minute with what the account says then: what the day `made`, and the `options`' part of it. `key`: the account, the
- * session and what is held; another one begins anew.
+ * `put` is called every minute with what the account says then: what the day `made`, the `options`' part of it, and the `evening`'s where one is
+ * said beside "Today". `key`: the account, the session and what is held; another one begins anew.
  *
  * ⛔ (2027-01-01) Nothing is noted in the first two minutes, nor in the first two after a pause. The prices of the shares, their closes
  * before and the options' prices arrive one after the other then, and a "Today" that lacked some of them stood in the line all day, as a
@@ -135,12 +146,12 @@ export function buildIntradayEquitySeries(holdings) {
 export function dayNotes() {
   let of = null, at = new Map(), since = 0, upTo = 0
   return {
-    put(key, now, { made, options = 0 }) {
+    put(key, now, { made, options = 0, evening = null }) {
       if (of !== key) { of = key; at = new Map(); since = now } else if (now - upTo > 120) since = now
       upTo = now
-      if (now - since >= 120) at.set(slotOf(now), [slotOf(now), made, options, now])
+      if (now - since >= 120) at.set(slotOf(now), [slotOf(now), made, options, now, evening])
     },
-    /** [five-minute slot, what the day had made when it was last seen in it, the options' part of it, that moment] */
+    /** [five-minute slot, what the day had made when it was last seen in it, the options' part of it, that moment, the evening's part or null] */
     seen: (key) => (of === key ? [...at.values()] : []),
   }
 }
@@ -167,7 +178,7 @@ export function dayNotes() {
  *   optionsFrom?: number,     epoch seconds since when they can have made it: 9:30, or the first fill when all were bought in this session
  *   close?: number,           epoch seconds of the session's close
  *   atClose?: number|null,    what the day had made by then, when the evening is said beside it; else null, and the line ends there
- *   seen?: Array<[number, number, number?, number?]>,  dayNotes().seen
+ *   seen?: Array<[number, number, number?, number?, number?]>,  dayNotes().seen
  *   readAt?: number|null,     epoch seconds: when the bars were read
  *   now?: number|null,        epoch seconds while something trades, else null
  * }} day
@@ -183,10 +194,16 @@ export function lineOfTheDay(points, { value, made = null, options = 0, optionsF
   const all = Number.isFinite(made) ? made : last.value - from
   const start = value - all
 
-  const notes = seen.map(([slot, had, part = 0, at = (slot + 1) * SLOT]) => ({ t: slot * SLOT, had, part, at })).sort((a, b) => a.t - b.t)
+  const notes = seen.map(([slot, had, part = 0, at = (slot + 1) * SLOT, evening = null]) => ({ t: slot * SLOT, had, part, at, evening })).sort((a, b) => a.t - b.t)
   const noteOf = (p) => notes.find((n) => n.t === slotOf(p.t) * SLOT)
   // A page left open goes on with what it has shown since. The slot that is running is the end of the line.
   const later = notes.filter((p) => p.t > last.t && shown(p.t) && (now == null || p.t + SLOT <= now))
+  const day = bars.filter((p) => p.t < close), night = bars.slice(day.length)
+  // Is the session over, and do the bars go to its end? Left open over the close, the page has notes of its own up to it instead.
+  const whole = day.length > 0 && (now == null || now >= close) && (readAt == null || readAt >= close) && !later.some((p) => p.t < close)
+  // ⛔ (2027-01-02) Then the day stands in the line as "Today" says it now, and a note of the evening goes on from there. What a coin makes in the
+  // evening comes into "Today": held to what "Today" said back then, the line fell behind its last bar and climbed back.
+  const hadIn = (note) => (whole && atClose != null && note.evening != null ? atClose + note.evening : note.had)
 
   // What the options had made by a moment. The last bar may have been running when it was read, and tells of no later moment than that.
   const end = Math.min(now ?? close, close)
@@ -204,15 +221,12 @@ export function lineOfTheDay(points, { value, made = null, options = 0, optionsF
     const lack = upTo == null ? 0 : upTo - by.at(-1)
     const line = list.map((p, i) => ({ t: p.t, value: start + by[i] + (lack * (i + 1)) / list.length }))
     const p = list.at(-1), note = noteOf(p)
-    if (began && note && endOf(p) < p.t + SLOT) line[line.length - 1].value = start + note.had      // it was running, and this is newer
+    if (began && note && endOf(p) < p.t + SLOT) line[line.length - 1].value = start + hadIn(note)      // it was running, and this is newer
     return line
   }
 
   const line = [{ t: bars[0].t - 1, value: start, baseline: true }]
-  const day = bars.filter((p) => p.t < close), night = bars.slice(day.length)
   if (day.length) {
-    // Is the session over, and do the bars go to its end? Left open over the close, the page has notes of its own up to it instead.
-    const whole = (now == null || now >= close) && (readAt == null || readAt >= close) && !later.some((p) => p.t < close)
     const by = day.map((p) => p.value - from + ofOptions(endOf(p)))
     if (whole) by[by.length - 1] = day.at(-1).value - from + options       // also of one bought after the last bar
     // (where nobody knows the close before, the bars cannot say what the day had made: then it is spread at all times)
@@ -222,7 +236,7 @@ export function lineOfTheDay(points, { value, made = null, options = 0, optionsF
     const bell = day.length ? day.at(-1).value : from, had = day.length ? atClose : 0
     line.push(...along(night, night.map((p) => had + p.value - bell), began || day.length ? null : all))
   }
-  line.push(...later.map((p) => ({ t: p.t, value: start + p.had })))
+  line.push(...later.map((p) => ({ t: p.t, value: start + hadIn(p) })))
 
   const n = line.length - 1
   if (now != null && now > line[n].t) return [...line, { t: now, value }]

@@ -97,11 +97,6 @@ export default function BrokerAccountHero({
   )
   // The line is made of what the value and "Today" are made of: what the broker sent, not what was typed in beside it.
   const shares = sentByBroker(positions), contracts = sentByBroker(options), sold = soldAndGone(account?.closedInSession, positions)
-  const { series: intradaySeries, readAt = null, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
-    account: account?.id ?? null, positions: shares, options: contracts, sold, prices, enabled: isIntraday && isBroker,
-  })
-
-  const isLoading = isIntraday ? intraLoading : perfLoading
 
   const todayIso = useShownSession()
   const headline = accountHeadline({ account, live: liveSummary, perfBase: data?.endEquity, positions, prices, optionMarketValue, todayIso, preferBrokerMarks })
@@ -118,7 +113,11 @@ export default function BrokerAccountHero({
   const going = trading || (evening != null && sessionAt((clock + 8 * 3600) * 1000) !== 'closed')
   // From 13:00 to 16:00 on a half day nothing is called "after hours" yet and "Today" has those trades in it: the line goes on with them.
   const shortDayGoesOn = isHalfDay(todayIso) && trading && evening == null
-  const close = (closeTime(todayIso)?.getTime() ?? Infinity) / 1000
+  const close = (closeTime(todayIso)?.getTime() ?? Infinity) / 1000, bell = shortDayGoesOn ? Infinity : close
+  const { series: intradaySeries, readAt = null, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
+    account: account?.id ?? null, positions: shares, options: contracts, sold, prices, bell, evening: evening != null, enabled: isIntraday && isBroker,
+  })
+  const isLoading = isIntraday ? intraLoading : perfLoading
   // What the day had made by the close: beside an evening that is "Today" itself. Without one "Today" has in it what was sold or bought after the
   // bell. ⛔ (2027-01-02) On Saturday the line spread Friday evening's sale over the whole of Friday: +$223 at 9:30 where it was +$40.
   const late = evening || shortDayGoesOn || !headline || !liveSummary ? 0 : madeAfter(close, { positions: shares, sold, prices, session: todayIso, preferBroker: preferBrokerMarks })
@@ -134,19 +133,19 @@ export default function BrokerAccountHero({
   const known = !document.hidden && (shares.length
     ? shares.some((p) => Number.isFinite(prices?.[p.symbol]?.price) && Number.isFinite(todayReferenceFor(p, prices[p.symbol], todayIso)))
     : Boolean(sold?.some((c) => soldFrom(c, prices?.[c.symbol], todayIso) != null)))
-  const [notes] = useState(dayNotes)
+  const [notes] = useState(dayNotes), ofEvening = evening ? Number(evening.dollar) : null
   const notedOf = `${account?.id}|${todayIso}|${bookOf(shares, contracts, sold)}`
   useEffect(() => {
-    if (isIntraday && trading && made != null && known) notes.put(notedOf, clock, { made, options: ofOptions })
-  }, [notes, isIntraday, trading, made, known, ofOptions, notedOf, clock])
+    if (isIntraday && trading && made != null && known) notes.put(notedOf, clock, { made, options: ofOptions, evening: ofEvening })
+  }, [notes, isIntraday, trading, made, known, ofOptions, ofEvening, notedOf, clock])
   const series = useMemo(() => {
     if (!isIntraday) return data?.equitySeries || []
     if (!dayKnown) return []          // where it ends nobody knows
     const open = close - (isHalfDay(todayIso) ? 3.5 : 6.5) * 3600
     return lineOfTheDay(intradaySeries, {
-      value: worth, made, options: ofOptions, optionsFrom: Math.max(open, firstFill), atClose, close: shortDayGoesOn ? Infinity : close, now: going ? clock : null, readAt, seen: notes.seen(notedOf),
+      value: worth, made, options: ofOptions, optionsFrom: Math.max(open, firstFill), atClose, close: bell, now: going ? clock : null, readAt, seen: notes.seen(notedOf),
     })
-  }, [isIntraday, dayKnown, data, intradaySeries, readAt, worth, made, ofOptions, firstFill, atClose, close, todayIso, shortDayGoesOn, going, clock, notes, notedOf])
+  }, [isIntraday, dayKnown, data, intradaySeries, readAt, worth, made, ofOptions, firstFill, atClose, close, bell, todayIso, going, clock, notes, notedOf])
 
   const model = useMemo(() => {
     if (series.length < 2) return null

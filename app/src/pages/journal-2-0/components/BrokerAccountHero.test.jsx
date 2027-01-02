@@ -353,10 +353,12 @@ describe('the line of the day', () => {
     const { container, unmount } = render(hero({ ...live(150), prices: { AAPL: { price: 110, prev_close: 95 } } }))
     expect(under(container, 1)).toMatch(/\+\$150\.00 .* 2:30 PM/)
     expect(under(container, 0.5)).toMatch(/\+\$70\.00 .* 12:55 PM/)          // the start, 9:30, 12:55, 14:00, now
+    expect(mockAsked).toMatchObject({ bell: Infinity, evening: false })
     unmount()
     now('2026-12-24T22:00:00Z')
     const evening = render(hero({ ...live(150), prices: { AAPL: { price: 110, ext_price: 110, ext_session: 'post_market', day_close: 102, prev_close: 95 } } }))
     expect(evening.container.querySelector('header')).toHaveTextContent(/\+\$70\.00.*\+\$80\.00/)
+    expect(mockAsked).toMatchObject({ bell: Date.parse('2026-12-24T18:00:00Z') / 1000, evening: true })
   })
   it('on a losing day it is red, also when the shares’ own bars rose', () => {
     now('2026-12-19T17:00:00Z')
@@ -419,6 +421,17 @@ describe('the line of the day', () => {
     stay(rerender, '2026-12-18T21:06:00Z', { ...live(90), prices: { AAPL: { price: 104, ext_price: 104, ext_session: 'post_market', day_close: 102, prev_close: 95 } } })
     expect(container.querySelector('header')).toHaveTextContent(/\+\$70\.00.*\+\$20\.00/)
     expect(along(container, 5)).toEqual(['+$50.00 9:30 AM', '+$60.00 3:50 PM', '+$70.00 3:55 PM', '+$70.00 4:00 PM', '+$90.00 4:06 PM'])
+  })
+  // At 4:10 PM one coin goes up by $100: its whole day is in "Today", that evening too.
+  it('opened after the bell and left open, a coin’s evening moves the day, and no dip stands behind the last bar', () => {
+    now('2026-12-18T21:01:00Z')
+    mockToday = { series: SHARES.slice(0, 3), readAt: Date.now() / 1000, loading: false, failedSymbols: [] }
+    const AT_104 = { price: 104, ext_price: 104, ext_session: 'post_market', day_close: 102, prev_close: 95 }
+    const book = (coin) => ({ ...live(coin - 1000 + 90), positions: [AAPL, { ...AAPL, symbol: 'BTCUSD', shares: 1 }], prices: { AAPL: AT_104, BTCUSD: { price: coin, day_close: coin, prev_close: 1000, asset_class: 'crypto', market_session: 'regular' } } })
+    const { container, rerender } = render(hero(book(1000)))
+    stay(rerender, '2026-12-18T21:09:00Z', book(1000)); stay(rerender, '2026-12-18T21:12:00Z', book(1100))
+    expect(container.querySelector('header')).toHaveTextContent(/\+\$170\.00.*\+\$20\.00/)
+    expect(along(container, 5)).toEqual(['+$100.00 9:30 AM', '+$170.00 3:55 PM', '+$190.00 4:00 PM', '+$190.00 4:05 PM', '+$190.00 4:12 PM'])
   })
   it('an option sold draws no step: what was noted until then was of another book', () => {
     now('2026-12-18T18:00:30Z')
