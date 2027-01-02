@@ -928,8 +928,8 @@ NAMED_SYMBOL_RULE = (
 #: (2027-01-02, tfresh-035) "a strip along the bottom" made of a marker each day: squares keep clear of each other, so every second day was missing
 STRIP_RULE = (
     "A STRIP OR ROW WITH A COLOUR FOR EVERY BAR IS NEVER MADE OF MARKERS: marks that would touch are spaced out, so days go missing. In a pane of its "
-    "own it is a `histogram` of one constant height with `barColor: true` and a colour on every bar; on the price chart it is a small pane under it, or one "
-    "`bar.box` for each run of bars with the same colour.")
+    "own it is a `histogram` of one constant height (1) with `barColor: true` and a colour on every bar; under the candles it is that same histogram "
+    "with `pane: 'under'`, which the chart draws as a thin strip along the foot of the price chart because its columns are all one height.")
 #: (2027-01-02, sfresh-004) the lunch range's lines began at 11:30, two hours before the range was known
 WINDOW_LEVEL_RULE = (
     "THE HIGH AND LOW OF A STRETCH OF TIME ARE KNOWN WHEN IT ENDS. Lines for the levels of an opening range, a lunch hour, a premarket or any "

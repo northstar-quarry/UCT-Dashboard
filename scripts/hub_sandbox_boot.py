@@ -131,6 +131,7 @@ KILL_LIST = {
     # The ops/business destinations are what `session_guard`'s device-kick alert resolves to.
     "DISCORD_OPS_WEBHOOK_URL": "",
     "DISCORD_BUSINESS_WEBHOOK_URL": "",
+    "DISCORD_SHARE_CLIENT_SECRET": "",   # the app members connect through (`discord_share.py`)
     "DISCORD_ALERT_WEBHOOK": "",
     "DISCORD_RENDER_ALERT_WEBHOOK": "",
     "DISCORD_BREADTH_WEBHOOK_URL": "",

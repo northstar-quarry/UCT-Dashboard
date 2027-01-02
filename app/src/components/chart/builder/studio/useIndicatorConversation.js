@@ -44,6 +44,7 @@ import { lookInside, readNotesOf } from '../inspect/jsInspection'
 import { noteGivenUp, withStillFinishing } from './stoppedTurn'
 import { drawsEarly, earlyDefinition } from './earlyDraw'
 import { stageWords } from './turnStages'
+import { PUT_BACK_LINE, runLook, seeChart } from './chartLook'
 // ⭐ M3 S1 — the turn / Undo / Save / restore steps live in `authoring/authoringSession.js`
 // (moved verbatim) so the dock and UCT Agent run ONE pipeline. This hook is the React
 // wrapper: it holds the state, numbers the transcript entries and keeps the session.
@@ -76,7 +77,7 @@ import { useReloadHold } from '../../../../lib/useReloadHold'
  *   opened, untouched definition is clean.
  */
 export default function useIndicatorConversation({ sym = null, tf = null, converse = converseTurn, sessionKey = null, open = null,
-  readHistory = fetchDefinitionHistory, writeVersionLabel = saveVersionLabel, builtIns = null, chartOf = null } = {}) {
+  readHistory = fetchDefinitionHistory, writeVersionLabel = saveVersionLabel, builtIns = null, chartOf = null, anchorOf = null, see = seeChart, ask = undefined } = {}) {
   // ⭐ Restored once, at mount — the same key reopened is the same conversation.
   // ⭐ PHASE 4 — an EDIT's draft is restored only while it was opened from the
   // version that is STILL the stored one; a draft of an older version is stale
@@ -94,8 +95,11 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   const [busy, setBusy] = useState(false)
   /** ⭐ F1 — the share of today's allowance left, from the last answer that carried one. */
   const [allowanceLeft, setAllowanceLeft] = useState(null)
+  /** (2027-01-02) the last answer the server asks a picture of: its program, until the turn that gave it is taken. */
+  const lookWanted = useRef(null)
   const converseTracked = useCallback(async (args) => {
     const r = await converse(args)
+    lookWanted.current = r && r.ok && r.look === true && r.turn === 'js' && r.script ? r.script.source : null
     if (r && typeof r.allowanceLeft === 'number') setAllowanceLeft(r.allowanceLeft)
     else if (r && r.gate === 'cost:user') setAllowanceLeft(0)
     return r
@@ -152,11 +156,11 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   }, [sessionKey])
 
   const say = useCallback((entry) => {
-    setTranscript((t) => {
-      const next = [...t, { id: t.length, ...entry }]
-      transcriptRef.current = next
-      return next
-    })
+    // (written to the ref at once: the look reads the list right after it says something)
+    const t = transcriptRef.current
+    const next = [...t, { id: t.length, ...entry }]
+    transcriptRef.current = next
+    setTranscript(next)
   }, [])
 
   /** ⭐⭐ (review of #3762, H1) START A NEW INDICATOR: the script this conversation was changing stops being what the
@@ -169,12 +173,10 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
   /** ⭐ AN OFFER SETTLED — taken, or found to be no longer possible. The entry stops offering
    *  (one tap, one outcome) and what happened is said on a line of its own. */
   const settleOffer = useCallback((entryId, line) => {
-    setTranscript((t) => {
-      const kept = t.map((e) => (e && e.id === entryId ? withoutOffer(e) : e))
-      const next = line ? [...kept, { id: kept.length, role: 'uct', kind: 'offer', lines: [String(line)] }] : kept
-      transcriptRef.current = next
-      return next
-    })
+    const kept = transcriptRef.current.map((e) => (e && e.id === entryId ? withoutOffer(e) : e))
+    const next = line ? [...kept, { id: kept.length, role: 'uct', kind: 'offer', lines: [String(line)] }] : kept
+    transcriptRef.current = next
+    setTranscript(next)
   }, [])
 
   // ⭐ ROLLOUT FUNNEL — the dock was opened on this conversation (once; de-duplicated
@@ -191,11 +193,57 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     return out.ok
   }, [commit, say])
 
+  // ─── (2027-01-02) THE LOOK (`chartLook.js`): the answer is on the chart; it is looked at once, and the member never waits for it ───
+  const [lookStage, setLookStage] = useState(null)
+  const lookRef = useRef(null)
+  const endLook = useCallback(() => { if (lookRef.current) { lookRef.current.abort(); lookRef.current = null; setLookStage(null) } }, [])
+  useEffect(() => endLook, [endLook])
+  const startLook = useCallback((wanted, { words, before, snippets, script, asNew }) => {
+    endLook()
+    const list = transcriptRef.current
+    const at = list.length - 1 - [...list].reverse().findIndex((e) => e && e.kind === 'script-js' && e.jsScript && e.jsScript.source === wanted)
+    const first = list[at]
+    if (!wanted || at >= list.length || !first || !first.jsScript.runs || first.jsScript.companion || typeof chartOf !== 'function' || typeof AbortController !== 'function') return
+    const ctl = new AbortController()
+    lookRef.current = ctl
+    let seen = list                              // anything said that is not this look's own ends it
+    const live = () => !ctl.signal.aborted && transcriptRef.current === seen
+    const mine = (change) => { change(); seen = transcriptRef.current }
+    const resend = (refusal) => converseTracked({ message: words, state: before, gateCtx, snippets, signal: ctl.signal,
+      ...(script ? { script } : {}), ...(asNew ? { asNew: true } : {}), scriptRefusal: refusal })
+    runLook({ source: wanted, reply: first.said, message: words, turns: snippets, chart: sym ? { sym, tf } : null, followUp: !!script }, {
+      live,
+      ...(ask ? { ask } : {}),
+      stage: (line) => { if (lookRef.current === ctl) setLookStage(line) },
+      see: (source) => see({ source, signal: ctl.signal, chartOf, anchorOf: () => (typeof anchorOf === 'function' ? anchorOf() : null),
+        readNotes: (src) => readNotesOf(src, chartOf(), { defId: open && open.defId ? open.defId : null }) }),
+      mend: async (faults) => {
+        const res = await resend({ lane: 'js', round: 1, source: wanted, errors: faults.map((f) => String(f.picture || f.kind)), look: faults })
+        if (!res || !res.ok || res.turn !== 'js' || !res.script || ctl.signal.aborted) return null
+        const { settleJs } = await import('../authoring/jsScriptAnswer')
+        const settled = await settleJs(res, resend, { chart: chartOf(), cancelled: () => ctl.signal.aborted, words, prior: script ? script.source : null })
+        return settled.definition ? { source: settled.entry.jsScript.source, entry: { ...settled.entry, fixOf: at } } : null
+      },
+      show: (entry) => mine(() => { say(entry); setChangeSeq((n) => n + 1) }),
+      correct: (source, reply) => mine(() => {
+        const now = transcriptRef.current
+        const next = now.map((e) => (e && e.kind === 'script-js' && e.jsScript && e.jsScript.source === source ? { ...e, said: reply } : e))
+        transcriptRef.current = next
+        setTranscript(next)
+      }),
+      putBack: () => mine(() => {
+        const act = turnStepAction(transcriptRef.current, at, stateRef.current)
+        if (act && act.kind === 'script') { say({ ...act.entry, said: PUT_BACK_LINE }); setChangeSeq((n) => n + 1) }
+      }),
+    }).catch(() => { /* a look that failed changed nothing */ }).finally(() => { if (lookRef.current === ctl) lookRef.current = null })
+  }, [ask, see, anchorOf, chartOf, converseTracked, endLook, gateCtx, open, say, sym, tf])
+
   // ⭐⭐ (2026-12-10) `picture`: a picture of a chart for THIS turn (`picturePick.readPicture`), read by the door in the
   // same call as the words, so the dock reaches every lane a picture does (the formula lane and both script lanes)
   const send = useCallback(async (text, { picture = null, asNew = false } = {}) => {
     const words = String(text || '').trim()
     if (!words || busy) return false
+    endLook()
     const before = stateRef.current
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
     const snippets = asNew ? [] : transcriptSnippets(transcriptRef.current)
@@ -238,14 +286,17 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
           ...(typeof chartOf === 'function' ? { chartOf } : {}) })
       // (2026-12-21) what this follow-up changed, read off the indicator before and after it (`whatChanged.js`)
       // (2026-12-22) a `rate:busy` answer just after a Stop says the stopped request is still finishing (`stoppedTurn.js`)
-      return take(withStillFinishing(withWhatChanged(out, { before: before.working, priorJs: priorProgram(prior, script, open && open.def), tf })))
+      const took = take(withStillFinishing(withWhatChanged(out, { before: before.working, priorJs: priorProgram(prior, script, open && open.def), tf })))
+      // (a picture turn is held against the member's own picture by the door; its repair would go out without it)
+      if (took && out && out.script && !picture) startLook(lookWanted.current, { words, before, snippets, script, asNew })
+      return took
     } finally {
       over = true
       if (abortRef.current === ctl) abortRef.current = null
       if (turnRef.current === mine) endHeard()   // the provisional drawing goes with the turn; the answer draws its own
       setBusy(false)
     }
-  }, [busy, converseTracked, gateCtx, sym, tf, say, take, chartOf, open, endHeard])
+  }, [busy, converseTracked, gateCtx, sym, tf, say, take, chartOf, open, endHeard, endLook, startLook])
 
   /**
    * ⭐⭐ G5 IN THE DOCK (2026-12-01, ruling C) — A CHOICE THE TOOL MADE, CHANGED BY ONE TAP. The flip's request
@@ -587,6 +638,8 @@ export default function useIndicatorConversation({ sym = null, tf = null, conver
     state, transcript, rb, busy, saving, acked, setAcked, needsAck, questions, changeSeq,
     // (2026-12-25) the stage the door says it is in, and the program drawn ahead of its words (`earlyDraw.js`), or null
     turnStage, provisional,
+    // (2027-01-02) what the look at the finished chart is doing, in a line, or null
+    lookStage,
     previewDefinition, send, flipTo, readingTo, stop, undo, goBackTo, goBackToEntry, makeSeparate, stepActionOf, steps, save, discard, dirty, restored, recovered, dropped, editing,
     setStyle, setLooks, checkCode, applyCode, checkScript, applyScript, lookScript, scriptReadNotes, startScript,
     settleOffer, startNew,

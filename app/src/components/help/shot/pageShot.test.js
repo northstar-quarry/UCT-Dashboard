@@ -134,6 +134,23 @@ describe('a picture that works', () => {
     expect(lib.createContext.mock.calls[0][0]).toBe(document.body)
   })
 
+  it('`only`: one element is the whole picture, at its own size, and the mask still runs on it', async () => {
+    mount('<aside id="other">mine</aside><section id="chart"><p data-private id="pnl">$1,204</p></section>')
+    const el = page.querySelector('#chart')
+    el.getBoundingClientRect = () => ({ top: 300, left: 2000, width: 800, height: 500 })
+    const out = await takePageShot({ only: el, patient: true })
+    expect(out.ok).toBe(true)
+    const [node, options] = lib.createContext.mock.calls[0]
+    expect(node).toBe(el)
+    expect(options).toMatchObject({ width: 800, height: 500, style: { margin: '0', position: 'relative' } })
+    expect(seen.copy.querySelector('#other')).toBeNull()
+    expect(seen.copy.querySelector('#pnl').style.getPropertyValue('color')).toBe('transparent')
+    // what lies inside it is measured from its own corner, not the screen's
+    const far = (top) => { const d = document.createElement('div'); d.getBoundingClientRect = () => ({ top, left: 2000, width: 10, height: 10 }); return d }
+    expect(options.filter(far(310))).toBe(true)
+    expect(options.filter(far(300 + 500 + 65))).toBe(false)
+  })
+
   it('⛔ the mask runs on the COPY: the copy shows bullets, the live page is as it was', async () => {
     mount('<main><p id="mail">Signed in as m@local.dev</p><p data-private id="pnl">$1,204</p></main>')
     const before = page.innerHTML

@@ -759,7 +759,7 @@ def latest_digest() -> Optional[Dict[str, Any]]:
 # ``INDICATOR_TROUBLE_CAPTURE_ON=0`` stops the writes (a kill switch: it never deletes what is stored).
 
 TROUBLE_KINDS = ("refusal", "transport", "empty_build", "browser_refused", "undo_after_build",
-                 "reedit_after_build", "negative_followup", "reading_flip", "slow_turn", "not_what_i_meant")
+                 "reedit_after_build", "negative_followup", "reading_flip", "slow_turn", "not_what_i_meant", "seen_fault")
 SLOW_TURN_MS = 45_000
 REEDIT_WINDOW_TURNS = 2
 TRACKED_CONVERSATIONS = 2000
@@ -1283,7 +1283,7 @@ def aggregate_edits(rs: Iterable[Mapping[str, Any]], *, min_members: int = SUGGE
 LEARNING_STATUSES = ("new", "fixed", "wontfix")
 #: The trouble kinds that name a failed ask. ``transport`` and ``slow_turn`` are the service's trouble, not the ask's.
 LEARNING_TROUBLE_KINDS = ("refusal", "empty_build", "browser_refused", "undo_after_build", "reedit_after_build",
-                          "negative_followup", "reading_flip", "not_what_i_meant")
+                          "negative_followup", "reading_flip", "not_what_i_meant", "seen_fault")
 #: Gates that are an HONEST refusal (data or a market nobody holds, a withheld name): the right answer is still a
 #: refusal, so the replay expects an answer, not a build.
 HONEST_REFUSAL_GATES = ("market:", "data:", "unsupported:market-data", "named:withheld", "named:proprietary-as-original")

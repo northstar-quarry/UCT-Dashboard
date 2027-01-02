@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2027-01-02) The finished chart is looked at once (`door_look`, `studio/chartLook.js`): what may be pictured, what follows from a fault, and that the member is never overtaken. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "EY-1",
+      "mutant": "licensed text is sent to a model",
+      "file": "api/services/door_look.py",
+      "from": "bool(source.strip()) and not _LICENSED.search(source)",
+      "to": "bool(source.strip())",
+      "rail": "python -m pytest tests/test_door_look.py",
+      "expectRed": "test_licensed_text_is_never_sent"
+    },
+    {
+      "id": "EY-2",
+      "mutant": "a pasted program is mended",
+      "file": "api/services/door_look.py",
+      "from": "if code_paste.kind_of(str(message or \"\")) is not None:",
+      "to": "if False:",
+      "rail": "python -m pytest tests/test_door_look.py",
+      "expectRed": "test_a_members_own_pasted_code_is_never_looked_at"
+    },
+    {
+      "id": "EY-3",
+      "mutant": "a repair nobody could look at is kept",
+      "file": "api/services/door_look.py",
+      "from": "    if after is None:\n        return False",
+      "to": "    if after is None:\n        return True",
+      "rail": "python -m pytest tests/test_door_look.py",
+      "expectRed": "test_a_repair_is_kept_only_when_the_look_at_it_is_clean_or_clearly_better"
+    },
+    {
+      "id": "EY-4",
+      "mutant": "the hourly limit never bites",
+      "file": "api/services/door_look.py",
+      "from": "    if not room(user_id):\n",
+      "to": "    if False:\n",
+      "rail": "python -m pytest tests/test_door_look.py",
+      "expectRed": "test_off_a_bad_picture_licensed_text_and_the_hourly_limit_ask_nothing"
+    },
+    {
+      "id": "EY-5",
+      "mutant": "shadow repairs",
+      "file": "api/services/door_look.py",
+      "from": "    if on != \"on\":\n        return out\n    if build",
+      "to": "    if build",
+      "rail": "python -m pytest tests/test_door_look.py",
+      "expectRed": "test_shadow_looks_and_learns_and_changes_nothing"
+    },
+    {
+      "id": "EY-6",
+      "mutant": "a chart with the member's trades is pictured",
+      "file": "app/src/components/chart/builder/studio/chartLook.js",
+      "from": "if (!el || el.closest(PRIVATE_MARKS) || el.querySelector(PRIVATE_MARKS)) return null",
+      "to": "if (!el) return null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/chartLook.test.js",
+      "expectRed": "anything private on or around it is not pictured"
+    },
+    {
+      "id": "EY-7",
+      "mutant": "another program's headlines are pictured",
+      "file": "app/src/components/chart/builder/studio/chartLook.js",
+      "from": "if (!el || printsLicensedText(chartOf())) return null",
+      "to": "if (!el) return null",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/chartLook.test.js",
+      "expectRed": "no picture while ANY program on the chart may print headlines"
+    },
+    {
+      "id": "EY-8",
+      "mutant": "amounts are not hidden",
+      "file": "app/src/components/chart/builder/studio/chartLook.js",
+      "from": "hideAmounts: true, signal",
+      "to": "hideAmounts: false, signal",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/chartLook.test.js",
+      "expectRed": "asks for that one element with the amounts hidden"
+    },
+    {
+      "id": "EY-9",
+      "mutant": "a fix that is no better stays",
+      "file": "app/src/components/chart/builder/studio/chartLook.js",
+      "from": "    if (second && second.keep) {",
+      "to": "    if (second) {",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/chartLook.test.js",
+      "expectRed": "the first version is put back when it is no better"
+    },
+    {
+      "id": "EY-10",
+      "mutant": "the look overtakes the member",
+      "file": "app/src/components/chart/builder/studio/useIndicatorConversation.js",
+      "from": "    if (!words || busy) return false\n    endLook()\n",
+      "to": "    if (!words || busy) return false\n",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/chartLook.studio.test.jsx",
+      "expectRed": "it never overtakes the member"
+    },
+    {
+      "id": "EY-11",
+      "mutant": "the whole page is pictured",
+      "file": "app/src/components/help/shot/pageShot.js",
+      "from": "const root = only || document.body",
+      "to": "const root = document.body",
+      "rail": "cd app && npx vitest run src/components/help/shot/pageShot.test.js",
+      "expectRed": "one element is the whole picture"
+    },
+    {
+      "id": "EY-12",
+      "mutant": "a strip of state is as tall as a pane",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": ".map((p, i) => stripPlacement(p, bind[i].def, (key) => columns.get(bindingKey(bind[i].instanceId, key))))",
+      "to": "",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneMultiPane.test.js",
+      "expectRed": "the chart writes the thin band for it"
+    }
+  ]
+}

@@ -16,7 +16,7 @@ def _label_part() -> str:
 def test_lg1_the_guide_says_where_bare_text_stands_and_how_to_put_a_dot_on_a_point():
     part = _label_part()
     assert "`'none'` is bare text just ABOVE the point" in part
-    assert "`'•'` with `style: 'center', color: '#00000000'`" in part
+    assert "a dot ON a point is a `bar.shape`, and its name a label, `style: 'left'`" in part
 
 
 def test_lg2_the_guide_says_a_filled_labels_text_picks_its_own_ink():
