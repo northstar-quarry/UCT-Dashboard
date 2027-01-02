@@ -237,9 +237,10 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       const shape = MARKER_SHAPES.includes(o.shape) ? { shape: o.shape } : {}
       // (2026-12-09, visual step 13) Pine's plotchar: the character as the marker's text, on a circle unless a shape is named
       // ⭐⭐ (2026-12-31, looked at on a real chart: "each premarket high as a dash" drew a red dot with a dash under it) A CHARACTER
-      // OF AT MOST FOUR LETTERS IS DRAWN ALONE, centred where the mark stands, as a pasted Pine `plotchar` is (`pineMarks.js`): 16 px
+      // OF AT MOST SIX LETTERS IS DRAWN ALONE, centred where the mark stands, as a pasted Pine `plotchar` is (`pineMarks.js`): 16 px
       // at the size a script does not name. Longer words, and a character beside another output's value, keep their shape
-      const bare = typeof o.char === 'string' && o.char.trim() && !shape.shape && !from.textFrom && !Number.isFinite(o.px) && Array.from(o.char).length <= 4
+      // ⭐ (2027-01-01) six, not four: in one strip "SUN" and "HEAT" stood alone and "CLOUD" and "STORM" each over a dot
+      const bare = typeof o.char === 'string' && o.char.trim() && !shape.shape && !from.textFrom && !Number.isFinite(o.px) && Array.from(o.char).length <= 6
       const char = bare ? { shape: 'circle', pine: 'tiny', char: o.char } : typeof o.char === 'string' && o.char ? { text: o.char.slice(0, 24), ...(shape.shape ? {} : { shape: 'circle' }) } : {}
       // (2026-12-16, capability K011: `text: 'CHoCH'` on a diamond drew the diamond alone) a marker's text that names no
       // output is the words themselves, written on every marker beside its own shape

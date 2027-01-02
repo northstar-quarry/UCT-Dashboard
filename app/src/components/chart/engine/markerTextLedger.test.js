@@ -66,6 +66,18 @@ describe('words of one indicator keep off each other', () => {
     seat.leave()
     expect(ledgers.seat('a').before()).toEqual([])
   })
+  it('a word stands clear of a strip of symbols drawn before it, and the strip itself never moves', () => {
+    for (const edge of ['top', 'bottom']) {
+      const ledgers = createTextLedgers()
+      const alone = output([word(3, '☁', { edge }), word(4, '☁', { edge })])()
+      const strip = output([word(3, '☁', { edge }), word(4, '☁', { edge })], { seat: ledgers.seat('a') })()
+      expect(strip.map((w) => w.y)).toEqual(alone.map((w) => w.y))
+      const sun = output([word(4, '☀', { edge })], { seat: ledgers.seat('a') })()
+      expect(sun[0].y).toBe(strip[0].y)
+      const said = output([word(4, 'CLOUD', { edge })], { seat: ledgers.seat('a') })()
+      expect(Math.abs(said[0].y - strip[0].y)).toBeGreaterThan(11)
+    }
+  })
   it('every text of a long row is held for the outputs after it, not only the last few', () => {
     const rows = createTextRows()
     for (let i = 0; i < 120; i += 1) rows.offset(10, i * 20, 50, false)

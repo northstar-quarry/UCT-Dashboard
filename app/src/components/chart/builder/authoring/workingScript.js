@@ -119,6 +119,7 @@ export function scriptCarrierBlock(script) {
   if (script.lane !== SCRIPT_LANES.PINE && script.lane !== SCRIPT_LANES.JS) return null
   const block = clean(script.lane, script.source, script.name)
   if (block && Array.isArray(script.before) && script.before.length) block.before = script.before
+  if (block && Array.isArray(script.asked) && script.asked.length) block.asked = script.asked
   if (block && script.replacesBench === true) return { ...block, replaces_bench: true }
   return block && script.companion === true ? { ...block, companion: true } : block
 }
@@ -131,26 +132,52 @@ const OF_THE_MARKET = /\b(?:the\s+)?(?:previous|prior|last|first|old|earlier|ori
 const ASKS_BACK = /\b(?:revert|restore|undo)\b|\b(?:put|bring|go|change|switch|set|turn|roll|get|give|want|use|make|return|like[ds]?|prefer(?:red)?|keep)\b[^.?!]{0,60}\b(?:back|previous|original|earlier|old|before|first|initial)\b|\b(?:like|as|than|from)\s+before\b|\bthe\s+way\s+it\s+was\b|\b(?:previous|original|earlier|old|first)\s+(?:[\w-]+\s+)?(?:was|were|looked|one|ones|version)\b/i
 export const asksForSomethingBack = (words) => typeof words === 'string' && ASKS_BACK.test(words.replace(OF_THE_MARKET, ' '))
 
-/** What the working script was: `[{which: 'previous'|'first', source}]`, newest first, no text twice. */
+/** Bounds on what rides beside the working script (`definition_conversation.carried_before` / `carried_asked`, the same). */
+export const EARLIER_LIMITS = Object.freeze({ versions: 8, chars: 60000, asks: 16, askChars: 300, recent: 6 })
+const askOf = (e) => (e && e.role === 'member' && typeof e.text === 'string' ? e.text.replace(/\s+/g, ' ').trim().slice(0, EARLIER_LIMITS.askChars) : '')
+
+/** What the working script was: `[{which: 'previous'|'between'|'first', source, asked?}]`, newest first, no text twice. `asked`: the
+ *  member's words that version answered. ⭐⭐ (2027-01-01) Every version, not two of them: a line added at the third message and
+ *  taken off at the fourth was in neither the one before nor the first, and "put it back" at the sixth was a guess. */
 export function earlierVersions(transcript) {
   const list = Array.isArray(transcript) ? transcript : []
   const i = carrierIndex(list)
   if (i < 0) return []
   const now = scriptOfEntry(list[i])
-  const from = beganAt(list, i)
   const had = []
-  for (let j = from - 1; j >= 0 && !endsTheScript(list[j]); j -= 1) {
+  for (let j = beganAt(list, i) - 1; j >= 0 && !endsTheScript(list[j]); j -= 1) {
     const s = scriptOfEntry(list[j])
-    if (s && s.lane === now.lane && s.source !== now.source && !had.includes(s.source)) had.push(s.source)
+    if (!s || s.lane !== now.lane || s.source === now.source || had.some((h) => h.source === s.source)) continue
+    let k = j - 1
+    while (k >= 0 && list[k].role !== 'member') k -= 1
+    const asked = k >= 0 ? askOf(list[k]) : ''
+    had.push({ which: had.length ? 'between' : 'previous', source: s.source, ...(asked ? { asked } : {}) })
   }
-  return had.length ? [{ which: 'previous', source: had[0] }, ...(had.length > 1 ? [{ which: 'first', source: had[had.length - 1] }] : [])] : []
+  if (had.length < 2) return had
+  const first = { ...had.pop(), which: 'first' }
+  let room = EARLIER_LIMITS.chars - first.source.length
+  const kept = had.slice(0, EARLIER_LIMITS.versions - 1).filter((h) => (room -= h.source.length) >= 0)
+  return [...kept, first]
 }
 
-/** The working script for this message: with what it was, when the message asks for some of it back. */
+/** ⭐⭐ (2027-01-01) The member's own requests about this indicator that are older than the recent turns, oldest first: after the third
+ *  exchange the writer no longer knew what had been asked for at the start. */
+export function earlierAsks(transcript) {
+  const list = Array.isArray(transcript) ? transcript : []
+  const i = carrierIndex(list)
+  if (i < 0) return []
+  let from = i
+  while (from > 0 && !endsTheScript(list[from - 1])) from -= 1
+  return list.slice(from, Math.max(from, list.length - EARLIER_LIMITS.recent)).map(askOf).filter(Boolean).slice(-EARLIER_LIMITS.asks)
+}
+
+/** The working script for this message: with what was asked before the recent turns, and with what it was when the message asks
+ *  for some of it back. */
 export function withEarlier(script, transcript, words) {
-  if (!script || !asksForSomethingBack(words)) return script
-  const before = earlierVersions(transcript)
-  return before.length ? { ...script, before } : script
+  if (!script) return script
+  const before = asksForSomethingBack(words) ? earlierVersions(transcript) : []
+  const asked = earlierAsks(transcript)
+  return before.length || asked.length ? { ...script, ...(before.length ? { before } : {}), ...(asked.length ? { asked } : {}) } : script
 }
 
 /** A message that only asks to go back a change (`definition_conversation._UNDO_ASK`, the same words). */

@@ -39,6 +39,7 @@ from api.services import door_edit_propagation               # (2026-12-22) a ru
 from api.services import door_reply_facts                    # (2026-12-22) the door's own lines, true and in plain words
 from api.services import ask_parts, kept_build
 from api.services import door_table_blanks
+from api.services import door_silent_before                  # (2027-01-01) a silence the version before had too
 from api.services import door_run_reading                    # (2027-01-01) a question is answered with the run's numbers
 from api.services import door_maybe_edit                     # (2027-01-01) a change or a new indicator: the writer decides
 from api.services import door_saved_uses                     # (2026-12-30) a program built on their own saved indicators
@@ -2386,7 +2387,7 @@ RUN_FACTS_NOTE = ("These are the working build's real numbers on the member's ch
                   "A figure they do not hold that the program can work out from its own bars (how many, what share, the best, "
                   "the longest) is ADDED in this answer as one reading, everything else as it is; never said as not counted "
                   "and never only offered.")
-_QUESTION_LEAD = re.compile(r"^(?:what|why|when|where|how|which|is|are|does|do|did|can|could|should|will|would|explain|"
+_QUESTION_LEAD = re.compile(r"^(?:what|whats|why|when|where|how|hows|which|is|are|was|were|has|have|does|do|did|can|could|should|will|would|explain|"
                             r"tell\s+me)\b", re.I)
 _EDIT_LEAD = re.compile(r"^(?:make|change|add|remove|set|use|switch|turn|put|move|rename|delete|drop|replace|increase|"
                         r"decrease|raise|lower|(?:how|what)\s+(?:about|if))\b", re.I)
@@ -2843,7 +2844,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
             return _refused(dc.FORCED_TOOL_CHOICE_GATE, **extra())
         market_date = dc._market_date()
         # ⭐⭐ (2026-12-19, dev asks M034, M036) a question about the working build is answered from its run
-        run_facts = "" if refused or picture else run_facts_block(message, prior, chart)
+        run_facts = "" if refused or picture else run_facts_block(message, prior or maybe, chart)   # (2027-01-01) `maybe`: a question or an edit
         if run_facts:
             trace["js"]["run_facts"] = True
         messages = _messages(message, chart, refused, turns, prior, kept,
@@ -2869,6 +2870,7 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
         # ⭐⭐ (2026-12-21) the member's earlier words: a number they named for a level lives there on a follow-up
         asked_before = [t["text"] for t in (turns or []) if isinstance(t, Mapping) and t.get("role") == "member"
                         and isinstance(t.get("text"), str)]
+        asked_before = [*((prior or {}).get("asked") or []), *asked_before]   # (2027-01-01) and before the recent turns
 
         def verified(source: str) -> Any:
             """⭐⭐ (2026-12-07) THIS program run on the chart's own bars and checked against the ask, once per source."""
@@ -2877,6 +2879,9 @@ def js_turn(message: str, *, user_id: Any, chart: Any, cap_usd: float, calls: Li
                 verdicts[source] = door_self_verify.edit_keeps_colours(
                     door_self_verify.verify_js(source, message, chart, earlier=asked_before),
                     (prior or {}).get("source") if prior else None)
+                verdicts[source] = door_silent_before.settled(
+                    verdicts[source], source, (prior or {}).get("source") if prior else None, message,
+                    lambda was: door_self_verify.verify_js(was, message, chart, earlier=asked_before))
                 # (2026-12-21) on a follow-up, the parts this change added or altered are counted (`door_selfcheck_followup`)
                 from api.services import door_selfcheck_followup   # noqa: PLC0415 -- read where it is used
                 verdicts[source] = door_selfcheck_followup.with_changed_parts(

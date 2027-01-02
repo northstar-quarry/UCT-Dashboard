@@ -190,3 +190,29 @@ def test_control_a_long_item_of_one_sentence_is_cut_at_its_clause_as_before():
 def test_switch_off_the_item_is_cut_as_it_was(monkeypatch):
     monkeypatch.setenv(once.ENV, "no")
     assert sc.whole_item(M012_ITEM).endswith("They stand")
+
+
+# -- (2027-01-02) a note about two marks, and a mark that has still never fired ------------------------------------------
+FAR = ("The strip is taller. On the last 1499 daily bars, ending 3 Dec, Up days fired 27 times, most recently 27 Nov; the newest `Rough`, on "
+       "13 Mar, and the newest `Turns rough`, on 13 Mar, are further back than the chart first shows: scroll back on the chart to see them")
+
+
+def _told(text):
+    return [{"role": "assistant", "text": text}]
+
+
+def test_a_note_about_two_marks_is_said_once_in_whatever_order():
+    again = FAR.replace("`Rough`", "`x`").replace("`Turns rough`", "`Rough`").replace("`x`", "`Turns rough`")
+    for earlier in (FAR, again):
+        assert "further back" not in once.without_known_notes(FAR + ".", _told(earlier + "."))
+    seen = "Done. The newest Rough, on 13 Mar, and the newest Turns rough, on 13 Mar, are further back than the chart first shows: scroll back on the chart to see them."
+    assert "further back" not in once.without_known_notes(FAR + ".", _told(seen))
+    for news in (FAR.replace("Turns rough", "Turns calm"), FAR.replace("13 Mar, are", "2 Apr, are")):
+        assert once.without_known_notes(news + ".", _told(FAR + ".")) == news + "."
+
+
+def test_a_mark_that_still_never_fired_is_not_announced_again():
+    now = "Taller now. On the last 1499 daily bars, ending 3 Dec, Up days fired 27 times; `Hot` has not fired; `Turns hot` has not fired; `Cold` has not fired."
+    got = once.without_known_notes(now, _told("Added. UCT's check on the AAPL daily chart: Hot never fired."))
+    assert got == "Taller now. On the last 1499 daily bars, ending 3 Dec, Up days fired 27 times; `Cold` has not fired."
+    assert once.without_known_notes(now, _told("Added a strip.")) == now

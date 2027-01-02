@@ -17852,11 +17852,17 @@ def carried_script(raw: Any) -> "Tuple[Optional[Dict[str, Any]], Optional[Dict[s
     before = carried_before(raw.get("before"))
     if before:
         out["before"] = before
+    asked = carried_asked(raw.get("asked"))
+    if asked:
+        out["asked"] = asked
     return out, None
 
 
 #: a version longer than this is not sent beside the working script (two whole programs would crowd the turn)
 CARRIED_BEFORE_MAX = 24_000
+#: every version together, and how many (`workingScript.EARLIER_LIMITS`, the same)
+CARRIED_BEFORE_ALL_MAX, CARRIED_VERSIONS_MAX = 60_000, 8
+CARRIED_ASKS_MAX, CARRIED_ASK_CHARS = 16, 300
 
 
 def carried_before(raw: Any) -> List[Dict[str, str]]:
@@ -17864,13 +17870,24 @@ def carried_before(raw: Any) -> List[Dict[str, str]]:
     colours"): the version before the last change, and the first one. Sent by the browser only for such words
     (`workingScript.withEarlier`); anything malformed or too long is left out, one by one."""
     out: List[Dict[str, str]] = []
-    for item in raw if isinstance(raw, list) else []:
+    room = CARRIED_BEFORE_ALL_MAX
+    for item in raw[:CARRIED_VERSIONS_MAX] if isinstance(raw, list) else []:
         which = item.get("which") if isinstance(item, Mapping) else None
         source = item.get("source") if isinstance(item, Mapping) else None
-        if (which in ("previous", "first") and isinstance(source, str) and source.strip()
-                and len(source) <= CARRIED_BEFORE_MAX and which not in [b["which"] for b in out]):
-            out.append({"which": which, "source": source})
+        if (which in ("previous", "between", "first") and isinstance(source, str) and source.strip()
+                and len(source) <= min(CARRIED_BEFORE_MAX, room)
+                and (which == "between" or which not in [b["which"] for b in out])):
+            room -= len(source)
+            asked = carried_asked([item.get("asked")])
+            out.append({"which": which, "source": source, **({"asked": asked[0]} if asked else {})})
     return out
+
+
+def carried_asked(raw: Any) -> List[str]:
+    """⭐⭐ (2027-01-01) the member's own requests about this indicator from before the recent turns (`workingScript.earlierAsks`),
+    oldest first, bounded here whatever the browser sent."""
+    said = [re.sub(r"\s+", " ", t).strip()[:CARRIED_ASK_CHARS] for t in (raw if isinstance(raw, list) else []) if isinstance(t, str)]
+    return [t for t in said if t][-CARRIED_ASKS_MAX:]
 
 
 #: ⭐⭐ (2026-12-11, slice 9e23a7 edit_followup-007) a COUNTED undo ("undo the last two changes", "go back 3 steps"): the

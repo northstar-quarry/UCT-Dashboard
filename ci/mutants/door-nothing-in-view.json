@@ -51,8 +51,8 @@
    "id": "NIV-6",
    "mutant": "the fact is not read again on the chart's longer history before it is said",
    "file": "api/services/door_self_verify.py",
-   "from": " or door_in_view.unconfirmed(v.facts)):\n",
-   "to": "):\n",
+   "from": " or door_in_view.unconfirmed(v.facts)",
+   "to": " or False",
    "rail": "python -m pytest tests/test_door_nothing_in_view.py -q -x -p no:cacheprovider",
    "expectRed": "test_the_fact_is_read_again_on_the_longer_history_before_it_is_said"
   },

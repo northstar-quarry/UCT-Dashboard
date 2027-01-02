@@ -40,9 +40,9 @@
       "name": "high_engagement__24-coppock-curve-multi-filter-markittick",
       "id": "u_c2d900000005",
       "band": "multi-filter",
-      "v1Bytes": 27216,
-      "sentBytes": 27216,
-      "isGraph": false,
+      "v1Bytes": 228281,
+      "sentBytes": 7255,
+      "isGraph": true,
       "plots": 6
     }
   ]

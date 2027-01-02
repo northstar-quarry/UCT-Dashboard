@@ -48,7 +48,18 @@ export function createTextLedgers() {
 export function createTextRows(before = []) {
   const placed = []
   const all = []
+  const keep = (box) => {
+    placed.push(box)
+    all.push(box)
+    if (all.length > SHARED) all.shift()
+    if (placed.length > KEPT) placed.shift()
+  }
   return {
+    /** ⭐ (2027-01-01, a strip of weather icons with "CLOUD" printed through it) a text that stands where it is whatever is
+     *  there, its centre at (x, y): a symbol of a strip. What is written after it keeps off it. */
+    stand(width, x, y, tall) {
+      if (width > 0 && Number.isFinite(x) && Number.isFinite(y)) keep({ x0: x - width / 2, x1: x + width / 2, y0: y - tall / 2, y1: y + tall / 2 })
+    },
     /** Every text placed here (the newest `SHARED` of them), for the outputs after this one. */
     placed: all,
     /** How far the text moves away from its bar (down the screen under a bar, up above one).
@@ -65,11 +76,7 @@ export function createTextRows(before = []) {
       let rows = 0
       while (rows <= MAX_ROWS_OUT && !free(at(rows))) rows += 1
       if (rows > MAX_ROWS_OUT) rows = 0
-      const took = at(rows)
-      placed.push(took)
-      all.push(took)
-      if (all.length > SHARED) all.shift()
-      if (placed.length > KEPT) placed.shift()
+      keep(at(rows))
       return rows ? (under ? 1 : -1) * rows * row : 0
     },
   }
