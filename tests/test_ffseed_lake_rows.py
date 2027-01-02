@@ -357,6 +357,25 @@ def test_J2_the_lake_must_hold_the_answers_first_bar():
     assert lr.join_fault(rows, _beside([])) == lr.join_fault([], _beside(rows)) == "lake_gap"
 
 
+def test_J2b_the_oldest_bar_both_hold_is_the_seam_where_the_pages_own_measure_is_asked_for():
+    """(`past_first`) Many an extended answer of a thin name begins with a bar the lake never has (a volume of 0), and the
+    page joins on any shared bar that agrees (reducer.js applyLocal, `heldBasisProof`)."""
+    rows = _five(days=[DAYS[0]])[:44]
+
+    def times(by, which):
+        return [{**r, **({k: r[k] * by for k in "ohlc"} if i in which else {})} for i, r in enumerate(rows)][5:]
+    assert lr.join_fault(rows, _beside(rows[5:])) == "lake_gap", "NON-VACUITY: refused for the first bar alone"
+    assert lr.join_fault(rows, _beside(rows[5:]), past_first=True) is None
+    assert lr.join_fault(rows, _beside(rows), past_first=True) is None
+    assert lr.join_fault(rows, _beside([]), past_first=True) == "lake_gap", "the lake ends before the answer begins"
+    assert lr.join_fault([], _beside(rows), past_first=True) == "lake_gap"
+    assert lr.join_fault(rows, _beside(times(1.02, [5])), past_first=True) == "lake_basis", "the seam itself"
+    assert lr.join_fault(rows, _beside(times(2.0, range(44))), past_first=True) == "lake_basis", "a split"
+    for off, want in (((9, 17, 25), None), ((9, 17, 25, 33), "lake_basis")):                    # (one close in eleven, no more)
+        odd = [dict(r, c=r["c"] * 1.02) if i in off else r for i, r in enumerate(rows)][5:]
+        assert lr.join_fault(rows, _beside(odd), past_first=True) == want, off
+
+
 def test_J3_and_be_on_the_answers_price_scale():
     rows = _five(days=[DAYS[0]])[:44]
 

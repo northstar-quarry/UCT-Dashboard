@@ -482,15 +482,23 @@ def _ratios(a: dict, b: dict) -> Optional[List[float]]:
     return rs if all(is_number(x) and x > 0 for x in rs) else None
 
 
-def join_fault(answer: Sequence[dict], got: LakeRows) -> Optional[str]:
+def join_fault(answer: Sequence[dict], got: LakeRows, *, past_first: bool = False) -> Optional[str]:
     """Why the lake's rows may NOT stand below the server's `answer` (its rows as they came), or None.
 
     `lake_gap`: the lake does not hold the answer's first bar, so days could lie between the two (network.js "the lake
     must reach the chart"). `lake_basis`: they are not proven on one price scale. Stricter than the page, whose reducer
     joins on one shared row that agrees: the first bar's closes agree within BASIS_EPS, no two shared rows are one uniform
-    rescale, and at most one shared close in eleven is off by more (_basisProven's own measure)."""
+    rescale, and at most one shared close in eleven is off by more (_basisProven's own measure).
+
+    `past_first` (2027-01-02, the extended pages of `ffseed_eth_older`): the lake may lack the answer's FIRST bars, and the
+    oldest bar both hold is the seam. An extended answer of a thin name often begins with a bar the lake never has: one of
+    volume 0, or of a few odd shares (USVN 60m began on 2026-08-07 15:00 ET with a volume of 0; the lake has its hour of
+    07-30 before it and that of 08-12 after it). Of 400 names of the wider list read at 60m on 2027-01-02 14 were refused
+    for that alone, and the page joins every one: its reducer asks for one shared row that agrees (applyLocal,
+    `heldBasisProof`), wherever it stands. The other two measures stay, and a lake that ends before the answer begins
+    shares no bar with it: still a gap."""
     beside = {r["t"]: r for r in got.beside}
-    first = answer[0] if answer else None
+    first = next((b for b in answer if b.get("t") in beside), None) if past_first else answer[0] if answer else None
     seam = beside.get(first["t"]) if first else None
     if seam is None:
         return "lake_gap"

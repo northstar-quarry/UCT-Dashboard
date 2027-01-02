@@ -4257,6 +4257,7 @@ def _loop() -> None:
         _pinned(share_steps)
         drain_due()                        # (2026-12-24, FFSEED_ASK_HISTORY_DRAIN_S; dark) the build's queued history asks
         ffseed_eth_older.run_due()         # (2026-12-30, FFSEED_ETH_OLDER) the server's pages for the extended packs: last
+        _pinned(ffseed_eth.run_ext_again)  # (2027-01-02, FFSEED_ETH_EXT_AGAIN; off) ...and the ext packs made of them, again
         _rest(_SLEEP_SECONDS)
 
 

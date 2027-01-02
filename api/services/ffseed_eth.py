@@ -695,16 +695,20 @@ def ext_universe(asof: date) -> List[str]:
     return ranked[:n] if n > 0 else ranked
 
 
-def ext_section(asof: date, m: dict, base: Optional[dict], *, carry: bool = False) -> Optional[dict]:
+def ext_section(asof: date, m: dict, base: Optional[dict], *, carry: bool = False,
+                again: Optional[str] = None) -> Optional[dict]:
     """The manifest `ext` of the main extended build `m` ({timeframe: entry}, each naming its own `build`), or None.
     `base`: the manifest devices hold (the delta base; its ext packs of this session are what `carry` keeps, and what
-    stays when these cannot be built). Never raises."""
+    stays when these cannot be built). `again` (`run_ext_again`): the id these packs are built under in place of `m`'s,
+    whose files of that name are out already; held ones with over CUT_SHARE more symbols at any timeframe then stay,
+    whether these were cut or not. Never raises."""
     held = base if base and str(base.get("asof") or "") == asof.isoformat() else None
     kept = {tf: {**e, "build": str(e.get("build") or held["build"])} for tf, e in ((held or {}).get("ext") or {}).items()
             if tf in m["tfs"] and isinstance(e, dict)} if held else {}
     if carry:
         return kept or None
-    key = f"{asof.isoformat()}/{m['build']}"
+    bid = again or m["build"]
+    key = f"{asof.isoformat()}/{bid}"
     if _ext_tries.get(key, 0) >= MAX_TRIES:
         return kept or None
     _ext_tries[key] = _ext_tries.get(key, 0) + 1
@@ -718,9 +722,9 @@ def ext_section(asof: date, m: dict, base: Optional[dict], *, carry: bool = Fals
         syms = ext_universe(asof)
         if not syms:
             return kept or None
-        x, packs = build(asof, symbols=syms, section=EXT_DIR, limit=ext_deadline_s(), bid=m["build"], floor=lambda tf: 1)
-        if _held_fuller({"asof": asof.isoformat(), "tfs": kept}, x):
-            log.warning("ETH-PACKS-CUT %s ext is not published: the session's fuller ext packs stay", m["build"])
+        x, packs = build(asof, symbols=syms, section=EXT_DIR, limit=ext_deadline_s(), bid=bid, floor=lambda tf: 1)
+        if _held_fuller({"asof": asof.isoformat(), "tfs": kept}, {**x, "cut": True} if again else x):
+            log.warning("ETH-PACKS-CUT %s ext is not published: the session's fuller ext packs stay", bid)
             return kept
         base_ext = ((base or {}).get("ext") or {}) if base else {}
         out: Dict[str, dict] = {}
@@ -729,7 +733,7 @@ def ext_section(asof: date, m: dict, base: Optional[dict], *, carry: bool = Fals
             data = packs.pop(tf, None)
             if data is None or tf not in m["tfs"]:
                 continue                            # (only beside a main pack of this build)
-            entry = {**x["tfs"][tf], "build": m["build"]}
+            entry = {**x["tfs"][tf], "build": bid}
             ffseed._upload_pack(entry, data)
             b = base_ext.get(tf)
             if isinstance(b, dict) and time.monotonic() - t0 <= DELTA_UNTIL_S:
@@ -760,6 +764,120 @@ def ext_due(asof: date, held: dict) -> Optional[dict]:
         log.warning("[ffseed-eth] the manifest with the ext packs could not be uploaded")
         return None
     return m
+
+
+# ── THE EXT PACKS ONCE MORE, ON REQUEST (2027-01-02): when the pages they are made of have been read since ─────────────
+# The copies of the wider list are mostly kept pages of the server's (`ffseed_eth_older`), and those are read over a
+# weekend: the read of 2027-01-02 was cut at 39,689 of 50,083 pages, nearly all of the missing ones at 1m, and the packs of
+# that morning went out with what there was. Nothing above builds them again when the rest has been read: `rebuild_due`
+# follows the main build and the 1m pack, `ext_due` a manifest without ext packs. So, off by default:
+#   FFSEED_ETH_EXT_AGAIN=<start>      an entry of FFSEED_ETH_OLDER_READ, as it is written there: behind the end of its read
+#                                     (`ffseed_eth_older.read_ended`) the ext packs are built once more;
+#   FFSEED_ETH_EXT_AGAIN=back         the way back: the ext packs the held manifest came with are named again. Nothing is
+#                                     built (their files stay until the builds after it: `prune`).
+# `#<anything>` behind either makes another request of it. ⛔ ONCE: the value is written to the worker's volume BEFORE the
+# work, so neither a restart nor the next turn builds again.
+#   * THE EXT PACKS ALONE. The manifest stays the held one but for its `ext`, whose entries name their own build, as carried
+#     ones do (`ext_section(carry=True)`). A new id, since a file of the held one is never written twice (the edge keeps each
+#     for good). The main extended packs, the served rows' copies and sidecars and the one writer's objects (one a build of
+#     the manifest) are not touched, and `prune` deletes what it would have deleted without them.
+#   * ONLY ON A DAY WITHOUT A SESSION (New York), in the quiet gap of the session the held packs are of, with the room every
+#     build of ext packs needs (`ext_room_s`): never near a session's own build or its pre-open pass.
+#   * The same symbols, proofs, deadline and deltas (`ext_section`), and never over CUT_SHARE fewer symbols than devices hold.
+AGAIN_ENV, AGAIN_BACK = "FFSEED_ETH_EXT_AGAIN", "back"
+AGAIN_FILE = ".last_ffseed_eth_ext_again"
+_again_said: set = set()
+
+
+def _again_path() -> str:
+    return os.path.join(os.environ.get("DATA_DIR", "/data"), AGAIN_FILE)
+
+
+def _again_state() -> dict:
+    """{"spent": the last request taken, "build": a manifest's, "ext": the ext packs it came with}, or {}."""
+    try:
+        with open(_again_path(), encoding="ascii") as f:
+            st = json.load(f)
+        return st if isinstance(st, dict) else {}
+    except FileNotFoundError:
+        return {}
+
+
+def _again_spend(st: dict) -> None:
+    tmp = _again_path() + ".tmp"
+    with open(tmp, "w", encoding="ascii") as f:
+        json.dump(st, f, sort_keys=True)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, _again_path())
+
+
+def _again_waits(what: str, held: Optional[dict], now: datetime) -> Optional[str]:
+    """Why the ext packs are not built again now (THE EXT PACKS ONCE MORE, above), or None."""
+    from api.services import ffseed_eth_older, ffseed_intraday
+    day = now.astimezone(ffseed.ET)
+    if ffseed.is_trading_day(day.date()):
+        return "a session today"
+    asof = ffseed.last_closed_session(day)
+    if not held or str(held.get("asof") or "") != asof.isoformat() or not held.get("ext"):
+        return f"no ext packs of {asof} are out"
+    why = ffseed_intraday.cannot_run(asof, now.timestamp()) or ffseed_eth_older.read_ended(what, asof)
+    if why is None and ffseed_intraday.gap_end(asof) - _wall() < ext_room_s():
+        why = "the next session is too near"
+    return why
+
+
+def run_ext_again(now: Optional[datetime] = None) -> Optional[dict]:
+    """The builder loop's last step, behind the older pages' reads: the request in FFSEED_ETH_EXT_AGAIN, once (THE EXT PACKS
+    ONCE MORE, above). Returns the manifest it published, or None. Never raises."""
+    raw = os.environ.get(AGAIN_ENV, "").strip()
+    if raw in ("", "0") or not ext_enabled():
+        return None
+    try:
+        st = _again_state()
+        if st.get("spent") == raw:
+            return None
+        now, held, what = now or datetime.now(timezone.utc), _held(), raw.partition("#")[0]
+        if what == AGAIN_BACK:
+            why = None if held and st.get("ext") and st.get("build") == held["build"] else "no ext packs to go back to"
+        else:
+            why = _again_waits(what, held, now)
+        if why:
+            if (raw, why) not in _again_said:
+                _again_said.add((raw, why))
+                log.warning("[ffseed-eth] EXT AGAIN %s: not now (%s)", raw, why)
+            return None
+        before = held.get("ext")
+        if what == AGAIN_BACK:
+            _again_spend({**st, "spent": raw})
+            ext = st["ext"]
+        else:
+            bid = ffseed.build_id(now)
+            if bid in {str(held["build"]), *(str(e.get("build")) for e in before.values())}:
+                return None                                 # (the minute of a build that is out: the next turn has another)
+            first = st["ext"] if st.get("build") == held["build"] and st.get("ext") else before
+            _again_spend({"spent": raw, "build": held["build"], "ext": first})
+            log.warning("[ffseed-eth] EXT AGAIN %s: the ext packs of %s are built once more as %s (held %s: %s)", raw, held["asof"],
+                        bid, held["build"], {tf: (e.get("symbols"), e.get("bytes")) for tf, e in sorted(before.items())})
+            ext = ext_section(date.fromisoformat(held["asof"]), held, held, again=bid) or {}
+            if set(ext) != set(before) or any(e.get("build") != bid for e in ext.values()):
+                log.warning("[ffseed-eth] EXT AGAIN %s: NOT built (the lines above say why); the held ext packs stay", raw)
+                return None
+        at = _held()
+        if not at or (at.get("build"), at.get("ext")) != (held["build"], before):
+            log.warning("[ffseed-eth] EXT AGAIN %s: NOT published: devices hold another manifest by now", raw)
+            return None
+        m = {**held, "ext": ext}
+        if not _put(MANIFEST_KEY, json.dumps(m, sort_keys=True, separators=(",", ":")).encode("ascii"), "application/json"):
+            log.warning("[ffseed-eth] EXT AGAIN %s: NOT published: the manifest could not be uploaded", raw)
+            return None
+        log.warning("[ffseed-eth] EXT AGAIN %s: PUBLISHED beside %s: %s", raw, held["build"],
+                    {tf: (e.get("build"), e.get("symbols"), e.get("bytes"), (e.get("delta") or {}).get("bytes"))
+                     for tf, e in sorted(ext.items())})
+        return m
+    except Exception:  # noqa: BLE001 - the packs devices hold stay
+        log.exception("[ffseed-eth] EXT AGAIN %s: failed (the ext packs devices hold stay)", raw)
+        return None
 
 
 def _held() -> Optional[dict]:
@@ -882,7 +1000,8 @@ def _builds_of(m: dict) -> List[str]:
 
 def prune(current: str, keep: Iterable[str] = ()) -> List[str]:
     """Delete every extended-hours build but the newest `KEEP` (the current one, and every build in `keep`, always stay),
-    its ext packs (`<build>/ext/`) with it."""
+    its ext packs (`<build>/ext/`) with it. A build of ext packs alone (`run_ext_again`) takes no whole one's place among
+    them, and goes with the whole one before it."""
     from api.services import data_sync
     cl, bkt = data_sync._client(), data_sync._bucket()
     if not cl or not bkt:
@@ -894,7 +1013,8 @@ def prune(current: str, keep: Iterable[str] = ()) -> List[str]:
             if (len(parts) == 4 or len(parts) == 5 and parts[3] == EXT_DIR) and len(parts[2]) == 14 and parts[2].endswith("Z"):
                 keys.setdefault(parts[2], []).append(o["Key"])
     stay = {current, *keep}
-    gone = [b for b in sorted(keys, reverse=True)[KEEP:] if b not in stay]
+    whole = sorted((b for b in keys if any(k.count("/") == 3 for k in keys[b])), reverse=True)
+    gone = [b for b in sorted(keys, reverse=True) if whole[KEEP - 1:] and b < whole[KEEP - 1] and b not in stay]
     for b in gone:
         for k in keys[b]:
             cl.delete_object(Bucket=bkt, Key=k)

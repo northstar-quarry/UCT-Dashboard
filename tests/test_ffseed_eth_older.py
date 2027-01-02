@@ -222,7 +222,8 @@ def test_S4_the_loop_reads_the_pages_last_and_begins_the_comparison_once_before_
         return [ast.unparse(n.func) + (f"({ast.unparse(n.args[0])})" if n.args else "") for n in ast.walk(node)
                 if isinstance(n, ast.Call)]
     body = [c for stmt in turns.body for c in calls(stmt)]
-    assert body[-3:] == ["drain_due", "ffseed_eth_older.run_due", "_rest(_SLEEP_SECONDS)"], "behind every step of the turn"
+    assert body[-4:] == ["drain_due", "ffseed_eth_older.run_due", "_pinned(ffseed_eth.run_ext_again)", "_rest(_SLEEP_SECONDS)"], (
+        "behind every step of the turn, and the packs made of them behind the pages")
     assert "ffseed_eth_older.start_dry" not in body
     before = [c for stmt in fn.body[:fn.body.index(turns)] for c in calls(stmt)]
     assert before[-2:] == ["ffseed_eth_older.use_cut_pass", "ffseed_eth_older.start_dry"]
@@ -301,17 +302,18 @@ def _young(syms=("AAA",), n_days=YOUNG):
     return _table(syms, n_days)
 
 
-def _lake(table, days, sym="AAA", dv=1):
-    """The history lake: `sym`'s series of `days` more sessions than `table` holds, on the server's own scale."""
+def _lake(table, days, sym="AAA", dv=1, last=ASOF, less=()):
+    """The history lake: `sym`'s series of `days` more sessions than `table` holds, on the server's own scale, but for the
+    bars at the times `less`."""
     tree, n = Tree(), len({datetime.fromtimestamp(r[0], ET).date() for r in table[(sym, "30")]})
-    rows = _series(_sessions(ASOF, n + days))
+    rows = _series(_sessions(last, n + days))
     offset = days / 100                                                 # (`_series` prices rise a cent a session)
     assert [r[0] for r in rows["5"] if r[0] >= table[(sym, "5")][0][0]] == [r[0] for r in table[(sym, "5")]]
     for tf, series in rows.items():
         out = [dict(b, **{k: round(b[k] - offset, 4) for k in "ohlc"}) for b in _dicts(series, dv)]
-        tree.put(sym, tf, out)
+        tree.put(sym, tf, [b for b in out if b["t"] not in less])
         if tf == "15":
-            tree.put(sym, "60e", eth.eth_hours(out, False))
+            tree.put(sym, "60e", [b for b in eth.eth_hours(out, False) if b["t"] not in less])
     return tree
 
 
@@ -373,6 +375,20 @@ def test_P6_the_lakes_rows_are_never_joined_where_the_two_do_not_meet_on_one_sca
     for tree in (gap, twice):
         got = _judge(door, tree=tree)
         assert got.rows == page and got.lake == 0 and not got.marks["page"].whole
+
+
+def test_P6b_a_page_whose_first_bars_the_lake_has_not_is_joined_as_the_page_joins_it():
+    """(2027-01-02) The first bar of a thin name's answer is often one of no volume, which the lake never holds."""
+    table = _young()
+    door = _door(table, PAGE)
+    for tf in TFS:
+        page = _page(door, "AAA", tf)
+        for n in (1, 3):
+            less = {b["t"] for b in page[:n]}
+            got = _judge(door, tf=tf, tree=_lake(table, 60, less=less))
+            assert got.lake and got.rows == _judge(door, tf=tf, tree=_lake(table, 60)).rows, (tf, n)
+            got = _judge(door, tf=tf, tree=_lake(table, 3, less=less))
+            assert got.lake and got.rows[got.lake:] == page and got.marks["page"].whole, (tf, n)
 
 
 def test_P7_a_lake_that_cannot_be_read_leaves_the_name_for_the_next_pass():
@@ -948,6 +964,74 @@ def test_F4b_a_stale_mark_is_an_answer_only_where_the_end_is_proven(weekend):
     assert [c[1:3] for c in weekend.calls[asked:]] == [("AAA", "5")] and out["kept"] == 15, "it is asked again"
 
 
+def _thin(weekend, *names):
+    """`names` trade for a few sessions only: their pages are short at every timeframe. Their series."""
+    table = _table(names, YOUNG, FRI)
+    weekend.rows.update(_door(table).rows)
+    return table
+
+
+def _pages(sym):
+    s = older.Store(older.path_of(FRI), FRI)
+    try:
+        return s.pages(sym)
+    finally:
+        s.close()
+
+
+def _asked(weekend, since):
+    return sorted(c[1:3] for c in weekend.calls[since:])
+
+
+def test_F10_a_later_pass_asks_once_more_for_the_short_pages_that_are_not_whole_and_for_no_other(weekend, caplog):
+    table = _thin(weekend, "AAA", "BBB")
+    out = _pass(weekend, tree=_lake(table, 0, "BBB", last=FRI))           # (the lake knows where BBB begins, and nothing of AAA)
+    assert (out["kept"], out["whole"]) == (15, 5) and not _lines(caplog, "once more"), "a first pass has none to ask again"
+    assert all(0 < p.facts["bars"] < lo.COVER_ROWS and not p.whole for p in _pages("AAA").values()), "NON-VACUITY"
+    since = len(weekend.calls)
+    out = _pass(weekend, _start("2026-11-21T07:00Z/again"), tree=_lake(table, 60, last=FRI))
+    assert _asked(weekend, since) == sorted(("AAA", tf) for tf in TFS), "no whole page and no long one"
+    assert (out["kept"], out["refused"], out["with_lake_rows"], out["whole"]) == (15, {}, 5, 5)
+    assert all(p.facts["bars"] == sv.ETH_PAGE[tf] for tf, p in _pages("AAA").items())
+    assert "2026-11-21T07:00Z/again asks 5 kept pages once more" in _lines(caplog, "once more")[0]
+    since = len(weekend.calls)
+    _pass(weekend, _start("2026-11-21T08:00Z/again"))
+    assert len(weekend.calls) == since and len(_lines(caplog, "once more")) == 1, "long enough now"
+
+
+def test_F10b_a_short_page_stays_in_use_until_its_new_one_is_kept(weekend):
+    _thin(weekend, "AAA")
+    _pass(weekend)
+    was = _pages("AAA")
+    weekend.say, gone = {("AAA", "5"): {"filling": True}}, weekend.rows.pop(("AAA", "15"))
+    out = _pass(weekend, _start("2026-11-21T07:00Z/again"))
+    assert (out["kept"], out["refused"]) == (15, {"filling": 1, "no_rows": 1}) and _pages("AAA") == was
+    weekend.say, weekend.rows[("AAA", "15")], since = {}, gone, len(weekend.calls)
+    out = _pass(weekend, _start("2026-11-21T08:00Z/again"))
+    assert _asked(weekend, since) == sorted(("AAA", tf) for tf in TFS) and out["refused"] == {}, "every further start asks once"
+
+
+def test_F10c_a_pass_that_died_behind_the_mark_does_not_ask_twice(weekend, monkeypatch):
+    _thin(weekend, "AAA")
+    _pass(weekend)
+    real, n = older.Store.commit, []
+
+    def dies(self):
+        real(self)
+        n.append(1)
+        if len(n) == 2:                                                   # (the mark, then the first timeframe)
+            raise KeyboardInterrupt
+    monkeypatch.setattr(older.Store, "commit", dies)
+    again, since = _start("2026-11-21T07:00Z/again"), len(weekend.calls)
+    with pytest.raises(KeyboardInterrupt):
+        _pass(weekend, again)
+    assert _asked(weekend, since) == [("AAA", older.READ_FIRST[0])]
+    monkeypatch.setattr(older.Store, "commit", real)
+    since = len(weekend.calls)
+    assert _pass(weekend, again)["kept"] == 15
+    assert _asked(weekend, since) == sorted(("AAA", tf) for tf in older.READ_FIRST[1:])
+
+
 def test_F5_a_trial_reads_its_names_evenly_over_the_list_and_keeps_nothing(weekend, monkeypatch, caplog):
     monkeypatch.setattr(older, "wanted", lambda session: [(s, ("5",)) for s in ("AAA", "X1", "BBB", "X2", "CCC", "X3")])
     older.Store(older.path_of(FRI) + ".part", FRI, write=True).close()
@@ -1436,6 +1520,27 @@ def test_T4_the_loops_turn_runs_every_start_that_is_due_and_waits_for_a_near_one
     assert _due(weekend)["kept"] == 15
     assert calls == [("2026-11-21T06:20Z/all", 20), ("2026-11-21T06:50Z/again", 50)], "both, each at its hour"
     assert _due(weekend) is None and len(calls) == 2
+
+
+def test_T4b_a_read_has_ended_only_when_its_start_is_done_and_its_whole_file_is_in_use(weekend, monkeypatch):
+    raw = "2026-11-21T06:20Z/all"
+    monkeypatch.setenv("FFSEED_ETH_OLDER_READ", raw)
+    assert older.read_ended(raw, FRI) == f"the read {raw!r} has not ended"
+    assert _due(weekend)["kept"] == 15
+    assert older.read_ended(raw, FRI) is None
+    assert "has not ended" in older.read_ended("2026-11-21T07:00Z/again", FRI), "another start's"
+    assert "no finished pages through 2026-11-19" in older.read_ended(raw, FRI - timedelta(days=1)), "another session's"
+    part = Path(older.path_of(FRI) + ".part")
+    part.write_bytes(b"")                                                 # (a pass that has begun and not ended)
+    assert "no finished pages" in older.read_ended(raw, FRI)
+    part.unlink()
+    s = older.Store(older.path_of(FRI), FRI, write=True)
+    s.note(stopped="deadline")
+    s.commit()
+    s.close()
+    assert older.read_ended(raw, FRI) == "the last read of them stopped before its end: deadline"
+    monkeypatch.setenv("FFSEED_ETH_OLDER", "dry")
+    assert older.read_ended(raw, FRI) == "FFSEED_ETH_OLDER is not 1"
 
 
 def test_T5_no_turn_waits_for_a_far_start_a_trial_or_on_a_session_day(weekend, monkeypatch):

@@ -1183,6 +1183,172 @@ def test_prune_drops_an_old_builds_ext_packs_with_it(r2x, monkeypatch):
     assert "ffseed/eth/20261102T0100Z/ext/5.ffs" in store
 
 
+# ---- THE EXT PACKS ONCE MORE, ON REQUEST (2027-01-02): FFSEED_ETH_EXT_AGAIN, behind a read of the older pages -------------
+
+AT = NOW + timedelta(hours=12)                       # 08:31 ET of the day after, on which nothing trades here
+READ = "2026-11-19T09:00Z/again"
+
+
+@pytest.fixture
+def again(r2x, monkeypatch, tmp_path):
+    """`r2x` with its ext packs out, a day without a session, and the request to build them once more behind READ. (the
+    manifest devices hold, {a read: what is missing of it, None when it has ended})."""
+    store, puts, calls, t = r2x
+    monkeypatch.setenv("FFSEED_ETH_EXT", "1")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    assert eth.run_due(NOW)
+    trades = ffseed.is_trading_day
+    monkeypatch.setattr(ffseed, "is_trading_day", lambda d: d != AT.date() and trades(d))
+    monkeypatch.setattr(eth, "_wall", lambda: AT.timestamp())
+    monkeypatch.setattr(eth, "_again_said", set())
+    from api.services import ffseed_eth_older
+    ended = {READ: None}
+    monkeypatch.setattr(ffseed_eth_older, "read_ended", lambda start, asof: ended.get(start, "not ended") if asof == ASOF else "no")
+    monkeypatch.setenv("FFSEED_ETH_EXT_AGAIN", READ)
+    del puts[:], calls[:]
+    return json.loads(store[eth.MANIFEST_KEY]), ended
+
+
+def _held_now(store):
+    return json.loads(store[eth.MANIFEST_KEY])
+
+
+def _but_ext(m):
+    return {k: v for k, v in m.items() if k != "ext"}
+
+
+def test_behind_the_end_of_the_named_read_the_ext_packs_alone_are_built_once_more(again, r2x, caplog):
+    (store, puts, calls, t), (first, ended) = r2x, again
+    files, bid = dict(store), ffseed.build_id(AT)
+    ended[READ] = "the read has not ended"
+    assert eth.run_ext_again(AT) is None and eth.run_ext_again(AT) is None and not puts and not calls
+    assert sum("not now (the read has not ended)" in r.getMessage() for r in caplog.records) == 1, "said once"
+    ended[READ] = None
+    t[("BBB", "5")] = t[("BBB", "5")][-560:]                                   # (other rows of one symbol by now)
+    m = eth.run_ext_again(AT)
+    assert m == _held_now(store) and _but_ext(m) == _but_ext(first) and set(m["ext"]) == set(first["ext"]) == set(m["tfs"])
+    for tf, e in m["ext"].items():
+        path = f"eth/{bid}/ext/{tf}.ffs"
+        assert (e["build"], e["key"], e["url"]) == (bid, f"ffseed/{path}", f"/api/seed/v1/{path}") and bid != first["build"]
+        assert fmt.read_trailer(store[e["key"]])["build"] == bid and _syms(store[e["key"]]) == ["BBB", "CCC", "DDD"]
+        assert e["delta"]["base"] == first["build"], "what devices hold"
+    assert len(fmt.read_served(store[m["ext"]["5"]["key"]], "BBB")) + 40 == len(fmt.read_served(store[first["ext"]["5"]["key"]], "BBB"))
+    assert [c["section"] for c in calls] == ["ext"] and calls[0]["symbols"] == ["CCC", "BBB", "DDD"]
+    assert puts[-1] == eth.MANIFEST_KEY and all(k.startswith(f"ffseed/eth/{bid}/ext/") for k in puts[:-1]), "the manifest last"
+    assert all(store[k] == data for k, data in files.items() if k != eth.MANIFEST_KEY), "no file that is out is written again"
+
+
+def test_a_request_is_spent_on_the_volume_before_the_work_and_works_once(again, r2x, monkeypatch, tmp_path):
+    store, puts, calls, t = r2x
+    spent, real, held = [], eth.build, store[eth.MANIFEST_KEY]
+
+    def breaks(asof, **kw):
+        spent.append(eth._again_state().get("spent"))
+        raise RuntimeError("no")
+    monkeypatch.setattr(eth, "build", breaks)
+    assert eth.run_ext_again(AT) is None and spent == [READ] and store[eth.MANIFEST_KEY] == held and not puts
+    monkeypatch.setattr(eth, "build", real)
+    monkeypatch.setattr(eth, "_ext_tries", {})                                 # (a restart)
+    assert eth.run_ext_again(AT) is None and not calls, "spent, whatever became of it"
+    monkeypatch.setenv("FFSEED_ETH_EXT_AGAIN", READ + "#2")
+    assert eth.run_ext_again(AT) and len(calls) == 1, "another request behind the same read"
+    assert eth.run_ext_again(AT + timedelta(minutes=30)) is None and len(calls) == 1
+
+
+@pytest.mark.parametrize("state", ["gone", "torn"])
+def test_without_a_record_of_it_nothing_is_built(again, r2x, monkeypatch, tmp_path, state):
+    store, puts, calls, _ = r2x
+    if state == "gone":
+        monkeypatch.setenv("DATA_DIR", str(tmp_path / "gone"))                 # (nothing can be written there)
+    else:
+        (tmp_path / eth.AGAIN_FILE).write_text("{", encoding="ascii")          # (whether it was spent cannot be read)
+    assert eth.run_ext_again(AT) is None and not calls and not puts
+
+
+@pytest.mark.parametrize("hurt", ["a symbol", "a timeframe"])
+def test_packs_with_less_than_devices_hold_are_not_published(again, r2x, monkeypatch, caplog, hurt):
+    store, puts, calls, t = r2x
+    if hurt == "a symbol":
+        monkeypatch.setattr(ffseed, "ext_universe_parts", lambda main, asof=None: (["CCC", "BBB"], []))
+    else:
+        for s in ("BBB", "CCC", "DDD"):
+            t[(s, "1")] = []
+    held = store[eth.MANIFEST_KEY]
+    assert eth.run_ext_again(AT) is None and len(calls) == 1 and store[eth.MANIFEST_KEY] == held and not puts
+    assert "NOT built" in caplog.text and not any("were not read" in r.getMessage() for r in caplog.records), "NON-VACUITY: not cut"
+
+
+@pytest.mark.parametrize("hurt,why", [("a session", "a session today"), ("the gap", "too near"), ("no ext", "no ext packs of"),
+                                      ("older", "no ext packs of"), ("a typo", "not ended")])
+def test_only_on_a_day_without_a_session_beside_the_last_ones_ext_packs_and_with_room(again, r2x, monkeypatch, caplog, hurt, why):
+    from api.services import ffseed_intraday
+    store, puts, calls, _ = r2x
+    at, held = AT, _held_now(store)
+    if hurt == "a session":
+        at = AT - timedelta(hours=11)                                          # (21:31 ET of the session itself)
+        monkeypatch.setattr(eth, "_wall", lambda: at.timestamp())
+    elif hurt == "the gap":
+        monkeypatch.setattr(eth, "_wall", lambda: ffseed_intraday.gap_end(ASOF) - eth.ext_room_s() + 1)
+    elif hurt == "a typo":
+        monkeypatch.setenv("FFSEED_ETH_EXT_AGAIN", READ[:-5] + "agian")
+    else:
+        store[eth.MANIFEST_KEY] = json.dumps(_but_ext(held) if hurt == "no ext" else {**held, "asof": "2026-11-17"}).encode()
+    assert eth.run_ext_again(at) is None and not puts and not calls
+    assert why in caplog.text and eth._again_state() == {}, "said, and not spent"
+
+
+@pytest.mark.parametrize("name,value", [("FFSEED_ETH_EXT_AGAIN", ""), ("FFSEED_ETH_EXT_AGAIN", "0"), ("FFSEED_ETH_EXT", "0"),
+                                        ("FFSEED_ETH_ENABLED", "0")])
+def test_off_nothing_is_read(again, r2x, monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    monkeypatch.setattr(eth, "_held", lambda: pytest.fail("the manifest was read"))
+    assert eth.run_ext_again(AT) is None
+
+
+def test_back_names_the_ext_packs_again_that_the_manifest_came_with(again, r2x, monkeypatch, caplog):
+    (store, puts, calls, _), (first, _ended) = r2x, again
+    monkeypatch.setenv("FFSEED_ETH_EXT_AGAIN", "back")
+    assert eth.run_ext_again(AT) is None and not puts and "no ext packs to go back to" in caplog.text
+    for k, raw in enumerate((READ, READ + "#2")):                              # (two builds, and the way back leads behind both)
+        monkeypatch.setenv("FFSEED_ETH_EXT_AGAIN", raw)
+        assert eth.run_ext_again(AT + timedelta(minutes=k))["ext"] != first["ext"]
+    del puts[:], calls[:]
+    monkeypatch.setenv("FFSEED_ETH_EXT_AGAIN", "back")
+    later = AT + timedelta(days=1)                                             # (a session: the way back is open on any day)
+    assert eth.run_ext_again(later) == _held_now(store) == first and puts == [eth.MANIFEST_KEY] and not calls
+    assert all(e["key"] in store for e in first["ext"].values())
+    assert eth.run_ext_again(later) is None and len(puts) == 1, "once"
+    store[eth.MANIFEST_KEY] = json.dumps({**first, "build": "20261120T0400Z"}).encode()
+    monkeypatch.setenv("FFSEED_ETH_EXT_AGAIN", "back#2")
+    assert eth.run_ext_again(later) is None and len(puts) == 1, "the packs of another build are out"
+
+
+def test_a_manifest_that_moved_on_while_they_were_built_stays(again, r2x, monkeypatch, caplog):
+    store, puts, calls, _ = r2x
+    real, other = eth.build, {**_held_now(store), "build": "20261119T1300Z"}
+
+    def build(asof, **kw):
+        store[eth.MANIFEST_KEY] = json.dumps(other).encode()
+        return real(asof, **kw)
+    monkeypatch.setattr(eth, "build", build)
+    assert eth.run_ext_again(AT) is None and len(calls) == 1 and _held_now(store) == other and "another manifest" in caplog.text
+
+
+def test_the_build_after_it_is_made_and_prunes_as_without_it(again, r2x, monkeypatch):
+    (store, _puts, _calls, t), (first, _ended) = r2x, again
+    main, bid = json.loads(store["ffseed/latest.json"]), eth.run_ext_again(AT)["ext"]["5"]["build"]
+
+    def builds():
+        return {k.split("/")[2] for k in store if k.startswith("ffseed/eth/20")}
+    _next_build(monkeypatch, t, 24 * 60)
+    second = eth.publish(ASOF, main)
+    assert {e["delta"]["base"] for e in second["tfs"].values()} == {first["build"]}
+    assert {(e["build"], e["delta"]["base"]) for e in second["ext"].values()} == {(second["build"], bid)}, "what devices hold"
+    assert builds() == {first["build"], bid, second["build"]}, "two whole builds stay (KEEP), and what lies between them"
+    _next_build(monkeypatch, t, 48 * 60)
+    assert {second["build"], eth.publish(ASOF, main)["build"]} == builds()
+
+
 # ---- THE JUNK FLOOR (2026-12-26): no extended-hours row of a session older than FFSEED_ETH_FLOOR -------------------------
 # The worker's store still holds the fallback vendor's ETH bars (volume 0, prices never printed) from ~June to 2026-12-09.
 # The e / y packs are read from it, the regular-hours main / x packs are not affected by this floor.

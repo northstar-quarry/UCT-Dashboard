@@ -14,8 +14,9 @@ the last closed session. Read once, on a closed day, of
   * the main names whose regular copy has under 600 rows. The other main names' pages are taken from the e packs that
     ONE SOURCE published (`keep_e`): the same answer, read by that step.
 A page shorter than it was asked gets the history lake's rows under it, up to the length asked and only where the two may
-be joined (`ffseed_lake_rows.join_fault`). It is WHOLE when nothing older exists by both sources the page asks
-(`older_exists`), or when those rows reach the start of the lake's series and the server holds nothing older.
+be joined, by the page's own measure (`ffseed_lake_rows.join_fault`, `past_first`). It is WHOLE when nothing older exists by
+both sources the page asks (`older_exists`), or when those rows reach the start of the lake's series and the server holds
+nothing older.
 Never kept: an answer still filling or with an unverified end, a known-wrong bar, an unapplied split, prices a pack
 cannot hold. Each kept record is decoded again and compared with the answer as it came (`ffseed_served.raw_fault`).
 
@@ -45,8 +46,10 @@ in a page after it was read reaches the copy with the next read, so the list of 
 THE PASS (`run_due`, the last work of a turn of the builder loop). FFSEED_ETH_OLDER_READ: a list of `<UTC start>/all` and
 `<UTC start>/<names>`, e.g. `2027-01-01T01:30Z/200 2027-01-02T00:10Z/all 2027-01-02T05:15Z/again`.
   all (or `again`)  every page the session's file does not hold yet: a second one reads what the first could not settle or
-                    did not reach. Only on a day without a session, and never before the pre-open pass of the one that
-                    has closed (its rows are not corrected yet, and the loop would be late for it).
+                    did not reach, and once more every page too short for a first picture that is not proven whole
+                    (`Store.ask_short`; the kept one stays until the new one is there). Only on a day without a session,
+                    and never before the pre-open pass of the one that has closed (its rows are not corrected yet, and the
+                    loop would be late for it).
   <names>           a trial of so many names (500 at most), evenly over the list; its file is dropped.
 A start is used once, never more than 12 h late. The whole list at one timeframe after the other (READ_FIRST), in blocks of
 500 reads, 5 a second. THE STOP RULE: more than 1% of a block's reads failed, or the median of bars-api's OWN answers in it
@@ -117,7 +120,7 @@ SAY = 20                            # candles a report lists
 
 #: a refusal a later read may not give: read again by the session's next `all`
 UNSETTLED = frozenset({"filling", "unverified", "stale", "warming", "http", "edge", "error", "not_stored", "record_fault",
-                       "lake_unread"})
+                       "lake_unread", "short"})
 #: the reads ended before this name: nothing is noted of it
 UNREACHED = frozenset({"not_reached", "stopped", "door_failing", "market_hours", "deadline", "closed"})
 #: the timeframes (`ffseed_eth.ETH_TFS`: the most opened first)
@@ -233,11 +236,26 @@ class Store:
         return had if "all" in names else {sym: had.get(sym, 0) for sym in names}
 
     def settled(self, pass_: str) -> frozenset:
-        """(name, timeframe) pairs `pass_` need not read: kept, refused for good, or already asked in this very pass."""
-        out = set(self._q("SELECT sym, tf FROM page"))
-        out |= {(s, tf) for s, tf, why, p in self._q("SELECT sym, tf, why, pass FROM refused")
-                if p == pass_ or why not in UNSETTLED}
-        return frozenset(out)
+        """(name, timeframe) pairs `pass_` need not read: kept (and not to be asked once more, `ask_short`), refused for
+        good, or already asked in this very pass."""
+        refused = self._q("SELECT sym, tf, why, pass FROM refused")
+        ask = {(s, tf) for s, tf, why, p in refused if p != pass_ and why in UNSETTLED}
+        return frozenset((set(self._q("SELECT sym, tf FROM page")) | {(s, tf) for s, tf, _why, _p in refused}) - ask)
+
+    def ask_short(self, pass_: str) -> int:
+        """(2027-01-02) The kept pages a chart cannot paint from, under COVER_ROWS rows and not proven whole, are asked once
+        more by `pass_`: the server may have filled the name since (PMFB 60m: 119 rows when it was read, 337 hours later), or
+        the lake's rows may be joined now. Such a page stays in use until its new one is kept, also when there is none.
+        Marked once a pass, so one that goes on after a restart keeps what it has read since. Returns how many."""
+        if self.meta("short") == pass_:
+            return 0
+        short = [(s, tf, "short", "") for s, tf, facts in self._q("SELECT sym, tf, facts FROM page WHERE whole = 0")
+                 if json.loads(facts)["bars"] < lo.COVER_ROWS]
+        with self._lock:
+            self._c.executemany("INSERT OR REPLACE INTO refused VALUES (?, ?, ?, ?)", short)
+        self.note(short=pass_)
+        self.commit()
+        return len(short)
 
     def pages(self, sym: str) -> Dict[str, Page]:
         return {tf: Page(tf, bytes(blob), json.loads(facts), bool(whole), self.session) for tf, blob, facts, whole in
@@ -303,7 +321,7 @@ def page_of(ctx: lo.Ctx, sym: str, payloads: List[dict]):
             got = lake_rows.lake_older(sym, series, rows[0]["t"], asked - len(rows), lake=ctx.lake)
             if got is None:
                 return lo.Later("lake_unread")
-            if got.rows and lake_rows.join_fault(raw, got) is None:
+            if got.rows and lake_rows.join_fault(raw, got, past_first=True) is None:
                 rows, under = got.rows + rows, len(got.rows)
                 whole = got.to_start and lake_rows.is_number(held) and got.first_t <= held
     if ffseed.unapplied_splits(sym, rows):
@@ -775,6 +793,10 @@ def run_read(s: Start, session: date, *, reads: Optional[TimedReads] = None,
         reads = reads or TimedReads(deadline=end)
         if not s.names:
             _drop_asked(store, s.raw)
+            short = store.ask_short(s.raw)
+            if short:
+                log.warning("[ffseed-eth-older] %s asks %d kept pages once more: under %d rows and not proven whole", s.raw,
+                            short, lo.COVER_ROWS)
         why = read_pages(store, todo, depth, s.raw, reads=reads, lake=lake, end=end, now=now, sleep=sleep, threads=threads)
         out = dict(store.counts(), asked=asked, stopped=why, reads=reads.gets, vendor=reads.fetches,
                    rests=reads.counts()["slow"])
@@ -798,6 +820,24 @@ def run_read(s: Start, session: date, *, reads: Optional[TimedReads] = None,
                 why or "no", json.dumps({k: out[k] for k in ("refused", "whole", "with_lake_rows", "reads", "vendor", "rests",
                                                              "mb", "secs")}, sort_keys=True), where)
     return out
+
+
+def read_ended(start: str, session: date) -> Optional[str]:
+    """None when the pass of `start` (an entry of FFSEED_ETH_OLDER_READ, as written there) has read to its end and its pages
+    through `session` are what a build uses now (`READ ENDED ... in use from here`); else what is missing. Read only
+    (`ffseed_eth.run_ext_again`)."""
+    if mode() != "on":
+        return f"{ENV} is not 1"
+    if not (_state().get(start) or {}).get("done"):
+        return f"the read {start!r} has not ended"
+    if _files("")[:1] != [session] or os.path.exists(path_of(session) + ".part"):
+        return f"no finished pages through {session} are in use"
+    store = Store(path_of(session), session)
+    try:
+        why = store.meta("stopped")
+    finally:
+        store.close()
+    return f"the last read of them stopped before its end: {why}" if why else None
 
 
 def run_due(*, now: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep, **kw) -> Optional[dict]:

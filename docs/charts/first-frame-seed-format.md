@@ -854,3 +854,7 @@ manifest says `"session": "eth"`, and its 60 is the extended clock grid, the cha
   row). The manifest entry names the sessions of the pages in a pack (`older`: {session: records}); a pack of which at least
   half is pages of its own session carries `served` too (`older: true` in it), and the one writer then publishes none of the
   worker's rows for its symbols. No format or device rule changes.
+- (2027-01-02) THE EXT PACKS ALONE, ONCE MORE, `FFSEED_ETH_EXT_AGAIN` (worker; dark): when a later read of those pages has
+  ended, one request builds the extended-hours ext packs again beside the manifest's main ones, under a build id of their
+  own. The manifest keeps its `build` and its `tfs`; every `ext` entry names that other `build` (as a carried one names
+  its own) and has its delta from the ext pack devices hold. A device needs no new rule for it.
