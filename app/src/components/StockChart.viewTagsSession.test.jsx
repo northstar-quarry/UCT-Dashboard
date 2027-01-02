@@ -13,7 +13,8 @@
 //      effect, which reads the ref: the line stays;
 //   S4 (2027-01-02) a price series made anew (another chart type, another canvas look) carries the Post line at once and no price of its
 //      own beside it: one price on the axis, not none and not two. Mutation proof: updateChart without `_applySessionTagsRef` -> red;
-//   S5 (2027-01-02, red first) another ticker and another chart type at once: the old ticker's price never stands on the new one's axis.
+//   S5 CONTROL (2027-01-02) another ticker and another chart type at once: the old ticker's price is never placed on the new series. (In this rig a
+//      ticker's candles come a commit after its name, so the guard in updateChart is not what keeps it away here.)
 import { describe, it, expect, vi } from 'vitest'
 import { render, act, cleanup, screen } from '@testing-library/react'
 
@@ -188,7 +189,7 @@ describe('the Pre/Post tags of a view the app moves (narrow plot, post-market)',
     vi.unstubAllGlobals()
   }, 90000)
 
-  it("S5 (red first): another ticker and another chart type at once: never the old ticker's price on its axis", async () => {
+  it("S5 CONTROL: another ticker and another chart type at once: never the old ticker's price on its axis", async () => {
     const { rerender } = await mount()
     await act(async () => { rerender(undefined, undefined, 'MSFT') })   // (its candles are held from here on; it has no extended-hours print)
     await vi.waitFor(() => expect(extLines()).toBe(0), { timeout: 4000 })
