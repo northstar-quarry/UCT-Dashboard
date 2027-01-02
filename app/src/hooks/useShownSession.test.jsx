@@ -26,20 +26,21 @@ describe('useShownSession', () => {
 
 describe('who measures a day in money', () => {
   const SRC = join(process.cwd(), 'src')
-  const CALL = /(?<!function )\b(?:brokerLiveSummary|extendedSessionSplit|accountHeadline|buildEquityRows|yourPositionModel|dayPctAt|positionToday|buildBook)\(/
+  const CALL = /(?<!function )\b(?:brokerLiveSummary|extendedSessionSplit|accountHeadline|buildEquityRows|yourPositionModel|dayPctAt|positionToday|buildBook|partsOfToday|soldFrom|holdingsOfTheDay)\(/
   const files = readdirSync(SRC, { recursive: true }).map((f) => String(f).replaceAll('\\', '/'))
     .filter((f) => /\.jsx?$/.test(f) && !/\.test\.jsx?$|\/zz_/.test(f))
     .map((f) => [f, readFileSync(join(SRC, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')])
   const callers = files.filter(([, text]) => CALL.test(text))
   // A module without hooks is handed the day by the one that calls it.
-  const PURE = ['pages/charts/widgets/portfolio/portfolioModel.js', 'pages/journal-2-0/lib/accountHeadline.js', 'pages/journal-2-0/lib/holdingsRows.js']
+  const PURE = ['lib/journal-2-0/calculations.js', 'pages/charts/widgets/portfolio/portfolioModel.js', 'pages/journal-2-0/lib/accountHeadline.js', 'pages/journal-2-0/lib/holdingsRows.js',
+    'pages/journal-2-0/lib/intradayEquity.js']
 
   it('asks useShownSession for the day', () => {
     const names = callers.map(([f]) => f)
     expect(names).toEqual(expect.arrayContaining([
       ...PURE, 'components/tiles/JournalSnapshotTile.jsx', 'pages/charts/widgets/portfolio/usePortfolio.js',
       'pages/journal-2-0/components/HoldingsList.jsx', 'pages/journal-2-0/hooks/useAccountHeadline.js',
-      'pages/journal-2-0/components/BrokerAccountHero.jsx',
+      'pages/journal-2-0/components/BrokerAccountHero.jsx', 'pages/journal-2-0/hooks/useIntradayEquityCurve.js',
     ]))
     expect(callers.filter(([f, text]) => !PURE.includes(f) && !/\buseShownSession\(\)/.test(text)).map(([f]) => f)).toEqual([])
   })

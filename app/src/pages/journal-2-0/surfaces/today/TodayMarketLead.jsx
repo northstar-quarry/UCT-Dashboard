@@ -27,6 +27,7 @@ import {
   portfolioAggregates,
   brokerLiveSummary,
   currentPriceFor,
+  symbolsOfToday,
 } from '../../../../lib/journal-2-0'
 import TodayNoSync from './TodayNoSync'
 import { resolvedAccountSize } from '../../../../lib/accountSize'
@@ -37,9 +38,9 @@ export default function TodayMarketLead({
 }) {
   const { positions, isLoading: sharesLoading } = useJ2Positions()
   const { strategies: optionStrategies, isLoading: optionsLoading } = useJ2OptionStrategies({ status: 'open' })
-  const { marks: optionMarks } = useJ2OptionMarks({ enabled: optionStrategies.length > 0 })
+  const { marks: optionMarks } = useJ2OptionMarks({ enabled: optionStrategies.length > 0 || account?.optionsClosedInSession > 0 })
 
-  const symbols = useMemo(() => positions.map((p) => p.symbol), [positions])
+  const symbols = useMemo(() => symbolsOfToday(positions, [account], optionMarks), [positions, account, optionMarks])
   const { prices, isStreaming } = useRealtimePrices(symbols)
 
   const accountSize = resolvedAccountSize(settings)   // the server's answer, never a re-derived one

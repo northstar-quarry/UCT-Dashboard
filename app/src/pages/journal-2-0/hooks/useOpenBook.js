@@ -9,7 +9,7 @@ import useRealtimePrices from '../../../hooks/useRealtimePrices'
 import useBrokerMarkPreference from '../../../hooks/useBrokerMarkPreference'
 import useAccountSize from './useAccountSize'
 import useTradingMode from './useTradingMode'
-import { currentPriceFor, portfolioAggregates } from '../../../lib/journal-2-0'
+import { currentPriceFor, portfolioAggregates, symbolsOfToday } from '../../../lib/journal-2-0'
 import { useBoardScope } from '../lib/boardScope'
 import { narrowBook, optionToRow } from '../lib/openBook'
 import { keepShown, leftOutWords } from '../lib/tradingMode'
@@ -26,11 +26,12 @@ export default function useOpenBook(settings) {
   const ofOptions = useMemo(() => keepShown(written, showsOption), [written, showsOption])
   const { positions, strategies: optionStrategies } = useMemo(() => narrowBook(ofShares, ofOptions, scope), [ofShares, ofOptions, scope])
 
-  const symbols = useMemo(() => held.map((p) => p.symbol), [held])
-  const { prices, isStreaming } = useRealtimePrices(symbols)
   // Live-ish option marks (between-syncs freshness for net-liq/Today/rows).
-  // Asked for while any is held: the account's value rests on all of them, whatever the filter shows.
-  const { marks: optionMarks } = useJ2OptionMarks({ enabled: written.length > 0 })
+  // Asked for while any is held: the account's value rests on all of them, whatever the filter shows. And on the day one ended.
+  const { marks: optionMarks } = useJ2OptionMarks({ enabled: written.length > 0 || account?.optionsClosedInSession > 0 })
+  // What was sold today needs its close before.
+  const symbols = useMemo(() => symbolsOfToday(held, [account], optionMarks), [held, account, optionMarks])
+  const { prices, isStreaming } = useRealtimePrices(symbols)
   const { size: accountSize, isDefault: defaultSize } = useAccountSize(settings)
 
   // Option strategies as position-table rows.

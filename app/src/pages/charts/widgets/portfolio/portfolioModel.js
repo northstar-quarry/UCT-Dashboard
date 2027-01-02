@@ -175,7 +175,9 @@ function accountBook(account, ctx) {
     const live = brokerLiveSummary(account, positions, options, ctx.prices, ctx.today, ctx.marks, prefer)
     const past = brokerDays(ctx.perf?.[account.id], ctx.today)
     const value = resolveHeadlineEquity({ brokerTotalEquity: account.brokerTotalEquity, liveNetLiq: live.netLiq, perfBase: past.points.at(-1)?.value })
-    const today = live.today + realized
+    // What was sold in the session, and the options that ended in it, are in `live` already: the server tells of them from the broker's records,
+    // and one sentence for both places is what they stand on (2027-01-02). A server from before that says nothing, and then the trades do.
+    const today = account.closedInSession ? live.today : live.today + realized
     past.days.set(now, today)
     return { account, broker, rows, done, closedToday, value, today, cash: account.brokerCashLive ?? account.brokerCash ?? null, days: past.days, since: past.since || now, points: past.points }
   }

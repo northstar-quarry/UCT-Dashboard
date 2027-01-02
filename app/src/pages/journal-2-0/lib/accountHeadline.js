@@ -51,7 +51,7 @@ export function accountHeadline({ account, live = null, perfBase = null, positio
   // prices, and one line would then be two vendors' (measured 2026-08-29: −$30.71 where the broker's app showed +$2.28).
   // Only what this broker sent, as in the account's value (brokerLiveSummary): not what was typed in here, or moved here from another one.
   const its = (positions || []).filter((p) => p?.source === 'broker')
-  const split = live && !preferBrokerMarks ? extendedSessionSplit(its, prices, { cash: effectiveBrokerCash(account) ?? 0, optionMarketValue, optionsToday: live.optionsToday, todayIso }) : null
+  const split = live && !preferBrokerMarks ? extendedSessionSplit(its, prices, { cash: effectiveBrokerCash(account) ?? 0, optionMarketValue, optionsToday: live.optionsToday, todayIso, sold: account.closedInSession }) : null
   if (!split) return head
   if (split.session !== 'post_market') return { ...head, word: 'overnight' }
   // After the close "today" stands still at 4 pm and the move since has its own words.

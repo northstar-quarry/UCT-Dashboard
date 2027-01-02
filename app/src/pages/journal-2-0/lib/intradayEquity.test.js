@@ -1,6 +1,6 @@
 // The line of a broker account's day: what the shares did, held at both ends to the figures written above it.
 import { describe, it, expect } from 'vitest'
-import { bookOf, buildIntradayEquitySeries, dayNotes, lineOfTheDay } from './intradayEquity.js'
+import { bookOf, buildIntradayEquitySeries, dayNotes, holdingsOfTheDay, lineOfTheDay } from './intradayEquity.js'
 
 const bars = (...pairs) => pairs.map(([t, c]) => ({ t, c }))
 
@@ -28,6 +28,40 @@ describe('buildIntradayEquitySeries', () => {
   it('is null without a bar', () => {
     expect(buildIntradayEquitySeries([])).toBeNull()
     expect(buildIntradayEquitySeries([{ shares: 10, start: 100, bars: [] }, { shares: 5, start: undefined, bars: [] }])).toBeNull()
+  })
+})
+
+describe('what was sold in the session', () => {
+  const at = (clock, day = '2026-12-18') => Date.parse(`${day}T${clock}:00-05:00`) / 1000
+  const NVDA = [['09:30', 60.5], ['14:00', 61.5], ['14:05', 63], ['15:55', 64]].map(([clock, c]) => ({ t: at(clock), l: c - 0.3, h: c + 0.3, c }))
+  const sold = (o) => ({ symbol: 'NVDA', side: 'Long', shares: 100, from: null, fromAt: null, fromDay: null, to: 62, at: at('14:02'), day: '2026-12-18', ...o })
+  const line = (sold, { positions = [], barsOf = { NVDA } } = {}) => lineOfTheDay(buildIntradayEquitySeries(holdingsOfTheDay({
+    positions, sold, barsOf, prices: { NVDA: { price: 64, prev_close: 60 } }, session: '2026-12-18' })), { value: 10000, close: at('16:00') }).map((p) => Math.round(p.value))
+
+  it('goes with its stock until its sale, and stands at what it brought from then on', () => {
+    expect(line([sold()])).toEqual([9800, 9850, 10000, 10000, 10000])
+  })
+  it('bought in the session too it begins at its fill', () => {
+    expect(line([sold({ from: 61.2, fromAt: at('14:01'), fromDay: '2026-12-18', at: at('14:07') })])).toEqual([9920, 9950, 10000, 10000])
+    expect(line([sold({ from: 61.2, fromAt: at('14:01'), fromDay: '2026-12-18' })])).toEqual([9920, 10000, 10000, 10000])      // in and out within five minutes
+  })
+  it('sold in the night before, its gain is there when the day begins', () => {
+    expect(line([sold({ at: at('21:00', '2026-12-17') })])).toEqual([9800, 10000, 10000, 10000, 10000])
+  })
+  it('only the day is known: at the first bar at its price, else at the end', () => {
+    expect(line([sold({ at: null, to: 63.1 })])).toEqual([9690, 9740, 9840, 10000, 10000])
+    expect(line([sold({ at: null, to: 58 })]).slice(-2)).toEqual([10500, 10000])
+  })
+  it('a stock whose bars were not read steps to its price', () => {
+    const other = { symbol: 'AMD', side: 'Long', shares: 1 }, AMD = NVDA.map((b) => ({ ...b, c: 10 }))
+    expect(line([sold()], { positions: [other], barsOf: { AMD } })).toEqual([9800, 9800, 10000, 10000, 10000])
+  })
+  it('a short one is bought back', () => {
+    expect(line([sold({ side: 'Short', to: 59 })])).toEqual([9900, 9850, 10000, 10000, 10000])
+  })
+  it('changes what the day is made of', () => {
+    expect(bookOf([], [], [sold()])).not.toBe(bookOf([], [], [sold({ shares: 50 })]))
+    expect(bookOf([], [], undefined)).toBe(bookOf([]))
   })
 })
 

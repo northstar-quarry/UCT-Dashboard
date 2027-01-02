@@ -8,13 +8,16 @@ The truth every case is held to, of one stock in one account:
 """
 from __future__ import annotations
 
+import json
+import os
+import pathlib
 import random
 from datetime import datetime
 
 import pytest
 
 from api.services import auth_db
-from api.services.journal_two.broker import activities_store, option_marks, option_reconstruct, session_fills
+from api.services.journal_two.broker import activities_store, balances, live_cash, option_marks, option_reconstruct, session_fills
 from tests.test_broker_hand_over import broker, empty_file, record, run  # noqa: F401 -- two are fixtures
 
 NY = option_marks._ET
@@ -239,12 +242,13 @@ def test_the_pages_get_it_with_their_accounts_and_holdings(broker):  # noqa: F81
 
 # ── options that ended ────────────────────────────────────────────────────────
 
-def option(broker, ext, *, bought=3.0, entered=at(TUE), sold=5.0, ended=at(WED, "11:00"), qty=2, side="buy", status="closed", fee=0.0, strike=200.0):
+def option(broker, ext, *, bought=3.0, entered=at(TUE), sold=5.0, ended=at(WED, "11:00"), qty=2, side="buy", status="closed", fee=0.0, strike=200.0,
+           right="call", stock="NVDA"):
     conn = auth_db.get_connection()
     try:
-        kind = option_reconstruct._strategy_type(side, "call")
+        kind = option_reconstruct._strategy_type(side, right)
         option_reconstruct._insert_strategy(conn, "u1", broker.account, {
-            "underlying": "NVDA", "strike": strike, "expiration": "2026-09-18", "contractType": "call", "side": side, "strategy_type": kind,
+            "underlying": stock, "strike": strike, "expiration": "2026-09-18", "contractType": right, "side": side, "strategy_type": kind,
             "direction": option_reconstruct._direction(kind), "qty": qty, "entry_price": bought, "entry_date": entered, "entry_fee": fee, "exit_price": sold,
             "exit_fee": fee, "closed_at": ended, "status": status}, ext)
         conn.commit()
@@ -269,12 +273,14 @@ def ended(account=None):
     ({"side": "sell"}, -200), ({"side": "sell", "sold": 0.0, "status": "assigned"}, 800)])    # sold first: what it costs to buy it back
 def test_an_option_held_before_counts_from_the_close_before(broker, monkeypatch, how, made):  # noqa: F811
     closes(monkeypatch, tue=4.0)
-    assert ended() == {option(broker, "bkopt:1", entered=at("2026-08-10"), **how): (pytest.approx(made), None)}
+    its = option(broker, "bkopt:1", entered=at("2026-08-10"), **how)
+    assert ended() == {its: (pytest.approx(made), None)}
 
 
 def test_bought_in_the_session_too_it_counts_whole(broker, monkeypatch):  # noqa: F811
     closes(monkeypatch, tue=4.0)
-    assert ended() == {option(broker, "bkopt:1", entered=at(WED, "10:00"), fee=1.0): (pytest.approx(400 - 2), secs(WED, "10:00"))}
+    its = option(broker, "bkopt:1", entered=at(WED, "10:00"), fee=1.0)
+    assert ended() == {its: (pytest.approx(400 - 2), secs(WED, "10:00"))}
 
 
 @pytest.mark.parametrize("entered, made", [(at(TUE), [400.0]), (at("2026-08-10"), [])])
@@ -301,13 +307,186 @@ def test_only_of_the_session_shown_and_of_the_account_asked_for(broker, monkeypa
     assert ended() == {}
 
 
-def test_an_option_and_the_shares_it_became_add_up(broker, monkeypatch):  # noqa: F811
-    """One call, worth 9.00 at the close before, exercised at 200: 100 shares at the strike, and the stock stands at 212. Before: $900. Now: $1,200."""
+# ── an option that became shares, or took some ────────────────────────────────
+
+def exercise(ident, strike, *, right="call", assigned=False, contracts=1, day=WED, stock="NVDA"):
+    """The record of its end. It names no price and no cash."""
+    return record(ident, "SELL", contracts, 0.0, f"{day}T00:00:00Z") | {
+        "type": "OPTIONASSIGNMENT" if assigned else "OPTIONEXERCISE", "symbol": None, "option_type": None, "price": None,
+        "option_symbol": {"underlying_symbol": {"symbol": stock}, "strike_price": strike, "expiration_date": "2026-09-18", "option_type": right.upper()}}
+
+
+@pytest.mark.parametrize("right, assigned, side, units, shares", [
+    ("call", False, "buy", 100, 100), ("put", False, "buy", -100, -100), ("call", True, "sell", -100, -100), ("put", True, "sell", 100, 100)])
+def test_shares_that_an_option_brought_or_took_are_no_purchase_and_no_sale_of_the_day(broker, monkeypatch, right, assigned, side, units, shares):  # noqa: F811
+    """They come and go at the close before, and the option says how many they were and at what strike: the page adds the way between the two."""
     closes(monkeypatch, tue=9.0)
-    option(broker, "bkopt:1", entered=at("2026-08-10"), qty=1, sold=0.0, status="closed", ended=f"{WED}T00:00:00Z")
-    row = hold(broker, "NVDA", 100.0, price=200.0)
-    books(broker, record("r1", "BUY", 100, 200.0, f"{WED}T00:00:00Z"))
-    assert sum(m for m, _at in ended().values()) + today(100, (of(broker)["opened"][row], of(broker)["closed"]), 212.0, 209.0) == pytest.approx(300)
+    its = option(broker, "bkopt:1", entered=at("2026-08-10"), qty=1, sold=0.0, ended=f"{WED}T00:00:00Z", side=side, right=right)
+    row = hold(broker, "NVDA", 300.0)
+    books(broker, exercise("x1", 200.0, right=right, assigned=assigned), record("r1", "BUY" if units > 0 else "SELL", abs(units), 200.0, f"{WED}T00:00:00Z"),
+          record("r2", "BUY", 10, 201.0, at(WED, "10:00")))
+    assert [(p["shares"], p["price"]) for p in of(broker)["opened"][row]] == [(10, 201.0)] and of(broker)["closed"] == []
+    mark = option_marks.get_option_marks("u1", None)[its]
+    assert (mark["symbol"], mark["shares"], mark["strike"], mark["day"]) == ("NVDA", shares, 200.0, WED)
+    assert mark["made"] == pytest.approx(-900 if side == "buy" else 900)
+
+
+@pytest.mark.parametrize("day, price, units, left", [
+    (TUE, 200.0, 100, []), ("2026-08-23", 200.0, 100, []),                  # dated the day before, or days later when the shares were settled
+    (WED, 200.07, 100, []), (WED, 201.0, 100, [100]),                       # a fee in the price; and another purchase near the strike
+    (WED, 200.0, 250, [150])])                                              # one record for these and for some bought at the same price
+def test_which_shares_an_option_brought(broker, wednesday, day, price, units, left):  # noqa: F811
+    conn = auth_db.get_connection()
+    fills = [fill(units, price, f"{day}T00:00:00Z")]
+    try:
+        books(broker, exercise("x1", 200.0))
+        ends = session_fills._records(conn, "u1", broker.ba["id"], datetime.fromisoformat(WED).date())[1]
+    finally:
+        conn.close()
+    assert [f["units"] for f in session_fills._without_deliveries(fills, ends)] == left
+
+
+def test_of_two_that_would_do_the_one_without_a_clock_is_the_delivery():
+    bought, brought = fill(100, 200.0, at(WED, "10:00")), fill(100, 200.0, f"{WED}T00:00:00Z")
+    end = {"underlying": "NVDA", "strike": 200.0, "contractType": "call", "eventKind": "option_exercise", "contracts": 1, "date": f"{WED}T00:00:00Z"}
+    assert session_fills._without_deliveries([bought, brought], [end]) == [bought]
+    assert session_fills._without_deliveries([bought, brought], [end, end]) == []
+    assert session_fills._without_deliveries([bought, brought], [end | {"underlying": "SPX"}]) == [bought, brought]
+
+
+def test_an_index_option_that_ends_in_cash_nobody_named_says_nothing(broker, monkeypatch):  # noqa: F811
+    closes(monkeypatch, tue=9.0)
+    option(broker, "bkopt:1", entered=at("2026-08-10"), qty=1, sold=0.0, ended=f"{WED}T00:00:00Z", stock="SPXW", strike=6000.0)
+    books(broker, exercise("x1", 6000.0, stock="SPXW"))
+    assert ended() == {}
+
+
+# ── bought beside shares whose first purchase nobody knows ────────────────────
+
+@pytest.mark.parametrize("held_now, shares, entry", [
+    ({"NVDA": 150.0}, 150, (100 * 80 + 50 * 101) / 150), ({"NVDA": 120.0}, 120, (100 * 80 + 20 * 101) / 120),      # of those 50, 30 went again
+    ({"NVDA": 100.0}, 100, 80), ({}, 100, 80), (None, 100, 80)])                                                   # nothing new; or nobody can say
+def test_a_purchase_beside_shares_from_before_the_records_is_in_their_row_at_once(broker, held_now, shares, entry):  # noqa: F811
+    """Its cost has left the cash (live_cash.py). Until 2027-01-02 the row waited for the night's list, and the account looked poorer by it all day."""
+    row = hold(broker, "NVDA", 100.0, price=80.0, estimated=1, updated=at(WED, "03:40"))
+    books(broker, record("r1", "BUY", 50, 101.0, at(WED, "10:00")))
+    balances.apply_intraday_growth("u1", broker.ba, [{"symbol": "NVDA", "side": "Long", "shares": 50.0, "entryPrice": 101.0, "entryDate": at(WED, "10:00")}],
+                                   traded_symbols={"NVDA": at(WED, "10:00")}, held_now=held_now)
+    now = run("SELECT shares, entry_price, entry_estimated FROM j2_positions WHERE id = ?", row)[0]
+    assert (now["shares"], now["entry_price"], now["entry_estimated"]) == (shares, pytest.approx(entry), 1)
+
+
+# ── the whole day, as the page gets it ────────────────────────────────────────
+
+#: The server's own answers for days worked out by hand. app/src/lib/journal-2-0/today.test.js reads them, and the page must say `today` of each.
+CASES = pathlib.Path(__file__).resolve().parents[1] / "app/src/lib/journal-2-0/today-cases.json"
+OLD, MIDNIGHT = at("2026-08-10"), f"{WED}T00:00:00Z"
+DAY = {"price": 61.0, "prev_close": 60.0, "day_close": 61.0, "change_pct": 1.6667, "market_session": "regular", "ext_session": None, "ext_price": None}
+EVENING = {**DAY, "ext_price": 61.4, "ext_session": "post_market", "market_session": "post_market"}
+
+
+def buy(n, price, clock="10:00", day=WED, **more):
+    return ("BUY", n, price, at(day, clock), more)
+
+
+def sell(n, price, clock="14:00", day=WED, **more):
+    return ("SELL", n, price, at(day, clock), more)
+
+
+def delivered(n, price):
+    return ("BUY" if n > 0 else "SELL", abs(n), price, MIDNIGHT, {})
+
+
+def ends(strike, before, *, right="call", side="buy", how="", **more):
+    """One contract of which a share's worth stood at `before` on Tuesday evening. `how`: '' ran out, or 'exercised', 'assigned'."""
+    return {"strike": strike, "before": before, "right": right, "side": side, "how": how, "bought": 3.0, "entered": OLD, "sold": 0.0, **more}
+
+
+#: name: (held now, below 0 short; the day's records; options that ended; what the day made; what came after the bell; the clock; the stock's row)
+DAYS = {
+    "nothing happened": (100, [], [], 100),
+    "all sold": (0, [sell(100, 62)], [], 200),
+    "some sold": (60, [sell(40, 62)], [], 140),
+    "some sold, with a fee": (60, [sell(40, 62, fee=1)], [], 139),
+    "more bought": (150, [buy(50, 60.8)], [], 110),
+    "sold out and bought again": (100, [sell(100, 62, "10:00"), buy(100, 60.5, "13:00")], [], 250),
+    "a day trade beside older ones": (100, [buy(50, 60.8), sell(50, 61.5)], [], 135),
+    "a day trade alone": (0, [buy(50, 60.8), sell(50, 61.5)], [], 35),
+    "some of a short one bought back": (-60, [buy(40, 59.5)], [], -40),
+    "sold short today": (-100, [sell(100, 61.4)], [], 40),
+    "more sold short": (-150, [sell(50, 61.4)], [], -80),
+    "bought twice": (150, [buy(30, 60.8), buy(20, 60.4, "11:00")], [], 118),
+    "old and new sold in one order": (0, [buy(50, 60.8), sell(150, 61.5)], [], 185),
+    "only the day is known": (120, [("BUY", 50, 60.8, MIDNIGHT, {}), ("SELL", 30, 62, MIDNIGHT, {})], [], 140),
+    "an option sold": (0, [], [ends(70, 4.2, sold=5.0)], 80),
+    "an option bought and sold": (0, [], [ends(70, 4.2, sold=5.0, entered=at(WED, "10:00"))], 200),
+    "an option ran out": (0, [], [ends(70, 0.15)], -15),
+    "a call exercised": (100, [delivered(100, 50)], [ends(50, 10.1, how="exercised")], 90),
+    "a call exercised and its shares sold": (0, [delivered(100, 50), sell(100, 60.5)], [ends(50, 10.1, how="exercised")], 40),
+    "a call exercised beside older ones": (200, [delivered(100, 50)], [ends(50, 10.1, how="exercised")], 190),
+    "a call near the money exercised": (100, [delivered(100, 60.5)], [ends(60.5, 0.3, how="exercised")], 20),
+    "a put exercised": (0, [delivered(-100, 70)], [ends(70, 10, right="put", how="exercised")], 0),
+    "a put assigned": (100, [delivered(100, 70)], [ends(70, 10, right="put", side="sell", how="assigned")], 100),
+    "a covered call assigned": (0, [delivered(-100, 50)], [ends(50, 10.1, side="sell", how="assigned")], 10),
+    "exercised, and the shares are not booked yet": (0, [], [ends(50, 10.1, how="exercised")], -10),
+    "evening, some sold by day": (60, [sell(40, 62)], [], 140, 24, "18:00", EVENING),
+    "evening, bought by day and after the bell": (180, [buy(50, 60.8), buy(30, 61.2, "17:00")], [], 110, 66, "18:00", EVENING),
+    "evening, all sold by day": (0, [sell(100, 62)], [], 200, None, "18:00", EVENING),
+    "evening, sold after the bell": (0, [sell(100, 61.5, "17:00")], [], 100, 50, "18:00", EVENING),
+    "evening, bought and sold after the bell": (100, [buy(50, 61.2, "16:30"), sell(50, 61.5, "17:00")], [], 100, 55, "18:00", EVENING),
+    "night, sold for the next session": (0, [sell(100, 61.5, "21:00")], [], 100, 50, "21:30", EVENING),
+    "the morning after": (180, [buy(50, 60.8, day=TUE), buy(30, 61.2, "21:00", day=TUE)], [], 138, None, "05:00",
+                          {**DAY, "price": 61.8, "prev_close": 61.0, "day_close": 61.0, "market_session": "pre_market", "ext_session": "pre_market", "ext_price": 61.8}),
+}
+
+
+def worth_before(held, fills, close):
+    """The account at the close before, where nothing but fills with a clock and without a fee has moved it since. It had 20000 in cash at 3:40."""
+    day = [(n if kind == "BUY" else -n, price, when) for kind, n, price, when, _more in fills if session_fills.session_of(when).isoformat() >= WED]
+    return round(20000 + sum(n * price for n, price, when in day if when < at(WED, "03:40")) + close * (held - sum(n for n, _price, _when in day)), 2)
+
+
+@pytest.mark.parametrize("name", DAYS)
+def test_the_day_as_the_page_gets_it(broker, monkeypatch, wednesday, name):  # noqa: F811
+    """What the routes answer on these days is what the file says: the page's own test rests on it. Written anew with UCT_WRITE_CASES=1."""
+    from api.routers import journal_two as router
+    held, fills, options, made, after, clock, prices = (*DAYS[name], *(None, "15:00", DAY)[len(DAYS[name]) - 4:])
+    wednesday(WED, clock)
+    run("UPDATE j2_accounts SET balance_source = 'broker', broker_cash = 20000, broker_total_equity = 20000, broker_balance_synced_at = ? WHERE id = ?",
+        at(WED, "03:40"), broker.account)
+    if held:
+        hold(broker, "NVDA", abs(held), side="Long" if held > 0 else "Short", price=55.0)
+    if name == "some of a short one bought back":
+        run("INSERT INTO j2_trades (id, user_id, account_id, position_id, symbol, side, shares, entry_price, entry_date, exit_price, exit_date, original_stop, pnl_dollar, "
+            "pnl_percent, hold_days, result, context_at_entry, created_at, source, external_id) VALUES ('t1', 'u1', ?, 'p1', 'NVDA', 'Short', 40, 65, ?, 59.5, ?, 65, 220, "
+            "0.05, 1, 'Win', '{}', ?, 'broker', 'bk1')", broker.account, OLD, at(WED, "10:00"), at(WED))
+    for o in options:
+        option(broker, "bkopt:1", qty=1, strike=o["strike"], right=o["right"], side=o["side"], bought=o["bought"], entered=o["entered"], sold=o["sold"],
+               ended=at(WED, "14:00") if o["sold"] else MIDNIGHT, status="assigned" if o["how"] == "assigned" else "closed")
+        closes(monkeypatch, tue=o["before"])
+    books(broker, *(record(f"r{i}", kind, n, price, when, **more) for i, (kind, n, price, when, more) in enumerate(fills)),
+          *(exercise("x1", o["strike"], right=o["right"], assigned=o["how"] == "assigned") for o in options if o["how"]))
+    account = next(a for a in router.list_accounts(user={"id": "u1"})["accounts"] if a["id"] == broker.account)
+    account["brokerCashLive"] = live_cash.effective_cash("u1", broker.ba["id"], 20000, at(WED, "03:40"), now_iso=at(WED, clock))["cash"]      # at that hour
+    marks = {str(i): m | {"accountId": "a1"} for i, m in enumerate(m for m in option_marks.get_option_marks("u1", None).values() if m.get("ended"))}
+    got = {
+        "session": WED, "clock": at(WED, clock), "prices": {"NVDA": prices}, "today": made, "after": after,
+        "account": {"id": "a1", **{k: account[k] for k in ("balanceSource", "brokerCash", "brokerCashLive", "brokerTotalEquity", "closedInSession", "optionsClosedInSession")}},
+        "positions": [{k: p.get(k) for k in ("id", "symbol", "side", "shares", "entryPrice", "entryDate", "entryEstimated", "source", "openedInSession")} | {"accountId": "a1"}
+                      for p in router.list_positions(account_id=None, user={"id": "u1"})["positions"]],
+        "marks": marks,
+        "before": None if options or any(f[3] == MIDNIGHT or f[4] for f in fills) else worth_before(held, fills, prices["prev_close"]),
+    }
+    got = json.loads(json.dumps(got))
+    cases = json.loads(CASES.read_text("utf8")) if CASES.exists() else {}
+    if os.environ.get("UCT_WRITE_CASES") == "1":
+        cases[name] = got
+        CASES.write_text(json.dumps({k: cases[k] for k in DAYS if k in cases}, indent=1) + "\n", "utf8", newline="\n")
+    assert cases.get(name) == got, "run these tests once with UCT_WRITE_CASES=1, and look at what the page says then"
+
+
+def test_the_file_has_no_case_that_nobody_checks():
+    assert list(json.loads(CASES.read_text("utf8"))) == list(DAYS)
 
 
 def test_how_many_options_ended_stands_on_the_account(broker):  # noqa: F811

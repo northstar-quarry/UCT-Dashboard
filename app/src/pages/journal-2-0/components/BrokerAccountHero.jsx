@@ -14,7 +14,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ChoiceMenu from '../../../components/chart/ChoiceMenu'
-import { money, moneySigned, percent, effectiveBrokerCash, todayReferenceFor } from '../../../lib/journal-2-0'
+import { money, moneySigned, percent, effectiveBrokerCash, soldFrom, todayReferenceFor } from '../../../lib/journal-2-0'
 import useJ2BrokerPerformance from '../hooks/useJ2BrokerPerformance'
 import useIntradayEquityCurve from '../hooks/useIntradayEquityCurve'
 import useAnimatedNumber from '../../../hooks/useAnimatedNumber'
@@ -96,9 +96,9 @@ export default function BrokerAccountHero({
     isBroker ? account.id : null, isIntraday ? '1W' : range.period,
   )
   // The line is made of what the value and "Today" are made of: what the broker sent, not what was typed in beside it.
-  const shares = sentByBroker(positions), contracts = sentByBroker(options)
+  const shares = sentByBroker(positions), contracts = sentByBroker(options), sold = account?.closedInSession
   const { series: intradaySeries, readAt = null, loading: intraLoading, failedSymbols = [], retry: retryToday } = useIntradayEquityCurve({
-    account: account?.id ?? null, positions: shares, options: contracts, prices, enabled: isIntraday && isBroker,
+    account: account?.id ?? null, positions: shares, options: contracts, sold, prices, enabled: isIntraday && isBroker,
   })
 
   const isLoading = isIntraday ? intraLoading : perfLoading
@@ -126,9 +126,11 @@ export default function BrokerAccountHero({
   const ofOptions = liveSummary?.optionsToday ?? 0, firstFill = liveSummary?.optionsFrom ?? 0
   // Without a price and the close before it "Today" is $0.00, and that is no note of the day. In the background only the stream speaks, which
   // does not say that close.
-  const known = !document.hidden && shares.some((p) => Number.isFinite(prices?.[p.symbol]?.price) && Number.isFinite(todayReferenceFor(p, prices[p.symbol], todayIso)))
+  const known = !document.hidden && (shares.length
+    ? shares.some((p) => Number.isFinite(prices?.[p.symbol]?.price) && Number.isFinite(todayReferenceFor(p, prices[p.symbol], todayIso)))
+    : Boolean(sold?.some((c) => soldFrom(c, prices?.[c.symbol], todayIso) != null)))
   const [notes] = useState(dayNotes)
-  const notedOf = `${account?.id}|${todayIso}|${bookOf(shares, contracts)}`
+  const notedOf = `${account?.id}|${todayIso}|${bookOf(shares, contracts, sold)}`
   useEffect(() => {
     if (isIntraday && trading && made != null && known) notes.put(notedOf, clock, { made, options: ofOptions })
   }, [notes, isIntraday, trading, made, known, ofOptions, notedOf, clock])
@@ -271,7 +273,7 @@ export default function BrokerAccountHero({
         // ⛔ A price that could not be read is said: drawn without it, the curve of today would be made up.
         isIntraday && failedSymbols.length > 0 ? <LoadFailed compact what={`today's prices of ${named(failedSymbols)}`} error onRetry={retryToday} />
           : !isIntraday && perfError ? <LoadFailed compact what="your account value in this period" error={perfError} onRetry={refreshPerf} />
-            : <p className={styles.none}>{isIntraday ? (loading ? 'Loading your positions…' : noLineToday(shares, positions)) : 'No account values in this period yet.'}</p>
+            : <p className={styles.none}>{isIntraday ? (loading ? 'Loading your positions…' : noLineToday(shares, positions, sold)) : 'No account values in this period yet.'}</p>
       )}
       {!model && isLoading && <div className={styles.toCome}><Waiting kind="chart" /></div>}
 
@@ -330,10 +332,10 @@ export default function BrokerAccountHero({
   )
 }
 
-/** Why there is no curve of today. `sent`: the positions the broker sent; `held`: with those typed in beside them. */
-function noLineToday(sent, held) {
+/** Why there is no curve of today. `sent`: the positions the broker sent; `held`: with those typed in beside them; `sold`: what went today. */
+function noLineToday(sent, held, sold) {
   const any = (list) => list.some((p) => p && !p.isOption && Number.isFinite(p.shares))
-  if (any(sent)) return 'Today’s line starts when the market opens.'
+  if (any(sent) || sold?.length) return 'Today’s line starts when the market opens.'
   return any(held) ? 'Today’s line is drawn from the shares your broker sent, and there are none.' : 'Today’s line is drawn from shares, and you hold none.'
 }
 

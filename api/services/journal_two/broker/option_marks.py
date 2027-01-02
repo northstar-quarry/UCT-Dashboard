@@ -352,16 +352,29 @@ def ended_rows(conn, user_id: str, account_id: str | None = None) -> list[dict]:
 
 
 def _of_ended(conn, user_id: str, account_id: str | None, shown: date, today_et: date) -> dict[str, Any]:
-    """{strategyId: {ended, accountId, made, openedAt}}: what each of them did to the session shown, for the account's "Today". No open option stands
-    for it any more, and until 2027-01-02 its gain or loss of that day was missing there.
+    """{strategyId: {ended, accountId, day, made, openedAt}}: what each of them did to the session shown, for the account's "Today". No open option
+    stands for it any more, and until 2027-01-02 its gain or loss of that day was missing there.
 
-    Bought in this session too: all it made. Otherwise what it brought in at its end, less what it was worth at the close before. One that was
-    exercised or assigned ends at nothing, and its shares come or go at the strike by a record of their own: together that is the whole of it.
-    Where nobody knows that close, the whole result counts if it was held for that one night only (the two days cannot be told apart), else nothing."""
+    Bought in this session too: all it made. Otherwise what it brought in at its end, less what it was worth at the close before. Where nobody knows
+    that close, the whole result counts if it was held for that one night only (the two days cannot be told apart), else nothing.
+
+    One that was exercised or assigned ended at nothing, and brought `shares` of `symbol` (below 0: took them) at its `strike`. They come and go at the
+    stock's close before (session_fills.py), so the way from there to the strike is the option's too: shares x (that close - strike). The page adds it,
+    for it knows that close."""
+    from api.services.journal_two.broker import session_fills      # it imports this module
     out: dict[str, Any] = {}
-    for r in ended_rows(conn, user_id, account_id):
+    rows = ended_rows(conn, user_id, account_id)
+    struck = session_fills.struck(conn, user_id, shown) if any(not r["net_exit"] for r in rows) else {}
+    for r in rows:
         made, qty = _f(r["pnl_dollar"]), abs(_f(r["leg_qty"]) or 0.0)
-        here = r["opened"] is not None and r["opened"] >= shown
+        here, shares = r["opened"] is not None and r["opened"] >= shown, 0.0
+        if not r["net_exit"]:
+            in_shares = struck.get((r["account_id"], session_fills.contract_of(r["underlying"], r["strike"], r["expiration"], r["contract_type"])))
+            if in_shares is False:
+                continue      # on an index, and its record does not say what cash it brought
+            if in_shares:
+                shares = (1 if r["contract_type"] == "call" else -1) * (1 if r["leg_side"] == "buy" else -1) * qty * _derived_multiplier(
+                    r["net_entry"], qty, r["leg_entry"])
         if not here:
             try:
                 before = _close_before(occ_symbol(r["underlying"], r["expiration"], r["contract_type"], r["strike"]), shown, today_et)
@@ -375,7 +388,9 @@ def _of_ended(conn, user_id: str, account_id: str | None, shown: date, today_et:
                 made = None
         if made is not None:
             at = timeutil.place_in_day(r["entry_date"], 1) if here else None
-            out[r["id"]] = {"ended": True, "accountId": r["account_id"], "made": round(made, 2), "openedAt": int(at[2]) if at and not at[1] else None}
+            out[r["id"]] = {"ended": True, "accountId": r["account_id"], "day": r["ended"].isoformat(), "made": round(made, 2),
+                            "openedAt": int(at[2]) if at and not at[1] else None,
+                            **({"symbol": r["underlying"], "shares": shares, "strike": r["strike"]} if shares else {})}
     return out
 
 

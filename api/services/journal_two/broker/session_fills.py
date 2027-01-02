@@ -13,6 +13,9 @@ Every piece of a holding has one beginning and one end. Of each we say how many 
 
 The oldest shares go first, as everywhere in the journal (fifo.py). Whichever went, the sum over all pieces is the same.
 
+Shares that an exercised or assigned option brought or took come and go at the close before, like shares held for long, and the option has the way from
+there to its strike (option_marks.py). Together that is what both did, and the shares' own line reads like any other: +$100, not +$1,100.
+
 Nothing here is guessed: a fill without a clock has None for its moment, and one that the row does not know of yet is left out. Read only.
 """
 
@@ -31,6 +34,8 @@ from api.services.journal_two.broker import option_marks, snaptrade_adapter as a
 _EPS = 1e-6
 #: records are asked for from so many days before the session: one dated on the holiday or the weekend after it, or on the evening before, is of it
 _EARLIER = 4
+#: so far may the price of shares that an option brought stand from its strike: some brokers put the fee into it
+_AT_THE_STRIKE = 0.25
 
 
 def _reach(since: date) -> str:
@@ -50,8 +55,9 @@ def session_of(stamp: str | None) -> date | None:
     return trading_days.session_on_or_after((datetime.fromtimestamp(at, timeutil.ET) + timedelta(hours=4)).date())
 
 
-def _records(conn: sqlite3.Connection, user_id: str, broker_account_id: str, since: date) -> list[dict]:
-    """The shares bought and sold since then, oldest first: [{symbol, units (below 0 for a sale), price, fee, date, stored}]."""
+def _records(conn: sqlite3.Connection, user_id: str, broker_account_id: str, since: date) -> tuple[list[dict], list[dict]]:
+    """The shares bought and sold since then, oldest first: [{symbol, units (below 0 for a sale), price, fee, date, stored}]. And the options that were
+    exercised or assigned since then."""
     from api.services.journal_two.broker import reconstruct      # it imports half the folder
     rows = conn.execute(
         "SELECT raw_json, created_at FROM j2_broker_activities WHERE user_id = ? AND broker_account_id = ? AND occurred_at >= ? "
@@ -64,13 +70,42 @@ def _records(conn: sqlite3.Connection, user_id: str, broker_account_id: str, sin
             continue
         stored.append(r["created_at"])
     if not acts:
-        return []
+        return [], []
     acts = reconstruct._enrich_precise_times(user_id, broker_account_id, acts, conn)
-    fills = adapter.partition(acts)["equity_fills"]
-    fills = fills + adapter.share_income(acts, fills)[0]
+    part = adapter.partition(acts)
+    fills = part["equity_fills"] + adapter.share_income(acts, part["equity_fills"])[0]
     fills.sort(key=lambda f: (timeutil.place_in_day(f.date, -1 if f.action == "Buy" else 1), f.action != "Buy", f.row))      # fifo.py's order
     return [{"symbol": f.symbol, "units": f.shares if f.action == "Buy" else -f.shares, "price": f.price, "fee": f.fee / f.shares,
-             "date": f.date, "stored": stored[f.row - 1]} for f in fills if f.shares > 0 and f.price > 0]
+             "date": f.date, "stored": stored[f.row - 1]} for f in fills if f.shares > 0 and f.price > 0], [
+        e for e in part["option_events"] if e["eventKind"] in ("option_exercise", "option_assignment") and e["contracts"] and session_of(e["date"])]
+
+
+def contract_of(underlying: str, strike: float, last_day: str, kind: str) -> tuple[str, float, str, str]:
+    return underlying, round(float(strike), 3), str(last_day)[:10], kind
+
+
+def struck(conn: sqlite3.Connection, user_id: str, since: date) -> dict[tuple, bool]:
+    """Which contracts were exercised or assigned in these days, {(journal account, contract): does it end in shares}. One on an index ends in cash."""
+    return {(link["j2_account_id"], contract_of(e["underlying"], e["strike"], e["expiration"], e["contractType"])): not adapter.ends_in_cash(e["underlying"])
+            for link in conn.execute("SELECT id, j2_account_id FROM j2_broker_accounts WHERE user_id = ?", (user_id,)).fetchall()
+            for e in _records(conn, user_id, link["id"], since)[1]}
+
+
+def _without_deliveries(fills: list[dict], ends: list[dict]) -> list[dict]:
+    """The fills without the shares that an option brought or took: a hundred of each contract, at its strike, from the day before its record to four
+    days after it. No record ties the two together. Of several that would do, the one nearest to the strike; then one without a clock, for a delivery
+    has none."""
+    left = [dict(f) for f in fills]
+    for e in ends:
+        way = (1 if e["contractType"] == "call" else -1) * (1 if e["eventKind"] == "option_exercise" else -1)
+        want, strike, day = 0.0 if adapter.ends_in_cash(e["underlying"]) else 100.0 * e["contracts"], float(e["strike"]), session_of(e["date"])
+        near = [f for f in left if f["symbol"] == e["underlying"] and f["units"] * way > 0 and abs(f["price"] - strike) <= _AT_THE_STRIKE
+                and -1 <= (session_of(f["date"]) - day).days <= _EARLIER]
+        for f in sorted(near, key=lambda f: (round(abs(f["price"] - strike), 2), _moment(f) is not None, abs((session_of(f["date"]) - day).days))):
+            n = min(want, abs(f["units"]))
+            f["units"] -= way * n
+            want -= n
+    return [f for f in left if abs(f["units"]) > _EPS]
 
 
 def _in_the_row(row: dict, fills: list[dict], listed_at: float) -> list[dict]:
@@ -128,11 +163,11 @@ def of_accounts(conn: sqlite3.Connection, user_id: str) -> dict[str, dict[str, A
     for link in conn.execute("SELECT b.id, b.j2_account_id, a.broker_balance_synced_at AS listed_at FROM j2_broker_accounts b "
                              "JOIN j2_accounts a ON a.id = b.j2_account_id AND a.user_id = b.user_id WHERE b.user_id = ?", (user_id,)).fetchall():
         mine = out.setdefault(link["j2_account_id"], {"opened": {}, "closed": []})
-        by_symbol: dict[str, list[dict]] = {}
-        for f in _records(conn, user_id, link["id"], since):
-            day = session_of(f["date"])
-            if day is not None and day >= since:
-                by_symbol.setdefault(f["symbol"], []).append(f)
+        fills, ends = _records(conn, user_id, link["id"], since)
+        by_symbol: dict[str, list[dict]] = {f["symbol"]: [] for f in fills if (session_of(f["date"]) or date.min) >= since}
+        for f in _without_deliveries(fills, ends):
+            if (session_of(f["date"]) or date.min) >= since:
+                by_symbol[f["symbol"]].append(f)
         if not by_symbol:
             continue
         rows: dict[str, list[dict]] = {}
@@ -148,14 +183,26 @@ def of_accounts(conn: sqlite3.Connection, user_id: str) -> dict[str, dict[str, A
                 continue      # held long and short at once: nobody can say which of them a fill was
             row, held = (its[0], its[0]["shares"] * (1 if its[0]["side"] == "Long" else -1)) if its else (None, 0.0)
             opened, closed = pieces(held, _in_the_row(row, fills, timeutil.instant(link["listed_at"])) if row else fills)
-            if row and opened:
-                mine["opened"][row["id"]] = opened
+            if row:
+                mine["opened"][row["id"]] = opened      # none as well: a holding that an option brought today is not one bought today
             mine["closed"] += [c for c in closed if c["side"] == "Long" or c["from"] is not None or symbol in shorts]
     return out
 
 
+def price_of_the_last(conn: sqlite3.Connection, user_id: str, broker_account_id: str, symbol: str, units: float) -> float | None:
+    """What the last so many shares of a stock were bought for, each (`units` below 0: sold short). None when the records of these days have fewer."""
+    left, paid = abs(units), 0.0
+    for f in reversed(_records(conn, user_id, broker_account_id, option_marks._session_shown(option_marks._now_et()))[0]):
+        if f["symbol"] == symbol and f["units"] * units > 0:
+            n = min(left, abs(f["units"]))
+            left, paid = left - n, paid + n * f["price"]
+            if left <= _EPS:
+                return paid / abs(units)
+    return None
+
+
 def annotate_positions(user_id: str, positions: list[dict], conn: sqlite3.Connection | None = None) -> list[dict]:
-    """`openedInSession` on each holding of which a part was bought in the session shown (and on no other)."""
+    """`openedInSession` on each holding in whose stock there was a fill in the session shown (and on no other): its shares that were bought then."""
     if not any(p.get("source") == "broker" for p in positions):
         return positions
     owned = conn is None

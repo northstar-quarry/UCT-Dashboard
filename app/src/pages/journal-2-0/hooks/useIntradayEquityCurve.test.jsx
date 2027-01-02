@@ -40,6 +40,55 @@ it('a new price of a stock reads nothing again', async () => {
   expect(reads()).toEqual(['AAA', 'BBB'])
 })
 
+it('a close before that arrives after the bars draws the line anew, and reads nothing', async () => {
+  const { result, rerender } = renderHook(({ prices }) => useIntradayEquityCurve({ positions: POSITIONS, prices, enabled: true }), { initialProps: { prices: {} } })
+  await waitFor(() => expect(result.current.series?.[0]).toMatchObject({ value: 15 * 101 }))      // where the day began is not known yet
+  rerender({ prices: PRICES })
+  await waitFor(() => expect(result.current.series[0]).toMatchObject({ value: 1500, baseline: true }))
+  expect(reads()).toEqual(['AAA', 'BBB'])
+})
+
+it('and one that arrives before the bars does not ask for them twice', async () => {
+  const { result, rerender } = renderHook(({ prices }) => useIntradayEquityCurve({ positions: POSITIONS, prices, enabled: true }), { initialProps: { prices: {} } })
+  rerender({ prices: PRICES })
+  await waitFor(() => expect(result.current.series?.[0]).toMatchObject({ value: 1500, baseline: true }))
+  expect(reads()).toEqual(['AAA', 'BBB'])
+})
+
+it('back from another period it reads the day as it is now', async () => {
+  const { result, rerender } = renderHook(({ enabled }) => useIntradayEquityCurve({ positions: POSITIONS, prices: PRICES, enabled }), { initialProps: { enabled: true } })
+  await waitFor(() => expect(result.current.series).not.toBeNull())
+  rerender({ enabled: false })
+  rerender({ enabled: true })
+  await waitFor(() => expect(reads()).toHaveLength(4))
+})
+
+const sale = (symbol, o) => ({ symbol, side: 'Long', shares: 10, from: null, fromAt: null, fromDay: null, to: 102, at: Date.parse('2026-12-28T14:38:00Z') / 1000, day: '2026-12-28', ...o })
+it('what was sold in the session is read too, and its line goes on at what it brought', async () => {
+  const { result } = renderHook(() => useIntradayEquityCurve({ positions: [], sold: [sale('AAA')], prices: PRICES, enabled: true }))
+  await waitFor(() => expect(result.current.series?.map((p) => p.value)).toEqual([1000, 1020, 1020]))
+  expect(reads()).toEqual(['AAA'])
+})
+it('of a day trader’s stocks the twelve largest are read, and what was sold on a day before is not', async () => {
+  const sold = Array.from({ length: 20 }, (_, i) => sale(`S${i}`, { shares: i + 1 }))
+  renderHook(() => useIntradayEquityCurve({ positions: POSITIONS, sold: [...sold, sale('OLD', { day: '2026-12-24', shares: 999 })], prices: PRICES, enabled: true }))
+  await waitFor(() => expect(reads()).toHaveLength(14))
+  expect(reads()).toEqual(['AAA', 'BBB', ...sold.slice(8).map((c) => c.symbol)].sort())
+})
+
+it('before anything has traded it asks once, and begins the line with the first trade', async () => {
+  vi.setSystemTime(new Date('2026-12-28T09:10:00Z'))      // 4:10 in New York
+  globalThis.fetch.mockImplementation(async () => ({ ok: true, json: async () => ({ bars: [BARS[0]] }) }))
+  const quiet = { price: 100, day_close: 100, prev_close: 90, market_closed: true, session_close_at: Date.parse('2026-12-24T18:00:00Z') / 1000 }
+  const { result, rerender } = renderHook(({ prices }) => useIntradayEquityCurve({ positions: POSITIONS, prices, enabled: true }), { initialProps: { prices: { AAA: quiet, BBB: quiet } } })
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  const later = async (iso, prices) => { vi.setSystemTime(new Date(iso)); rerender({ prices }); await act(async () => {}) }
+  for (const m of ['15', '20', '25', '30', '35']) await later(`2026-12-28T09:${m}:10Z`, { AAA: quiet, BBB: quiet })
+  expect(reads()).toHaveLength(2)
+  await later('2026-12-28T09:40:10Z', { AAA: { ...PRICES.AAA, price: 101 }, BBB: quiet })
+  expect(reads()).toHaveLength(4)
+})
+
 it('a stock bought in two goes is read once, and counted twice; a sale of some of it draws the line anew', async () => {
   const lots = [{ symbol: 'AAA', shares: 10 }, { symbol: 'AAA', shares: 5 }]
   const { result, rerender } = renderHook(({ positions }) => useIntradayEquityCurve({ positions, prices: PRICES, enabled: true }), { initialProps: { positions: lots } })
