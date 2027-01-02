@@ -101,10 +101,10 @@ describe("a ported label's number is its pixels, and its body goes with it", () 
     expect(pxOf(none)).toEqual([10])
     expect(none.find((c) => c[0] === 'fillRect')[4]).toBe(18)
   })
-  it("CONTROL: the chart's own script's number and a Pine label's are drawn as they were", () => {
+  it("the chart's own script's number is its pixels too (2027-01-01), and a word's label is drawn as it was", () => {
     const was = pxOf(paint(stateOf(own("bar.label('a', bar.index, 100, 'S1', { color: '#333333', size: 11 })"))))
-    expect(was).toEqual([12])
-    expect(paint(named(11))).toEqual(paint(named('normal')))
+    expect(was).toEqual([11])
+    expect(pxOf(paint(named(11)))).toEqual([11])
     for (const [word, size] of Object.entries(WORDS)) {
       const g = LABEL_GEOMETRY[word]
       for (const s of [word, size]) {
@@ -147,7 +147,8 @@ describe("a ported table's number is its pixels", () => {
     // CONTROL: the chart's own script's names stand left and its numbers right, as they did
     expect(cells(own("bar.table('t', 'top_right', [[{ text: 'ATR' }, { text: '35.47' }]])"))).toEqual(['left', 'right'])
   })
-  it("CONTROL: the chart's own script's number is drawn as it was", () => {
-    expect(cellPx(stateOf(own("bar.table('t', 'top_right', [[{ text: 'ATR', size: 11 }]])")))).toBe('14px')
+  it("the chart's own script's number is its pixels too (2027-01-01)", () => {
+    expect(cellPx(stateOf(own("bar.table('t', 'top_right', [[{ text: 'ATR', size: 11 }]])")))).toBe('11px')
+    expect(cellPx(stateOf(own("bar.table('t', 'top_right', [[{ text: 'ATR' }]])")))).toBe('14px')
   })
 })

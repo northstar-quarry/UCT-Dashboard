@@ -2508,7 +2508,7 @@ function __onudge(v, who) {
 }
 // ⭐⭐ (2027-01-01, a second blind run of forty: a bulb, petals and sized dots were typed as the character '●', a few pixels across
 // whatever size was asked) A SHAPE: a figure of so many screen pixels, centred on its point, whatever the zoom
-var __SHAPES = ["circle", "square", "diamond", "triangleUp", "triangleDown", "star", "heart"];
+var __FIGURES = ["circle", "square", "diamond", "triangleUp", "triangleDown", "star", "heart"];
 function __opixels(v, lo, hi, who) {
   if (v === undefined || v === null) return undefined;
   if (typeof v !== "number" || !(v >= lo && v <= hi)) __refuse("script:object", who + " is a number of pixels from " + lo + " to " + hi);
@@ -2611,7 +2611,7 @@ var __draw = {
     if (o.angle !== undefined && !(typeof o.angle === "number" && isFinite(o.angle))) __refuse("script:object", who + "'s angle is a number of degrees");
     var border = __colour(o.border, who + ".border") || undefined;
     return __oput(id, "label", __drop({ x: __ox(x, who), y: __oy(y), text: "", style: "label_center", color: "#00000000",
-      figure: __drop({ kind: __oone(kind, __SHAPES, who + "'s kind") || "circle", w: w, h: h, angle: o.angle ? o.angle % 360 : undefined,
+      figure: __drop({ kind: __oone(kind, __FIGURES, who + "'s kind") || "circle", w: w, h: h, angle: o.angle ? o.angle % 360 : undefined,
         color: __colour(o.color, who + ".color") || (border ? undefined : "#2962FF"), border: border, bw: border ? __owidth(o.borderWidth, who + "'s borderWidth") || 1 : undefined }),
       tooltip: o.tooltip === undefined ? undefined : __otext(o.tooltip, who + "'s tooltip"),
       offset_x: __onudge(o.offsetX, who + "'s offsetX"), offset_y: __onudge(o.offsetY, who + "'s offsetY"),
