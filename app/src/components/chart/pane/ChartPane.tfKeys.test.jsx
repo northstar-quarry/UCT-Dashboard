@@ -14,6 +14,7 @@
 //   K7 CONTROL     what stands below the chart, and a menu that stays open after the press, keep it
 //   K8             a dialog the host opens: while it is there the chart takes nothing, not even when the pressed row goes; closed, it does (red first)
 //   K9 (red first) a row of the ticker's own menu, which is only hidden when it closes
+//   K10            a page that is hidden while its popped-out chart is used: the menu a press opens keeps the keyboard, a timeframe gives it back
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { render, cleanup, fireEvent, act } from '@testing-library/react'
@@ -249,5 +250,21 @@ describe('...and so does every other press of the mouse above the chart', () => 
     await vi.waitFor(() => expect(document.activeElement).toBe(region))
     expect(document.querySelector('[data-symbol-actions-menu]').hidden).toBe(true)
     typed('a')
+  })
+
+  it('K10 of a hidden page (its chart popped out): the menu keeps it, a timeframe gives it back', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    try {
+      const { region, container, btn, asked } = mount()
+      const more = container.querySelector('[aria-label="More timeframes"]')
+      press(more)
+      await wait(100)
+      expect([!!menuOf(), document.activeElement === more, asked.mock.calls.length]).toEqual([true, true, 0])
+      press(more)
+      await vi.waitFor(() => expect(document.activeElement).toBe(region))
+      expect(menuOf()).toBeNull()
+      press(btn)
+      await vi.waitFor(() => expect(document.activeElement).toBe(region))
+    } finally { hidden.mockRestore() }
   })
 })

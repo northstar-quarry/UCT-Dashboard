@@ -51,5 +51,6 @@ export function keysAfterPress(e, region, front = null) {
   while (!own && menu.parentElement && !menu.parentElement.contains(region)) menu = menu.parentElement
   const open = () => (own ? from?.getAttribute('aria-expanded') === 'true' : menu.isConnected && !menu.hidden)
   const give = () => { if (!open() && !isModalOpen()) keysToChart(region, from, front) }
-  afterPaint(() => { if (!own && open()) afterPaint(give); else give() })   // (the timeframes' menu closes one frame after its pick)
+  // ⛔ The timer: of a hidden page `afterPaint` runs at once, in the press, and a chart popped out of it would be asked before its menu is there.
+  afterPaint(() => setTimeout(() => { if (!own && open()) afterPaint(give); else give() }))   // (the timeframes' menu closes one frame after its pick)
 }
