@@ -200,3 +200,25 @@ export function placeOf(t, rows, indexOf, tf) {
 export function pointChartTime(t) {
   return typeof t === 'number' && Number.isFinite(t) ? toChartTime(t) : t
 }
+
+// ─── THE PAGE'S ROWS AND THE ROWS THE CHART DRAWS ───────────────────────────
+//
+// ⭐ (2027-01-02) A place among `rows` is not yet a place on the time axis. For up to a second after a switch the page already holds the
+// older rows and the library draws only those in view: every point that stands on no candle of its own (a five-minute
+// point on a 15-minute chart) was drawn that many candles too far right, and its line jumped back when the rows joined.
+/**
+ * The place on `timeScale` of a place among `rows` (`placeOf`, `futureSlot`; off either end too): asked for the row it stands on, or for
+ * the end it is counted from; where the library does not draw that row, counted from the newest candle both hold (the last
+ * one may have just begun on one side only). The place itself when the scale cannot say.
+ */
+export function axisPlace(timeScale, rows, slot) {
+  if (!Number.isFinite(slot) || !rows?.length || typeof timeScale?.timeToIndex !== 'function') return slot
+  const last = rows.length - 1, own = Math.min(last, Math.max(0, Math.round(slot)))
+  try {
+    for (const i of [own, last, last - 1, last - 2]) {
+      const at = i >= 0 ? timeScale.timeToIndex(pointChartTime(rows[i].t)) : null
+      if (Number.isFinite(at)) return at + (slot - i)
+    }
+  } catch { /* mid-dispose */ }
+  return slot
+}

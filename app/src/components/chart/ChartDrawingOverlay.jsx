@@ -35,7 +35,7 @@ import {
   resolveLevels, withBand, withLevel,
 } from './drawingFib'
 import { parseBoundId, POSITION_LEVELS, positionLevelDirection, positionSide } from './drawingAlertAnchors'
-import { toRawUnixView, stampTimeBase, pointChartTime, futureFields, futureSlot, placeOf, withoutFuture } from './drawingTimeBase'
+import { axisPlace, toRawUnixView, stampTimeBase, pointChartTime, futureFields, futureSlot, placeOf, withoutFuture } from './drawingTimeBase'
 import { lazyTimeIndex } from './lazyTimeIndex'
 import { sectionsFor, newDrawingProps, isRetired } from './drawingSettingsSchema'
 import { saveDefaultsPayloadFor } from './drawingSaveDefaults'
@@ -145,9 +145,10 @@ function drawingMenuName(d) {
   const n = (d && DRAG_HUD_LABELS[d.type]) || 'drawing'
   return n.charAt(0).toUpperCase() + n.slice(1)
 }
-/** The pixel of a slot on the time axis, off the loaded bars too (right of the last one, left of the first one). */
-function xOfSlot(chart, slot) {
-  let x = null
+/** The pixel of a slot of `rows` (the page's bars), off them too (right of the last one, left of the first one). */
+function xOfSlot(chart, place, rows) {
+  let x = null, slot = place
+  try { slot = axisPlace(chart.timeScale(), rows, place) } catch { /* mid-dispose */ }
   try { x = chart.timeScale().logicalToCoordinate(slot) } catch { /* mid-dispose */ }
   // Robust fallback: logicalToCoordinate returns null for a logical index beyond
   // the extrapolatable right-pad (seen on INTRADAY), which then fell through to the
@@ -842,7 +843,7 @@ export default function ChartDrawingOverlay({
     // takes the byte-identical original path below — no regression to existing
     // drawings. Falls through to the normal mapping if extrapolation fails.
     if (Number.isFinite(futureBars) && futureBars > 0 && __heavy.bars?.length) {
-      x = xOfSlot(chart, futureSlot({ time, futureBars, futureTf }, __heavy.bars, slotOf, tf))
+      x = xOfSlot(chart, futureSlot({ time, futureBars, futureTf }, __heavy.bars, slotOf, tf), __heavy.bars)
     }
     if (x == null && time != null) {
       // the series is keyed by CHART time; stored points are raw unix (drawingTimeBase.js)
@@ -852,7 +853,7 @@ export default function ChartDrawingOverlay({
       // versa) instead of disappearing when the exact date isn't a bar.
       if (x == null && __heavy.bars?.length) {
         const idx = slotOf(time)
-        if (idx != null) x = xOfSlot(chart, idx)
+        if (idx != null) x = xOfSlot(chart, idx, __heavy.bars)
       }
     }
     let y = null
@@ -1001,12 +1002,14 @@ export default function ChartDrawingOverlay({
     let time = null
     let futureBars = null
     const lastIdx = __heavy.committed.bars.length - 1
+    // (the library may draw fewer of these rows than the page holds, or more: drawingTimeBase axisPlace)
+    const ahead = axisPlace(chart.timeScale(), __heavy.committed.bars, lastIdx) - lastIdx
     // Given a raw logical index, resolve to either an in-data bar time OR (when the
     // click is PAST the last candle, i.e. in the right-pad) a future point: anchor
     // to the last bar's time + a bounded whole-bar offset. This is what lets a
     // trendline endpoint be placed in the empty space to the right.
     const fromLogical = (logical) => {
-      const rounded = Math.round(logical)
+      const rounded = Math.round(logical) - ahead
       if (rounded > lastIdx) { time = __heavy.committed.bars[lastIdx].t; futureBars = Math.min(FUTURE_BARS_CAP, rounded - lastIdx) }
       else { time = __heavy.committed.bars[Math.max(0, rounded)].t; futureBars = null }
     }

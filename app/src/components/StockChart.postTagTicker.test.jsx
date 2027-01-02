@@ -13,13 +13,17 @@ import { et, steady, answerOf } from '../data/barStore/testing/quietMarket'
 import { isRthBar } from './chart/barTime'
 
 const S = vi.hoisted(() => ({ calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] }))
-const Q = vi.hoisted(() => ({ of: {} }))   // the live quotes
+const Q = vi.hoisted(() => ({ of: {}, told: null, reads: 0, between: false }))   // the live quotes; who is told of a new one, the charts' reads of them
 vi.mock('lightweight-charts', async () => (await import('../testing/stockChartLibraryTrace')).recordingLibrary(S))
 vi.mock('../lib/realtimeBarsGate', () => ({ realtimeBarsEnabled: () => false }))
 vi.mock('../utils/barsIDB', async (orig) => ({ ...(await orig()), idbGet: async () => null, idbPut: async () => {}, idbPutMonotonic: async () => {} }))
 vi.mock('../hooks/useQuietRealtimePrices', () => ({
-  default: (names) => ({ prices: Object.fromEntries(names.filter((n) => Q.of[n]).map((n) => [n, Q.of[n]])), isStreaming: false, staleSymbols: new Set() }),
+  default: (names, opts) => {
+    Q.told = opts?.onTickRef; Q.reads++
+    return { prices: Object.fromEntries(names.filter((n) => Q.of[n]).map((n) => [n, Q.of[n]])), isStreaming: false, staleSymbols: new Set() }
+  },
 }))
+vi.mock('../lib/liveQuote', async (orig) => { const real = await orig(); return { ...real, readLiveQuote: (n) => (Q.between ? Q.of[n] ?? null : real.readLiveQuote(n)) } })
 vi.mock('../hooks/useRealtimePrices', () => ({ default: () => ({ prices: {}, status: 'idle' }) }))
 vi.mock('../hooks/useRealtimeBars', () => ({ default: () => ({}) }))
 vi.mock('../hooks/useRealtimeBarPrices', () => ({ default: () => ({}), pickFreshPrice: () => null }))
@@ -51,12 +55,13 @@ const CLOSED = [20, 30]
 const TRADING = [17, 5]   // post-market: the hour that began at 17:00 is forming
 
 /** `swap`: the chart that gets the ticker is a hidden one, as on the board and in a grid's cell. `live`: the names with a live candle, and its close.
- *  `late`: a name whose ticker is on the chart before its candles are (ms). */
-async function page(at, { swap = false, live: trading = {}, late = {}, day = FRI } = {}) {
+ *  `late`: a name whose ticker is on the chart before its candles are (ms). `quiet`: the names without a quote yet. */
+async function page(at, { swap = false, live: trading = {}, late = {}, day = FRI, quiet = [] } = {}) {
   localStorage.clear()
   clock.retarget(iso(et(day, ...at, 30)))
   Object.assign(S, { calls: [], n: 0, ids: new Map(), live: new Map(), chart: null, charts: [] })
-  Q.of = Object.fromEntries(Object.keys(ABOVE).map((n) => [n, quote(own(n))]))
+  Q.of = Object.fromEntries(Object.keys(ABOVE).filter((n) => !quiet.includes(n)).map((n) => [n, quote(own(n))]))
+  Q.between = false
   vi.stubGlobal('requestIdleCallback', (cb) => setTimeout(() => cb({ timeRemaining: () => 10, didTimeout: false }), 5))
   vi.stubGlobal('cancelIdleCallback', (h) => clearTimeout(h))
   vi.stubGlobal('fetch', vi.fn(async (url) => {
@@ -146,10 +151,22 @@ async function page(at, { swap = false, live: trading = {}, late = {}, day = FRI
   }
   /** Every orange line in the library, whatever candles are there. */
   const lines = () => [...S.live.values()].filter((x) => x.kind === 'candle').flatMap((x) => x.s.priceLines()).filter((l) => l.options().color === EXT).map((l) => l.options().price)
+  /** A quote that comes between two renders: the chart is told, and nothing renders. */
+  const tells = async (sym, q) => {
+    Q.of = { ...Q.of, [sym]: q }; Q.between = true
+    const reads = Q.reads
+    await act(async () => { Q.told.current() })
+    expect(Q.reads, 'NON-VACUITY: no render').toBe(reads)
+  }
+  /** The prices on the axis of the chart on screen: the orange ones, and the candles' own. */
+  const axis = () => {
+    const s = [...S.live.values()].find((x) => x.chart === S.charts.at(-1) && x.kind === 'candle').s
+    return { orange: s.priceLines().filter((l) => l.options().color === EXT).length, own: s.options().lastValueVisible }
+  }
   const press = (sym) => act(async () => { want = sym; h.rerender(<Board want={want} n={n} />) })
   /** ...and what the chart holds at the end of the press's own task, before any frame */
   const pressAtOnce = (sym) => { want = sym; act(() => { h.rerender(<Board want={want} n={n} />) }); return tagOf() }
-  return { seen, tagOf, lines, trade, shows, behind, slotEnds, press, pressAtOnce, again: () => act(async () => { h.rerender(<Board want={want} n={++n} />) }) }
+  return { seen, tagOf, lines, tells, axis, trade, shows, behind, slotEnds, press, pressAtOnce, again: () => act(async () => { h.rerender(<Board want={want} n={++n} />) }) }
 }
 
 const ALL = Object.fromEntries(['AAA', 'QQ', 'MM', 'ZZ', 'KK'].map((n) => [n, live(n)]))
@@ -240,5 +257,19 @@ describe('PT the orange tag after a ticker change, 1h with extended hours', () =
     await w.shows('AAA', live('AAA'))
     await w.trade('AAA', 10.61)
     await w.shows('AAA', 10.61)
+  }, 120_000)
+
+  it('PT10 a quote that comes or goes between two renders: the orange price or the candles\' own, never both and never none', async () => {
+    const w = await page(CLOSED, { quiet: ['QQ'] })
+    await w.shows('AAA')
+    expect(w.axis()).toEqual({ orange: 1, own: false })
+    await w.press('QQ')
+    await vi.waitFor(async () => { await wait(20); expect(w.seen()?.sym).toBe('QQ') }, { timeout: 20_000, interval: 20 })
+    await wait(300)
+    expect(w.axis(), 'no quote yet').toEqual({ orange: 0, own: true })
+    await w.tells('QQ', quote(own('QQ')))
+    expect(w.axis(), 'its quote came').toEqual({ orange: 1, own: false })
+    await w.tells('QQ', { price: own('QQ') - 1, ext_session: null, ext_price: null })
+    expect(w.axis(), 'the extended price went').toEqual({ orange: 0, own: true })
   }, 120_000)
 })

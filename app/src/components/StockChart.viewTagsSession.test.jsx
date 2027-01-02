@@ -10,7 +10,9 @@
 //   S2 (review R4 F2) the narrow chip hidden by a view that left comes back when the view returns inside the owed window
 //      (the state never changed, so the chip never remounted and its loop rewrites `display` only when its place moves);
 //   S3 (review R4 F3) a render inside the owed window (the state still off, the ref back on) re-runs the session-tag
-//      effect, which reads the ref: the line stays.
+//      effect, which reads the ref: the line stays;
+//   S4 (2027-01-02) a price series made anew (another chart type, another canvas look) carries the Post line at once and no price of its
+//      own beside it: one price on the axis, not none and not two. Mutation proof: updateChart without `_applySessionTagsRef` -> red.
 import { describe, it, expect, vi } from 'vitest'
 import { render, act, cleanup, screen } from '@testing-library/react'
 
@@ -23,7 +25,7 @@ vi.mock('lightweight-charts', async (importOriginal) => {
     R.series.push(rec)
     const s = {
       setData: (rows) => { rec.rows = rows || [] }, update: (b) => { if (b) rec.rows = [...rec.rows.filter((x) => x.time !== b.time), b] },
-      data: () => rec.rows, applyOptions: () => {},
+      data: () => rec.rows, applyOptions: (o) => { if (o && 'lastValueVisible' in o) rec.tag = o.lastValueVisible },
       priceScale: () => ({ applyOptions: () => {}, width: () => 0 }),
       createPriceLine: (opts) => { const o = { ...opts }; const l = { options: () => o, applyOptions: (p) => Object.assign(o, p) }; rec.lines.add(l); return l },
       removePriceLine: (l) => { rec.lines.delete(l) },
@@ -115,11 +117,11 @@ async function mount() {
     ok: true, status: 200, headers: { get: () => null }, clone() { return this },
     json: () => Promise.resolve(String(url).includes('/api/bars') ? { bars } : {}),
   })))
-  const tree = (settings) => <StockChart sym="AAPL" tf="5" sessionView="regular" settingsOverride={settings} />
+  const tree = (settings, look) => <StockChart sym="AAPL" tf="5" sessionView="regular" settingsOverride={settings} canvasTheme={look} />
   const view = render(tree(undefined))
   await vi.waitFor(() => expect(extLines()).toBeGreaterThan(0), { timeout: 4000 })
   for (let i = 0; i < 4; i++) { act(() => { R.ts.paint() }); await wait(40) }
-  return { rerender: (settings) => view.rerender(tree(settings)) }
+  return { rerender: (settings, look) => view.rerender(tree(settings, look)) }
 }
 
 describe('the Pre/Post tags of a view the app moves (narrow plot, post-market)', () => {
@@ -168,6 +170,19 @@ describe('the Pre/Post tags of a view the app moves (narrow plot, post-market)',
     act(() => { R.ts.paint() })
     await wait(120)
     expect(extLines()).toBeGreaterThan(0)
+    cleanup()
+    vi.unstubAllGlobals()
+  }, 90000)
+  it.each([['another chart type', { chartType: 'bars' }, undefined, 'Bar'], ['another canvas look', undefined, 'sunrise', 'Candlestick']])('S4: a price series made anew has the Post line and no second price: %s', async (_, settings, look, type) => {
+    const { rerender } = await mount()
+    const before = R.series.length
+    expect(extLines()).toBeGreaterThan(0)
+    await act(async () => { rerender(settings, look) })
+    await wait(60)
+    const made = R.series.slice(before).filter((x) => x.type === type)
+    expect(made.length, 'NON-VACUITY: a new price series').toBe(1)
+    expect([...made[0].lines].filter((l) => l.options().color === EXT).length).toBe(1)
+    expect(made[0].tag).toBe(false)
     cleanup()
     vi.unstubAllGlobals()
   }, 90000)
