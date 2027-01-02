@@ -16561,11 +16561,12 @@ function StockChartBody({
       if (!replayCutoff || tfChanged) { replayViewLockedRef.current = false; replayLockedViewRef.current = null }
       const _replayLocked = replayCutoff && replayViewLockedRef.current
       const _hLockActive = hLockFrames()
-      // ⛔ (2027-01-02) A HIDDEN CHART AIMED BY A TYPED NAME OR A NAMED ROW PREPARES A SYMBOL PRESS, whatever timeframe it held before: the front
+      // ⛔ (2027-01-02) A HIDDEN CHART AIMED BY A TYPED NAME OR A NAMED ROW, or re-targeted to another symbol at the front's timeframe
+      // (useDoubleBuffer `symAim`), PREPARES A SYMBOL PRESS, whatever timeframe it held before: the front
       // stands on this timeframe already, so its switch is framed by the member's lock. Pinned here at the other timeframe's width with the
       // newest candle at its usual place (as a timeframe press is), it waited for the mirror's next quiet task, which for a typed name comes
       // after Enter: 'view-frame', wherever the member had moved the chart. A chart that prepares a timeframe press is not aimed so: the pin.
-      const _tfPin = tfChanged && !(_hLockActive && _passHidden && typedAimNow(boardVisibilityRef.current))
+      const _tfPin = tfChanged && !(_hLockActive && _passHidden && (typedAimNow(boardVisibilityRef.current) || boardVisibilityRef.current?.symAim === true))
       // New symbol/timeframe = a fresh view, so re-arm the pinned-right safety net that a
       // user pan on the PREVIOUS symbol had latched off — EXCEPT under the replay lock,
       // where keeping it latched is exactly what stops the settling/pinned-right guards

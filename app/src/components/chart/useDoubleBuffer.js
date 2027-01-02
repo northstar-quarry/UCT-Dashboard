@@ -1271,6 +1271,10 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
       if (starve) { starve(); starve = null }
       // (RETARGET_STARVE_MS) how this re-target commits: the typed name's and a starved page's as a plain update
       const plain = urgent || retargetCommitsPlain()
+      // (2027-01-02) does this target prepare a SYMBOL press: another symbol at the front's own timeframe? That press keeps the front's view,
+      // whatever timeframe the chart held before (StockChart `_tfPin`). The aim marks below do not say it of every name: one that is never
+      // decided (MS, GOOG) and one that a pause in the typing aimed carry none.
+      const symAim = (tg) => tg.sym !== f && ftf != null && String(tg.tf) === String(ftf)
       const holds = []
       for (const [i, tg] of plan) {
         // ⛔⛔ (review of #3704, F1) THE LAYER'S REPORT GOES WHEN THE RE-TARGET IS ISSUED, never later. The report proves
@@ -1290,6 +1294,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
           sinceSched: timesRef.current.sched != null ? Math.round(_now() - timesRef.current.sched) : null }), at: _now() }
         // (lane C) the layer's FIRST pass of its new row is rendered in its own task, not left for idle time
         handles[i].promptUntil = _now() + RETARGET_PROMPT_MS
+        handles[i].symAim = symAim(tg)
         handles[i].ownLet = false; handles[i].ownDrawn = false   // (another row: pressBoard `uct.press.ownDraw`)
         handles[i].hot = hotTarget(full, tg)
       }
@@ -1304,7 +1309,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const p2 = x.front !== b.front ? [] : planRetarget(x, targets)
         for (const [j, tg] of p2) {
           if (plan.some(([i]) => i === j)) continue
-          if (takeHold(issuedRef.current, j, tg, () => holdFor(j, tg, x))) { reportsRef.current[j] = null; timesRef.current.report[j] = null }
+          if (takeHold(issuedRef.current, j, tg, () => holdFor(j, tg, x))) { reportsRef.current[j] = null; timesRef.current.report[j] = null; handles[j].symAim = symAim(tg) }
         }
         if (!p2.length) return x
         const syms = x.syms.slice()
