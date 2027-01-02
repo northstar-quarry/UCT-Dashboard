@@ -13506,9 +13506,15 @@ function StockChartBody({
     // Invalidation: overwritten on every pass that finds a painted series; a black frame
     // (series emptied, prevPaintBarsRef null) leaves the last painted frame's geometry, which
     // is still the view the member last saw; a chart recreate resets lastBarCountRef → no read.
+    // ⛔ (2027-01-02) THE VIEW THIS CHART ASKED FOR AND THE LIBRARY HAS NOT DRAWN YET (`askedView`, chart/windowedChart.js), or null. A
+    // pass that runs before that draw (the server's answer a few ms after the saved copy, on a busy page) must not take the library's
+    // report for the member's view: on a chart that has drawn no row yet it is the library's own start view, and the chart kept it, zoomed
+    // in, through every later ticker. Everywhere below "the view before this pass" is this one while there is one.
+    let _undrawn = null
+    try { _undrawn = chartRef.current?.window?.askedView?.() || null } catch { /* a double */ }
     if (prevPaintBarsRef.current && lastBarCountRef.current > 0) {
       try {
-        const _r = carriedView(chartRef.current, chartRef.current?.timeScale().getVisibleLogicalRange())   // (a view Chart IQ set is not carried)
+        const _r = carriedView(chartRef.current, _undrawn || chartRef.current?.timeScale().getVisibleLogicalRange())   // (a view Chart IQ set is not carried)
         if (_r && _r.to > _r.from) {
           // `_r` is a LOGICAL range → measure against the newest candle's LOGICAL index.
           const _ni = newestLogicalIndex(chartRef.current, candleSeriesRef.current, lastBarCountRef.current)
@@ -13923,7 +13929,7 @@ function StockChartBody({
     // (much larger) extent during setData, so reading it afterward is unreliable and
     // was letting the view snap back to default when deep history loaded.
     let _preUpdateRange = null
-    try { _preUpdateRange = chart?.timeScale().getVisibleLogicalRange() } catch { /* no chart yet */ }
+    try { _preUpdateRange = _undrawn || chart?.timeScale().getVisibleLogicalRange() } catch { /* no chart yet */ }
 
     // ── WHOSE NUMBERS ARE THE CANDLES' `scaleMargins` RIGHT NOW? ──────────────
     //
@@ -16523,7 +16529,7 @@ function StockChartBody({
     // range NUMERICALLY, so this reflects where the user was — on the previous
     // ticker (sym switch) or right now (same-ticker data-phase swap / backfill).
     let oldRange = null
-    try { oldRange = chart.timeScale().getVisibleLogicalRange() } catch {}
+    try { oldRange = (!_freshChart && _undrawn) || chart.timeScale().getVisibleLogicalRange() } catch {}
     const oldBarCount = lastBarCountRef.current
     // ⭐ (owner 12-08) A REPLAY STEP: the same chart (load day, symbol, timeframe: one zoomKey) whose shown day the step
     // bar moved. Its bars are the same series cut one candle longer or shorter, so every bar keeps its index: the view is
@@ -16903,7 +16909,7 @@ function StockChartBody({
         // change and on an explicit "Reset view" (see userViewMovedRef).
         if (wasViewingLatest && !userViewMovedRef.current && !hLockFrames()) {
           let fr = null
-          try { fr = chart.timeScale().getVisibleLogicalRange() } catch { /* mid-load */ }
+          try { fr = (_undrawn && (_framedRange || _undrawn)) || chart.timeScale().getVisibleLogicalRange() } catch { /* mid-load */ }
           if (fr) {
             const w = fr.to - fr.from
             const lastIdx = __heavy.committed.filteredBars.length - 1
@@ -17043,7 +17049,7 @@ function StockChartBody({
     // is the offset LWC already holds, so it changes nothing.
     try {
       const _ts = chart?.timeScale()
-      const _r = _framedRange || _ts?.getVisibleLogicalRange()
+      const _r = _framedRange || _undrawn || _ts?.getVisibleLogicalRange()
       // Against the range BEFORE this pass's setData: on a switch LWC already reports the
       // re-based range after setData, so comparing with that would miss the very frame at fault.
       const _base = _preUpdateRange || oldRange
