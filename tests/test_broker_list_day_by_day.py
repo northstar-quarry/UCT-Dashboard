@@ -14,7 +14,7 @@ from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import (activities_store, balances, connections, dedup, hand_over, open_positions, option_reconstruct,
                                              recent_orders, sync, untold)
 from tests.test_broker_hand_over import (CALL, LAST_DAY, _by_hand, _holding, _lists, _written, at, broker, day, empty_file, on, order,  # noqa: F401
-                                         record, review, reviews, run, write_on)
+                                         record, review, reviews, run, told_to_strangers, write_on)
 from tests.test_broker_sync_against_its_books import Clock, _moment
 
 BOTH_WAYS = pytest.mark.parametrize("way, sign", ((dict, 1), (_written, -1)), ids=("bought", "written"))
@@ -58,6 +58,28 @@ def row(desk):
     """The one trade that only the broker's list knows."""
     found, = [o for o in desk.options() if o["external_id"].startswith("bkoptpos:") and o["status"] == "open"]
     return found
+
+
+# ── whose word its end is ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("ending, a_broker_s", (("it runs out", 1), ("it is sold", 1), ("its member ends it", 0), ("its member ends it, then its record comes", 0)))
+def test_the_public_page_says_who_reported_the_end_of_one_that_the_list_was_first_to_name(desk, ending, a_broker_s):
+    """Until 2027-01-02 none of them counted as a broker's: a row of the list was never taken for one. What its member said of the end stays as they
+    said it, also when the record names another price: that is not the broker's word."""
+    contract = LAST_DAY if ending == "it runs out" else CALL
+    for ago in (20, 12, 6):
+        night(desk, ago, holds=[_holding(contract, 2, 5.0)])
+    if ending == "it runs out":
+        night(desk, 4, {**record("e", "CLOSE", 2, 0.0, day(5), contract=contract), "type": "OPTIONEXPIRATION", "option_type": None})
+    elif ending == "it is sold":
+        night(desk, 5, record("s", "CLOSE", 2, 8.0, at(5, "11:00")))
+    else:
+        now(5, "12:00")
+        _by_hand(row(desk), 5, 8.0)
+        if "record" in ending:
+            assert told_to_strangers() == (1, 0)
+            night(desk, 4, record("s", "CLOSE", 2, 8.1, at(5, "11:00")))
+    assert told_to_strangers() == (1, a_broker_s)
 
 
 # ── bought again, and what was sold these last days ───────────────────────────

@@ -342,3 +342,11 @@ def test_closed_strategies_carry_the_trading_day_spine(env):
     by_close = {r["closed_at"]: r["trading_day_et"] for r in rows.values()}
     assert by_close["2026-08-27T00:00:00Z"] == "2026-08-27"   # date-only: keep the date
     assert by_close["2026-08-27T00:30:00Z"] == "2026-08-26"   # real ts: ET day
+
+
+def test_a_trade_keeps_the_name_it_was_given():
+    """The next rebuild finds a trade by its name. Made in another way every option trade would be a new one, without what is written on it."""
+    s = {"underlying": "NVDA", "strike": 200.0, "expiration": "2027-02-19", "contractType": "call", "strategy_type": "long_call",
+         "entry_date": "2026-12-01T15:30:00+00:00", "closed_at": None, "qty": 2.0, "entry_price": 5.0, "exit_price": None, "status": "open"}
+    made_before = ["bkopt:fe1a35e5cf2b586b29f1f8cdc013101954a8eb80", "bkopt:491aac2daf7a51d9244ccb2d4fa0da74fc87825c"]
+    assert list(oro._names("link1", s, (0, 12))) == [oro._fingerprint("link1", s, n) for n in (0, 12)] == made_before

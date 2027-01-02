@@ -688,8 +688,8 @@ def _end_too(conn, user_id: str, olds: list[dict], news: list[dict]) -> None:
 
 def _paid_as_typed(conn, user_id: str, olds: list[dict], news: list[dict]) -> None:
     """An index option ends in cash. Where neither the broker's record nor the index itself says how much (cash_settled.py), what the member typed
-    stays. Until 2027-01-02 the record of its end made nothing of it."""
-    typed = [o for o in _no_doubles(olds) if o["leg_exit"] and ended_by_hand(conn, user_id, o)]
+    stays. Until 2027-01-02 the record of its end made nothing of it. `ended_by_member` is 0 then: the record ended it, at the member's amount."""
+    typed = [o for o in _no_doubles(olds) if o["leg_exit"] and (o.get("ended_by_member") == 0 or ended_by_hand(conn, user_id, o))]
     for n in news if typed else ():
         if n["status"] == "open" or n["leg_exit"] or not cash_settled.nobody_knows(n):
             continue
@@ -697,7 +697,7 @@ def _paid_as_typed(conn, user_id: str, olds: list[dict], news: list[dict]) -> No
         options_service.write_end(
             conn, n, conn.execute("SELECT * FROM j2_option_legs WHERE strategy_id = ?", (n["id"],)).fetchall(), [price], status=n["status"],
             closed_at=n["closed_at"], exit_fees=n["exit_fees"] or 0.0)
-        conn.execute("UPDATE j2_option_strategies SET ended_by_member = NULL, r_multiple = NULL WHERE id = ?", (n["id"],))      # the record ended it
+        conn.execute("UPDATE j2_option_strategies SET ended_by_member = 0, r_multiple = NULL WHERE id = ?", (n["id"],))
 
 
 def _worth_the_same(conn, olds: list[dict], news: list[dict]) -> None:

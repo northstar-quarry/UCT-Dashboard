@@ -76,6 +76,19 @@ describe('a linked account’s day in the calendar', () => {
     expect(el.textContent).toContain('A trade shows all it made. The day counts only what it did that day.')
     expect(el.textContent).not.toContain('Everything else')
   })
+  it.each([
+    ['held for longer, on the session shown: only that day is in the day', FRIDAY, {}, true],
+    ['bought and sold that day', FRIDAY, { entryDate: FRIDAY }, false],
+    ['held for longer, on a day that is over: that day has all it made', '2026-12-17', { exitDate: '2026-12-17' }, false],
+  ])('a sale typed in by hand, beside a linked account and alone: %s', (_, on, more, says) => {
+    const typed = { ...trades[0], entryDate: '2026-11-02', exitPrice: 350, pnlDollar: 3000, pnlDollarNet: 3000, ...more }
+    for (const accounts of [[account, linked], [account]]) {
+      const book = buildBook({ accounts, positions: [], trades: [typed], options: [], prices, marks: null, perf, today: FRIDAY, sessionClosed: true, lastClosedSessionET: FRIDAY })
+      const el = render(<MemoryRouter><Calendar {...{ book, view: viewOf({}), today: FRIDAY, session: FRIDAY, f: writer(), set: nothing, open: nothing, setMonth: nothing, setDay: nothing, month: null, day: on }} /></MemoryRouter>).container
+      expect(el.textContent.includes('The day counts only what it did that day.')).toBe(says)
+      if (says) expect(el.textContent).not.toContain('Everything else')      // "-$2,800.00" until 2027-01-02
+    }
+  })
   it('in percent it is of what the account was worth without it, as on the overview', () => {
     const el = day(sold(), { view: viewOf({ unit: 'pct' }) })
     const cell = [...el.querySelectorAll('button')].find((b) => b.querySelector('small')?.textContent === '16')

@@ -131,9 +131,11 @@ def _recent(conn: sqlite3.Connection, user_id: str, t: Any) -> dict[str, Any]:
 
 def _from_a_broker(conn: sqlite3.Connection, user_id: str, trades: list[Any]) -> int:
     """How many of them a broker reported: the page says that to strangers. Not one typed in or imported from a file, and not an option of the
-    broker's that its member ended by hand, at a price of their own, until the broker books its end."""
+    broker's that its member ended by hand, at a price of their own, until the broker books its end. Where the broker's record ended it at the
+    amount that its member had typed (0, `_paid_as_typed`), that amount is the member's word."""
     by_hand = {option_trades.ID_PREFIX + s["id"] for s in map(dict, conn.execute(
-        hand_over.OPTIONS + "WHERE s.user_id = ? AND s.status != 'open' AND s.source IS NOT NULL", (user_id,))) if hand_over.ended_by_hand(conn, user_id, s)}
+        hand_over.OPTIONS + "WHERE s.user_id = ? AND s.status != 'open' AND s.source IS NOT NULL", (user_id,)))
+               if s["ended_by_member"] is not None or not hand_over.list_memory(s)["ended"] and hand_over.ended_by_hand(conn, user_id, s)}
     return sum(1 for t in trades if t["source"] in FROM_A_BROKER and t["id"] not in by_hand)
 
 

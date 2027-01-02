@@ -33,7 +33,7 @@ import sqlite3
 import uuid
 from collections import deque
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Callable, Iterable, NamedTuple
+from typing import Any, Callable, Iterable, Iterator, NamedTuple
 
 from api.services.auth_db import get_connection
 from api.services.journal_two import options as opt
@@ -84,13 +84,22 @@ def _resolve_side_openclose(ev: dict, current: str | None) -> tuple[str, str]:
     return side or "buy", "open"
 
 
-def _fingerprint(account_id: str, s: dict, ordinal: int) -> str:
-    base = "|".join(str(x) for x in (
+def _names(account_id: str, s: dict, ordinals: Iterable[int]) -> Iterator[str]:
+    """`_fingerprint` for several numbers: what stands before the number is worked out once. `named_as_open` asks for fifty of each option, and
+    the public page does that for every one: a second for 3,000 of them."""
+    begun = hashlib.sha1("|".join(str(x) for x in (
         account_id, s["underlying"], s["strike"], s["expiration"], s["contractType"],
         s["strategy_type"], s["entry_date"], s.get("closed_at"), s["qty"],
-        s["entry_price"], s.get("exit_price"), s.get("status"), ordinal,
-    ))
-    return "bkopt:" + hashlib.sha1(base.encode("utf-8")).hexdigest()
+        s["entry_price"], s.get("exit_price"), s.get("status"), "",
+    )).encode("utf-8"))
+    for ordinal in ordinals:
+        one = begun.copy()
+        one.update(str(ordinal).encode("utf-8"))
+        yield "bkopt:" + one.hexdigest()
+
+
+def _fingerprint(account_id: str, s: dict, ordinal: int) -> str:
+    return next(_names(account_id, s, (ordinal,)))
 
 
 def named_as_open(broker_account_ids: Iterable[str], t: dict) -> bool:
@@ -99,7 +108,7 @@ def named_as_open(broker_account_ids: Iterable[str], t: dict) -> bool:
     opened = {**t, "strike": float(t["leg_strike"]), "expiration": t["leg_expiration"], "contractType": t["leg_type"],
               "qty": float(t["leg_record_qty"] or t["leg_qty"]),
               "entry_price": float(t["leg_entry"]), "closed_at": None, "exit_price": None, "status": "open"}
-    return any(t["external_id"] == _fingerprint(account_id, opened, alike) for account_id in broker_account_ids for alike in range(50))
+    return any(t["external_id"] == name for account_id in broker_account_ids for name in _names(account_id, opened, range(50)))
 
 
 def _same_day_rank(ev: dict) -> int:
@@ -407,7 +416,8 @@ def _end_rows(user_id: str, j2_account_id: str, ends: dict[tuple, list[_End]], c
                         take = min(left, many)
                         left, got, fees = left - take, got + take * (end.price or 0.0), fees + end.fee * take / end.many
                     last, price, fees = its[-1][0], round(got / held, 6), round(fees, 2)
-                    if row["leg_exit"] and any(end.price is None for end, _many in its):
+                    typed = bool(row["leg_exit"]) and any(end.price is None for end, _many in its)
+                    if typed:
                         price = row["leg_exit"]      # what its member typed
                     if not stands and (row["status"], row["closed_at"], row["leg_exit"], row["exit_fees"]) == (last.how, last.when, price, fees):
                         continue
@@ -416,8 +426,8 @@ def _end_rows(user_id: str, j2_account_id: str, ends: dict[tuple, list[_End]], c
                     opt.write_end(conn, conn.execute("SELECT * FROM j2_option_strategies WHERE id = ?", (row["id"],)).fetchone(),
                                   conn.execute("SELECT * FROM j2_option_legs WHERE strategy_id = ?", (row["id"],)).fetchall(),
                                   [price], status=last.how, closed_at=last.when, exit_fees=fees)
-                    conn.execute("UPDATE j2_option_strategies SET ended_by_member = NULL, list_memory = ? WHERE id = ?",
-                                 (json.dumps({**memory, "ended": True}), row["id"]))
+                    conn.execute("UPDATE j2_option_strategies SET ended_by_member = ?, list_memory = ? WHERE id = ?",
+                                 (0 if typed else None, json.dumps({**memory, "ended": True}), row["id"]))
     finally:
         if owned:
             conn.close()

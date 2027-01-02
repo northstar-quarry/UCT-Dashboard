@@ -8,7 +8,7 @@ import pytest
 from api import index_bars
 from api.services.journal_two import options, trading_days
 from api.services.journal_two.broker import cash_settled, snaptrade_adapter
-from tests.test_broker_hand_over import broker, empty_file, run  # noqa: F401 -- two are fixtures
+from tests.test_broker_hand_over import broker, empty_file, run, told_to_strangers  # noqa: F401 -- two are fixtures
 
 WED, FRI, THIRD = "2026-08-12", "2026-08-14", "2026-08-21"      # two weekly ends, and the third Friday of the month
 CLOSES = {"SPX": {WED: 6030.0, FRI: 6012.5, THIRD: 6050.0}, "RUT": {WED: 2305.0, FRI: 2300.0}}
@@ -126,8 +126,22 @@ def test_what_a_member_typed_stays_where_nobody_else_knows(broker, contract, exi
     typed(row, 47.25)
     [ended] = sync(broker, record(**contract))
     assert (ended["id"], ended["status"], ended["exit_price"], ended["pnl_dollar"]) == (row["id"], "expired", exit_price, made)
-    assert ended["r_multiple"] is None and not ended["ended_by_member"]      # the broker's record has ended it
-    assert sync(broker) == [ended]
+    assert (ended["r_multiple"], ended["ended_by_member"]) == (None, 0 if exit_price == 47.25 else None)      # the broker's record has ended it
+    assert sync(broker) == [ended] and told_to_strangers() == (1, 0 if exit_price == 47.25 else 1)
+
+
+@pytest.mark.parametrize("snap_id", (None, "S1-new"), ids=("as the same account", "under another id"))
+def test_and_when_the_broker_is_linked_again(broker, snap_id):  # noqa: F811
+    """Until 2027-01-02 the new link made a total loss of it again."""
+    monthly = dict(name="SPX", last=THIRD)
+    [row] = sync(broker, trade(**monthly))
+    typed(row, 47.25)
+    sync(broker, record(**monthly))
+    for time_ in ("again", "and once more"):
+        history = broker.links_again(snap_id and f"{snap_id} {time_}")
+        [stands] = sync(broker, *history)
+        assert [stands[k] for k in ("status", "exit_price", "pnl_dollar", "ended_by_member", "r_multiple")] == ["expired", 47.25, 3725.0, 0, None]
+    assert told_to_strangers() == (1, 0)
 
 
 def test_the_account_s_past_has_its_cash():

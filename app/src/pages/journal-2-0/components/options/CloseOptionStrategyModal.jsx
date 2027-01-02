@@ -5,7 +5,7 @@
 import { useId, useState } from 'react'
 import { money } from '../../../../lib/journal-2-0'
 import { dateWord } from '../../../../lib/journal-2-0/format'
-import { todayET, tradeDay } from '../../lib/calendar'
+import { lastTradeDay, todayET, tradeDay } from '../../lib/calendar'
 import { computeMaxRisk, computeNetExit, computePnl, strategyFace } from '../../lib/optionCalcs'
 import { AreaField, CancelButton, ChoiceField, FormRow, FormWindow, MainButton, NotesSoFar, NumberBox, NumberField, Result, TextField } from '../formParts'
 import f from '../formParts.module.css'
@@ -42,7 +42,7 @@ export default function CloseOptionStrategyModal({ strategy, defaultFeePerContra
     const leg = legs.find((l) => priceOf(l) === '' || !(Number(priceOf(l)) >= 0))
     if (leg) return { field: leg.legIndex, words: priceOf(leg) === '' ? 'Enter the exit price.' : 'A price can’t be below zero.' }
     if (!exitDate) return { field: 'exitDate', words: 'Enter the exit date.' }
-    if (exitDate > todayET()) return { field: 'exitDate', words: 'The exit can’t be after today.' }
+    if (exitDate > lastTradeDay()) return { field: 'exitDate', words: 'The exit can’t be after today.' }
     // As for shares; not for one that ran out, nor while nobody knows since when it is held (options.close_strategy).
     if (status !== 'expired' && strategy.entryDate && !strategy.entryEstimated && exitDate < tradeDay(strategy.entryDate)) return { field: 'exitDate', words: 'The exit can’t be before the entry.' }
     return null
@@ -94,7 +94,7 @@ export default function CloseOptionStrategyModal({ strategy, defaultFeePerContra
       </div>
       <FormRow three>
         <ChoiceField label="How it ended" value={status} options={ENDINGS} onChange={(next) => { setStatus(next); setWrong(null) }} />
-        <TextField label="Exit date" needed type="date" max={todayET()} value={exitDate} onChange={setExitDate} wrong={wrong?.field === 'exitDate'} />
+        <TextField label="Exit date" needed type="date" max={lastTradeDay()} value={exitDate} onChange={setExitDate} wrong={wrong?.field === 'exitDate'} />
         <NumberField label="Exit fees" money value={feesNow} onChange={setFees} hint={fees == null && usualFees !== '' && 'From your fee per contract.'} />
       </FormRow>
       <NotesSoFar>{strategy.notes}</NotesSoFar>

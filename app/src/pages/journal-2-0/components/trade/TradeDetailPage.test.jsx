@@ -107,8 +107,9 @@ vi.mock('../../../../context/AuthContext', async () => {
     AuthContext: createContext({ user: null }),
   }
 })
+const chosen = vi.hoisted(() => ({ id: 'a1' }))
 vi.mock('../../hooks/useJ2SelectedAccount', () => ({
-  default: () => ({ accountId: 'a1', account: null, accounts: [] }),
+  default: () => ({ accountId: chosen.id, account: null, accounts: [] }),
 }))
 const lists = vi.hoisted(() => ({ mistakeTags: ['FOMO'], emotionTags: ['calm'] }))
 vi.mock('../../hooks/useJ2Settings', () => ({
@@ -181,7 +182,10 @@ const swrData = {
   '/api/j2/trades/missing': null,
   // Of another account than the one chosen above, with a list of its own.
   '/api/j2/trades/tira': { trade: { ...T1, id: 'tira', accountId: 'a2' }, brokerActivities: [] },
-  '/api/j2/accounts/a2/settings': { setups: ['Flag'], mistakeTags: [], emotionTags: [] },
+  '/api/j2/accounts/a2/settings': { setups: ['Flag'], mistakeTags: [], emotionTags: [], setupRules: { VCP: [{ id: 'r9', label: 'Held the 21 EMA' }] } },
+  // Of an account that is gone, and of one whose lists are still being read.
+  '/api/j2/trades/tgone': { trade: { ...T1, id: 'tgone', accountId: 'a3' }, brokerActivities: [] },
+  '/api/j2/trades/tslow': { trade: { ...T1, id: 'tslow', accountId: 'a4' }, brokerActivities: [] },
 }
 
 // SWR's own refresh for the whole app: what lib/invalidateJournal.js is handed.
@@ -191,6 +195,7 @@ const everywhere = vi.fn()
 const swrErrors = {
   '/api/j2/trades/broken': Object.assign(new Error('Request failed (500)'), { status: 500 }),
   '/api/j2/trades/gone': Object.assign(new Error('Request failed (404)'), { status: 404 }),
+  '/api/j2/accounts/a3/settings': Object.assign(new Error('Request failed (404)'), { status: 404 }),
 }
 
 vi.mock('swr', () => ({
@@ -271,6 +276,43 @@ describe('TradeDetailPage', () => {
     expect(offered('tira')).toEqual(['No setup', 'VCP', 'Flag'])      // VCP is the one it has
     expect(screen.getByText(/You have no mistake or feeling tags yet/)).toBeInTheDocument()
     expect(offered('t1')).toEqual(['No setup', 'VCP', 'HTF'])
+  })
+
+  const card = () => screen.getByRole('heading', { name: 'Notes and tags' }).closest('section')
+  it('its own account cannot be read, or is gone: the lists of the one chosen, never "No tags yet"', () => {
+    renderPage('tgone')
+    expect(within(card()).getByRole('button', { name: 'FOMO' })).toBeInTheDocument()
+    expect(card()).not.toHaveTextContent(/No tags yet|no mistake or feeling tags/)
+  })
+  it('while the lists of its own account are being read, nothing is said of tags', () => {
+    renderPage('tslow')
+    expect(card()).not.toHaveTextContent(/No tags yet|no mistake or feeling tags/)
+    expect(within(card()).queryByRole('button', { name: 'FOMO' })).toBeNull()
+  })
+  it('without tags of its own it says where they are added: the settings that open are those of the account chosen', () => {
+    const openSettings = vi.fn(), was = { ...lists }
+    const says = (id, account) => {
+      chosen.id = account
+      if (account === 'a2') Object.assign(lists, { mistakeTags: [], emotionTags: [] })      // the account chosen is its own
+      try {
+        render(
+          <MemoryRouter initialEntries={[`/journal-2-0/trade/${id}`]}>
+            <Routes><Route element={<Outlet context={{ openSettings }} />}><Route path="/journal-2-0/trade/:id" element={<TradeDetailPage />} /></Route></Routes>
+          </MemoryRouter>,
+        )
+        return [screen.getByText(/You have no mistake or feeling tags yet/).textContent, Boolean(screen.queryByRole('button', { name: 'Add some' }))]
+      } finally { cleanup(); chosen.id = 'a1'; Object.assign(lists, was) }
+    }
+    expect(says('tira', 'a1')).toEqual(['You have no mistake or feeling tags yet. Switch to this trade’s account to add some.', false])
+    expect(says('tira', 'a2')[1]).toBe(true)
+    expect(says('tira', null)[1]).toBe(true)
+  })
+  it('its checklist is that of its own account, whichever is chosen', () => {
+    for (const account of ['a1', 'a2']) {
+      chosen.id = account
+      if (account === 'a2') Object.assign(lists, { setupRules: swrData['/api/j2/accounts/a2/settings'].setupRules })
+      try { renderPage('tira'); expect(within(card()).getByRole('checkbox', { name: 'Held the 21 EMA' })).toBeInTheDocument() } finally { cleanup(); chosen.id = 'a1'; delete lists.setupRules }
+    }
   })
 
   it.each([

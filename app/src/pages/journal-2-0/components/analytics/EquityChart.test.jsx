@@ -65,7 +65,7 @@ describe('EquityChart: one chart', () => {
     expect(screen.getByText('Jul 27 to Aug 5')).toBeInTheDocument()
     unmount()
     open({ ...EQUITY, kpis: { ...kpis, longestUnderwaterTo: null } })
-    expect(screen.getByText('since Jul 27')).toBeInTheDocument()
+    expect(screen.getByText('Jul 27 to your last trade')).toBeInTheDocument()
   })
 
   it('before the first closed trade a connected account has its own lines and nothing else; without one there is no chart', () => {

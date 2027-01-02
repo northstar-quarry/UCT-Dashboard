@@ -18,7 +18,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from api.services import auth_db
-from api.services.journal_two import accounts, excursion_jobs, excursions_store, note_trade_links, timeutil, trade_attachments, trade_refs, trader_blocks
+from api.services.journal_two import accounts, excursion_jobs, excursions_store, note_trade_links, public_profile, timeutil, trade_attachments, trade_refs, trader_blocks
 from api.services.journal_two import options as options_service
 from api.services.journal_two import trades as trades_service
 from api.services.journal_two.broker import (activities_store, connections, dedup, fill_match, hand_over, live_sentinel, mirror_check, option_marks,
@@ -1143,6 +1143,15 @@ def test_sold_in_part_both_parts_keep_the_setup_and_the_open_one_is_the_trade_it
 
 
 # ── gone before its successor came ────────────────────────────────────────────
+
+def told_to_strangers():
+    """What the public page says: (how many trades, how many of them a broker reported)."""
+    run("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT, password_hash TEXT, display_name TEXT)")
+    if not run("SELECT 1 FROM users WHERE id = 'u1'"):
+        run("INSERT INTO users (id, email, password_hash, display_name) VALUES ('u1', 'u1@x.com', 'x', 'Pat')")
+    stats = public_profile.track_record(public_profile.create_or_rotate("u1", options=True)["token"])["stats"]
+    return stats["tradeCount"], stats["brokerTradeCount"]
+
 
 def _holding(contract, units=2, average=3.0):
     return {"symbol": {"option_symbol": {**contract, "ticker": "NVDA"}}, "units": units, "price": 4.0, "average_purchase_price": round(100 * average, 4),

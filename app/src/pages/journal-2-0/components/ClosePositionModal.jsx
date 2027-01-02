@@ -6,7 +6,7 @@ import { useId, useState } from 'react'
 import usePrivacyOn from '../../../components/a11y/usePrivacyOn'
 import { money, realStop } from '../../../lib/journal-2-0'
 import { hideIfPrivate } from '../../../lib/privacyMode'
-import { todayET, tradeDay } from '../lib/calendar'
+import { lastTradeDay, todayET, tradeDay } from '../lib/calendar'
 import { tradeResult } from '../lib/tradeResult'
 import { AreaField, CancelButton, FormRow, FormWindow, MainButton, NotesSoFar, NumberField, Result, TagFields, TextField } from './formParts'
 import f from './formParts.module.css'
@@ -32,7 +32,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
     if (!(Number(exitPrice) > 0)) return { field: 'exitPrice', words: 'Enter the exit price.' }
     if (!exitDate) return { field: 'exitDate', words: 'Enter the exit date.' }
     if (exitDate < tradeDay(position.entryDate)) return { field: 'exitDate', words: 'The exit can’t be before the entry.' }
-    if (exitDate > todayET()) return { field: 'exitDate', words: 'The exit can’t be after today.' }
+    if (exitDate > lastTradeDay()) return { field: 'exitDate', words: 'The exit can’t be after today.' }
     if (Number(fees) < 0) return { field: 'fees', words: 'Fees can’t be below zero.' }
     return null
   }
@@ -84,7 +84,7 @@ export default function ClosePositionModal({ position, currentPrice, onSave, onC
         <NumberField label="Exit price" needed money value={exitPrice} onChange={setExitPrice} wrong={wrong?.field === 'exitPrice'} />
       </FormRow>
       <FormRow>
-        <TextField label="Exit date" needed type="date" value={exitDate} onChange={setExitDate} max={todayET()} wrong={wrong?.field === 'exitDate'} />
+        <TextField label="Exit date" needed type="date" value={exitDate} onChange={setExitDate} max={lastTradeDay()} wrong={wrong?.field === 'exitDate'} />
         <NumberField label="Fees" money value={fees} onChange={setFees} wrong={wrong?.field === 'fees'} />
       </FormRow>
       <NotesSoFar>{position.notes}</NotesSoFar>

@@ -225,8 +225,9 @@ export function Calendar({ book, view, set, f, today, session, open, month: at, 
   const fromTrades = trades.reduce((a, t) => a + (t.pnl || 0), 0)
   // ⛔ (2027-01-02) The day of a linked account is how far its value moved. Of a trade held for longer only its last day is in that, while its line
   // has all it made: what is left between the two is nobody's result ("Everything else that day -$2,800" beside a sale that had made $3,000).
+  // Of shares typed in by hand that holds for the session shown, which counts them from the close before; a day that is over has all they made.
   const linked = new Set(book.books.filter((b) => b.broker).map((b) => b.account.id))
-  const older = trades.some((t) => linked.has(t.accountId) && t.opened !== t.closed)
+  const older = trades.some((t) => (linked.has(t.accountId) || (day === session && t.kind === 'share')) && t.opened !== t.closed)
   return (
     <div className={s.pad}>
       <div className={s.nav}>
