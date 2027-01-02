@@ -220,3 +220,49 @@ def test_a_failing_tier_is_still_no_answer_and_web_is_not_asked(monkeypatch):
         assert bca._served_last_ts("NVDA", "5") is None and len(asked) == 1, status
     asked = _http(monkeypatch, lambda url: 501)
     assert bca._served_last_ts("FUSD", "5") is None and len(asked) == 2
+
+
+# ── the baseline line never reads the whole store (2027-01-02) ───────────────
+
+def _run_baseline(monkeypatch, caplog, last_ts, names=("AAA", "BBB", "CCC")):
+    """One 5-min check with nobody viewing anything: what the baseline asked of the store, and its log line."""
+    import logging
+    from api.services import bars_fetch, bars_prewarm, bars_sqlite, jobs_split
+    asked = []
+    monkeypatch.setattr(jobs_split, "in_jobs_process", False)
+    monkeypatch.setattr(bars_sqlite, "store_health", lambda: {"ok": True})
+    monkeypatch.setattr(bars_prewarm, "daily_freshness_report", lambda: {"stale": False})
+    monkeypatch.setattr(bars_fetch, "get_hot_intraday_tickers", lambda n: [])
+    monkeypatch.setattr(bars_fetch, "_is_cold_stale_intraday", lambda tf, ts, now=None: ts < 1000)
+    monkeypatch.setattr(bars_sqlite, "get_all_tickers", lambda: asked.append("THE WHOLE STORE") or [(n, "5") for n in names])
+    monkeypatch.setattr(bars_sqlite, "get_last_ts", lambda t, tf: asked.append((t, tf)) or last_ts(t, tf))
+    monkeypatch.setattr(bca, "_universe", lambda: list(names))
+    with caplog.at_level(logging.INFO, logger=bca._logger.name):
+        bca._run_5min_check()
+    return asked, [r.getMessage() for r in caplog.records if "universe baseline" in r.getMessage()]
+
+
+def test_the_baseline_asks_for_its_charts_and_never_for_the_list_of_all(monkeypatch, caplog):
+    asked, lines = _run_baseline(monkeypatch, caplog, lambda t, tf: 100 if t == "AAA" else 5000)
+    assert "THE WHOLE STORE" not in asked, "SELECT DISTINCT over the clustered table reads every page of bars.db"
+    assert sorted(asked) == sorted((t, tf) for t in ("AAA", "BBB", "CCC") for tf in ("60", "30", "15", "5", "1"))
+    assert len(lines) == 1 and "5/15 long-tail intraday cold (33%)" in lines[0]
+
+
+def test_the_baseline_is_a_sample_of_a_large_universe(monkeypatch, caplog):
+    asked, lines = _run_baseline(monkeypatch, caplog, lambda t, tf: 100, names=[f"T{i}" for i in range(4000)])
+    assert len(asked) == len(set(asked)) == bca.BASELINE_CHARTS
+    assert f"{bca.BASELINE_CHARTS}/{bca.BASELINE_CHARTS} long-tail intraday cold (100%)" in lines[0]
+
+
+def test_a_chart_nobody_ever_requested_is_not_counted(monkeypatch, caplog):
+    _, lines = _run_baseline(monkeypatch, caplog, lambda t, tf: None if t == "CCC" else 5000)
+    assert "0/10 long-tail intraday cold (0%)" in lines[0]
+    caplog.clear()
+    _, lines = _run_baseline(monkeypatch, caplog, lambda t, tf: None)
+    assert lines == [], "no chart held: nothing to say, and no division by zero"
+
+
+def test_the_universe_is_the_sweeps_own_list():
+    names = bca._universe()
+    assert len(names) > 1000 and "AAPL" in names

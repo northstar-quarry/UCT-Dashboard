@@ -257,6 +257,18 @@ def _what_members_see(cold: list, is_cold) -> tuple[int, str]:
     return len(local) + round(len(tier) * (len(stale) + len(silent)) / asked), note
 
 
+#: How many of the universe's charts the 5-min check's baseline line looks at.
+BASELINE_CHARTS = 80
+
+
+def _universe() -> list[str]:
+    """The tickers of the 24 h sweep and of the baseline line. Raises when the list cannot be read."""
+    import json
+    with open("api/data/cap_universe.json") as f:
+        data = json.load(f)
+    return data if isinstance(data, list) else data.get("tickers") or []
+
+
 def _run_5min_check():
     """Intraday freshness watchdog.
 
@@ -395,22 +407,21 @@ def _run_5min_check():
         # ── Visibility-only: universe baseline (NOT alerted) ────────────
         # Logged so an operator can see long-tail healing progress / decide
         # whether a bulk warm-universe pass is worth running. Never emits.
+        # ⚰️ (2027-01-02) IT READ THE WHOLE STORE FOR THESE 80 CHARTS. They were drawn from `get_all_tickers()`, a
+        # SELECT DISTINCT over a table clustered on its key: every page of bars.db (27 GB at 50-60 MB/s, ~8 minutes).
+        # By then the next check was due, so web's disk was busy with it around the clock and its file cache full of it.
+        # The universe's own list names the charts, and each costs one index seek.
         try:
             import random
-            allintr = [
-                (t, tf) for (t, tf) in _bs.get_all_tickers()
-                if tf in ("1", "5", "15", "30", "60")
-            ]
-            if allintr:
-                samp = random.sample(allintr, min(80, len(allintr)))
-                base_cold = sum(
-                    1 for t, tf in samp
-                    if _is_cold_stale_intraday(tf, _bs.get_last_ts(t, tf))
-                )
+            charts = [(t, tf) for t in _universe() for tf in TFS]
+            lasts = [(tf, _bs.get_last_ts(t, tf)) for t, tf in random.sample(charts, min(BASELINE_CHARTS, len(charts)))]
+            held = [(tf, last) for tf, last in lasts if last is not None]      # never requested: nothing to be behind
+            if held:
+                base_cold = sum(1 for tf, last in held if _is_cold_stale_intraday(tf, last))
                 _logger.info(
                     f"[continuous_audit] universe baseline (info, not "
-                    f"alerted): {base_cold}/{len(samp)} long-tail intraday "
-                    f"cold ({base_cold / len(samp):.0%})"
+                    f"alerted): {base_cold}/{len(held)} long-tail intraday "
+                    f"cold ({base_cold / len(held):.0%})"
                 )
         except Exception:
             pass
@@ -436,11 +447,8 @@ def _run_priority_sweep():
 
 def _run_universe_sweep():
     _logger.info("[continuous_audit] 24hr universe sweep")
-    import json, os
     try:
-        with open("api/data/cap_universe.json") as f:
-            data = json.load(f)
-        tickers = data if isinstance(data, list) else data.get("tickers") or []
+        tickers = _universe()
     except Exception:
         _logger.exception("[continuous_audit] failed to load cap_universe")
         return
