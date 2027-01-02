@@ -72,7 +72,7 @@ import { outputTypeOf, OUTPUT_TYPES } from './outputType'
 import { plotHiddenAt, plotLineStyleAt } from './knobBind.js'
 import { paneMode, paneStretchPlan, paneHeightMismatch } from './paneLayout'
 import { createFillPrimitive, createFillLayerGroup } from './fillPrimitive'
-import { MAIN_PRICE_SCALE_ID, PIN_SCALE_PREFIX, applyAxisTenancy } from './placement'
+import { MAIN_PRICE_SCALE_ID, PIN_SCALE_PREFIX, PLOT_SCALE_PREFIX, applyAxisTenancy, plotPlacement } from './placement'
 import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
@@ -3543,9 +3543,10 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       (b.plot && plotHiddenAt(b.plot, b.def, b.inst && b.inst.inputs)) ? null : attempt(() => resolvePlacement(b.inst, b.def, ctx))
     ))
     const tenancy = attempt(() => applyAxisTenancy(resolved.map((r) => (r && r.ok ? r.value : null)), ctx))
-    const settled = (tenancy.ok && Array.isArray(tenancy.value) && tenancy.value.length === resolved.length)
+    const settled = ((tenancy.ok && Array.isArray(tenancy.value) && tenancy.value.length === resolved.length)
       ? tenancy.value
-      : resolved.map((r) => (r && r.ok ? r.value : null))
+      : resolved.map((r) => (r && r.ok ? r.value : null)))
+      .map((p, i) => plotPlacement(p, bind[i].plot, bind[i].instanceId, ctx))   // (2027-01-02) a line on a scale of its own
     // ⭐ ROW 41 — every event glyph's host, decided before any series option is.
     // Same priceIndex default as placement's priceIndexOf.
     const _priceIdx = ctx.paneLayout && Number.isInteger(ctx.paneLayout.priceIndex) && ctx.paneLayout.priceIndex >= 0
@@ -3896,7 +3897,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // ONCE (reuse the carried handle), and detach on a re-tenant — plus a
       // third this path adds, an owner that stops declaring a fill.
       let hostedFills = (b.from && b.from.hostedFills) || null
-      const isFillHost = !fillHostSeen.has(b.instanceId)
+      // (2027-01-02) never a line on a scale of its own: a band is placed through its host's scale, and would stand at that line's
+      const isFillHost = !fillHostSeen.has(b.instanceId) && !(typeof scaleId === 'string' && scaleId.startsWith(PLOT_SCALE_PREFIX))
       if (isFillHost) fillHostSeen.add(b.instanceId)
       // ⛔ ONE GUARD, NOT TWO. A blanket `b.source !== 'same'` detach here was
       // MEASURED REDUNDANT: disabling it left every case green, because the

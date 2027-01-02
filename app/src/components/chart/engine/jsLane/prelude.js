@@ -239,6 +239,17 @@ function __checkOutputs(outs, inputs, home) {
       var lp = __paneOf(od, home);
       if (lp === "price" || lp === "under") __refuse("script:output", who + ": logScale draws an own pane on a logarithmic axis; on the price chart the member picks the axis (the L button)");
     }
+    // (2027-01-02) two things of different size in one pane: this one is drawn on a scale of its own
+    if (od.ownScale !== undefined && od.ownScale !== false) {
+      if (!(od.ownScale === true || (typeof od.ownScale === "string" && /^[A-Za-z][A-Za-z0-9_]{0,19}$/.test(od.ownScale)))) __refuse("script:output", who + ": ownScale is true, or a short name given by each output that shares the scale");
+      if (["line", "step", "area", "histogram"].indexOf(t) < 0) __refuse("script:output", who + ": ownScale is for a line, a step, an area or a histogram");
+      if (od.logScale === true) __refuse("script:output", who + ": logScale is the pane's own axis and ownScale leaves that axis; keep one of them");
+      var op = __paneOf(od, home);
+      if (op === "under") __refuse("script:output", who + ": an output under the bars already has a scale of its own; leave ownScale out");
+      if (op !== "price" && !keys.some(function (k2) { var o2 = outs[k2] || {}; return __paneOf(o2, home) === op && !o2.ownScale && ["line", "step", "area", "histogram", "candles"].indexOf(String(o2.type || "line")) >= 0; })) {
+        __refuse("script:output", who + ": every line of its pane has a scale of its own, so the pane's axis would be empty; leave ownScale out of the one the axis is for");
+      }
+    }
     if (t === "marker" && od.size !== undefined && __markerSize(od.size) === null) {
       __refuse("script:output", who + ": a marker's size is 'tiny', 'small', 'normal', 'large', 'huge' or a number from 0.25 to 4");
     }
@@ -249,6 +260,7 @@ function __checkOutputs(outs, inputs, home) {
         var edge = bt[e], eo = outs[edge];
         var ok = __BUILTIN.indexOf(edge) >= 0 || (eo && ["line", "histogram", "value", "area", "step"].indexOf(String(eo.type || "line")) >= 0 && edge !== k);
         if (!ok) __refuse("script:output", who + ": the fill edge '" + edge + "' is neither a line, histogram, area, step or value output nor one of " + __BUILTIN.join(", "));
+        if (eo && eo.ownScale) __refuse("script:output", who + ": the fill edge '" + edge + "' has a scale of its own, and a fill is drawn on the pane's; leave ownScale out of both edges");
         if (eo && __paneOf(eo, home) !== __paneOf(od, home)) __refuse("script:output", who + ": the fill edge '" + edge + "' draws in the " + __paneOf(eo, home) + " pane and the fill in the " + __paneOf(od, home) + " pane; give them the same pane");
       }
     }
@@ -5969,6 +5981,7 @@ function __run(IN) {
     if (t3 === "value" && (od.legend === true || od.header === true)) m3.legend = true;
     // (2027-01-01) a drawn output whose number is not one to read (a stacked column's running top) keeps out of the legend
     if (od.logScale === true) m3.logScale = true;
+    if (od.ownScale) m3.ownScale = od.ownScale;
     if (od.hollow === true) m3.hollow = true;
     if (od.legend === false && (t3 === "line" || t3 === "step" || t3 === "histogram" || t3 === "area")) m3.legend = false;
     // ⭐⭐ (2026-12-30, "as a number in the chart header": the reply said it was there, and it was in the legend) the output's

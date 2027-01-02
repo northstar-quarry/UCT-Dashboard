@@ -88,6 +88,7 @@ More output types, each drawn by the chart:
 - An output drawn only while a true/false setting is on (a line the member switches on): `showWhen: 'showSignal'` on a
   line, step, histogram, area or marker, naming a `bool` setting.
 - A PANE OF GROWTH CURVES (an equity line beside holding, two stocks over years): `logScale: true` on a `line`, `step` or `area` in an own pane draws that pane on a logarithmic axis, where equal moves in percent are equal heights. Return growth of 100 (never a percent from 0: a logarithm needs values above 0).
+- TWO THINGS OF DIFFERENT SIZE IN ONE PLACE (a beta beside a percent, an RSI over the candles, "on its own scale", "a second axis"): `ownScale: true` on a `line`, `step`, `area` or `histogram` gives that output a scale of its own in the pane it is in, the price chart too, and the others keep the pane's axis; outputs giving one name (`ownScale: 'rsi'`) share one, and a level on it (the 70 of an RSI) is a `line` returning that number under the same name. It has no column of axis numbers: its newest value is tagged at the right edge and reads in the legend, so say that when an axis was asked for. Only when the member wants them in one place; otherwise give it a pane of its own.
 - COLUMNS STACKED INTO A TOTAL (the parts of a score) are drawn as running tops, and a top is not a number to read: each stacked `histogram` says `legend: false, axisLabel: false`, and beside it a `value` output with `legend: true`, the same `label` and `color`, returns that part's OWN amount.
 - A state, a phase or a stage is read by its NAME, never as a number: `names: { 1: 'Accumulation', 2: 'Advance', 3: 'Distribution', 4: 'Decline' }` on an output (a `value` with `legend: true`, or a `line` / `step`) and the legend prints that name for that value. The script still returns the number.
 - A `histogram` whose values sit around a level (an oscillator centred on 50) declares `base: 50`: its bars grow from 50, not from zero (without it they draw as one solid block up from zero).
@@ -339,7 +340,7 @@ indicator({
 ```
 
 An opening-range box on an intraday chart: the first 30 minutes of each New York session, boxed, with its high and low
-carried to the end of the session as lines:
+carried as lines from the bar after the range to that session's last bar:
 
 ```javascript
 indicator({
@@ -352,16 +353,18 @@ indicator({
     const s = bar.session
     if (!s || s.minute === null || !s.regular) return { orHigh: bar.state.hi ?? null, orLow: bar.state.lo ?? null }
     if (s.isNew || bar.state.day !== s.day) {
-      bar.state.day = s.day; bar.state.start = bar.index; bar.state.hi = bar.high; bar.state.lo = bar.low
+      bar.state.day = s.day; bar.state.start = bar.index; bar.state.hi = bar.high; bar.state.lo = bar.low; bar.state.known = null
     }
     const st = bar.state
     const id = 'or-' + s.day                       // one box and two lines per session
     if (s.minute < 570 + bar.input.minutes) {      // still inside the range: it grows
       st.hi = Math.max(st.hi, bar.high); st.lo = Math.min(st.lo, bar.low)
       bar.box(id, st.start, st.hi, bar.index, st.lo, { border: '#f0b90b', bg: '#f0b90b22' })
+    } else {                                       // the range is over: its levels are known from this bar on
+      st.known ??= bar.index
+      bar.line(id + '-hi', st.known, st.hi, bar.index, st.hi, { color: '#26a69a', style: 'dashed' })
+      bar.line(id + '-lo', st.known, st.lo, bar.index, st.lo, { color: '#ef5350', style: 'dashed' })
     }
-    bar.line(id + '-hi', st.start, st.hi, bar.index, st.hi, { color: '#26a69a', style: 'dashed' })
-    bar.line(id + '-lo', st.start, st.lo, bar.index, st.lo, { color: '#ef5350', style: 'dashed' })
     return { orHigh: st.hi, orLow: st.lo }
   },
 })
