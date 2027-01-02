@@ -270,20 +270,43 @@ def test_back_to_back_reconnects_keep_the_EARLIEST_stop(live):
     assert live._gap_from["AAA"] == B + 600
 
 
-def test_a_second_socket_before_this_process_has_had_one_minute_repairs_the_gap_only(live, monkeypatch):
-    """A night, a weekend, a holiday after a restart of this tier: the socket changes and not one live minute has come since.
-    What the last epoch's repair covered is whole up to that epoch's boundary candle, so the next one asks from that candle
-    on, and not for fourteen days of every ticker."""
+@pytest.mark.parametrize("newest, start, now", [
+    (None, B - 300, B + 1600),                       # nothing stored: from the boundary candle of the epoch that ended
+    (B - 600, B - 600, B + 1600),                    # from the candle stored before it
+    (B - 3000, B - 3000, B + 1600),                  # ... also where that is a while back: a silent vendor's hole lies behind it
+    (B - 20 * 86400, (B + 1600 - 14 * 86400) // 300 * 300, B + 1600),          # never further back than a full repair
+    (B - 600, B - 300, B + 30 * 86400),              # ... and never later than where that epoch's repair had ended
+])
+def test_a_second_socket_before_any_minute_is_known_repairs_the_gap_only(live, monkeypatch, newest, start, now):
+    """A night, a weekend, a holiday: the socket changes and no live minute is known yet. The last epoch's repair covered its
+    tickers up to that epoch's boundary candle, so the next one begins at the newest candle stored before that one, and does
+    not ask for fourteen days of every ticker."""
+    monkeypatch.setattr(bls.time, "time", lambda: float(now))
+    asked = []
+    monkeypatch.setattr(bls, "_newest_stored5", lambda s, before: asked.append((s, before)) or newest)
     _epoch(1, B)                                     # (no watermark: nothing has traded)
     live._covered5.add("AAA")
     live._gap_from["CCC"] = B - 3000                 # not repaired yet: its own stop stays
     _epoch(2, B + 1500)
-    assert live._gap_from == {"AAA": B - 300, "CCC": B - 3000}
+    assert live._gap_from == {"AAA": B - 300, "CCC": B - 3000} and live._gap_unseen == {"AAA"}
     calls = _fake_fetch(monkeypatch)
     _capture_writes(monkeypatch)
     assert live._backfill_one("AAA", 2, B + 1500) is True
-    assert calls[0][1:] == (5, str((B - 300) * 1000), str((B + 1200) * 1000 - 1))
+    assert asked == [("AAA", B - 300)]
+    assert [c[1] for c in calls] == [5, 1] and calls[0][2:] == (str(start * 1000), str((B + 1200) * 1000 - 1))
     assert (live._state["backfill_gap_repairs"], live._state["backfill_full"]) == (1, 0)
+    assert live._gap_from == {"CCC": B - 3000} and live._gap_unseen == set()
+
+
+def test_once_a_minute_is_known_it_alone_says_where_the_gap_begins(live, monkeypatch):
+    monkeypatch.setattr(bls, "_newest_stored5", lambda s, before: pytest.fail("the newest live minute stands behind this start"))
+    _epoch(1, B, wm_ms=(B + 900 + 120) * 1000)
+    live._covered5.add("AAA")
+    _epoch(2, B + 1500)
+    calls = _fake_fetch(monkeypatch)
+    _capture_writes(monkeypatch)
+    assert live._backfill_one("AAA", 2, B + 1500) is True
+    assert calls[0][1:] == (5, str((B + 900) * 1000), str((B + 1200) * 1000 - 1))
 
 
 def test_an_epoch_that_named_no_first_bucket_leaves_no_gap_to_go_by(live, monkeypatch):
