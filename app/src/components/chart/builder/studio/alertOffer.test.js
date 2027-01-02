@@ -23,9 +23,9 @@ describe('alertSignal', () => {
     expect(alertSignal(TWO, 'add an alert', 'Both are marked.')).toBeNull()
     expect(alertSignal(TWO, 'alert on the high and the low')).toBeNull()
   })
-  it('CONTROL: a hidden mark, a dotted line and a formula are not signals', () => {
+  it('CONTROL: a hidden mark, a dotted line and a pasted script are not signals', () => {
     expect(alertSignal(program(mark('up', 'Pop', { hidden: true }), mark('sar', 'SAR', { marker: undefined })), 'alert me')).toBeNull()
-    expect(alertSignal({ ...TWO, compute: { kind: 'ast' } }, 'alert on the low one')).toBeNull()
+    expect(alertSignal({ ...TWO, compute: { kind: 'runtime' } }, 'alert on the low one')).toBeNull()
   })
 })
 
@@ -33,6 +33,15 @@ describe('alertOffer', () => {
   it('names the signal, or only the alert when several could be meant', () => {
     expect(alertOffer(TWO, 'alert on the low one', '')).toEqual({ label: 'Add to chart and set an alert on Failed breakout low', plotKey: 'dn' })
     expect(alertOffer(TWO, 'add an alert', '')).toEqual({ label: 'Add to chart and set an alert', plotKey: null })
+  })
+  it('⭐ a formula: its mark by name, and with no mark its line', () => {
+    const formula = (...plots) => ({ ...TWO, compute: { kind: 'ast' }, plots })
+    expect(alertOffer({ ...TWO, compute: { kind: 'ast' } }, 'alert on the low one', '').plotKey).toBe('dn')
+    expect(alertOffer(formula({ key: 'rsi', label: 'RSI 14', style: 'line' }), 'alert me when it crosses 70', '')).toEqual({ label: 'Add to chart and set an alert', plotKey: null })
+    expect(alertOffer(formula({ key: 'rsi', label: 'RSI 14', style: 'line', hidden: true }), 'alert me', '')).toBeNull()
+  })
+  it('⭐ on a saved indicator the press saves its changes', () => {
+    expect(alertOffer(TWO, 'alert on the low one', '', { editing: true }).label).toBe('Save changes and set an alert on Failed breakout low')
   })
   it('CONTROL: nothing for another request, or a program with no marks', () => {
     expect(alertOffer(TWO, 'make the low one red', '')).toBeNull()

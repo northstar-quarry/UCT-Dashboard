@@ -920,6 +920,12 @@ CASES_COUNTED_RULE = (
     "A RATE OR AN AVERAGE SAYS HOW MANY CASES IT IS OF. A table that gives a hit rate, a share or an average outcome has a row (or the same "
     "cell) for the number of cases it counted and the day of the first one, and no rate at all below 5 cases: the count, and \"too few\". "
     "A table of the last N days, trades or events that holds fewer says in its title how many it holds.")
+#: (2027-01-02) a study or a test over "everything loaded" had no way to ask how the last five years did
+YEARS_RULE = (
+    "A STUDY OR A TEST OVER YEARS HAS ONE SETTING FOR HOW FAR BACK IT COUNTS: an `int` labelled 'Years counted' ('Years tested' for trades), "
+    "0 for all the chart holds, starting at the number the member said, else 0. A case, a trade or a curve begins once `bar.index >= bar.count - "
+    "years * 252` (52 on a weekly chart, 12 on a monthly one), averages warm up on the bars before it, and the table says the first day counted. "
+    "Not on a chart in minutes, and not where the member named dates, or a number of trades, days or events.")
 #: (2027-01-02, tfresh-040) a saying about SPY settled with the returns of the AAPL chart it was asked on
 NAMED_SYMBOL_RULE = (
     "A COUNT OR AN AVERAGE ABOUT A SYMBOL THE MEMBER NAMES IS MADE ON THAT SYMBOL. \"Are Mondays bad for SPY\" asked on another chart reads "
@@ -942,7 +948,7 @@ TESTED_ON_RULE = (
     "or rules worded in days while the chart is intraday, build it on the chart's and say so in the reply's FIRST sentence, with what to open to get "
     "the other. Never give the totals as the named symbol's. A symbol that only decides WHEN to trade (an index above its average) is read with "
     "`bar.symbol`, and an average of days on an intraday chart with `bar.tf('D', ...)`.")
-ONLY_IN["js"] += (VERSUS_HOLDING_RULE, FLIPPING_LINE_RULE, CASES_COUNTED_RULE, TESTED_ON_RULE, WINDOW_LEVEL_RULE, NAMED_SYMBOL_RULE, STRIP_RULE)
+ONLY_IN["js"] += (VERSUS_HOLDING_RULE, FLIPPING_LINE_RULE, CASES_COUNTED_RULE, YEARS_RULE, TESTED_ON_RULE, WINDOW_LEVEL_RULE, NAMED_SYMBOL_RULE, STRIP_RULE)
 ONLY_IN["js"] += (OWN_MEASURE_RULE, STAGE_RULE, LEVEL_SET_RULE, LISTING_RULE, ALERT_EACH_RULE)
 ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE,
                   STATED_EXTREME_RULE, RETEST_RULE, HOW_MANY_RULE)
@@ -1001,6 +1007,8 @@ JS_GATES = (
                           r"backtest|strategy"),
     (CASES_COUNTED_RULE, r"how often|hit.?rate|win.?rate|percent(age)? of (the )?time|what (percent|share)|odds|probabilit|on average|average (gain|loss|return|move)|"
                          r"\bstats?\b|statistic|\b(last|past|previous) (\d+|five|ten|twenty) (trades|days|sessions|gaps|signals|events|earnings)\b"),
+    (YEARS_RULE, r"back.?test|strateg(y|ies)|equity curve|how often|hit.?rate|win.?rate|odds|probabilit|season|on average|average (gain|loss|return|move)|"
+                 r"\b(last|past|previous|over) (the )?(last |past )?(\d+|two|three|five|ten|twenty) years?\b"),
     (NAMED_SYMBOL_RULE, r"how often|average (return|gain|loss|move|change)|\bprove\b|is it true|right or wrong|\b(mon|tues|wednes|thurs|fri)days?\b|"
                         r"weekday|season|percent(age)? of|hit.?rate|win.?rate|odds|\bstat(s|istics?)?\b"),
     (STRIP_RULE, r"\b(strips?|ribbons?|heat ?maps?|heat strips?|row of (squares|blocks|cells|dots)|colou?r bar|timeline)\b"),

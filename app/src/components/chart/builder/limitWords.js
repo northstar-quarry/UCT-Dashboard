@@ -7,14 +7,14 @@
 //
 //   50 saved indicators      `api/services/user_definitions.py` MAX_DEFINITIONS_PER_USER   -> `savedCountNote`
 //   20 library listings      `api/services/user_definitions.py` LISTINGS_PER_MEMBER_MAX    -> `LISTING_LIMIT_LINE`
-//   6 remembered messages    `converseClient.CONVERSE_LIMITS.maxSnippets`                  -> `memoryNote`
+//   remembered messages      `converseClient.CONVERSE_LIMITS.maxSnippets` and `EARLIER_LIMITS.maxAsks`  -> `memoryNote`
 //   2,000-character message  `converseClient.CONVERSE_LIMITS.maxMessage`   } `converseClient.messageLengthNote`
 //   24,000-character paste   `codePaste.IMPORT_MAX_CHARS`                  } (the count under the message box): Pine,
 //                            and any pasted code that is rewritten or changed
 //   60,000-character paste   `codePaste.JS_PASTE_MAX_CHARS`, the JavaScript engine's own limit (`scriptLimits.js`): a
 //                            JavaScript indicator pasted on its own and opened exactly as written
 
-import { CONVERSE_LIMITS } from './authoring/converseClient'
+import { CONVERSE_LIMITS, EARLIER_LIMITS } from './authoring/converseClient'
 
 /** The most indicators one member keeps (the server's `MAX_DEFINITIONS_PER_USER`). */
 export const MAX_SAVED_INDICATORS = 50
@@ -46,11 +46,13 @@ export function savedIndicatorCount(defs) {
 export const LISTING_LIMIT_LINE = `You can have up to ${MAX_LIBRARY_LISTINGS} indicators in the library at once.`
 
 /**
- * What the UCT Agent rereads on each turn, said once the conversation is longer than that. '' while every message is
- * still being read.
+ * What the UCT Agent rereads on each turn, said once the conversation is longer than that. '' while every message of the
+ * member's is still being read: the last ones whole, and up to `EARLIER_LIMITS.maxAsks` of their own before those
+ * (2027-01-02; ⚰️ until then anything past the last six messages had to be said again).
  * @param {number} messages  how many messages the conversation holds (the member's and the UCT Agent's)
  */
-export function memoryNote(messages, kept = CONVERSE_LIMITS.maxSnippets) {
-  if (!Number.isInteger(messages) || messages <= kept) return ''
-  return `The UCT Agent rereads the last ${kept} messages here and the indicator as it stands now. If something you said earlier still matters and is not in the indicator, say it again.`
+export const MEMORY_MESSAGES = CONVERSE_LIMITS.maxSnippets + EARLIER_LIMITS.maxAsks * 2
+export function memoryNote(messages) {
+  if (!Number.isInteger(messages) || messages <= MEMORY_MESSAGES) return ''
+  return `This is a long conversation: the UCT Agent rereads your last ${EARLIER_LIMITS.maxAsks + CONVERSE_LIMITS.maxSnippets / 2} messages and the indicator as it stands now. If something you said before that still matters and is not in the indicator, say it again.`
 }

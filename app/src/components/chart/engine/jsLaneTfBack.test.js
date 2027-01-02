@@ -143,3 +143,35 @@ describe('the background worker asks for every read a run needs in one round', (
     installScriptSandbox({ load: async () => ({ Q, run: runScript, ScriptLaneError }) })
   })
 })
+
+// (2027-01-02) a period k back is a step along the values the read at 0 gives (`scriptColumns.js::periodsBack`), never the formula
+// engine run again for each k (200 weeks of highs and lows: 5.2 s, now 2.0 s)
+describe('periods back are stepped to, and equal the formula lane\'s', () => {
+  const days = []
+  for (let d = Date.UTC(2022, 0, 3); days.length < 420; d += 86400000) {
+    const wd = new Date(d).getUTCDay(), day = new Date(d).toISOString().slice(0, 10)
+    if (wd === 0 || wd === 6 || ['2022-04-15', '2022-07-04', '2022-09-05', '2022-12-26'].includes(day)) continue
+    // flat stretches: weeks that close on one price must still be counted one by one
+    const c = days.length % 60 < 25 ? 100 : 100 + Math.round(20 * Math.sin(days.length / 7))
+    days.push({ t: day, o: c - 1, h: c + 2, l: c - 3, c, v: days.length % 50 < 12 ? 0 : 1000 + days.length })
+  }
+  const cases = [['D', days, 'W'], ['D', days, 'M'], ['5', FIVE, '60']]
+  for (const forming of [false, true]) for (const [tf, bars, code] of cases) {
+    it(`${code} on a ${tf} chart, newest bar ${forming ? 'forming' : 'finished'}`, () => {
+      const ctx = { tf, sym: 'AAPL', newestBarIsForming: forming, exchangeOf: () => null }
+      const keys = [], backs = [1, 2, 3, 7, 11], fields = ['open', 'high', 'low', 'close', 'volume']
+      for (const f of fields) for (const k of backs) keys.push([f, k])
+      const src = `indicator({ name: 'x', timeframes: ['${code}'], outputs: {${keys.map(([f, k]) => `${f}${k}: { type: 'line' }`)}}, compute(bar) { return {${keys.map(([f, k]) => `${f}${k}: bar.tf('${code}', '${f}', ${k})`)}} } })`
+      const def = { ...script(src, keys.map(([f, k]) => f + k)), id: `u_step${code}${forming}` }
+      def.compute = { ...def.compute, timeframes: [code] }
+      const got = computeFor(def, bars, {}, ctx)
+      let seen = 0
+      for (const [f, k] of keys) {
+        const want = vals(computeFor(formula(readTree('', code, f, k), `w_${code}_${f}_${k}_${forming}`), bars, {}, ctx).v)
+        expect(vals(got[f + k]), `${f} ${k}`).toEqual(want)
+        seen += want.filter((v) => v !== null).length
+      }
+      expect(seen).toBeGreaterThan(1000)
+    })
+  }
+})

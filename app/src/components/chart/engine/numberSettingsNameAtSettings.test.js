@@ -36,6 +36,14 @@ describe('a script indicator\'s name is written at this instance\'s settings', (
     expect(nameAtSettings('Ratio to SPY', def(two), { vs: 'QQQ' })).toBe('Ratio to SPY')                    // which one it means cannot be told
     expect(nameAtSettings('Ratio to SPY', def([{ key: 'vs', type: 'string', default: 'SPY' }]), { vs: 'QQQ' })).toBe('Ratio to SPY')
   })
+  it('⭐ two settings that start on one number: the name follows the one it shares a word with, else stays', () => {
+    const pair = [{ key: 'rsiLen', type: 'int', default: 14, label: 'RSI length' }, { key: 'atrLen', type: 'int', default: 14, label: 'ATR length' }]
+    expect(nameAtSettings('RSI 14', def(pair), { rsiLen: 21 })).toBe('RSI 21')
+    expect(nameAtSettings('RSI 14', def(pair), { atrLen: 21 })).toBe('RSI 14')
+    expect(nameAtSettings('ATR 14', def(pair), { rsiLen: 21, atrLen: 9 })).toBe('ATR 9')
+    expect(nameAtSettings('Signal 14', def(pair), { rsiLen: 21 })).toBe('Signal 14')
+    expect(nameAtSettings('RSI less ATR, length 14', def(pair), { rsiLen: 21 })).toBe('RSI less ATR, length 14')
+  })
   it('a choice, a colour or a missing value never moves a number', () => {
     const mixed = [{ key: 'len', type: 'int', default: 20 }, { key: 'kind', type: 'choice', default: 'EMA' }]
     expect(nameAtSettings('EMA 20', def(mixed), { kind: 'SMA', len: 'x' })).toBe('EMA 20')

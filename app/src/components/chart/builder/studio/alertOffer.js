@@ -17,12 +17,12 @@ export const alertAsked = (words) => ASKED.test(String(words || '')) && !NOT_ASK
 const wordsOf = (text) => String(text || '').toLowerCase().match(/[a-z0-9]{2,}/g) || []
 
 /**
- * The signal of a JavaScript program an alert was asked for: the one mark it draws, or the one whose name the member's words
+ * The signal of a build (a JavaScript program, or since 2027-01-02 a formula) an alert was asked for: the one mark it draws, or the one whose name the member's words
  * or else the reply's single out. Null for a program with no marks, or when nothing says which of several is meant.
  * @returns {{plotKey: string, name: string}|null}
  */
 export function alertSignal(def, words, reply = '') {
-  if (!def || !def.compute || def.compute.kind !== 'script') return null
+  if (!def || !def.compute || !['script', 'ast'].includes(def.compute.kind)) return null
   const nameOf = outputNamer(def)
   const marks = (Array.isArray(def.plots) ? def.plots : [])
     .filter((p) => p && typeof p.key === 'string' && !p.hidden && p.style === 'markers' && p.marker)
@@ -37,11 +37,14 @@ export function alertSignal(def, words, reply = '') {
   return null
 }
 
-/** The button under a reply: `{label, plotKey}`, or null when no alert was asked for or the program has no mark to watch. */
-export function alertOffer(def, words, reply) {
-  if (!alertAsked(words)) return null
+/** The button under a reply: `{label, plotKey}`, or null when no alert was asked for or there is nothing to watch. `editing`: a saved
+ *  indicator is open, so the press saves its changes. A formula with no mark is watched by its line (the form asks for the level). */
+export function alertOffer(def, words, reply, { editing = false } = {}) {
+  if (!alertAsked(words) || !def || !def.compute) return null
+  const first = editing ? 'Save changes' : 'Add to chart'
   const one = alertSignal(def, words, reply)
-  if (one) return { label: `Add to chart and set an alert on ${one.name}`, plotKey: one.plotKey }
-  const any = def && def.compute && def.compute.kind === 'script' && (def.plots || []).some((p) => p && !p.hidden && p.style === 'markers' && p.marker)
-  return any ? { label: 'Add to chart and set an alert', plotKey: null } : null
+  if (one) return { label: `${first} and set an alert on ${one.name}`, plotKey: one.plotKey }
+  const drawn = (def.plots || []).filter((p) => p && !p.hidden)
+  const any = def.compute.kind === 'ast' ? drawn.length > 0 : def.compute.kind === 'script' && drawn.some((p) => p.style === 'markers' && p.marker)
+  return any ? { label: `${first} and set an alert`, plotKey: null } : null
 }

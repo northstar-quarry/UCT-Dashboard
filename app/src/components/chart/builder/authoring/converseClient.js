@@ -201,6 +201,17 @@ export function transcriptSnippets(transcript) {
   return (Array.isArray(transcript) ? transcript : []).slice(-CONVERSE_LIMITS.maxSnippets).map(snippetOf).filter(Boolean)
 }
 
+/** The member's messages older than the recent turns: how many go, and how much of each (`conversation_memory.py`). */
+export const EARLIER_LIMITS = Object.freeze({ maxAsks: 20, maxChars: 400 })
+
+/** (2027-01-02) What the member asked BEFORE the recent turns, their own words only, oldest first. ⛔ Never UCT's replies: a
+ *  reply describes a version that is gone. */
+export function earlierAsks(transcript) {
+  return (Array.isArray(transcript) ? transcript : []).slice(0, -CONVERSE_LIMITS.maxSnippets)
+    .filter((e) => e && e.role === 'member' && typeof e.text === 'string' && e.text.trim())
+    .slice(-EARLIER_LIMITS.maxAsks).map((e) => e.text.replace(/\s+/g, ' ').trim().slice(0, EARLIER_LIMITS.maxChars))
+}
+
 /**
  * ⭐ P3 — the gaps worth a line of their own. A refusal whose `reason` IS one
  * not-understood item's reason (the planner's refusal) already says it: listing
@@ -277,7 +288,7 @@ export function builtInIds(list) {
 }
 
 /** The request body for one turn — exported so tests can pin the wire shape. */
-export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null, asNew = false }) {
+export function converseBody({ message, state, gateCtx = {}, snippets = [], browserRefusal = null, scriptRefusal = null, image = null, readings = null, script = null, asNew = false, earlier = [] }) {
   const view = compactView(state.working, state, gateCtx)
   const body = {
     // ⛔ 2026-11-25 -- THE MESSAGE GOES WHOLE, NEVER SHORTENED HERE. This line was `.slice(0, maxMessage)`: any
@@ -293,6 +304,7 @@ export function converseBody({ message, state, gateCtx = {}, snippets = [], brow
       ...(gateCtx && gateCtx.answersSavedValues === true ? [ACCEPTS_SAVED_VALUE] : [])],
     authoring: { assumptions: view.assumptions, openQuestions: view.openQuestions },
     snippets: boundedSnippets(snippets),
+    ...(Array.isArray(earlier) && earlier.length && !asNew ? { earlier } : {}),
     chart: {
       ...(typeof gateCtx.symbol === 'string' && gateCtx.symbol ? { sym: gateCtx.symbol.slice(0, 24) } : {}),
       ...(typeof gateCtx.tf === 'string' && gateCtx.tf ? { tf: gateCtx.tf.slice(0, 24) } : {}),

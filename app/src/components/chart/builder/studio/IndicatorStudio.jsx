@@ -889,9 +889,10 @@ function StudioBody({
     }
     write(out)
   }), [])
-  const save = useCallback(async () => {
+  /** `alertOn` ({plotKey}): an alert was asked for, so the chart's alert form opens on it after the save (`alertOffer.js`). */
+  const save = useCallback(async (alertOn = null) => {
     const res = await conv.save({ settings: settingsRef.current, onChange: withVisibility(onChange, editMode ? open.defId : null), beforeAttach: clearPreview })
-    if (res.ok) onClose?.({ saved: res, receipt: res.receipt })
+    if (res.ok) onClose?.({ saved: res, receipt: res.receipt, ...(alertOn ? { alertOn: { plotKey: alertOn.plotKey } } : {}) })
   }, [conv, onChange, clearPreview, onClose, withVisibility, editMode, open])
   /** Save to My Indicators WITHOUT adding it to this chart (the preview goes, nothing is added). */
   const saveOnly = useCallback(async () => {
@@ -1032,7 +1033,7 @@ function StudioBody({
 
   /** ⭐⭐ (2026-12-02) SAVE THE CHANGED SCRIPT AS THE NEXT VERSION of the saved JavaScript indicator this studio opened:
    *  the same id, a revision the store refuses if it moved on since it was opened; every copy on the chart redraws it. */
-  const saveScriptVersion = useCallback((definition) => (!definition || saving || !open ? undefined : oneSave(async () => {
+  const saveScriptVersion = useCallback((definition, alertOn = null) => (!definition || saving || !open ? undefined : oneSave(async () => {
     const res = await storeScriptDefinition(asVersionOf(definition, { defId: open.defId, version: open.version }),
       { defId: open.defId, baseVersion: open.version })
     if (!res || !res.ok) {
@@ -1051,7 +1052,7 @@ function StudioBody({
       attached = { outcomes: [{ kind: 'chart', ok: false, text: 'Saved, but the chart could not redraw it. Reload the chart to see it.' }] }
     }
     conv.discard()
-    onClose?.({ receipt: receiptOf({ storedDoc, created: false, outcomes: attached.outcomes || [] }) })
+    onClose?.({ receipt: receiptOf({ storedDoc, created: false, outcomes: attached.outcomes || [] }), ...(alertOn ? { alertOn: { plotKey: alertOn.plotKey } } : {}) })
   }, 'It could not be saved just now, so nothing changed. Try again in a moment.')), [saving, oneSave, open, clearPreview, onChange, conv, onClose])
 
   const [moreOpen, setMoreOpen] = useState(false)
@@ -1157,7 +1158,7 @@ function StudioBody({
   const primaryLabel = editMode ? (saving ? 'Saving…' : 'Save changes') : (saving ? 'Adding…' : 'Add to chart')
   const canPrimary = conv.canSave && (!!onChange || editMode)
   const primary = (
-    <button type="button" className={styles.gold} data-testid="create-indicator-save" disabled={!canPrimary} onClick={save}>{primaryLabel}</button>
+    <button type="button" className={styles.gold} data-testid="create-indicator-save" disabled={!canPrimary} onClick={() => save()}>{primaryLabel}</button>
   )
 
   // ⭐ LEARNING LOOP P3 -- "Not what I meant" on a reply that built something: the member's ask, what was built (the
@@ -1173,12 +1174,14 @@ function StudioBody({
 
   // (2027-01-02) AN ALERT ASKED FOR: one press under the newest reply adds the program and opens the alert form (`alertOffer.js`)
   const alertButton = (t, lead) => {
-    if (!standIn || scriptEdit || !onChange || !sym || t !== transcript[transcript.length - 1]) return null
-    const offer = alertOffer(standIn, memberWordsOf(t), lead)
+    const built = standIn || (!conv.workingScript && state.working) || null      // the program drawn here, else the formula on the bench
+    if (!built || !onChange || !sym || t !== transcript[transcript.length - 1] || (!standIn && !canPrimary)) return null
+    const offer = alertOffer(built, memberWordsOf(t), lead, { editing: !!scriptEdit || editMode })
+    const press = () => (!standIn ? save(offer) : scriptEdit ? saveScriptVersion(standIn, offer) : addStandIn(standIn, offer))
     return offer && (
       <div className={styles.cardActions}>
         <button type="button" className={styles.stepBtn} data-testid="create-indicator-alert-offer" disabled={busy || saving || standInBusy}
-          onClick={() => addStandIn(standIn, offer)}>{standInBusy ? 'Adding...' : offer.label}</button>
+          onClick={press}>{standInBusy ? 'Adding...' : offer.label}</button>
       </div>
     )
   }
@@ -1355,6 +1358,7 @@ function StudioBody({
           )}
           {d.notIncluded.length > 0 && <DoesNot items={d.notIncluded} />}
           {d.notes.map((n) => <p key={n} className={styles.replyNote} data-testid="create-indicator-door-note">{n}</p>)}
+          {current && alertButton(t, lead)}
           {!t.bySetting && notMeant(t, [d.meaning, lead].filter(Boolean).join(' '), 'formula')}
         </div>
       )
@@ -1395,7 +1399,7 @@ function StudioBody({
         </label>
       )}
       <div className={styles.cardActions}>
-        <button type="button" className={styles.gold} data-testid="create-indicator-card-save" disabled={!canPrimary} onClick={save}>{primaryLabel}</button>
+        <button type="button" className={styles.gold} data-testid="create-indicator-card-save" disabled={!canPrimary} onClick={() => save()}>{primaryLabel}</button>
         {!editMode && <button type="button" className={styles.ghost} data-testid="create-indicator-save-only" disabled={!conv.canSave} onClick={saveOnly}>Save to My Indicators</button>}
         {editMode && <button type="button" className={styles.ghost} data-testid="create-indicator-save-as-new" disabled={!conv.canSaveAsNew}
           title="Keep the saved one as it is and save this as a new indicator" onClick={saveAsNew}>Save as new</button>}

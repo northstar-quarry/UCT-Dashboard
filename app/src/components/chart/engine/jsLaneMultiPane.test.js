@@ -19,7 +19,7 @@ import * as registry from './nativeRegistry'
 import { resetScriptColumns, warmScriptLane } from './scriptColumns'
 import { runtimeObjectsOf } from './runtime/runtimeObjects.js'
 import { createBinder } from './binder'
-import { resolvePlacement, stripPlacement } from './placement'
+import { resolvePlacement, stripPlacement, footStripPx } from './placement'
 import { createFakeChart, makeBars } from './__tests__/fakeChart'
 import { __setPaneModeForTest, computePaneLayout, defaultPaneKeys, SEPARATOR_PX } from './paneLayout'
 import { PANE_PARTS, panePartsOf, partDefinition, partDefId, partInstanceId, expandPaneParts, expandPaneKeys,
@@ -280,6 +280,10 @@ describe("pane: 'under', the foot of the price chart", () => {
       applyData: (series, data) => { if (series && data) series.setData(data) },
     })
     expect(fake.calls.filter((c) => JSON.stringify(c).includes('"top":0.955')).length).toBeGreaterThan(0)
+    // (2027-01-02) and says so, for what stands at the pane's foot (the 3M / 6M / YTD buttons stand above it)
+    expect(binder.drawsFootStrip()).toBe(true)
+    expect([footStripPx(400), footStripPx(0), footStripPx(undefined)]).toEqual([20, 0, 0])
+    expect(createBinder({ chart: createFakeChart().chart, LWC: fake.LWC }).drawsFootStrip()).toBe(false)
   })
   it('it is no pane of its own: nothing is added to the stack, and nothing is offered to move', () => {
     registry.installUserDefinitions([doc(UNDER('own'), 'u_underown001')])

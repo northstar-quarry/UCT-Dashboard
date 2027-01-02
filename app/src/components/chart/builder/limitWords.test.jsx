@@ -16,7 +16,7 @@ vi.mock('./inspect/markCompute', () => {
 import IndicatorStudio from './studio/IndicatorStudio'
 import SharePanel, { RECIPIENT_SEES_SENTENCE, LINK_COPIED_LINE } from './SharePanel'
 import SaveReceipt, { SHARE_LABEL, OPEN_YOURS_LABEL, WHERE_IT_IS_LINE } from './studio/SaveReceipt'
-import { MAX_SAVED_INDICATORS, MAX_LIBRARY_LISTINGS, SAVED_NOTE_WITHIN, savedCountNote, savedIndicatorCount, memoryNote, LISTING_LIMIT_LINE } from './limitWords'
+import { MAX_SAVED_INDICATORS, MAX_LIBRARY_LISTINGS, SAVED_NOTE_WITHIN, savedCountNote, savedIndicatorCount, memoryNote, MEMORY_MESSAGES, LISTING_LIMIT_LINE } from './limitWords'
 import { CONVERSE_LIMITS, messageLengthNote } from './authoring/converseClient'
 import { IMPORT_MAX_CHARS } from './authoring/codePaste'
 
@@ -62,9 +62,9 @@ describe('saved indicators: the count shows as the limit comes near', () => {
 })
 
 describe('what the UCT Agent rereads', () => {
-  it.each([[0], [1], [CONVERSE_LIMITS.maxSnippets]])('CONTROL: with %i messages everything is still read, so nothing is said', (n) => { expect(memoryNote(n)).toBe('') })
+  it.each([[0], [1], [CONVERSE_LIMITS.maxSnippets + 1], [MEMORY_MESSAGES]])('CONTROL: with %i messages everything is still read, so nothing is said', (n) => { expect(memoryNote(n)).toBe('') })
   it('past that, it says how many are reread and what to do about the rest', () => {
-    expect(memoryNote(CONVERSE_LIMITS.maxSnippets + 1)).toBe('The UCT Agent rereads the last 6 messages here and the indicator as it stands now. If something you said earlier still matters and is not in the indicator, say it again.')
+    expect(memoryNote(MEMORY_MESSAGES + 1)).toBe('This is a long conversation: the UCT Agent rereads your last 23 messages and the indicator as it stands now. If something you said before that still matters and is not in the indicator, say it again.')
   })
 })
 
@@ -128,12 +128,15 @@ describe('the studio holds a message that is over the limit', () => {
 })
 
 describe('the studio says what is reread once the conversation is longer than that', () => {
-  it('nothing for the first three exchanges; the note from the fourth', async () => {
-    studio()
+  it('⭐ what they asked before the recent turns is sent with the next message, and nothing tells them to repeat it', async () => {
+    const converse = studio()
     for (const q of ['what does it mark', 'on which bars', 'why the 50-day']) await say(q)
     expect(screen.queryByTestId('create-indicator-memory-note')).toBeNull()      // 6 messages: all still read
+    expect(converse.mock.calls[2][0].earlier).toBeUndefined()
     await say('and on weekly')
-    expect(screen.getByTestId('create-indicator-memory-note').textContent).toMatch(/rereads the last 6 messages/)
+    await say('like the first one')
+    expect(screen.queryByTestId('create-indicator-memory-note')).toBeNull()
+    expect(converse.mock.calls[4][0].earlier).toEqual(['what does it mark'])
   })
 })
 

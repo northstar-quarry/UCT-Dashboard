@@ -183,7 +183,7 @@ import { drawingMaps } from './chart/engine/objectPriceMap.js'
 import { tableMarksOf } from './chart/engine/objectTableMarks.js'
 import { tablePaneBinding } from './chart/engine/objectTablePane.js'
 import { makeRoomForLabels, AHEAD_ROOM_BARS } from './chart/labelRoom'
-import { resolvePlacement, resolvePreset } from './chart/engine/placement'
+import { footStripPx, resolvePlacement, resolvePreset } from './chart/engine/placement'
 import { registerManifestChart } from './chart/engine/paneLayout'
 // ⚠️ `engineOwnedDefIds` is NOT imported here any more (B5 Task 4). It is not
 // dead — it keeps its own suite in `engine/instances.test.js` — but StockChart's
@@ -20958,7 +20958,9 @@ function StockChartBody({
             // that `lookbackBottomPx` takes no pane argument AT ALL — that is what
             // makes "the lookback bar does not move with Price" structural rather
             // than a number that happens to come out right today.
-            const bottom = plan.lookbackBottom
+            // (2027-01-02) a strip of states along the foot of the price chart is not drawn under these buttons
+            const foot = lookbackOverPrice(measured) && engineRef.current?.binder?.drawsFootStrip?.() ? footStripPx(priceH) : 0
+            const bottom = plan.lookbackBottom + foot
             const tight = lookbackTight(measured)
             if (rb.hasAttribute('data-tight') !== tight) rb.toggleAttribute('data-tight', tight)
             if (bottom !== lastBottom || rb !== lastRb) { lastBottom = bottom; lastRb = rb; rb.style.bottom = `${bottom}px` }

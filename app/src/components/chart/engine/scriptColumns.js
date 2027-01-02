@@ -546,6 +546,33 @@ export function readSupply(def, bars, ctx, computeFor, inputs = null) {
     monthsShown.set(key, ends.map((j) => c[j]))
     return shift(monthsShown.get(key))
   }
+  // (2027-01-02, 200 weeks of highs and lows on 9,000 days: 400 runs of the formula engine, 3 s) A PERIOD k BACK IS FOUND, NOT
+  // COMPUTED AGAIN: the same read over each bar's own number says which period a bar has, in order, so the values the read
+  // at 0 gives are the whole list and every k is a step along it. Null hands the read to the engine, as before.
+  const shifted = new Map()
+  const plainColumn = (tf, field, rows, tag) => {
+    const d = readDefinition(tag ? { ...def, id: `${def && def.id}${tag}` } : def, '', tf, field, 0, false)
+    const cols = computeFor(tag ? { ...d, compute: { ...d.compute, fn: `${d.compute.fn}${tag}` } } : d, rows, {}, { ...(ctx || {}), hostPane: undefined }) || {}
+    return !columnErrors(cols).v && cols.v && cols.v.length === bars.length ? cols.v : null
+  }
+  const periodsBack = (tf, field, back) => {
+    if (!shifted.has(tf)) {
+      const nos = plainColumn(tf, 'high', bars.map((b, i) => ({ ...b, o: i + 1, h: i + 1, l: i + 1, c: i + 1, v: 1 })), '~periods')
+      const at = [], first = []
+      let sure = !!nos
+      for (let i = 0; sure && i < nos.length; i++) {
+        if (!Number.isFinite(nos[i])) { if (first.length) sure = false; at.push(-1); continue }
+        if (!first.length || nos[i] !== nos[first[first.length - 1]]) { if (first.length && nos[i] < nos[i - 1]) sure = false; first.push(i) }
+        at.push(first.length - 1)
+      }
+      shifted.set(tf, sure ? { at, first, values: new Map() } : null)
+    }
+    const p = shifted.get(tf)
+    if (!p) return null
+    if (!p.values.has(field)) { const c = plainColumn(tf, field, bars, ''); p.values.set(field, c && p.first.map((i) => c[i])) }
+    const values = p.values.get(field)
+    return values && p.at.map((j) => (j >= back && Number.isFinite(values[j - back]) ? values[j - back] : null))
+  }
   const read = (key) => {
     // (2026-12-13) `<sym>|<tf>|<field>|<k>`: k closed periods back, the formula lane's `tf(field[k], code)`
     const k = parseReadKey(key)
@@ -618,6 +645,10 @@ export function readSupply(def, bars, ctx, computeFor, inputs = null) {
       if (w) return w
     }
     const own = ownTimeframeRead(tf, ctx && ctx.tf)
+    if (back > 0 && tf && !sym && !own && !inside && SHIFTED_FIELDS.includes(field)) {
+      const v = periodsBack(tf, field, back)
+      if (v) return { v }
+    }
     const cols = computeFor(readDefinition(def, sym, own ? '' : tf, field, back, !own && inside === true), bars, {}, { ...(ctx || {}), hostPane: undefined }) || {}
     const err = columnErrors(cols).v
     if (err) return { guard: err.guard || 'script:runtime', message: err.message || `the read ${key} could not be computed` }
@@ -627,6 +658,8 @@ export function readSupply(def, bars, ctx, computeFor, inputs = null) {
   }
   return { sig: `${sig}${missing.length ? `|none:${missing.join(',')}` : ''}`, supply: { symbols, timeframes, read }, missing, notes }
 }
+
+const SHIFTED_FIELDS = Object.freeze(['open', 'high', 'low', 'close', 'volume'])
 
 /** ⭐⭐ (2026-12-19) Is a declared timeframe read the chart's own timeframe (`'D'` on a daily chart, `'W'` on a weekly)?
  *  Such a read is computed on the chart's own bars. The server's twin is `script_server_lane.own_timeframe_read`. */

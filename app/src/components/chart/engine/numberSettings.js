@@ -151,7 +151,16 @@ function atSymbols(name, def, inputs) {
  *  JAVASCRIPT INDICATOR'S NAME FOLLOWS ITS SETTINGS. `name` with each number that is a declared numeric setting's DEFAULT
  *  written as this instance's value ("Breakout 20" at a lookback of 55 is "Breakout 55"). Unchanged where the instance
  *  changed nothing, where two settings share that default and now differ (which one the name means cannot be told), and
- *  for every definition that is not a script. Never throws. */
+ *  for every definition that is not a script. Never throws.
+ *  (2027-01-02) Two settings on one default that now differ: the name means the one it shares a word with ("RSI 14" over
+ *  'RSI length' 14 and 'ATR length' 14 set to 21 and 14 is "RSI 21"). None, or several: left as it was. */
+const wordsOf = (t) => new Set(String(t || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 1 && !COMMON.has(w)))
+const COMMON = new Set(['length', 'len', 'bars', 'bar', 'days', 'day', 'period', 'setting', 'value', 'of', 'the', 'in', 'to'])
+function oneNamed(name, settings) {
+  const said = wordsOf(name)
+  const hits = settings.filter((s) => [...wordsOf(`${s.key} ${s.label || ''}`)].some((w) => said.has(w)))
+  return hits.length === 1 ? hits[0].to : null
+}
 export function nameAtSettings(given, def, inputs) {
   if (typeof given !== 'string' || !def || !def.compute || def.compute.kind !== 'script' || !isObj(inputs)) return given
   const name = atSymbols(given, def, inputs)
@@ -160,9 +169,9 @@ export function nameAtSettings(given, def, inputs) {
     if (!i || typeof i.key !== 'string' || typeof i.default !== 'number' || !Number.isFinite(i.default)) continue
     const now = Object.prototype.hasOwnProperty.call(inputs, i.key) ? inputs[i.key] : i.default
     const to = typeof now === 'number' && Number.isFinite(now) ? now : i.default
-    if (moved.has(i.default) && moved.get(i.default) !== to) moved.set(i.default, null)
-    else if (!moved.has(i.default)) moved.set(i.default, to)
+    moved.set(i.default, [...(moved.get(i.default) || []), { key: i.key, label: i.label, to }])
   }
+  for (const [from, all] of moved) moved.set(from, all.every((s) => s.to === all[0].to) ? all[0].to : oneNamed(given, all))
   let changed = false
   for (const [from, to] of moved) if (to !== null && to !== from) changed = true
   if (!changed) return name

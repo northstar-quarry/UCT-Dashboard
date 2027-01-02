@@ -33,7 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   newAuthoringState, openAuthoringState, applyTurn, undo, readback, isDirty, PATCH_CONTRACT,
 } from './authoring'
-import { converseTurn, transcriptSnippets, distinctNotUnderstood, dataGapLines } from './authoring/converseClient'
+import { converseTurn, earlierAsks, transcriptSnippets, distinctNotUnderstood, dataGapLines } from './authoring/converseClient'
 import { scriptCarrierBlock, currentScriptOf, isUndoAsk, withEarlier } from './authoring/workingScript'
 import MessageLength from './authoring/MessageLength'
 import { classifyTurn, OUTCOMES } from './authoring/turnOutcome'
@@ -390,6 +390,7 @@ export default function ConverseBox({
     const before = stateRef.current
     // ⭐ P3: the assistant's own replies (answer AND change) ride along as context.
     const snippets = transcriptSnippets(transcript)
+    const earlier = earlierAsks(transcript)        // (2027-01-02) what they asked before those turns
     // ⭐⭐ G1 — the picture rides with THIS turn (and its one repair) only, then the box is clear of it
     const picked = pictureRef.current
     const withPicture = picked ? { image: picked } : {}
@@ -437,7 +438,7 @@ export default function ConverseBox({
         : (!before.working || (workingScript && workingScript.companion)) && opensScripts
           && scriptCarrierBlock(workingScript) ? { script: workingScript } : {}
       if (carried.script) carried.script = withEarlier(carried.script, transcript, words)   // (2026-12-30) what it was, when some of it is asked back
-      let res = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture, ...carried })
+      let res = await converse({ message: words, state: before, gateCtx, snippets, earlier, ...withPicture, ...carried })
       let turn = classifyTurn(res)
       // ⭐ THE ANSWER IS A SCRIPT: this window's own engine judges it. While it does not run fully the
       // engine's refusal goes back for a repair, a bounded number of times; the entry leads with the
@@ -447,7 +448,7 @@ export default function ConverseBox({
       // the sandbox's own error, and offered to the member to add (`jsScriptAnswer.settleJs`)
       if (res && res.turn === 'js' && res.script && typeof res.script.source === 'string' && opensScripts) {
         const settled = await settleJs(res,
-          (refusal) => converse({ message: words, state: before, gateCtx, snippets, ...carried, scriptRefusal: refusal }),
+          (refusal) => converse({ message: words, state: before, gateCtx, snippets, earlier, ...carried, scriptRefusal: refusal }),
           { chart: chartRef.current || null, cancelled: () => !openRef.current })
         if (!openRef.current) return
         // ⭐⭐ (2026-12-22, rig idea M009) THE BENCH WRITTEN AGAIN AS A SCRIPT TAKES THE FORMULA'S PLACE HERE TOO, by the
@@ -461,7 +462,7 @@ export default function ConverseBox({
       }
       if (turn.outcome === OUTCOMES.ANSWER && res && res.script && opensScripts) {
         const settled = await settleScript(res,
-          (refusal) => converse({ message: words, state: before, gateCtx, snippets, ...carried, scriptRefusal: refusal }),
+          (refusal) => converse({ message: words, state: before, gateCtx, snippets, earlier, ...carried, scriptRefusal: refusal }),
           { check: (pine, script, { cancelled } = {}) => checkScript(pine, { chart: chartRef.current || null, admission: script && script.admission, cancelled }),
             // (the sheet closed mid-answer: no more waiting, no more repair calls)
             cancelled: () => !openRef.current })
@@ -483,7 +484,7 @@ export default function ConverseBox({
         const dry = applyTurn(stateRef.current, offeredEnvelope(turn, words), { gateCtx })
         const errors = dry.result && dry.result.status === 'refused' ? (dry.result.errors || []) : []
         if (errors.length) {
-          const again = await converse({ message: words, state: before, gateCtx, snippets, ...withPicture,
+          const again = await converse({ message: words, state: before, gateCtx, snippets, earlier, ...withPicture,
             browserRefusal: { envelope: turn.envelope, errors: errors.map((e) => memberError(e).detail) } })
           const second = classifyTurn(again)
           if (second.outcome !== OUTCOMES.REFUSED) { res = again; turn = second }
@@ -556,7 +557,7 @@ export default function ConverseBox({
     setPartial(null)
     setBusy(true)
     try {
-      const res = await converse({ message: choice.message, state: base, gateCtx, snippets: transcriptSnippets(transcript),
+      const res = await converse({ message: choice.message, state: base, gateCtx, snippets: transcriptSnippets(transcript), earlier: earlierAsks(transcript),
         ...(choice.readings ? { readings: choice.readings } : {}) })
       const turn = classifyTurn(res)
       if (turn.outcome !== OUTCOMES.CHANGE || !turn.envelope) {

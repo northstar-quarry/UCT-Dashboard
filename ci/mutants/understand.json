@@ -1,0 +1,114 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "about": "(2027-01-02) Earlier messages carried, names that follow their settings, a strip clear of the range buttons, one-press alerts on formulas and saved indicators, years counted, and periods back stepped to. Every rule, broken once, must turn its rail red.",
+  "mutants": [
+    {
+      "id": "UN-1",
+      "mutant": "a separate indicator is told the last one's requests",
+      "file": "api/services/definition_conversation.py",
+      "from": "conversation_memory.during(None if as_new is True else earlier,",
+      "to": "conversation_memory.during(earlier,",
+      "rail": "python -m pytest tests/test_conversation_memory.py",
+      "expectRed": "test_a_turn_holds_its_own_and_a_separate_indicator_starts_clean"
+    },
+    {
+      "id": "UN-2",
+      "mutant": "a browser sends as many earlier messages as it likes",
+      "file": "api/services/conversation_memory.py",
+      "from": "isinstance(r, str) and r.strip())[-MAX_ASKS:])",
+      "to": "isinstance(r, str) and r.strip()))",
+      "rail": "python -m pytest tests/test_conversation_memory.py",
+      "expectRed": "test_what_the_browser_sends_is_bounded_and_never_trusted"
+    },
+    {
+      "id": "UN-3",
+      "mutant": "the formula writer is not told them",
+      "file": "api/services/conversation_memory.py",
+      "from": "return {\"what\": NOTE, \"said\": rows} if rows else {}",
+      "to": "return {}",
+      "rail": "python -m pytest tests/test_conversation_memory.py",
+      "expectRed": "test_the_formula_writer_reads_them_beside_the_recent_turns"
+    },
+    {
+      "id": "UN-4",
+      "mutant": "the studio does not send them",
+      "file": "app/src/components/chart/builder/studio/useIndicatorConversation.js",
+      "from": "converse(earlierRef.current.length ? { ...args, earlier: earlierRef.current } : args)",
+      "to": "converse(args)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/limitWords.test.jsx",
+      "expectRed": "what they asked before the recent turns is sent with the next message"
+    },
+    {
+      "id": "UN-5",
+      "mutant": "the UCT Agent does not send them",
+      "file": "app/src/components/chart/builder/agentAuthoring.js",
+      "from": "converse: earlier.length ? (args) => call({ ...args, earlier }) : call,",
+      "to": "converse: call,",
+      "rail": "cd app && npx vitest run src/components/chart/builder/agentAuthoring.test.js",
+      "expectRed": "what was asked before the recent turns is carried"
+    },
+    {
+      "id": "UN-6",
+      "mutant": "a name two settings share is rewritten by either",
+      "file": "app/src/components/chart/engine/numberSettings.js",
+      "from": "return hits.length === 1 ? hits[0].to : null",
+      "to": "return hits.length ? hits[0].to : settings[0].to",
+      "rail": "cd app && npx vitest run src/components/chart/engine/numberSettingsNameAtSettings.test.js",
+      "expectRed": "two settings that start on one number"
+    },
+    {
+      "id": "UN-7",
+      "mutant": "the chart never says it drew a strip at its foot",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "footStrip = settled.some(",
+      "to": "footStrip = [].some(",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneMultiPane.test.js",
+      "expectRed": "the chart writes the thin band for it"
+    },
+    {
+      "id": "UN-8",
+      "mutant": "no alert button on a formula",
+      "file": "app/src/components/chart/builder/studio/alertOffer.js",
+      "from": "!['script', 'ast'].includes(def.compute.kind)",
+      "to": "!['script'].includes(def.compute.kind)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/alertOffer.test.js",
+      "expectRed": "a formula: its mark by name"
+    },
+    {
+      "id": "UN-9",
+      "mutant": "a formula saved for an alert opens no form",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "!standIn ? save(offer) :",
+      "to": "!standIn ? save() :",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/alertOffer.studio.test.jsx",
+      "expectRed": "a formula build offers it under its own reply"
+    },
+    {
+      "id": "UN-10",
+      "mutant": "a changed saved program opens no form",
+      "file": "app/src/components/chart/builder/studio/IndicatorStudio.jsx",
+      "from": "scriptEdit ? saveScriptVersion(standIn, offer)",
+      "to": "scriptEdit ? saveScriptVersion(standIn)",
+      "rail": "cd app && npx vitest run src/components/chart/builder/studio/alertOffer.studio.test.jsx",
+      "expectRed": "a saved program changed by asking"
+    },
+    {
+      "id": "UN-11",
+      "mutant": "a period back is one period off",
+      "file": "app/src/components/chart/engine/scriptColumns.js",
+      "from": "(j >= back && Number.isFinite(values[j - back]) ? values[j - back] : null)",
+      "to": "(j >= back && Number.isFinite(values[j - back + 1]) ? values[j - back + 1] : null)",
+      "rail": "cd app && npx vitest run src/components/chart/engine/jsLaneTfBack.test.js",
+      "expectRed": "W on a D chart"
+    },
+    {
+      "id": "UN-12",
+      "mutant": "a study is never told to ask how far back",
+      "file": "api/services/door_build_rules.py",
+      "from": "CASES_COUNTED_RULE, YEARS_RULE, TESTED_ON_RULE",
+      "to": "CASES_COUNTED_RULE, TESTED_ON_RULE",
+      "rail": "python -m pytest tests/test_years_counted_and_names.py",
+      "expectRed": "test_it_is_the_script_lanes_rule_only"
+    }
+  ]
+}

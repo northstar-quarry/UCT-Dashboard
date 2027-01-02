@@ -20,7 +20,7 @@
 
 import { readback, isDirty } from './authoring'
 import { newAuthoringState } from './authoring/authoringState'
-import { converseTurn, transcriptSnippets } from './authoring/converseClient'
+import { converseTurn, earlierAsks, transcriptSnippets } from './authoring/converseClient'
 import { currentScriptOf } from './authoring/workingScript'
 import {
   readSession, writeSession, clearSession, createKey, editKey, mintScope, sessionKeys, isHeldInDock,
@@ -327,13 +327,15 @@ export async function draftTurn(draftRef, message, opts = {}, ctx = {}) {
   const before = snap.state
   const gateCtx = gateCtxOf(ctx)
   const snippets = transcriptSnippets(snap.transcript)
+  const earlier = earlierAsks(snap.transcript)      // (2027-01-02) what they asked before those turns
+  const call = ctx.converse || converseTurn
   const withMember = append(snap.transcript, [{ role: 'member', text: words }])
   let out = localTurn(before, words, { sym: ctx.sym || null, tf: ctx.tf || null, gateCtx })
   if (!out) {
     out = await modelTurn(before, () => {
       const now = readSession(key)
       return now && now.state ? now.state : before
-    }, words, { snippets, gateCtx, converse: ctx.converse || converseTurn,
+    }, words, { snippets, gateCtx, converse: earlier.length ? (args) => call({ ...args, earlier }) : call,
       // ⭐⭐ (2026-12-07 diag Set H 4f75960, 2) the working script rides with the turn as the dock sends it: while no
       // formula is on the bench, or when it is a companion beside the bench (`useIndicatorConversation.send`)
       ...carriedScriptOf(before, snap.transcript),

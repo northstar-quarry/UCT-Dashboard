@@ -72,7 +72,7 @@ import { outputTypeOf, OUTPUT_TYPES } from './outputType'
 import { plotHiddenAt, plotLineStyleAt } from './knobBind.js'
 import { paneMode, paneStretchPlan, paneHeightMismatch } from './paneLayout'
 import { createFillPrimitive, createFillLayerGroup } from './fillPrimitive'
-import { MAIN_PRICE_SCALE_ID, PIN_SCALE_PREFIX, PLOT_SCALE_PREFIX, applyAxisTenancy, plotPlacement, stripPlacement } from './placement'
+import { MAIN_PRICE_SCALE_ID, PIN_SCALE_PREFIX, PLOT_SCALE_PREFIX, STRIP_SCALE_MARGINS, applyAxisTenancy, plotPlacement, stripPlacement } from './placement'
 import { fillOpacityOf, fillPaint, staticFillOf } from './fillPaint'
 import { opaqueOf } from '../designTokens'
 import { createBackgroundPrimitive, isNaColour, staticPaintColour } from './paintPrimitive'
@@ -1548,6 +1548,8 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
   const noticeScope = typeof scope === 'string' ? scope : ''
   /** Last pass's bindings, each carrying `series`, `guideHandles`, `paneIndex`. */
   let held = []
+  /** (2027-01-02) does the last pass draw a thin strip along the foot of the price chart (`stripPlacement`)? */
+  let footStrip = false
   /** ⭐⭐ Bands hosted on the CHART'S OWN PRICE SERIES, for an instance that has no
    *  visible binding of its own to host them: `instanceId → {host, fills: Map}`. */
   let priceHosted = new Map()
@@ -2541,6 +2543,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     pruneDrops(null)
     pruneMarkers(null)
     held = []
+    footStrip = false
     lastColumnErrors = new Map()
     for (const id of stoppedIds) setRuntimeErrorNotice(id, null, noticeScope)
     stoppedIds.clear()
@@ -3548,6 +3551,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       : resolved.map((r) => (r && r.ok ? r.value : null)))
       .map((p, i) => plotPlacement(p, bind[i].plot, bind[i].instanceId, ctx))   // (2027-01-02) a line on a scale of its own
       .map((p, i) => stripPlacement(p, bind[i].def, (key) => columns.get(bindingKey(bind[i].instanceId, key))))   // a strip of state is thin
+    footStrip = settled.some((p) => p && p.scaleOptions && p.scaleOptions.scaleMargins && p.scaleOptions.scaleMargins.top === STRIP_SCALE_MARGINS.top)
     // ⭐ ROW 41 — every event glyph's host, decided before any series option is.
     // Same priceIndex default as placement's priceIndexOf.
     const _priceIdx = ctx.paneLayout && Number.isInteger(ctx.paneLayout.priceIndex) && ctx.paneLayout.priceIndex >= 0
@@ -4887,5 +4891,5 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
     }
   }
 
-  return { sync, visibleBarsMoved, teardown, bindings, scriptRuns, paneBindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, stackScripts, blankSeries }
+  return { sync, visibleBarsMoved, teardown, bindings, scriptRuns, drawsFootStrip: () => footStrip, paneBindings, drawingAnchorOf, columnErrorsOf, flushPendingData, pendingDataCount, prepare, stackScripts, blankSeries }
 }

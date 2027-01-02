@@ -687,6 +687,9 @@ class ConverseIn(BaseModel):
     view: dict
     authoring: Optional[dict] = None
     snippets: Optional[list] = None
+    #: (2027-01-02) what the member asked BEFORE those turns, their own words only (`conversation_memory`); untrusted,
+    #: optional, and anything malformed is left out, never a 422
+    earlier: Optional[Any] = None
     #: ⭐ L5 -- the MEASURING switch for worked examples. Honoured for an admin only
     #: (`worked_examples.enabled`); from anyone else it is ignored, never an error.
     examples: Optional[bool] = None
@@ -915,7 +918,7 @@ def _converse_turn(body: ConverseIn, user: dict) -> dict:
         admin=(user.get("role") == "admin"), conversation_id=body.conversationId,
         examples=body.examples is True, browser_refusal=body.browser_refusal,
         accepts=body.accepts, addable=body.addable, script_refusal=body.script_refusal, image=body.image,
-        readings=body.readings, script=body.script, working=body.working, as_new=body.as_new,
+        readings=body.readings, script=body.script, working=body.working, as_new=body.as_new, earlier=body.earlier,
         # ⭐ what THIS member chose when the door asked before (their own account row, no one else's)
         memory=indicator_memory.Memory(user["id"]),
         # ⭐ and what they USUALLY use, read from their own saved indicators only when the door asks
