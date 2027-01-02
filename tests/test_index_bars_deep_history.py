@@ -21,7 +21,8 @@ Railed here:
   H9 the kill switch serves Yahoo only;
   H10 the run never holds a hole: it stops at the first session the store lacks;
   H11 the answer's history_rev moves with the store, and the record reaches the answer's fields;
-  H12 the call budget: at most `max_fetches` a pass, and 0 once every session is complete.
+  H12 the call budget: at most `max_fetches` a pass, and 0 once every session is complete;
+  H14 the 15 and 30 minute copies made of the 5 minute one (2027-01-02) carry the history that Yahoo's own would.
 """
 import datetime as dt
 import json
@@ -370,3 +371,38 @@ def test_the_5m_grid_is_served_at_most_its_own_depth_while_the_coarser_grids_use
         "30", d, {b["t"]: b for b in _bars(d, _base(d))}, 300).values()]
     out30, rec30 = index_bars._merge_deep("SPX", "30", sorted(yahoo, key=lambda b: b["t"]))
     assert rec30["from"] == NOV21.isoformat(), "15 / 30 / 60 keep the whole store"
+
+
+# ── H14 (2027-01-02) ─────────────────────────────────────────
+def test_the_copies_made_of_the_5m_one_carry_the_history_that_yahoos_own_would(fmp, monkeypatch):
+    _fill()
+    def fetch(sym, interval, period, divisor):
+        step, rows = {"5m": 300, "15m": 900, "30m": 1800}[interval], []
+        for b in _yahoo([DEC1, DEC2, DEC3, DEC4, DEC5]):
+            if b["t"] % step == 0:
+                rows.append(dict(b))
+            else:
+                rows[-1].update(h=max(rows[-1]["h"], b["h"]), l=min(rows[-1]["l"], b["l"]), c=b["c"], v=rows[-1]["v"] + b["v"])
+        return rows
+    monkeypatch.setattr(index_bars, "_fetch_yf", fetch)
+    monkeypatch.setattr(index_bars, "time", SimpleNamespace(time=lambda: NOW + 5 * 3600, monotonic=lambda: 0.0, sleep=lambda s: None))
+    monkeypatch.setattr(index_bars, "DEEP_5M_SERVED_DAYS", 5)          # the 5 minute copy begins on 12-01: no history of its own
+    from api.services.cache import cache
+    try:
+        for served in (5, 1095):
+            monkeypatch.setattr(index_bars, "DEEP_5M_SERVED_DAYS", served)
+            for tf in ("5", "15", "30"):
+                cache.invalidate(f"idxbars_SPX_{tf}")
+                if os.path.exists(index_bars._disk_path("SPX", tf)):
+                    os.remove(index_bars._disk_path("SPX", tf))
+            index_bars._deep_prefix.clear()
+            index_bars._refresh("SPX", "5")
+            assert index_bars._sum_up("SPX") == 2, index_bars._not_summed
+            index_bars._deep_prefix.clear()
+            for tf in ("15", "30"):
+                made, info = cache.get(f"idxbars_SPX_{tf}"), {}
+                assert made["series"] == index_bars._fetch_full_series("SPX", tf, info) and made["repair"] == info["repair"]
+                assert made["repair"]["deep"]["from"] == NOV21.isoformat() and made["series"][0]["t"] == gap.expected_rth_buckets(tf, NOV21)[0]
+    finally:
+        for tf in ("5", "15", "30"):
+            cache.invalidate(f"idxbars_SPX_{tf}")

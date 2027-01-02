@@ -392,6 +392,8 @@ refresh_state  "fresh" | "stale" | "failed"
 - `failed`: the newest refresh of this series got nothing from any vendor AFTER the served
   copy was stored (or nothing is stored): the rows are as old as `refreshed_at`, and the
   server logged `[index_bars] refresh FAILED <SYM> <tf>`.
+- A 15 or 30 minute series made of the stored 5 minute one (`index_bars._sum_up`, 2027-01-02) carries
+  that one's `refreshed_at`: the moment Yahoo answered for the candles it is made of.
 Absent on every other answer (unknown, the version rule). Equity answers are unchanged.
 ⛔ Deliberately NOT `verified_through`: clients read that as proof that buckets up to it are
 empty (`barStore/reducer.liveGapStart`) and as authority over the developing bar's extremes,

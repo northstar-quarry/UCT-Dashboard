@@ -28,6 +28,11 @@ hour. FMP's quote is asked every two seconds and is one second old.
   L16 what the log says of each index (how near its closes are to Yahoo's too), and the file that takes them off the charts
   L17 a Yahoo that answers nothing is asked again after 15 seconds, not by each of the answers a chart asks for every two; where no
       live price is shown every answer asks, as before
+  L18 (2027-01-02) no answer waits for Yahoo while the live price carries the stored copy up to now: no candle is missing, and Yahoo is
+      read behind it, once a candle; where the price does not carry it, or the copy is older than two of its candles or ten minutes, the
+      answer waits, as before. Yesterday's last candle stands in front of today's only when it is whole
+  L19 a day's first candle on a copy from before the open: the live price draws it and nobody asks Yahoo; when its first price came too
+      late for a whole candle, Yahoo is asked, as without the live price (`tests/test_index_first_candle.py`)
 """
 import datetime as dt
 import functools
@@ -81,14 +86,19 @@ def candle(sym, start, end):
 
 
 def yahoo(sym, step, now, days):
-    """What Yahoo answers at `now`: every candle of `days` up to `LATE` before it, the newest as far as it has come."""
+    """What Yahoo answers at `now`: every candle of `days` up to `LATE` before it, the newest as far as it has come. VIX trades from 3:00
+    to 9:25 too."""
     out, known = [], int(now) - LATE.get(sym, 40)
     for d in days:
         first, last = (at(d, "03:00"), closes(d) + 900) if sym == "^VIX" else (at(d, "09:30"), closes(d))
+        night, opens = at(d, "09:25"), at(d, "09:30")
         for t in range(first, last, step):
             if t > known:
                 break
-            end = min(t + step, last if t >= closes(d) else closes(d) if t >= at(d, "09:30") else t + step, known + 1)
+            if night <= t < opens:
+                continue
+            until = last if t >= closes(d) else closes(d) if t >= opens else night if t + step <= opens else t + step
+            end = min(t + step, until, known + 1)
             o, h, l, c = candle(sym, t, end)
             out.append({"t": t, "o": o, "h": h, "l": l, "c": c, "v": 1000})
     return out
@@ -1280,3 +1290,261 @@ def test_L17_no_copy_at_all_asks_every_time_and_other_series_are_not_held_back(v
     v.now += 15
     KICK("SPX", "5")
     assert len(asks) == 6 and "SPX_5" not in index_bars._refresh_failed_at
+
+
+# ── L18 ──────────────────────────────────────────────────────────────────────
+@pytest.fixture
+def behind(v, monkeypatch):
+    """`v.waited`: the reads of Yahoo an answer waited for. `v.jobs`: those put off behind one, until `v.catch_up()`."""
+    real = index_bars._refresh_in_request
+    v.waited, v.jobs = [], []
+    monkeypatch.setattr(index_bars, "_refresh_in_request", lambda sym, tf, *a: v.waited.append((sym, tf)) or real(sym, tf, *a))
+    monkeypatch.setattr(index_bars, "_refresh_gave_up_at", {})
+    monkeypatch.setattr(index_bars, "_bg_inflight", set())
+    monkeypatch.setattr(index_bars, "_kick_bg_refresh", KICK)
+    monkeypatch.setattr(index_bars, "_bg_pool", SimpleNamespace(submit=v.jobs.append))
+
+    def catch_up():
+        while v.jobs:
+            v.jobs.pop(0)()
+    v.catch_up = catch_up
+    return v
+
+
+def stored(v, name, tf, when, until):
+    """Yahoo's copy of `when` lies in the store; the index's prices came all the while, until `until`; now it is `until`."""
+    cache.invalidate(f"idxbars_{name}_{tf}")
+    index_live._minutes.clear()
+    v.now = float(when)
+    index_bars._refresh(name, tf)
+    feed(v, index_bars.INDEX_MAP[name][0], max(when - 1300, at(WED, "09:30") + 1), until)
+    v.now = float(until)
+
+
+@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("tf", list(TFS))
+def test_L18_after_a_candles_end_nobody_waits(behind, name, tf):
+    v, step, dice, would = behind, TFS[tf], random.Random(f"{name}{tf}"), 0
+    for _ in range(40):
+        end = at(WED, "09:30") + step * dice.randint(1, 23400 // step - 1)               # (a candle's end, the day's last one's never)
+        when = end - dice.randint(1, min(step - 1, 290))
+        until = dice.choice([*(min(end + s, when + 3600) for s in (0, 1, 2, 3, 7, 14, 31, 62, 125, step + 4)), when + 3700, when + 4000])
+        until = min(until, at(WED, "15:59", 57))
+        stored(v, name, tf, when, until)
+        where = f"stored {end - when} s before a candle's end, opened {until - end} s after it"
+        late = index_bars._copy_behind_since_saved(cache.get(f"idxbars_{name}_{tf}")["series"], tf, when, v.now)
+        wait, old = late or until - when > index_bars.COLD_STALE_S, until - when > min(2 * step, 600)
+        answer = index_bars.fetch_index_bars(name, tf, 5000)
+        assert v.waited == [(name, tf)] * (wait and old), where
+        judge(v, name, tf, answer)
+        there = v.now - LATE.get(index_bars.INDEX_MAP[name][0], 40)
+        bare = [b["t"] for b in answer["bars"] if not b["v"] and b["t"] <= there]
+        assert not wait or len(bare) <= (0 if old else 2), f"{where}: {len(bare)} candles without the volume Yahoo has"
+        if not (wait and old):
+            assert len(v.jobs) == (late or until - when > index_bars._TTL.get(tf, 300)), where
+            would += wait
+        v.catch_up()
+        v.waited.clear()
+        judge(v, name, tf, index_bars.fetch_index_bars(name, tf, 5000))
+        assert v.waited == [] and v.jobs == [], where
+    # (RUT's and VIX's short candles ended a quarter of an hour ago: only a copy over an hour old is waited for)
+    assert would == 0 if name in ("RUT", "VIX") and step < 900 else would > 15, f"{would} of these waited until 2027-01-02"
+
+
+@pytest.mark.parametrize("tf", ["1", "5", "15"])
+@pytest.mark.parametrize("name", ["SPX", "VIX"])
+@pytest.mark.parametrize("takes", [0, 3, 20])
+def test_L18_an_open_chart_never_stands_still(behind, name, tf, takes):
+    """It asks every two seconds; Yahoo takes `takes` seconds for an answer. It is read as often as ever, and nobody waits for it."""
+    v, sym, start = behind, index_bars.INDEX_MAP[name][0], at(WED, "13:07", 20)
+    stored(v, name, tf, start - 50, start)
+    reads = []
+    while v.now < start + 2000:
+        feed(v, sym, v.now - 2, v.now)
+        judge(v, name, tf, index_bars.fetch_index_bars(name, tf, 5000))
+        if v.jobs and not reads or v.jobs and reads[-1][1]:
+            reads.append([v.now, False])
+        if v.jobs and v.now - reads[-1][0] >= takes:
+            v.catch_up()
+            reads[-1][1] = True
+        v.now += 2
+    assert v.waited == []
+    often = index_bars._TTL.get(tf, 300) if name == "VIX" else min(TFS[tf], index_bars._TTL.get(tf, 300))
+    assert 2000 / (often + takes + 4) - 1 <= len(reads) <= 2000 / often + 3, f"Yahoo was read {len(reads)} times"
+
+
+NO_CARRY = {
+    "the switch is off": dict(switch="0"),
+    "only watched": dict(switch="watch"),
+    "not proven": dict(proven=False),
+    "taken off by hand": dict(off=True),
+    "the prices stopped over a minute ago": dict(stop=-62),
+    "they stopped in the candle now running": dict(stop=30, after=92),
+    "the day is over": dict(end="16:00", stop=0),
+    "a pause before the candle's end": dict(pause=(-70, -5)),
+    "a pause over its end": dict(pause=(-45, 25)),
+    "a pause in the candle after it": dict(pause=(20, 95), after=130),
+    "the prices began too late": dict(begin=40, after=130),
+    "the copy is over two candles old": dict(stored=-570),
+    "an ETF in the index's place": dict(proxy=True),
+    "the look itself fails": dict(fault=True),
+}
+
+
+@pytest.mark.parametrize("why", list(NO_CARRY))
+def test_L18_where_the_price_does_not_carry_it_the_answer_waits_as_before(behind, monkeypatch, tmp_path, caplog, why):
+    v, case = behind, NO_CARRY[why]
+    end = at(WED, case.get("end", "11:05"))
+    after, looks = case.get("after", 40), []
+    monkeypatch.setattr(index_live, "_look", lambda look=index_live._look: looks.append(v.now) or look())
+    v.now = float(end + case.get("stored", -100))
+    index_bars._refresh("SPX", "5")
+    begin, stop, (gone, back) = case.get("begin", -2000), case.get("stop", after), case.get("pause", (after, after))
+    feed(v, "^GSPC", end + begin, end + min(stop, gone))
+    feed(v, "^GSPC", end + back, end + stop)
+    v.now = float(end + after)
+    monkeypatch.setenv(index_live.SWITCH, case.get("switch", "1"))
+    if case.get("proven") is False:
+        index_live._proven.clear()
+    if case.get("off"):
+        (tmp_path / "_live.off").write_text("")
+    if case.get("proxy"):
+        cache.get("idxbars_SPX_5")["proxy"] = True
+    if case.get("fault"):
+        monkeypatch.setattr(index_live, "fold", lambda *a: 1 / 0)
+    answer = index_bars.fetch_index_bars("SPX", "5", 5000)
+    assert v.waited == [("SPX", "5")] and answer["refresh_state"] == "fresh" and v.jobs == []
+    assert answer["bars"][-1]["t"] >= end - 300 and ("not looked at" in caplog.text) is (why == "the look itself fails")
+    assert bool(looks) is (index_live.mode() == "on"), "with the switch off nobody looks at the files either"
+
+
+STORED = [-120, 20, 300, 1170, 3300, "07:00", "08:31", "09:05", "09:29", "09:31", "09:40"]     # (seconds after the day before closed; today)
+OPENED = [("09:31", 8), ("09:36", 2), ("10:00", 1), ("10:30", 2)]
+
+
+@pytest.mark.parametrize("silent", [False, True], ids=["Yahoo answers", "Yahoo is silent"])
+@pytest.mark.parametrize("tf", list(TFS))
+@pytest.mark.parametrize("name", ["SPX", "RUT", "VIX"])
+@pytest.mark.parametrize("before, today", [(TUE, WED), (HALF, MON)], ids=["a day", "a half day and a long weekend"])
+def test_L18_a_copy_from_before_the_open(behind, monkeypatch, name, tf, silent, before, today):
+    """⚰️ 2027-01-02, its reader: RUT's half hours stored at 16:05 and opened at 9:31 the next day had yesterday's last one end where RUT was
+    at 15:50, in front of today's, and the page kept it. And VIX's chart lacked the night since the copy was stored. So, for copies of
+    the evening before, the night and the first half hour: what was before the open is what it was while every such answer waited, and
+    the last candle of the day before is whole or has none of today's behind it."""
+    v, sym, step, key, seen = behind, index_bars.INDEX_MAP[name][0], TFS[tf], f"idxbars_{name}_{tf}", set()
+    opens, look, copies, said = at(today, "09:30"), index_bars._live_to_now, {}, []
+    v.days = (before, today)
+    for when in STORED:
+        cache.invalidate(key)
+        v.now = float(at(today, when) if isinstance(when, str) else closes(before) + when)
+        index_bars._refresh(name, tf)
+        copies[v.now] = cache.get(key)
+    v.silent = silent
+
+    def opened_now(copy, carries):
+        monkeypatch.setattr(index_bars, "_live_to_now", carries)
+        cache.set(key, copy, ttl=86400)
+        index_bars._refresh_gave_up_at.clear(), index_bars._refresh_failed_at.clear()
+        index_bars._release(f"{name}_{tf}")                       # (the read behind the answer before this one never came)
+        v.waited.clear(), v.jobs.clear(), said.clear()
+        return index_bars.fetch_index_bars(name, tf, 5000)["bars"]
+
+    for opened in OPENED:
+        v.now = float(at(today, *opened))
+        index_live._minutes.clear()
+        feed(v, sym, opens + 1, v.now)
+        for when, copy in copies.items():
+            if when > v.now:
+                continue
+            new = opened_now(copy, lambda *a: said.append(look(*a)) or said[-1])
+            seen.add((bool(v.waited), new[-1]["t"] >= opens))
+            if said != [True]:                                    # (not asked, or no: the answer from before)
+                old = new
+            else:
+                assert v.waited == []
+                old = opened_now(copy, lambda *a: False)
+            where = f"{name} {tf} stored {dt.datetime.fromtimestamp(when, ET):%d. %H:%M:%S}, opened {opened}"
+            assert [b for b in new if b["t"] < opens] == [b for b in old if b["t"] < opens], where
+            assert [b["t"] for b in new] == [b["t"] for b in old], where
+            last = [b for b in new if at(before, "09:30") <= b["t"] < closes(before)][-1]
+            if new[-1]["t"] >= opens:
+                o, h, l, c = candle(sym, last["t"], closes(before))
+                assert last["t"] + step >= closes(before) and (last["o"], last["h"], last["l"], last["c"]) == (o, h, l, c), where
+    # {it waited, there is something of today}. With a silent Yahoo a piece of yesterday has nothing of today behind it
+    assert seen == ({(False, True), (True, True), (True, False)} if silent else {(False, True), (True, True)})
+
+
+@pytest.mark.parametrize("name, tf", [("SPX", "1"), ("SPX", "5"), ("NDX", "15"), ("VIX", "30")])
+def test_L18_an_hour_without_yahoo(behind, name, tf):
+    """Yahoo has gone silent. An open chart never waits for it, however old its copy gets, and it is asked every 15 seconds. Whoever opens
+    the chart on an old copy when nobody has asked Yahoo for two minutes waits for its answer: the silence may be over."""
+    v, sym, start = behind, index_bars.INDEX_MAP[name][0], at(WED, "13:01", 20)
+    stored(v, name, tf, start - 50, start)
+    v.silent, asked = True, 0
+    while v.now < start + 3600:
+        feed(v, sym, v.now - 2, v.now)
+        answer = index_bars.fetch_index_bars(name, tf, 5000)
+        assert answer["live_as_of"] == told(v.now) and v.waited == []
+        asked += len(v.jobs)
+        v.catch_up()
+        v.now += 2
+    assert 3600 / 17 - 20 <= asked <= 3600 / 15 + 1, asked
+    feed(v, sym, v.now, v.now + 90)
+    v.now += 90
+    assert index_bars.fetch_index_bars(name, tf, 5000)["live_as_of"] == told(v.now) and v.waited == []
+    v.catch_up()
+    feed(v, sym, v.now, v.now + 130)
+    v.now += 130
+    for _ in range(3):
+        assert index_bars.fetch_index_bars(name, tf, 5000)["live_as_of"] == told(v.now) and v.waited == [(name, tf)]
+        v.catch_up()
+
+
+def test_L18_no_copy_at_all(behind):
+    v = behind
+    cache.invalidate("idxbars_NDX_5")
+    feed(v, "^NDX", at(WED, "09:30") + 1, v.now)
+    v.waited.clear()
+    assert index_bars.fetch_index_bars("NDX", "5", 5000)["bars"] and v.waited == []      # (it reads Yahoo by another way: nothing to lay a price on)
+
+
+@pytest.mark.parametrize("value, led", [("1", False), ("0", True)])
+def test_L18_a_follower_answers_itself_and_tells_the_leader(behind, monkeypatch, value, led):
+    """A process that may not ask Yahoo hands a chart that needs it to the leader. Where the price carries the copy it needs nobody."""
+    from api.services import bars_api_roles as roles
+    v, sent = behind, []
+    stored(v, "SPX", "5", at(WED, "11:03"), at(WED, "11:05", 9))
+    index_live._save()
+    for d in (index_live._minutes, index_live._proven):
+        d.clear()
+    index_live._state.update(asking=False, read=None, looked=0.0)
+    cache.invalidate("idxbars_SPX_5")
+    monkeypatch.setenv(index_live.SWITCH, value)
+    monkeypatch.setattr(roles, "_role", "follower")
+    monkeypatch.setattr(roles, "send_index_refresh", lambda sym, tf: sent.append((sym, tf)))
+    if led:
+        with pytest.raises(roles.LeaderOnly):
+            index_bars.fetch_index_bars("SPX", "5", 5000)
+        return
+    for _ in range(3):
+        answer = index_bars.fetch_index_bars("SPX", "5", 5000)
+        judge(v, "SPX", "5", answer)
+    assert sent == [("SPX", "5")] * 3 and v.jobs == []                               # (`send_index_refresh` sends one of them)
+
+
+# ── L19 ──────────────────────────────────────────────
+@pytest.mark.parametrize("name, tf", [("SPX", "5"), ("NDX", "15"), ("DJX", "60"), ("SPX", "1")])
+@pytest.mark.parametrize("first, drawn", [(0, True), (50, False)])
+def test_L19_the_first_candle_of_a_day(v, asks, monkeypatch, name, tf, first, drawn):
+    """The copy is from a moment before the session. The live price draws today's first candle when it has it whole, and nobody asks
+    Yahoo. When its first price came too late for that, Yahoo is asked, as without it (`index_bars._first_candle`)."""
+    monkeypatch.setattr(index_bars, "_opening_asks", {})
+    monkeypatch.setattr(index_bars, "REFRESH_WAIT_S", 30.0)
+    v.now = float(at(WED, "09:29", 40))
+    index_bars.fetch_index_bars(name, tf, 5000)
+    asks.clear()
+    v.now = float(at(WED, "09:31", 10))                  # Yahoo is 66 seconds late at the most: it has the first four of today
+    feed(v, index_bars.INDEX_MAP[name][0], at(WED, "09:30", first), v.now)
+    answer = index_bars.fetch_index_bars(name, tf, 5000)
+    assert answer["bars"][-1]["t"] >= at(WED, "09:30"), "the chart ends with yesterday"
+    assert len(asks) == (0 if drawn else 1) and (not drawn or "live_as_of" in answer)
