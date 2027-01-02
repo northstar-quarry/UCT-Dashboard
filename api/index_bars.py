@@ -1709,9 +1709,11 @@ def _load_disk(sym: str, tf: str) -> Optional[dict]:
 
 def _save_disk(sym: str, tf: str, series: list, proxy: Optional[bool] = None,
                repair: Optional[dict] = None, saved_at: Optional[float] = None) -> None:
+    # ⛔ Its own temp file for every process and thread, as the two sidecars': the warm loop and a chart's read may store the same
+    # copy at the same moment, and in one file they would write over each other.
+    tmp = f"{_disk_path(sym, tf)}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
         os.makedirs(_DISK_DIR, exist_ok=True)
-        tmp = _disk_path(sym, tf) + ".tmp"
         entry = {"saved_at": time.time() if saved_at is None else saved_at, "series": None}
         if proxy is not None:
             entry["proxy"] = proxy
@@ -1723,6 +1725,10 @@ def _save_disk(sym: str, tf: str, series: list, proxy: Optional[bool] = None,
         os.replace(tmp, _disk_path(sym, tf))
     except Exception as e:
         logger.warning(f"[index_bars] disk save failed {sym} {tf}: {e}")
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 #: "SYM_tf" -> unix s of the newest refresh attempt that got no series from any vendor.

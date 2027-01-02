@@ -135,6 +135,7 @@ def test_F1_a_copy_over_an_hour_old_is_read_in_the_request_as_ever(v, monkeypatc
     v.put(at("9:30:30") - 3600, where=where)
     v.clock.now = at("9:31:00")
     assert v.today() is gives and len(v.asked) == 1 and index_bars._opening_asks == {}
+    assert v.kicked == ([] if gives else [("SPX", "5")])   # (a read that left nothing to do is followed by none)
     v.put(at("9:31:00") - 3600, where=where)               # an hour old to the second: not yet
     assert v.today() is gives and len(v.asked) == 2 and list(index_bars._opening_asks) == ["SPX_5"]
 
@@ -308,6 +309,24 @@ def test_F3_the_real_wait_ends_while_the_vendor_still_hangs(v):
 
 
 # -- F4: several processes ------------------------------------------------------------------------------------------------------
+
+def test_F4_two_who_store_the_same_copy_at_once_do_not_write_into_one_file(v, monkeypatch, tmp_path):
+    """The warm loop stores without asking whether a chart's read of the same copy is under way."""
+    both, real, names = threading.Barrier(2), index_bars.os.replace, []
+
+    def replace(tmp, path):
+        names.append(tmp)
+        both.wait(20)                                      # both have written, neither has put its file in place
+        real(tmp, path)
+
+    monkeypatch.setattr(index_bars.os, "replace", replace)
+    with ThreadPoolExecutor(2) as two:
+        list(two.map(lambda n: index_bars._save_disk("SPX", "5", before("5") * n, False, saved_at=float(n)), (1, 300)))
+    assert len(set(names)) == 2 and len(index_bars._load_disk("SPX", "5")["series"]) in (3, 900)
+    monkeypatch.setattr(index_bars.os, "replace", lambda tmp, path: 1 / 0)
+    index_bars._save_disk("SPX", "5", before("5"), False)
+    assert [p.name for p in tmp_path.iterdir()] == ["SPX_5.json"], "no temp file stays behind"
+
 
 def test_F4_a_follower_reads_the_leaders_copy_again_and_never_asks_itself(v, monkeypatch):
     monkeypatch.setattr(roles, "_role", "follower")
