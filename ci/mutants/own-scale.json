@@ -1,0 +1,113 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "OS-1",
+      "mutant": "a line that asked for a scale of its own is drawn on the pane's",
+      "file": "app/src/components/chart/engine/placement.js",
+      "from": "if (!placement || !own || !instanceId) return placement",
+      "to": "return placement",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "has an invisible scale of its own"
+    },
+    {
+      "id": "OS-2",
+      "mutant": "the scale of its own shows an axis",
+      "file": "app/src/components/chart/engine/placement.js",
+      "from": "scaleOptions: { visible: false, borderVisible: false, autoScale: true, mode: 0, scaleMargins: margins }",
+      "to": "scaleOptions: { visible: true, borderVisible: false, autoScale: true, mode: 0, scaleMargins: margins }",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "has an invisible scale of its own"
+    },
+    {
+      "id": "OS-3",
+      "mutant": "lines sharing a name are given a scale each",
+      "file": "app/src/components/chart/engine/placement.js",
+      "from": "${own === true ? plot.key : own}`",
+      "to": "${plot.key}`",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "a name is one scale for the outputs that give it"
+    },
+    {
+      "id": "OS-4",
+      "mutant": "the run never tells the chart",
+      "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+      "from": "...(o.ownScale ? { ownScale: o.ownScale } : {}),",
+      "to": "",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "has an invisible scale of its own"
+    },
+    {
+      "id": "OS-5",
+      "mutant": "a pane may be left with an empty axis",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (op !== \"price\" && !keys.some(",
+      "to": "if (false && !keys.some(",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "is refused by name where it cannot be"
+    },
+    {
+      "id": "OS-6",
+      "mutant": "a fill may join two scales",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (eo && eo.ownScale) __refuse(",
+      "to": "if (false) __refuse(",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "is refused by name where it cannot be"
+    },
+    {
+      "id": "OS-7",
+      "mutant": "the check judges such a line by the pane's size",
+      "file": "api/services/door_self_verify.py",
+      "from": "return bool(spec.get(\"ownScale\"))",
+      "to": "return False",
+      "rail": "python -m pytest tests/test_own_scale.py",
+      "expectRed": "test_THE_CASE_a_small_line_with_its_own_scale_is_not_called_flat"
+    },
+    {
+      "id": "OS-8",
+      "mutant": "a rate is never told to count its cases",
+      "file": "api/services/door_build_rules.py",
+      "from": "(CASES_COUNTED_RULE, r\"how often|hit.?rate|win.?rate|",
+      "to": "(CASES_COUNTED_RULE, r\"zzzz|",
+      "rail": "python -m pytest tests/test_tested_on_the_chart.py",
+      "expectRed": "test_a_rate_brings_the_rule_of_its_count"
+    },
+    {
+      "id": "OS-9",
+      "mutant": "a test is never told what it trades",
+      "file": "api/services/door_build_rules.py",
+      "from": "(TESTED_ON_RULE, r\"back.?test|strateg(y|ies)|buy.{0,40}\\bsell\\b|",
+      "to": "(TESTED_ON_RULE, r\"zzzz|",
+      "rail": "python -m pytest tests/test_tested_on_the_chart.py",
+      "expectRed": "test_a_test_brings_the_rule_of_what_it_trades"
+    },
+    {
+      "id": "OS-10",
+      "mutant": "a band is placed by a line on a scale of its own",
+      "file": "app/src/components/chart/engine/binder.js",
+      "from": "&& !(typeof scaleId === 'string' && scaleId.startsWith(PLOT_SCALE_PREFIX))",
+      "to": "",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "a shaded band is never placed by a line on a scale of its own"
+    },
+    {
+      "id": "OS-11",
+      "mutant": "a level of a window is never told where to begin",
+      "file": "api/services/door_build_rules.py",
+      "from": "(WINDOW_LEVEL_RULE, r\"opening range|\\borb\\b|initial balance|\\blunch|pre-?market|",
+      "to": "(WINDOW_LEVEL_RULE, r\"zzzz|",
+      "rail": "python -m pytest tests/test_window_levels.py",
+      "expectRed": "test_a_window_of_time_brings_the_rule"
+    },
+    {
+      "id": "OS-12",
+      "mutant": "the example begins a line with the range",
+      "file": "api/data/script_lane_contract.md",
+      "from": "bar.line(id + '-hi', st.known, st.hi,",
+      "to": "bar.line(id + '-hi', st.start, st.hi,",
+      "rail": "python -m pytest tests/test_window_levels.py",
+      "expectRed": "test_the_example_begins_its_lines_where_the_range_ends"
+    }
+  ]
+}

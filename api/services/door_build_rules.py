@@ -915,7 +915,24 @@ FLIPPING_LINE_RULE = (
     "A TRAILING LINE THAT CHANGES SIDES IS TWO OUTPUTS, one for each side, each null on every bar of the other: one output joins "
     "the two sides with a tall spike on the flip. Supertrend is `bar.ta.supertrend(factor, length)`, never written by hand: its "
     "`value` goes to the output for its `dir`.")
-ONLY_IN["js"] += (VERSUS_HOLDING_RULE, FLIPPING_LINE_RULE)
+#: (2027-01-02, sfresh-028) a table of rates with no count: 60% of five cases and of five hundred read the same
+CASES_COUNTED_RULE = (
+    "A RATE OR AN AVERAGE SAYS HOW MANY CASES IT IS OF. A table that gives a hit rate, a share or an average outcome has a row (or the same "
+    "cell) for the number of cases it counted and the day of the first one, and no rate at all below 5 cases: the count, and \"too few\". "
+    "A table of the last N days, trades or events that holds fewer says in its title how many it holds.")
+#: (2027-01-02, sfresh-004) the lunch range's lines began at 11:30, two hours before the range was known
+WINDOW_LEVEL_RULE = (
+    "THE HIGH AND LOW OF A STRETCH OF TIME ARE KNOWN WHEN IT ENDS. Lines for the levels of an opening range, a lunch hour, a premarket or any "
+    "window the member names start on the first bar AFTER the window and stop where the member says (that day's close when they do not say). "
+    "The window itself is shown by its shade or its box. Draw them from the window's start, or from the bar that made the high, only when "
+    "the member asks for that.")
+#: (2027-01-02) "how would this have done on QQQ", asked on an AAPL chart: AAPL was traded and the totals were given as QQQ's
+TESTED_ON_RULE = (
+    "A TEST TRADES THE SYMBOL AND THE TIMEFRAME OF THE CHART (`bar.trade` holds the chart's own). When the member names another symbol to trade, "
+    "or rules worded in days while the chart is intraday, build it on the chart's and say so in the reply's FIRST sentence, with what to open to get "
+    "the other. Never give the totals as the named symbol's. A symbol that only decides WHEN to trade (an index above its average) is read with "
+    "`bar.symbol`, and an average of days on an intraday chart with `bar.tf('D', ...)`.")
+ONLY_IN["js"] += (VERSUS_HOLDING_RULE, FLIPPING_LINE_RULE, CASES_COUNTED_RULE, TESTED_ON_RULE, WINDOW_LEVEL_RULE)
 ONLY_IN["js"] += (OWN_MEASURE_RULE, STAGE_RULE, LEVEL_SET_RULE, LISTING_RULE, ALERT_EACH_RULE)
 ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE,
                   STATED_EXTREME_RULE, RETEST_RULE, HOW_MANY_RULE)
@@ -972,6 +989,11 @@ JS_GATES = (
     (FLIPPING_LINE_RULE, r"super.?trend|trail\w*|chandelier|\bsar\b|parabolic|atr (stop|line)|\bflips?\b"),
     (VERSUS_HOLDING_RULE, r"buy.{0,5}hold|\bholding\b|just (hold|held)|benchmark|equity curve|(beat|versus|vs\.?|against|compared? (to|with)) (the )?(market|index|spy|qqq)|"
                           r"backtest|strategy"),
+    (CASES_COUNTED_RULE, r"how often|hit.?rate|win.?rate|percent(age)? of (the )?time|what (percent|share)|odds|probabilit|on average|average (gain|loss|return|move)|"
+                         r"\bstats?\b|statistic|\b(last|past|previous) (\d+|five|ten|twenty) (trades|days|sessions|gaps|signals|events|earnings)\b"),
+    (WINDOW_LEVEL_RULE, r"opening range|\borb\b|initial balance|\blunch|pre-?market|after.?hours|overnight|\bfirst (\w+ )?(\d+|five|ten|fifteen|"
+                        r"thirty|sixty|half|hour|minutes?)\b|\b(london|asian?|tokyo|new york) (session|range|open)|\d{1,2}(:\d\d)? ?(am|pm)? ?(to|-|until|till) ?\d{1,2}:\d\d"),
+    (TESTED_ON_RULE, r"back.?test|strateg(y|ies)|buy.{0,40}\bsell\b|equity curve|\btrades? (it|this|that|the)\b"),
     (LEVEL_GRID_RULE, r"round|level|ladder|grid|whole number"),
     (SWING_EXTREME_RULE, r"swing|pivot|zig.?zag|structure|higher high|lower low|higher low|lower high|wave|fractal"),
     (SHAPE_RULE, r"gap|fvg|imbalance|order.?block|channel|support|resistance|zone|level|box"),

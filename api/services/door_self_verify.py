@@ -1102,6 +1102,11 @@ def _size(vals: Sequence[float]) -> float:
     return mags[min(len(mags) - 1, int(0.9 * len(mags)))] if mags else 0.0
 
 
+def _own_scale(spec: Mapping[str, Any]) -> bool:
+    """(2027-01-02) Is this output drawn on a scale of its own in its pane? Its size beside the pane's other lines, or price, says nothing."""
+    return bool(spec.get("ownScale"))
+
+
 def check_one_scale(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List[Finding]:
     """⭐⭐ (2026-12-12, lanes V and G) THE ONE CHECK OF LINES SHARING A PANE'S SCALE, ADVICE ONLY (`run_advice`): in one
     own pane, the largest and the smallest drawn line ``MIXED_SCALE_RATIO`` or more apart by their largest size on the
@@ -1115,7 +1120,7 @@ def check_one_scale(meta: Mapping[str, Any], columns: Mapping[str, Any]) -> List
         return []
     drawn, moving = [], []
     for key, spec in _outputs(meta).items():
-        if spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or spec.get("hidden"):
+        if spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or spec.get("hidden") or _own_scale(spec):
             continue
         vals = _finite(columns.get(key))
         size = max((abs(x) for x in vals), default=0)
@@ -1190,7 +1195,7 @@ def check_level_view(meta: Mapping[str, Any], columns: Mapping[str, Any],
             continue
         if spec.get("type") == "hline" and isinstance(spec.get("price"), (int, float)):
             p, off = float(spec["price"]), []
-        elif spec.get("type", "line") in LINE_TYPES and spec.get("type") not in UNDRAWN_TYPES:
+        elif spec.get("type", "line") in LINE_TYPES and spec.get("type") not in UNDRAWN_TYPES and not _own_scale(spec):
             col = list(columns.get(key) or [])
             vals = _finite(col)
             if not _is_level(vals):
@@ -1313,7 +1318,7 @@ def check_scale(meta: Mapping[str, Any], columns: Mapping[str, Any], bars: Seque
         high = max(b["h"] for b in bars)
         out = []
         for key, spec in outs.items():
-            if spec.get("type", "line") not in LINE_TYPES or spec.get("hidden") or spec.get("type") in UNDRAWN_TYPES:
+            if spec.get("type", "line") not in LINE_TYPES or _own_scale(spec) or spec.get("hidden") or spec.get("type") in UNDRAWN_TYPES:
                 continue
             vals = _finite(columns.get(key))
             # (2026-12-11, REPORT-1200 aesthetics) not only wholly off the band: mostly off it (an oscillator moved
@@ -1354,7 +1359,7 @@ def check_line_view(meta: Mapping[str, Any], columns: Mapping[str, Any],
         return []
     out: List[Finding] = []
     for key, spec in _outputs(meta).items():
-        if spec.get("hidden") or spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES:
+        if spec.get("hidden") or spec.get("type", "line") not in LINE_TYPES or spec.get("type") in UNDRAWN_TYPES or _own_scale(spec):
             continue
         col = list(columns.get(key) or [])
         if _is_level(_finite(col)):

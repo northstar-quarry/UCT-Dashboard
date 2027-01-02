@@ -3372,6 +3372,7 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
     }
   }
   // `legend` — the crosshair chip this plot contributes. See LEGEND_FIELDS.
+  if (plot.ownScale !== undefined && plot.ownScale !== true && !(typeof plot.ownScale === 'string' && /^[A-Za-z]\w{0,19}$/.test(plot.ownScale))) errors.push(`${path}.ownScale: true, or a short name shared by the lines on it, got ${fmt(plot.ownScale)}`)
   if (plot.logScale !== undefined && plot.logScale !== true) errors.push(`${path}.logScale: true, or left out, got ${fmt(plot.logScale)}`)
   if (plot.legend !== undefined && plot.legend !== null) {
     if (!isPlainObject(plot.legend)) {
