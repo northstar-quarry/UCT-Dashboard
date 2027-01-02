@@ -27,7 +27,6 @@ router = APIRouter()
 
 FLAG = "SCREENER_PROMOTE_ENABLED"
 MAX_SYMBOLS = 500
-PAGE = 500
 
 
 def is_enabled() -> bool:
@@ -53,23 +52,18 @@ class PromoteIn(BaseModel):
 
 
 def screen_tickers(spec: dict, user: dict, limit: int) -> tuple[list[str], int, str | None]:
+    """The screen's first ``limit`` tickers in its own order, how many stocks it holds in all, and the snapshot's date.
+
+    ⛔ ONE SCAN, AND THE TICKER ALONE. Until 2027-01-02 it turned pages of 500, and each page is the whole screen worked out
+    again, with every column of the view: five times for a list of some 2,000 stocks, 2.3 s and more of a member's wait for
+    "New today" (production, 2027-01-01, one answer in ten). One statement is also one moment: between two pages the live
+    prices could move a stock from the one to the other, and it was missed."""
     from api.services.screener import query as scr_query
-    spec = {**(spec or {}), "page_size": PAGE}
-    out: list[str] = []
-    total, snapshot, page = 0, None, 1
-    while len(out) < limit:
-        res = scr_query.run_scan({**spec, "page": page}, user_id=user.get("id"), user=user)
-        rows = res.get("rows") or []
-        total = res.get("total") or total
-        snapshot = snapshot or res.get("snapshot_date")
-        for r in rows:
-            t = (r.get("ticker") or "").strip().upper()
-            if t and t not in out:
-                out.append(t)
-        if len(rows) < PAGE or len(out) >= total:
-            break
-        page += 1
-    return out[:limit], int(total or len(out)), snapshot
+    res = scr_query.run_scan({**(spec or {}), "columns": ["ticker"], "also": None, "page": 1, "page_size": limit},
+                             user_id=user.get("id"), user=user, page_max=limit)
+    names = ((r.get("ticker") or "").strip().upper() for r in res.get("rows") or [])
+    out = list(dict.fromkeys(t for t in names if t))
+    return out, int(res.get("total") or len(out)), res.get("snapshot_date")
 
 
 @router.get("/api/screener/to-watchlist", dependencies=[Depends(_armed)])
