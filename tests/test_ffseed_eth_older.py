@@ -17,6 +17,8 @@ import ast
 import inspect
 import json
 import os
+import shutil
+import sqlite3
 import textwrap
 from collections import namedtuple
 from datetime import date, datetime, timedelta, timezone
@@ -205,11 +207,11 @@ def test_S2_off_or_dry_no_byte_of_a_pack_changes_whatever_files_lie_there(monkey
     assert _built(table)[1] != before[1], "NON-VACUITY: those files change a build with the switch on"
 
 
-def test_S3_off_the_loops_two_calls_read_and_start_nothing(monkeypatch):
+def test_S3_off_the_loops_three_calls_read_and_start_nothing(monkeypatch):
     monkeypatch.setenv("FFSEED_ETH_OLDER_READ", "2026-11-19T01:00Z/all")
     for name in ("starts", "keep_e", "run_read", "dry_run"):
         monkeypatch.setattr(older, name, lambda *a, _n=name, **k: pytest.fail(f"{_n} was called"))
-    assert older.run_due() is None and older.start_dry() is None
+    assert older.run_due() is None and older.start_dry() is None and older.use_cut_pass() is None
 
 
 def test_S4_the_loop_reads_the_pages_last_and_begins_the_comparison_once_before_its_turns():
@@ -222,7 +224,9 @@ def test_S4_the_loop_reads_the_pages_last_and_begins_the_comparison_once_before_
     body = [c for stmt in turns.body for c in calls(stmt)]
     assert body[-3:] == ["drain_due", "ffseed_eth_older.run_due", "_rest(_SLEEP_SECONDS)"], "behind every step of the turn"
     assert "ffseed_eth_older.start_dry" not in body
-    assert "ffseed_eth_older.start_dry" in [c for stmt in fn.body if stmt is not turns for c in calls(stmt)]
+    before = [c for stmt in fn.body[:fn.body.index(turns)] for c in calls(stmt)]
+    assert before[-2:] == ["ffseed_eth_older.use_cut_pass", "ffseed_eth_older.start_dry"]
+    assert "ffseed_eth_older.use_cut_pass" not in body
 
 
 def test_S5_the_flag_ledger_names_the_switch_with_its_values():
@@ -818,6 +822,99 @@ def test_F3b_what_a_stopped_pass_kept_is_used_where_there_is_no_older_file(weeke
     k = older.for_build(FRI, 1000, None)
     assert sum(len(k.pages(s)) for s in SYMS) == out["kept"] and 0 < out["kept"] < 15
     k.close()
+
+
+@pytest.fixture
+def cut(weekend, monkeypatch):
+    """A pass whose process ended when two of its five blocks were kept."""
+    monkeypatch.setattr(older, "BLOCK_READS", 3)
+    real, n = older.Store.commit, [0]
+
+    def dies(self):
+        real(self)
+        n[0] += 1
+        if n[0] == 2:
+            raise KeyboardInterrupt                                     # (nothing of this module catches it)
+    monkeypatch.setattr(older.Store, "commit", dies)
+    with pytest.raises(KeyboardInterrupt):
+        _pass(weekend)
+    monkeypatch.setattr(older.Store, "commit", real)
+    assert _have() == [f"{FRI}.db.part"]
+    return weekend
+
+
+def _used(session=FRI):
+    """{name: the timeframes of the pages a build of `session` would use}, or None: it finds no file."""
+    k = older.for_build(session, 1000, None)
+    if k is None:
+        return None
+    try:
+        return {s: sorted(k.pages(s)) for s in SYMS if k.pages(s)}
+    finally:
+        k.close()
+
+
+def test_F9_what_a_cut_pass_had_kept_is_in_use_from_the_loops_next_start_on(cut, monkeypatch, caplog):
+    assert older.use_cut_pass(now=cut.now) is None and _have() == [f"{FRI}.db.part"], "its start is due: the pass goes on"
+    monkeypatch.setenv("FFSEED_ETH_OLDER_READ", "0")
+    for value in ("dry", "0"):
+        monkeypatch.setenv("FFSEED_ETH_OLDER", value)
+        assert older.use_cut_pass(now=cut.now) is None and _have() == [f"{FRI}.db.part"]
+    monkeypatch.setenv("FFSEED_ETH_OLDER", "1")
+    assert _used() is None, "NON-VACUITY: a build finds nothing before"
+    out = older.use_cut_pass(now=cut.now)
+    assert out["kept"] == 6 and _have() == [f"{FRI}.db"]
+    assert _used() == {s: sorted(older.READ_FIRST[:2]) for s in SYMS}
+    s = older.Store(older.path_of(FRI), FRI)
+    assert s.pages("CCC")["60"].rows() == _page(cut, "CCC", "60") and s.meta("stopped") == "cut"
+    s.close()
+    assert "the 6 pages it had kept are in use from here" in _lines(caplog, "was cut with its process")[-1]
+    assert older.use_cut_pass(now=cut.now) is None and _have() == [f"{FRI}.db"], "once"
+    asked = len(cut.calls)
+    out = _pass(cut, _start("2026-11-21T07:00Z/again"))
+    assert {c[2] for c in cut.calls[asked:]} == set(older.READ_FIRST[2:]) and out["kept"] == 15 and _have() == [f"{FRI}.db"]
+
+
+def test_F9b_a_start_still_to_come_does_not_hold_the_pages_back(cut, monkeypatch):
+    monkeypatch.setenv("FFSEED_ETH_OLDER_READ", "2026-11-23T06:00Z/all")
+    assert older.use_cut_pass(now=cut.now)["kept"] == 6 and _have() == [f"{FRI}.db"]
+
+
+def test_F9c_an_older_reads_file_stays_in_use_as_after_a_pass_that_had_to_stop(cut, monkeypatch):
+    _kept(_table(("AAA",)), syms=("AAA",), tfs=("30",))
+    monkeypatch.setenv("FFSEED_ETH_OLDER_READ", "0")
+    assert older.use_cut_pass(now=cut.now) is None and _have() == [f"{PAGE}.db", f"{FRI}.db.part"]
+
+
+def test_F9d_a_block_the_process_had_not_committed_is_taken_back_first(cut, monkeypatch, tmp_path):
+    monkeypatch.setenv("FFSEED_ETH_OLDER_READ", "0")
+    part, left = older.path_of(FRI) + ".part", tmp_path / "left"
+    before = Path(part).read_bytes()
+    left.mkdir()
+    c = sqlite3.connect(part)
+    c.execute("PRAGMA cache_size = 2")                                  # (rows reach the file before their commit)
+    c.execute("UPDATE page SET blob = x'00'")
+    c.executemany("INSERT INTO page VALUES (?, '5', ?, '{}', 0, 0, 'null')", [(f"T{i}", bytes(4000)) for i in range(300)])
+    for x in (part, part + "-journal"):
+        shutil.copyfile(x, left / Path(x).name)                         # (the files as a killed process leaves them)
+    c.rollback()
+    c.close()
+    for x in (part, part + "-journal"):
+        shutil.copyfile(left / Path(x).name, x)
+    assert Path(part).read_bytes() != before and os.path.getsize(part + "-journal") > 0, "NON-VACUITY: half a block is in it"
+    assert older.use_cut_pass(now=cut.now)["kept"] == 6 and _have() == [f"{FRI}.db"]
+    assert _used() == {s: sorted(older.READ_FIRST[:2]) for s in SYMS}
+    s = older.Store(older.path_of(FRI), FRI)
+    assert s._q("PRAGMA integrity_check") == [("ok",)] and s.pages("BBB")["60"].rows() == _page(cut, "BBB", "60")
+    s.close()
+
+
+@pytest.mark.parametrize("content", [b"", b"no file of pages at all" * 400], ids=["empty", "broken"])
+def test_F9e_a_cut_file_without_a_page_or_that_cannot_be_read_changes_nothing_and_stops_nothing(armed, monkeypatch, content):
+    os.makedirs(older._dir(), exist_ok=True)
+    Path(older.path_of(FRI) + ".part").write_bytes(content)
+    monkeypatch.setenv("FFSEED_ETH_OLDER_READ", "0")
+    assert older.use_cut_pass(now=SAT.timestamp) is None and _have() == [f"{FRI}.db.part"] and _used() is None
 
 
 def test_F4_a_second_pass_asks_again_only_what_the_first_could_not_settle(weekend):
