@@ -232,6 +232,12 @@ function __checkOutputs(outs, inputs, home) {
     if (od.offset !== undefined && od.offset !== 0 && __OFFSET_TYPES.indexOf(t) < 0) {
       __refuse("script:output", who + ": offset shifts a line, step, area, histogram or marker; this output is a " + t);
     }
+    // (2027-01-01) a pane read in multiples: two growth curves 100 times apart are both lines one can read
+    if (od.logScale !== undefined && od.logScale !== false) {
+      if (od.logScale !== true || ["line", "step", "area"].indexOf(t) < 0) __refuse("script:output", who + ": logScale: true is for a line, a step or an area");
+      var lp = __paneOf(od, home);
+      if (lp === "price" || lp === "under") __refuse("script:output", who + ": logScale draws an own pane on a logarithmic axis; on the price chart the member picks the axis (the L button)");
+    }
     if (t === "marker" && od.size !== undefined && __markerSize(od.size) === null) {
       __refuse("script:output", who + ": a marker's size is 'tiny', 'small', 'normal', 'large', 'huge' or a number from 0.25 to 4");
     }
@@ -5935,6 +5941,7 @@ function __run(IN) {
     // (2026-12-17) a value the member READS in the legend and the chart does not draw: a rate, a count, a state's number
     if (t3 === "value" && (od.legend === true || od.header === true)) m3.legend = true;
     // (2027-01-01) a drawn output whose number is not one to read (a stacked column's running top) keeps out of the legend
+    if (od.logScale === true) m3.logScale = true;
     if (od.legend === false && (t3 === "line" || t3 === "step" || t3 === "histogram" || t3 === "area")) m3.legend = false;
     // ⭐⭐ (2026-12-30, "as a number in the chart header": the reply said it was there, and it was in the legend) the output's
     // latest value goes in the chart's header bar when the indicator is saved (conversationSave.headerPlots)

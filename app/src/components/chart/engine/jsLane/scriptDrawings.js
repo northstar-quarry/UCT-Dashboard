@@ -193,6 +193,8 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o), ...shownOf(o),
       // ⭐⭐ (2026-12-19, plan T3) its value tag on the price axis, where the script says (`axisLabel`, `pool` honours it)
       ...(typeof o.axisLabel === 'boolean' ? { lastValueVisible: o.axisLabel } : {}),
+      // (2027-01-01) its own pane is drawn on a logarithmic axis (`placement.resolvePlacement`)
+      ...(o.logScale === true ? { logScale: true } : {}),
       // (2026-12-30) its latest value goes in the chart's header bar when it is saved (`conversationSave.headerPlots`)
       ...(o.header === true ? { header: true } : {}),
       // (2026-12-20, OUT-36) drawn only while its true/false setting is on: the chart's own setting test

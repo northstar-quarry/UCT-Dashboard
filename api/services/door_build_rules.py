@@ -871,11 +871,11 @@ ALERT_EACH_RULE = (
     "(it is one stream for the whole script) unless the member asks what the message should say.")
 #: ⭐⭐ (2027-01-01, a blind strategy ask) the curve beside the holding curve: one flat line under a steep one, a year apart at the start
 VERSUS_HOLDING_RULE = (
-    "RULES AGAINST HOLDING ARE COMPARED OVER ONE SPAN. Both start at 0% on the first bar the rules COULD have traded (every "
-    "average, high and filter it reads has a value), never on the chart's first bar: holding is the close against that bar's "
-    "close. Draw both as percent in one pane, name the start day in the table, and give each side's total and its deepest "
-    "drop. When one side is many times the other, the smaller curve is a flat line: draw the gap between them, or offer a "
-    "start date setting, and say so in one sentence.")
+    "RULES AGAINST HOLDING ARE COMPARED OVER ONE SPAN. Both start at 100 on the first bar the rules COULD have traded (every "
+    "average, high and filter it reads has a value), never on the chart's first bar: holding is 100 times the close over that "
+    "bar's close. Draw both as growth of 100 in one own pane, each with `logScale: true`: over decades one side is many times the "
+    "other, and on a plain axis the smaller one is a flat line. Name the start day in the table, and give each side's total in "
+    "percent and its deepest drop.")
 #: (2027-01-01) a trailing line joined from under the candles to over them: a tall spike on every flip
 FLIPPING_LINE_RULE = (
     "A TRAILING LINE THAT CHANGES SIDES IS TWO OUTPUTS, one for each side, each null on every bar of the other: one output joins "

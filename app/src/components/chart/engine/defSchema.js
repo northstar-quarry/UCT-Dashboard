@@ -3372,6 +3372,7 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
     }
   }
   // `legend` — the crosshair chip this plot contributes. See LEGEND_FIELDS.
+  if (plot.logScale !== undefined && plot.logScale !== true) errors.push(`${path}.logScale: true, or left out, got ${fmt(plot.logScale)}`)
   if (plot.legend !== undefined && plot.legend !== null) {
     if (!isPlainObject(plot.legend)) {
       errors.push(`${path}.legend: expected an object, got ${fmt(plot.legend)}`)
