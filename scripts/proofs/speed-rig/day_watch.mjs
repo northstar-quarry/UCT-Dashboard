@@ -48,15 +48,20 @@ if (process.argv[2] === '--read') {
     console.log(`  back on ${r.back.sym} after ${r.back.gone} s at ${new Date(r.back.at).toISOString().slice(11, 19)}: ${moved ? `its candle moved ${sec(wait)} s after the picture` : `its candle stood still for the ${sec(until - r.back.shown)} s it was looked at`}`)
   }
   for (const [g, v] of waits) { const w = [...v].sort((x, y) => x - y), t = (x) => (Number.isFinite(x) ? `${sec(x)} s` : 'never'); console.log(`  away ${g} s, ${w.length} times: until the candle moved middle ${t(w[w.length >> 1])}, longest ${t(w.at(-1))}`) }
-  const quiet = rows.filter((x) => x.quiet).map((x) => x.quiet), sum = { back: 0, over: 0, old: 0, off: 0 }
+  const quiet = rows.filter((x) => x.quiet).map((x) => x.quiet), sum = { back: 0, over: 0, can: 0, old: 0, srv: 0, off: 0 }, last = new Map()
   for (const r of quiet) {
     const mine = log.filter((x) => x[1] === 'day-a' && x[2] === r.sym && x[0] >= r.at), at = (s) => mine.filter((x) => x[0] <= r.at + s * 1000).at(-1)?.[4] ?? null
     const seen = [1, 2, 5, 10, 30].map(at), m = r.early.at(-1), n = r.late.at(-1), day = r.day.at(-1), over = !!m && (m[0] + 60) * 1000 <= r.at   // (`over`: no trade in the minute it came back in)
-    const old = r.left != null && seen[2] === r.left && m && m[4] !== r.left && n[4] !== r.left, far = m && seen[2] != null ? Math.min(Math.abs(seen[2] - m[4]), Math.abs(seen[2] - n[4])) / m[4] * 100 : null
-    if (r.k > 0) { sum.back++; if (over) sum.over++; if (old) sum.old++; else if (far > 0.3) sum.off++ }
-    console.log(`  ${new Date(r.at).toISOString().slice(11, 19)} ${r.sym.padEnd(5)} ${r.tf} ${r.k ? `back, left at ${r.left}` : 'first look'}${over ? ', its last minute over' : ''}: after 1, 2, 5, 10, 30 s ${seen.join(' ')} | last trade ${m?.[4]} then ${n?.[4]} | the server's candle ${day?.slice(2, 6).join(' ')}${r.k && old ? '   <- THE LAST VISIT\'S PRICE' : r.k && far > 0.3 ? `   <- ${far.toFixed(2)}% off` : ''}`)
+    // a return can show the fault only if something traded since the last visit (another newest minute, or more in the same one) and the newest price is another one (`can`). What the
+    // server's own day, week or month says is no fault of the page (`srv`): after the bell that is the official close, which is no minute's price
+    const was = last.get(r.sym)?.late.at(-1), since = !was || !m || m[0] !== was[0] || m[5] !== was[5], can = r.k > 0 && since && !!m && r.left != null && m[4] !== r.left && n[4] !== r.left
+    last.set(r.sym, r)
+    const stays = can && seen[2] === r.left, srv = stays && day?.[4] === r.left, old = stays && !srv
+    const far = m && seen[2] != null ? Math.min(...[m[4], n[4], day?.[4]].filter(Number.isFinite).map((p) => Math.abs(seen[2] - p))) / m[4] * 100 : null
+    if (r.k > 0) { sum.back++; if (over) sum.over++; if (can) sum.can++; if (srv) sum.srv++; if (old) sum.old++; else if (far > 0.3) sum.off++ }
+    console.log(`  ${new Date(r.at).toISOString().slice(11, 19)} ${r.sym.padEnd(5)} ${r.tf} ${r.k ? `back, left at ${r.left}` : 'first look'}${over ? ', its last minute over' : ''}${r.k && !since ? ', NO trade since the last visit' : ''}: after 1, 2, 5, 10, 30 s ${seen.join(' ')} | last trade ${m?.[4]} then ${n?.[4]} | the server's candle ${day?.slice(2, 6).join(' ')}${old ? '   <- THE LAST VISIT\'S PRICE' : srv ? '   <- the last visit\'s price, and the server\'s own candle says the same' : r.k && far > 0.3 ? `   <- ${far.toFixed(2)}% off` : ''}`)
   }
-  if (quiet.length) console.log(`  opened again ${sum.back} times, ${sum.over} of them with the last minute over: the last visit's price ${sum.old}, otherwise more than 0.3% off ${sum.off}`)
+  if (quiet.length) console.log(`  opened again ${sum.back} times, ${sum.over} of them with the last minute over, ${sum.can} with another price than it was left at: the last visit's price ${sum.old} of ${sum.can}, the server's own candle saying the same ${sum.srv}, otherwise more than 0.3% off ${sum.off}`)
   for (const r of rows.filter((x) => x.err || x.fatal || x.pageError).slice(0, 8)) console.log('  !', r.err || r.fatal || r.pageError)
   process.exit(0)
 }
