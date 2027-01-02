@@ -51,8 +51,8 @@
   display: flex; flex-wrap: wrap; gap: var(--space-md);
   font-size: var(--text-sm); color: var(--text-muted);
 }
-.meta > span + span { position: relative; }
-.meta > span + span::before {
+.meta > :not(:first-child) { position: relative; }
+.meta > :not(:first-child)::before {
   content: '·'; position: absolute; left: calc(var(--space-md) * -0.5 - 2px);
 }
 
