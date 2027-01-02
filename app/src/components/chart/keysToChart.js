@@ -5,10 +5,17 @@
 // prepared chart carried the keyboard over (useDoubleBuffer `carry`), any other left it on the button: the ticker typed next reached
 // nothing, and a letter a drawing tool is bound to armed that tool (N V D A: the arrow). Measured in a browser: 5 of 44 tickers typed after
 // D and 5 were lost, each with the focus on the button. The "More timeframes" menu left it nowhere at all, its row goes away with it.
-//   ⛔ After the paint (ChartTfBar): `focus()` forces a layout, and the frame the member waits on does not pay for it.
+// ⭐ (2027-01-02, the same day) AND SO DOES EVERY OTHER PRESS OF THE MOUSE ABOVE THE CHART (`keysAfterPress`): RTH / EXT / 24H, the chart type, the
+// date's steps and its calendar, a ratio's flip, a chart tab, whatever a host puts there. None of those flips, so each one lost the ticker typed next.
+// One rule at the root of the pane and of the grid cell instead of a handler a button. (A menu drawn in a portal is a child of its button's component:
+// React brings its presses to the root too.)
+//   ⛔ After the paint: `focus()` forces a layout, and the frame the member waits on does not pay for it.
 //   ⛔ Only from the control that was pressed, or from nowhere: what a flip carried, and a field or a dialog the member went to meanwhile, stay.
-//   ⛔ A button pressed with the keyboard keeps it (ChartTfBar): whoever goes along the row with Tab stays in the row.
+//   ⛔ A control pressed with the keyboard keeps it: whoever goes along the row with Tab stays in the row.
+//   ⛔ What the press opened keeps it as long as it is open: a button that says `aria-expanded`, a menu or a dialog that is still there.
+//   ⛔ Beside and below the chart (the indicator studio, the notices) nothing changes.
 import { HIDDEN_LAYER_SELECTOR } from './boardLayer'
+import { afterPaint } from '../../utils/afterPaint'
 
 /**
  * @param {HTMLElement|null} region  the chart's region, which hears a typed ticker
@@ -24,4 +31,20 @@ export function keysToChart(region, from, front = null) {
   if (front && region.closest(HIDDEN_LAYER_SELECTOR)) front()
   else region.focus({ preventScroll: true })
   return true
+}
+
+/**
+ * The root's `onClick` (ChartPane, GridChartCell).
+ * @param {import('react').MouseEvent} e  the press, at the root that holds the chart's head and the chart
+ * @param {HTMLElement|null} region       as above
+ * @param {(() => void)|null} front       as above
+ */
+export function keysAfterPress(e, region, front = null) {
+  if (!region || !(e.detail > 0)) return   // (`detail`: 0 is the keyboard's click)
+  const at = e.target
+  const own = e.currentTarget.contains(at)   // (no: in a portal, a menu's row or a dialog's button)
+  if (own && (region.contains(at) || !(region.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_PRECEDING))) return
+  const from = at.closest('button, a, [tabindex]')
+  const give = () => { if (own ? from?.getAttribute('aria-expanded') !== 'true' : !at.isConnected) keysToChart(region, from, front) }
+  afterPaint(() => { if (own || !at.isConnected) give(); else afterPaint(give) })   // (the timeframes' menu closes one frame after its pick)
 }
