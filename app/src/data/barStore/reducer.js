@@ -927,6 +927,16 @@ function _answerBehind(state, ans, live, through) {
 function _olderDay(state, ans, live) {
   return isDateTf(state.tf) && live.src === DEV_SRC.PUSH && !live.ticked && !live.provisional && revOf(ans.rev) <= revOf(live.rev) && dayLiveOn()
 }
+/**
+ * ⛔ (2027-01-02) AND THE RUNNING CANDLE OF AN INDEX WITH A LIVE PRICE (`live_as_of`: in its answers, and in a coin's)? No stream feeds it: the
+ * server makes it anew for every answer, of that price and of Yahoo's candles as they come, up to a minute after they began (RUT and VIX a
+ * quarter of an hour; api/services/index_live.py `fold`). Merged, the first live price stood as its open, and a wick the server had taken back
+ * stood too, until the candle was over: an hour on 60m. So the newer answer's is taken as it is (what a trade painted on this page stays in it:
+ * S4, applyRest). One without a live price (another server's, or the prices stopped) merges as before: it may be the older candle.
+ */
+function _madeAnew(state, p, ans, live) {
+  return p.live_as_of != null && !pairCandidate(state.sym) && revOf(ans.rev) > revOf(live.rev)
+}
 /** The moment (unix s) an answer proven to `through` is sure to hold every trade of. A 1m row is its own proof. A longer timeframe's
  *  takes the newest minute written for the WHOLE MARKET (server bars_live_store.proven_through_s), and for 1-4 s after a minute's
  *  end that is a minute this name's own candle may still lack. */
@@ -1642,6 +1652,9 @@ function applyRest(state, action, ctx, kind) {
         const wide = srv && !covers ? { h: Math.max(srv.h, dev.h), l: Math.min(srv.l, dev.l) } : null
         dev = !wide ? srv : Object.freeze({ ...srv, ...wide, ...(isDateTf(state.tf) ? null : { authHigh: wide.h, authLow: wide.l }),
           v: Math.max(srv.v, dev.v) })
+      } else if (_madeAnew(state, p, devIn, dev)) {
+        const nb = mergePushBar(null, toChartBar(devIn))
+        if (nb.bar) dev = fromChartDev(nb.bar, devIn.rev, DEV_SRC.SERVER)
       } else if (devIn.legacy && !finite(dev.rev)) {
         // Writer D's rule (no revs to order by): server open, H/L union, live close stands.
         const r = reconcileWithServerTail(toChartBar(dev, state.sym), toChartBar(devIn, state.sym), { sym: state.sym, signed: seriesIsSigned(state.sym) })
