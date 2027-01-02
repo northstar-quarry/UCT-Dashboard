@@ -457,6 +457,40 @@ describe('a dragged price scale: the prepared chart stands as the normal switch 
     expect(p.after).toEqual(n.after)
   }, 20000)
 
+  it('...and the way back to that ticker: the chart left in the past is prepared anew, and stands where the switch puts it', async () => {
+    next(ZOOM)
+    const c = await mount('SYN', '5')
+    await scroll(c, 40)
+    const left = c.meta()   // the front until the press, behind it afterwards
+    expect(left.frame.toRight, 'NON-VACUITY: it stands in the past').toBeGreaterThan(20)
+    await c.press('BBB', '5')
+    const front = c.meta()
+    expect(viewParity(front, left, { tf: '5' })).toBe('view-frame')
+    const put = mirrorFrameFor(front, left, { tf: '5' })
+    await c.press('SYN', '5')
+    const back = c.meta().frame
+    expect(back.toRight, 'the switch opens it at the present').toBeLessThan(0)
+    expect([r3(put.fromRight), r3(put.toRight)]).toEqual([r3(back.fromRight), r3(back.toRight)])
+  }, 20000)
+
+  // The chart says its margin to the double buffer. The widget's callback is ONE function for life, so the chart publishes that api again with other rows only,
+  // not with other settings: it said the margin of the last time.
+  it('a right margin changed while the page is open is the one the chart says', async () => {
+    next(null)
+    serve()
+    let api = null, times = 0
+    const onApi = (a) => { if (a) { api = a; times++ } }
+    const el = (rightMargin) => <StockChart sym="SYN" tf="5" backgroundWarm={false} forceExtendedHours={false} viewLockKey={KEY} keepPresentOnSymbolChange onDateNavApi={onApi} settingsOverride={{ scaleTime: { rightMargin } }} onSettingsPersist={() => {}} />
+    const view = render(el(12))
+    await wait(500)
+    expect(api.getDateMeta().memberGapBars).toBe(12)
+    const was = times
+    view.rerender(el(30))
+    await wait(300)
+    expect(times, 'NON-VACUITY: not published again').toBe(was)
+    expect(api.getDateMeta().memberGapBars).toBe(30)
+  }, 20000)
+
   // The double buffer's pin had the width fraction alone: it moved a hidden chart that stood at the member's margin, and the next ticker showed its newest
   // candle at the default place.
   it.each([[12], [0]])("a member's own right margin of %s bars: the next ticker's newest candle stands there, prepared or not", async (gap) => {

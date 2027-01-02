@@ -23273,7 +23273,8 @@ function StockChartBody({
       pinReserve: (() => { try { return _intradayLoadReserve(bars, resolvedTf) } catch { return null } })(),
       // (2026-12-03) the member's own right gap in bars (Chart Settings > Right margin; rightMarginOf), or null: every pin
       // uses it in place of the width fraction (rightMargin.js pinNewestRange), so the double buffer's timeframe pin must too
-      memberGapBars: (typeof memberGapBars === 'number' && memberGapBars >= 0) ? memberGapBars : null,
+      // (2027-01-02) as it is set NOW: this function is published with other rows, not with other settings
+      memberGapBars: rightMarginOf(csRef.current),
       // (owner, 2026-11-27) the double buffer prepares a hidden chart in the front's view MODE (chart/doubleBuffer.js): the
       // rows its frame is counted in (a frame reaching past them is a short paint), and the replay view lock the next
       // symbol switch frames from (a pan or zoom in change-date mode; null outside replay or with none)

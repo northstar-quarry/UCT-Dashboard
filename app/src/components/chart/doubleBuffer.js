@@ -580,6 +580,10 @@ export function viewParity(front, shadow, ctx = {}) {
     const want = lockFrameOnAxis(lf, shadow.plotWidthPx)
     if (!near(shadow.frame.fromRight, want.fromRight) || !near(shadow.frame.toRight, want.toRight)) return 'view-frame'
   } else if (!near(spanOf(front.frame), spanOf(shadow.frame))) return 'view-zoom'
+  // (2027-01-02) with no lock framing it the switch pins the newest candle left of the edge. A hidden chart that stands in the past (the front
+  // until the last press, left there by the member: the same width, the same lock) is not the picture of the way back to it. Asked before its rows
+  // are: 'view-short' is the last answer.
+  else if (shadow.frame.toRight > 0.5) return 'view-frame'
   if (shortOf(shadow)) return 'view-short'
   return 'ok'
 }
