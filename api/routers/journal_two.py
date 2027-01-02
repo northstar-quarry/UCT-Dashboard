@@ -4952,16 +4952,20 @@ def revoke_track_record_link(user: dict = Depends(get_current_user)) -> dict[str
 
 
 @router.get("/public/track-record/{token}")
-def public_track_record(token: str) -> dict[str, Any]:
+def public_track_record(token: str, response: Response) -> dict[str, Any]:
     """PUBLIC (no auth): the far end of a track-record share link — the token
     IS the credential (screener/notebook share posture). Unknown, revoked,
     and kill-switched (J2_TRACK_RECORD_ENABLED=0) all 404 identically.
     Payload carries display name + stats + dollars + recent trades (owner
-    decision 2026-08-22) and NEVER email/account ids/broker names."""
+    decision 2026-08-22) and NEVER email/account ids/broker names. Nobody
+    on the way may keep a copy: a link that was turned off, or a trade taken
+    off the page, is gone at the next look."""
     from api.services.journal_two import public_profile
+    no_copy = {"Cache-Control": "no-store, private"}
     out = public_profile.track_record(token)
     if out is None:
-        raise HTTPException(status_code=404, detail="Not found")
+        raise HTTPException(status_code=404, detail="Not found", headers=no_copy)
+    response.headers.update(no_copy)
     return out
 
 

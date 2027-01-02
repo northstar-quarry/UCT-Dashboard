@@ -170,6 +170,42 @@ def test_an_option_trade_without_a_result_shows_none():
     assert [(t["symbol"], t["netPnl"], t["rMultiple"]) for t in out["recentTrades"]] == [("SPY Aug 21 $520C", None, None)]
 
 
+def test_what_a_broker_reported_is_what_a_broker_reported():
+    """The page tells strangers how many came from a broker. An option of the broker's that its member ended by hand, at any price, did not."""
+    conn = _conn()
+    _option(conn, "o1", 100.0, "Win", source="broker")
+    _option(conn, "o2", 900.0, "Win", source="broker", strike=521.0)
+    _option(conn, "o3", 50.0, "Win", source=None, strike=522.0)
+    conn.execute("UPDATE j2_option_strategies SET r_multiple = NULL, external_id = 'bkopt:' || id")
+    conn.execute("UPDATE j2_option_strategies SET ended_by_member = 1 WHERE id = 'o2'")
+    _trade(conn, "t1")
+    conn.execute("UPDATE j2_trades SET source = 'moved'")
+    conn.commit()
+    s = pp.track_record(pp.create_or_rotate("u1", conn, options=True)["token"], conn)["stats"]
+    assert (s["tradeCount"], s["optionTradeCount"], s["brokerTradeCount"]) == (4, 3, 2)
+
+
+def test_an_option_whose_contracts_are_not_known_says_its_kind():
+    conn = _conn()
+    _option(conn, "o1", 100.0, "Win")
+    conn.execute("DELETE FROM j2_option_legs")
+    conn.commit()
+    row = pp.track_record(pp.create_or_rotate("u1", conn, options=True)["token"], conn)["recentTrades"][0]
+    assert (row["symbol"], row["side"]) == ("SPY long call", "Long")
+
+
+def test_nobody_on_the_way_may_keep_a_copy(monkeypatch):
+    from fastapi import HTTPException, Response
+    from api.routers import journal_two as router
+    monkeypatch.setattr(pp, "track_record", {"on": {"stats": {}}}.get)
+    answer = Response()
+    assert router.public_track_record("on", answer) == {"stats": {}}
+    with pytest.raises(HTTPException) as gone:
+        router.public_track_record("off", Response())
+    assert gone.value.status_code == 404
+    assert answer.headers["cache-control"] == gone.value.headers["Cache-Control"] == "no-store, private"
+
+
 def test_the_list_holds_the_newest_twenty_of_both_kinds():
     conn = _conn()
     for n in range(1, 16):
