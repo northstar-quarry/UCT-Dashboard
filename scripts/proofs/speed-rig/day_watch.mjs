@@ -5,6 +5,9 @@
 //   stand   four charts: NVDA daily, TSLA weekly, AAPL monthly, SPY daily
 //   grid    the Multi Chart view, 3 x 3: seven daily charts, one weekly, one monthly
 //   away    one daily chart and a list: from --first on, every 45 s another row and back again after 2, 5 or 20 s: does the candle go with the next trade?
+//   quiet   (2027-01-02) names that do not trade every second (--names=A,B,...,REST), one chart of --tf=D|W|M and a list of just those: each is opened, left for --gone=600 s and opened
+//           again, at moments that go by the clock, so that two browsers (with a switch and without it) leave and come back together and neither keeps a name warm on the server for
+//           the other. --slow=<ms>: the first answer after a return is held back so long. Is the price the newest one, or the last visit's?
 // Ten looks a second at every chart's newest candle (each change is written down with the moment), once a minute the chart's last candles with their volume beside the server's own
 // answer of that moment. --read: seconds from the open to today's candle, the longest time a candle stood still, the volume against the server's, and after each return how long the candle
 // stood. Signs in with BENCH_* (PROOF_* wins), signs out at the end.
@@ -45,6 +48,15 @@ if (process.argv[2] === '--read') {
     console.log(`  back on ${r.back.sym} after ${r.back.gone} s at ${new Date(r.back.at).toISOString().slice(11, 19)}: ${moved ? `its candle moved ${sec(wait)} s after the picture` : `its candle stood still for the ${sec(until - r.back.shown)} s it was looked at`}`)
   }
   for (const [g, v] of waits) { const w = [...v].sort((x, y) => x - y), t = (x) => (Number.isFinite(x) ? `${sec(x)} s` : 'never'); console.log(`  away ${g} s, ${w.length} times: until the candle moved middle ${t(w[w.length >> 1])}, longest ${t(w.at(-1))}`) }
+  const quiet = rows.filter((x) => x.quiet).map((x) => x.quiet), sum = { back: 0, over: 0, old: 0, off: 0 }
+  for (const r of quiet) {
+    const mine = log.filter((x) => x[1] === 'day-a' && x[2] === r.sym && x[0] >= r.at), at = (s) => mine.filter((x) => x[0] <= r.at + s * 1000).at(-1)?.[4] ?? null
+    const seen = [1, 2, 5, 10, 30].map(at), m = r.early.at(-1), n = r.late.at(-1), day = r.day.at(-1), over = !!m && (m[0] + 60) * 1000 <= r.at   // (`over`: no trade in the minute it came back in)
+    const old = r.left != null && seen[2] === r.left && m && m[4] !== r.left && n[4] !== r.left, far = m && seen[2] != null ? Math.min(Math.abs(seen[2] - m[4]), Math.abs(seen[2] - n[4])) / m[4] * 100 : null
+    if (r.k > 0) { sum.back++; if (over) sum.over++; if (old) sum.old++; else if (far > 0.3) sum.off++ }
+    console.log(`  ${new Date(r.at).toISOString().slice(11, 19)} ${r.sym.padEnd(5)} ${r.tf} ${r.k ? `back, left at ${r.left}` : 'first look'}${over ? ', its last minute over' : ''}: after 1, 2, 5, 10, 30 s ${seen.join(' ')} | last trade ${m?.[4]} then ${n?.[4]} | the server's candle ${day?.slice(2, 6).join(' ')}${r.k && old ? '   <- THE LAST VISIT\'S PRICE' : r.k && far > 0.3 ? `   <- ${far.toFixed(2)}% off` : ''}`)
+  }
+  if (quiet.length) console.log(`  opened again ${sum.back} times, ${sum.over} of them with the last minute over: the last visit's price ${sum.old}, otherwise more than 0.3% off ${sum.off}`)
   for (const r of rows.filter((x) => x.err || x.fatal || x.pageError).slice(0, 8)) console.log('  !', r.err || r.fatal || r.pageError)
   process.exit(0)
 }
@@ -52,11 +64,13 @@ if (process.argv[2] === '--read') {
 const { startApp, sleep, BASE } = await import(pathToFileURL(`${RIG}/launch.mjs`).href)
 const OUT = process.argv[2], SHOW = arg('show', 'stand'), DIST = arg('dist', ''), LS = arg('ls', ''), LIST = arg('watch', 'Dow 30')
 const UNTIL = arg('minutes', '') ? Date.now() + Number(arg('minutes', '')) * 60000 : Date.parse(arg('until', ''))
-if (!OUT || !(UNTIL > Date.now()) || !['stand', 'grid', 'away'].includes(SHOW)) { console.error('usage: day_watch.mjs <out.jsonl> --until=<UTC ISO in the future> | --minutes=<n> [--show=stand|grid|away]'); process.exit(2) }
+if (!OUT || !(UNTIL > Date.now()) || !['stand', 'grid', 'away', 'quiet'].includes(SHOW)) { console.error('usage: day_watch.mjs <out.jsonl> --until=<UTC ISO in the future> | --minutes=<n> [--show=stand|grid|away|quiet]'); process.exit(2) }
+const QUIET = SHOW === 'quiet', NAMES = arg('names', '').split(',').filter(Boolean), TF = arg('tf', 'D'), SLOW = Number(arg('slow', '0'))
+if (QUIET && NAMES.length < 2) { console.error('--show=quiet needs --names=A,B,...,REST'); process.exit(2) }
 const say = (o) => appendFileSync(OUT, JSON.stringify({ at: Date.now(), ...o }) + '\n')
 writeFileSync(OUT, '')
 const BOARD = SHOW === 'stand' ? [['day-a', 'NVDA', 'D', 'A', 0], ['day-b', 'TSLA', 'W', 'B', 6], ['day-c', 'AAPL', 'M', 'C', 12], ['day-d', 'SPY', 'D', 'D', 18]]
-  : SHOW === 'away' ? [['day-a', 'NVDA', 'D', 'A', 0]]
+  : SHOW === 'away' ? [['day-a', 'NVDA', 'D', 'A', 0]] : QUIET ? [['day-a', NAMES.at(-1), TF, 'A', 0]]
     : [['g1', 'NVDA', 'D'], ['g2', 'TSLA', 'D'], ['g3', 'AAPL', 'D'], ['g4', 'SPY', 'D'], ['g5', 'QQQ', 'D'], ['g6', 'AMD', 'D'], ['g7', 'META', 'D'], ['g8', 'MSFT', 'W'], ['g9', 'AMZN', 'M']]
 const chart = (id, tf, color, x, w) => ({ id, type: 'chart', color, x, y: 0, w, h: 20, opts: { tf, settings: { indicatorInstances: [] } } })
 const store = {
@@ -79,12 +93,13 @@ let stop = false
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { stop = true })
 try {
   const { c, run } = app
-  let version = 1, pageErrors = 0
+  let version = 1, pageErrors = 0, listId = null, hold = null, held = 0   // (`hold`: the name whose next answer waits)
   const origin = new URL(BASE).origin
   const fulfil = (requestId, body, headers = []) => c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Cache-Control', value: 'no-store' }, ...headers], body: Buffer.from(JSON.stringify(body)).toString('base64') })
   const file = (requestId, path, type) => c.send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: type }, { name: 'Cache-Control', value: 'no-store' }], body: readFileSync(path).toString('base64') })
   await c.send('Fetch.enable', { patterns: [
     { urlPattern: `${origin}/api/auth/preferences*`, requestStage: 'Request' }, { urlPattern: `${origin}/api/auth/preferences*`, requestStage: 'Response' }, { urlPattern: `${origin}/api/workspace/doc*`, requestStage: 'Request' },
+    ...(QUIET ? [{ urlPattern: `${origin}/api/watchlists/*`, requestStage: 'Response' }, ...(SLOW ? [{ urlPattern: `${origin}/api/bars/*`, requestStage: 'Request' }] : [])] : []),
     ...(DIST ? [{ urlPattern: `${origin}/assets/*`, requestStage: 'Request' }, { urlPattern: `${origin}/*`, resourceType: 'Document', requestStage: 'Request' }] : []),
   ] })
   c.on(async (m) => {
@@ -98,6 +113,13 @@ try {
         if (f) file(requestId, f, TYPES[f.split('.').pop()] || 'application/octet-stream'); else if (resourceType === 'Document') file(requestId, `${DIST}/index.html`, TYPES.html); else pass()
         return
       }
+      if (SLOW && !atResponse && path === `/api/bars/${hold}` && new RegExp(`[?&]tf=${TF}(&|$)`).test(request.url) && !request.url.includes('rig=1')) { hold = null; held++; setTimeout(pass, SLOW); return }
+      if (path.startsWith('/api/bars/')) { pass(); return }
+      if (atResponse && listId != null && path === `/api/watchlists/${listId}`) {   // (the list shows just our names, in this browser only)
+        const { body, base64Encoded } = await c.send('Fetch.getResponseBody', { requestId }), wl = JSON.parse(base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body)
+        fulfil(requestId, { ...wl, items: NAMES.map((sym, i) => ({ ...(wl.items?.[0] || {}), id: `rig-${i}`, sym, notes: '' })) }); return
+      }
+      if (path.startsWith('/api/watchlists/')) { pass(); return }
       if (path === '/api/auth/preferences' && request.method === 'GET') {
         if (!atResponse) { pass(); return }
         const { body, base64Encoded } = await c.send('Fetch.getResponseBody', { requestId }), prefs = JSON.parse(base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body)
@@ -119,9 +141,10 @@ try {
   for (const kv of LS.split(',').filter(Boolean)) { const i = kv.indexOf('='); await run(`localStorage.setItem(${JSON.stringify(kv.slice(0, i))},${JSON.stringify(kv.slice(i + 1))})`) }
   const me = await run(`fetch('/api/auth/me',{credentials:'include'}).then(r=>r.json()).then(j=>String((j.user||j).id??'')).catch(()=>'')`)
   for (const u of new Set([me, 'anon'])) if (u) await run(`for(const s of [sessionStorage,localStorage])s.setItem('uct.charts.lastMode.${u}.desktop','${SHOW === 'grid' ? 'grid' : 'workspace'}')`)
-  const wl = SHOW === 'away' ? await run(`fetch('/api/watchlists/prebuilt?include_items=0',{credentials:'include'}).then(r=>r.json()).then(j=>{const L=Array.isArray(j)?j:(j.watchlists||j.lists||j.items||[]);const l=L.find(x=>String(x.name)===${JSON.stringify(LIST)});return l?{id:l.id,name:l.name}:null}).catch(()=>null)`) : null
+  const wl = SHOW === 'away' || QUIET ? await run(`fetch('/api/watchlists/prebuilt?include_items=0',{credentials:'include'}).then(r=>r.json()).then(j=>{const L=Array.isArray(j)?j:(j.watchlists||j.lists||j.items||[]);const l=L.find(x=>String(x.name)===${JSON.stringify(LIST)});return l?{id:l.id,name:l.name}:null}).catch(()=>null)`) : null
+  if (QUIET) { if (!wl) throw new Error(`no list ${LIST}`); listId = wl.id }
   store.charts_workspace_layout = JSON.stringify({ cols: 24, version: 1, widgets: SHOW === 'grid' ? [chart('ws-one', 'D', 'A', 0, 24)]
-    : [...BOARD.map(([id, , tf, color, x]) => chart(id, tf, color, x, SHOW === 'away' ? 18 : 6)), ...(wl ? [{ id: 'day-wl', type: 'watchlist', color: 'A', x: 18, y: 0, w: 6, h: 20, opts: { watchKey: `community:${wl.id}`, watchName: wl.name } }] : [])] })
+    : [...BOARD.map(([id, , tf, color, x]) => chart(id, tf, color, x, SHOW === 'away' || QUIET ? 18 : 6)), ...(wl ? [{ id: 'day-wl', type: 'watchlist', color: 'A', x: 18, y: 0, w: 6, h: 20, opts: { watchKey: `community:${wl.id}`, watchName: wl.name } }] : [])] })
   await c.send('Page.navigate', { url: `${BASE}/charts` })
   const up = `JSON.stringify(${JSON.stringify(BOARD.map((b) => b[0]))}.filter(id=>{try{return !!window.__uctChartDebug[id].newestBar()}catch(e){return false}}))`
   let there = []
@@ -149,6 +172,32 @@ try {
   const gone = arg('gone', '2,5,20').split(',').map(Number)
   let next = Date.now(), turn = 0, nextAway = SHOW === 'away' ? Math.max(Date.now() + 5000, Date.parse(arg('first', '')) || 0) : Infinity
   if (SHOW === 'away') { await press('NVDA'); await shownAs('day-a', 'NVDA') }
+  if (QUIET) {
+    const ask = async (sym, tf, n) => JSON.parse(await run(`(async()=>{const r=await fetch('/api/bars/${encodeURIComponent(sym)}?tf=${tf}&bars=${n}&rig=1',{credentials:'include',cache:'no-store'});const j=await r.json().catch(()=>null);const at=(t)=>typeof t==='number'?t:Date.parse(t+'T00:00:00Z')/1000
+      return JSON.stringify(((j&&(j.bars||j))||[]).slice(-${n}).map(b=>[at(b.t??b.time),b.o??b.open,b.h??b.high,b.l??b.low,b.c??b.close,b.v??b.volume]))})()`))
+    const names = NAMES.slice(0, -1), rest = NAMES.at(-1), from = Date.parse(arg('first', '')) || Date.now() + 4000, round = (gone[0] >= 60 ? gone[0] : 600) * 1000, left = {}
+    turns: for (let k = 0; ; k++) for (let i = 0; i < names.length; i++) {
+      // its turn in the round, at a second that differs from round to round and is the same in every browser of the lane
+      const sym = names[i], turn = from + k * round + i * round / names.length + ((k * 7919 + i * 104729) % 23) * 1000
+      while (!stop && Date.now() < Math.min(turn, UNTIL)) await sleep(Math.min(500, Math.max(10, turn - Date.now())))
+      if (stop || Date.now() >= UNTIL) break turns
+      try {
+        await drain()
+        if (SLOW && k > 0) hold = sym
+        const at = Date.now()
+        if (!await press(sym)) { say({ err: `no row ${sym}` }); continue }
+        const shown = await shownAs('day-a', sym)
+        await sleep(at + 3000 - Date.now())
+        const early = await ask(sym, '1', 2), day = await ask(sym, TF, 1)
+        await sleep(at + 31000 - Date.now())
+        const late = await ask(sym, '1', 2), was = await run(`(()=>{try{return window.__uctChartDebug['day-a'].newestBar().close}catch(e){return null}})()`)
+        await drain()
+        say({ quiet: { sym, tf: TF, k, at, shown, left: left[sym] ?? null, early, late, day, held } })
+        left[sym] = was
+        await press(rest)
+      } catch (e) { say({ err: String(e?.message || e).slice(0, 120) }) }
+    }
+  }
   while (!stop && Date.now() < UNTIL) {
     await sleep(1000)
     try {

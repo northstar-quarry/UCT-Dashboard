@@ -171,6 +171,17 @@ def live_passes() -> list[dict]:
         for show, ls in (("stand", ""), ("stand-on", on), ("grid", ""), ("grid-on", on), ("away", ""), ("away-on", on)):
             out.append({"name": f"LIVE-stay-{what}-{show}", "args": [x for x in (f"--show={show.split('-')[0]}", when, first if show.startswith("away") else "", ls) if x],
                         "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": [], "tool": "day_watch.mjs"})
+    # (2027-01-02) QUIET NAMES LEFT FOR TEN MINUTES AND OPENED AGAIN (day_watch.mjs, `quiet`), with the running day's switch and without it by the same clock;
+    # and the four standing charts over the close: the official close, range and volume after the auction. And six minutes of the first as a trial
+    names = "--names=CLFD,LWAY,NATH,UTMD,HIFS,CASS,KO"
+    for what, when, first, gone in (("quiet", "--until=2027-01-04T15:44:00Z", "--first=2027-01-04T14:36:00Z", "--gone=600"), ("quiettry", "--minutes=8", "", "--gone=240")):
+        for tf, slow in (("D", "--slow=1500"), ("W", "")):
+            for side, ls in (("", ""), ("-on", "--ls=uct.dayLive=1")):
+                out.append({"name": f"LIVE-stay-{what}-{tf}{side}", "args": [x for x in ("--show=quiet", names, f"--tf={tf}", slow, when, first, gone, ls) if x],
+                            "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": [], "tool": "day_watch.mjs"})
+    for side, ls in (("", ""), ("-on", "--ls=uct.dayLive=1")):
+        out.append({"name": f"LIVE-stay-close{side}", "args": [x for x in ("--show=stand", "--until=2027-01-04T21:22:00Z", ls) if x],
+                    "list": 1, "typed": 1, "typed_from": 0, "kind": "stay", "board": "m1", "zoom": "live", "ls": [], "tool": "day_watch.mjs"})
     # (2027-01-02) A PAGE LEFT ALONE WHILE A RELEASE GOES LIVE (stay_reload.mjs): does it load the new version by itself? Two hours open before it at
     # least, so it starts by 21:20Z on the day of a page release in the evening; and four minutes of it as a trial
     for what, when in (("reload", "--until=2027-01-05T01:45:00Z"), ("reloadtry", "--minutes=4")):
