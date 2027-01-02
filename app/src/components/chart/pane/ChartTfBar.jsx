@@ -36,9 +36,7 @@ const MENU_TFS = ['1', '5', '15', '30', '60']
 // ⚡⚡ (2026-12-30) `onTfsNear(codes)`: THE MOUSE IS ON THE BUTTONS, so one of them is about to be pressed: every timeframe of the row,
 // TFS_NEAR_MS after it came (at once when a button goes down), and again at each button it moves to. The host puts their current
 // candles on the live stream (data/barStore/prefetch `tfsAhead`). ⛔ A mouse only: a finger is on the button when it presses it.
-// ⭐ (2027-01-02) `onChosen(from)`: a timeframe was chosen with the mouse, or in the menu. Called after the frame that shows the press: the host
-// gives the keyboard back to its chart (chart/keysToChart.js). `from`: what held it at the press. A button pressed with the keyboard says nothing.
-export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, onTfsNear = null, onChosen = null, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
+export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, onTfsNear = null, menu = {}, showMenu = true, styles, children, rootRef = null, pending = false }) {
   const [open, setOpen] = useState(false)
   const [anchor, setAnchor] = useState(null)
   // the pick's deferred close (below): a chevron press inside its frame, or the bar leaving, cancels it, so a reopen made
@@ -81,11 +79,7 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, on
             onPointerDown={onTfIntent ? (e) => { cancelRest(); if (e.button === 0 && e.pointerType === 'mouse' && tf !== code) onTfIntent(code) } : undefined}
             onPointerEnter={onTfIntent ? (e) => { if (e.pointerType === 'mouse' && tf !== code) armRest(code) } : undefined}
             onPointerLeave={onTfIntent ? cancelRest : undefined}
-            onClick={(e) => {
-              const from = e.currentTarget
-              markRum(RUM_TF); onTf(code)
-              if (onChosen && e.detail > 0) afterPaint(() => onChosen(from))   // (`detail`: 0 is the keyboard's click)
-            }}
+            onClick={() => { markRum(RUM_TF); onTf(code) }}
           >{label}</button>
         ))}
         {showMenu && (
@@ -101,6 +95,8 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, on
             style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
             title="More timeframes"
             aria-label="More timeframes"
+            aria-haspopup="dialog"
+            aria-expanded={open}
             data-guide="chart.timeframeMore"
             onClick={(e) => { cancelPendingClose(); markRum(RUM_MENU); setAnchor(e.currentTarget.getBoundingClientRect()); setOpen(v => !v) }}
           >
@@ -118,10 +114,9 @@ export default function ChartTfBar({ tf, visibleTfs, onTf, onTfIntent = null, on
           // ~5 ms and the removal's own style and layout in the press frame at 4x CPU); one frame later it is the same close,
           // off the press. A pick that lands while the menu is gone is a no-op close.
           onSelect={(code) => {
-            const from = moreRef.current?.ownerDocument.activeElement ?? null   // (the row that was pressed: it goes away with the menu)
             markRum(RUM_TF); onTf(code)
             cancelPendingClose()
-            pendingCloseRef.current = afterPaint(() => { pendingCloseRef.current = null; setOpen(false); onChosen?.(from) })
+            pendingCloseRef.current = afterPaint(() => { pendingCloseRef.current = null; setOpen(false) })
           }}
           onIntent={onTfsNear ? (code) => { onTfsNear([code]); onTfIntent?.(code) } : onTfIntent}
           favorites={menu.favorites || []}
