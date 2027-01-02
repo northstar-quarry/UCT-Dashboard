@@ -1,0 +1,68 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "OS-1",
+      "mutant": "a line that asked for a scale of its own is drawn on the pane's",
+      "file": "app/src/components/chart/engine/placement.js",
+      "from": "if (!placement || !own || !instanceId) return placement",
+      "to": "return placement",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "has an invisible scale of its own"
+    },
+    {
+      "id": "OS-2",
+      "mutant": "the scale of its own shows an axis",
+      "file": "app/src/components/chart/engine/placement.js",
+      "from": "scaleOptions: { visible: false, borderVisible: false, autoScale: true, mode: 0, scaleMargins: margins }",
+      "to": "scaleOptions: { visible: true, borderVisible: false, autoScale: true, mode: 0, scaleMargins: margins }",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "has an invisible scale of its own"
+    },
+    {
+      "id": "OS-3",
+      "mutant": "lines sharing a name are given a scale each",
+      "file": "app/src/components/chart/engine/placement.js",
+      "from": "${own === true ? plot.key : own}`",
+      "to": "${plot.key}`",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "a name is one scale for the outputs that give it"
+    },
+    {
+      "id": "OS-4",
+      "mutant": "the run never tells the chart",
+      "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+      "from": "...(o.ownScale ? { ownScale: o.ownScale } : {}),",
+      "to": "",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "has an invisible scale of its own"
+    },
+    {
+      "id": "OS-5",
+      "mutant": "a pane may be left with an empty axis",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (op !== \"price\" && !keys.some(",
+      "to": "if (false && !keys.some(",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "is refused by name where it cannot be"
+    },
+    {
+      "id": "OS-6",
+      "mutant": "a fill may join two scales",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (eo && eo.ownScale) __refuse(",
+      "to": "if (false) __refuse(",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
+      "expectRed": "is refused by name where it cannot be"
+    },
+    {
+      "id": "OS-7",
+      "mutant": "the check judges such a line by the pane's size",
+      "file": "api/services/door_self_verify.py",
+      "from": "return bool(spec.get(\"ownScale\"))",
+      "to": "return False",
+      "rail": "python -m pytest tests/test_own_scale.py",
+      "expectRed": "test_THE_CASE_a_small_line_with_its_own_scale_is_not_called_flat"
+    }
+  ]
+}
