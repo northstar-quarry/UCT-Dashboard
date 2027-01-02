@@ -98,7 +98,7 @@ class _Usage:
     input_tokens = output_tokens = cache_read_input_tokens = cache_creation_input_tokens = 1
 
 
-def _turn(monkeypatch, answers, message, prior):
+def _turn(monkeypatch, answers, message, prior, **more):
     seen, notes = [], []
 
     def call(messages):
@@ -120,7 +120,7 @@ def _turn(monkeypatch, answers, message, prior):
         return {"reply": "", "usd": 0.0, "input": 0, "output": 0}
     monkeypatch.setattr(script_reply, "checked_reply", checked)
     trace = {}
-    out = sj.js_turn(message, user_id="u", chart=CHART, cap_usd=5.0, calls=[], revision=1, contract_id="c", trace=trace, prior=prior)
+    out = sj.js_turn(message, user_id="u", chart=CHART, cap_usd=5.0, calls=[], revision=1, contract_id="c", trace=trace, prior=prior, **more)
     return out, seen, notes, trace["js"]
 
 
@@ -192,3 +192,41 @@ def test_a_line_left_behind_a_switch_that_starts_off_is_not_an_empty_line():
     left = fu.without_switched_off(parts, meta, lambda on: {"columns": {"a": [1.0, 2.0], "b": [None, None]}})
     assert [p["key"] for p in left] == ["b"]
     assert fu.without_switched_off(parts, {"meta": {"inputs": {}}}, None) == parts
+
+
+MONTHLY = ("indicator({ timeframes: ['M'], outputs: { m: { type: 'line', label: 'Monthly average' } }, compute(bar) { "
+           "const a = bar.tfTa('M', 'sma', 'close', 20); "
+           "if (bar.isLast) bar.table('t', null, [['Row', 'Average'], ['Monthly', a === null ? 'n/a' : a.toFixed(1)]]); return { m: a } } })")
+
+
+def _monthly_supply(has_from):
+    """The store's answer for the monthly average: no value before bar ``has_from`` of the 600 held."""
+    def supply(rows):
+        def read(_key):
+            return {"v": [55.5 if 600 - len(rows) + i >= has_from and len(rows) > 300 else None for i in range(len(rows))]}
+        return {"reads": {"symbols": [], "timeframes": ["M"], "read": read}}
+    return lambda *_a: supply
+
+
+def test_a_reading_that_only_needs_more_history_is_not_called_unread(monkeypatch):
+    """A 20-month average has no value inside the first, year-long run; the longer run reads it, and its figure is the answer."""
+    deep = _bars(600)
+    monkeypatch.setattr(dsv, "read_bars", lambda *_a: deep[-260:])
+    monkeypatch.setattr(dsv, "read_history", lambda _s, _t, cap: deep[-cap:])
+    monkeypatch.setattr(dsv, "js_supply", _monthly_supply(450))
+    got = dsv.verify_js(MONTHLY, "what is the monthly average now?", CHART)
+    assert got.ran and not got.facts.get("unread") and "Monthly | 55.5" in rr.of(got)
+    monkeypatch.setattr(dsv, "js_supply", _monthly_supply(9999))
+    never = dsv.verify_js(MONTHLY, "what is the monthly average now?", CHART)
+    assert never.facts.get("unread") == ["M"] and rr.of(never) == ""
+
+
+def test_a_read_is_unheld_only_when_no_run_had_a_value_of_it():
+    empty = dsv.Unheld()
+    empty.note("|M|a", "M", True)
+    empty.note("|M|b", "M", True)
+    empty.note("|M|a", "M", False)
+    assert empty == {"M"}                              # the other monthly read is still blank
+    empty.note("|M|b", "M", False)
+    empty.note("|M|a", "M", True)                      # a shorter run made later takes nothing back
+    assert empty == set()

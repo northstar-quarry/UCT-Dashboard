@@ -51,8 +51,9 @@ describe('JS barcolor and plotchar', () => {
     const pane = { timeToX: () => 10, priceToY: () => 50, barAt: () => ({ high: 6, low: 4, value: 5 }), height: 100 }
     paintGlyphMarkers(ctx, at(star.marker), pane)
     expect(drawn).toEqual([['fillText', '★']])
-    const word = run(`indicator({ pane: 'price', outputs: { w: { type: 'marker', char: 'CHoCH' }, big: { type: 'marker', char: 'BUY', size: 'huge' } }, compute(bar) { return { w: true, big: true } } })`).def
-    expect(word.plots.find((p) => p.key === 'w').marker).toMatchObject({ text: 'CHoCH', shape: 'circle' })
+    const word = run(`indicator({ pane: 'price', outputs: { w: { type: 'marker', char: 'SQUEEZE' }, storm: { type: 'marker', char: 'STORM' }, big: { type: 'marker', char: 'BUY', size: 'huge' } }, compute(bar) { return { w: true, storm: true, big: true } } })`).def
+    expect(word.plots.find((p) => p.key === 'w').marker).toMatchObject({ text: 'SQUEEZE', shape: 'circle' })
+    expect(word.plots.find((p) => p.key === 'storm').marker).toMatchObject({ char: 'STORM', pine: 'tiny' })
     expect(word.plots.find((p) => p.key === 'big').marker).toMatchObject({ char: 'BUY', size: 1 })
     expect(def.plots.find((p) => p.key === 'sq').marker).toMatchObject({ text: 'B', shape: 'square' })
     expect(validateDefinition(def).errors || []).toEqual([])

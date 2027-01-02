@@ -1,0 +1,158 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "CR-1",
+      "mutant": "only the version before and the first one go",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "    had.push({ which: had.length ? 'between' : 'previous',",
+      "to": "    if (had.length < 2) had.push({ which: had.length ? 'between' : 'previous',",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.earlier.test.js",
+      "expectRed": "SB6"
+    },
+    {
+      "id": "CR-2",
+      "mutant": "the requests before the recent turns are dropped",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "return before.length || asked.length ?",
+      "to": "return before.length ?",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.earlier.test.js",
+      "expectRed": "SB8"
+    },
+    {
+      "id": "CR-3",
+      "mutant": "requests about an earlier indicator ride along",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "while (from > 0 && !endsTheScript(list[from - 1])) from -= 1",
+      "to": "from = 0",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.earlier.test.js",
+      "expectRed": "SB8"
+    },
+    {
+      "id": "CR-4",
+      "mutant": "no bound on all versions together",
+      "file": "app/src/components/chart/builder/authoring/workingScript.js",
+      "from": "(room -= h.source.length) >= 0",
+      "to": "true",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/builder/authoring/workingScript.earlier.test.js",
+      "expectRed": "SB7"
+    },
+    {
+      "id": "CR-5",
+      "mutant": "the server drops the versions in between",
+      "file": "api/services/definition_conversation.py",
+      "from": "if (which in (\"previous\", \"between\", \"first\")",
+      "to": "if (which in (\"previous\", \"first\")",
+      "rail": "python -m pytest tests/test_conversation_remembers.py",
+      "expectRed": "test_every_version_reaches_the_writer_with_the_words_it_answered"
+    },
+    {
+      "id": "CR-6",
+      "mutant": "the writer is not told the earlier requests",
+      "file": "api/services/script_conversation.py",
+      "from": "{fix}{asked_text(prior)}{before_text(prior)}",
+      "to": "{fix}{before_text(prior)}",
+      "rail": "python -m pytest tests/test_conversation_remembers.py",
+      "expectRed": "test_the_requests_from_before_the_recent_turns_reach_the_writer_on_any_follow_up"
+    },
+    {
+      "id": "CR-7",
+      "mutant": "the server trusts the size the browser sent",
+      "file": "api/services/definition_conversation.py",
+      "from": "min(CARRIED_BEFORE_MAX, room)",
+      "to": "CARRIED_BEFORE_MAX",
+      "rail": "python -m pytest tests/test_conversation_remembers.py",
+      "expectRed": "test_what_the_browser_sends_is_bounded_here_too"
+    },
+    {
+      "id": "CR-8",
+      "mutant": "a reading blank on the year-long run stays unread",
+      "file": "api/services/door_self_verify.py",
+      "from": "empty: set = Unheld()",
+      "to": "empty: set = set()",
+      "rail": "python -m pytest tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_reading_that_only_needs_more_history_is_not_called_unread"
+    },
+    {
+      "id": "CR-9",
+      "mutant": "one monthly read held clears them all",
+      "file": "api/services/door_self_verify.py",
+      "from": "            if name not in self._blank.values():\n                self.discard(name)",
+      "to": "            self.discard(name)",
+      "rail": "python -m pytest tests/test_answer_with_the_run.py",
+      "expectRed": "test_a_read_is_unheld_only_when_no_run_had_a_value_of_it"
+    },
+    {
+      "id": "CR-10",
+      "mutant": "a silence from before is repaired again",
+      "file": "api/services/door_silent_before.py",
+      "from": "same = [f for f in quiet if (f.code, f.key) in had]",
+      "to": "same = []",
+      "rail": "python -m pytest tests/test_silent_before.py",
+      "expectRed": "test_what_the_version_before_left_silent_is_dropped_on_a_follow_up"
+    },
+    {
+      "id": "CR-11",
+      "mutant": "it is dropped though the member asks about it",
+      "file": "api/services/door_silent_before.py",
+      "from": "_ABOUT_SHOWING.search(str(message or \"\"))",
+      "to": "False",
+      "rail": "python -m pytest tests/test_silent_before.py",
+      "expectRed": "test_it_stays_where_it_is_news"
+    },
+    {
+      "id": "CR-12",
+      "mutant": "it is dropped though its number moved",
+      "file": "api/services/door_silent_before.py",
+      "from": " or moved_a_number(source, prior_source)",
+      "to": "",
+      "rail": "python -m pytest tests/test_silent_before.py",
+      "expectRed": "test_it_stays_where_it_is_news"
+    },
+    {
+      "id": "CR-13",
+      "mutant": "every silence of a follow-up is dropped",
+      "file": "api/services/door_silent_before.py",
+      "from": "had = {(f.code, f.key) for f in before.findings}",
+      "to": "had = {(f.code, f.key) for f in quiet}",
+      "rail": "python -m pytest tests/test_silent_before.py",
+      "expectRed": "test_it_stays_where_it_is_news"
+    },
+    {
+      "id": "CR-14",
+      "mutant": "a message that may be an edit reads no run",
+      "file": "api/services/script_js_conversation.py",
+      "from": "run_facts_block(message, prior or maybe, chart)",
+      "to": "run_facts_block(message, prior, chart)",
+      "rail": "python -m pytest tests/test_silent_before.py",
+      "expectRed": "test_a_question_that_might_be_an_edit_still_reads_the_run"
+    },
+    {
+      "id": "CR-15",
+      "mutant": "the repair may loosen the member number",
+      "file": "api/services/door_self_verify.py",
+      "from": "hint += f\" {door_silent_before.KEEP_NUMBERS}\"",
+      "to": "hint += \"\"",
+      "rail": "python -m pytest tests/test_silent_before.py",
+      "expectRed": "test_the_repair_of_a_first_build_keeps_the_members_number"
+    },
+    {
+      "id": "CR-16",
+      "mutant": "a strip of symbols is not seen by the words after it",
+      "file": "app/src/components/chart/engine/pineMarks.js",
+      "from": "if (rows && strip) rows.stand(",
+      "to": "if (false) rows.stand(",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/markerTextLedger.test.js",
+      "expectRed": "a word stands clear of a strip of symbols drawn before it"
+    },
+    {
+      "id": "CR-17",
+      "mutant": "a five-letter word gets a dot again",
+      "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+      "from": "Array.from(o.char).length <= 6",
+      "to": "Array.from(o.char).length <= 4",
+      "rail": "cd app && npx vitest run --pool=forks --maxWorkers=1 src/components/chart/engine/jsLaneBarcolorChar.test.js",
+      "expectRed": "a marker with char draws that character alone"
+    }
+  ]
+}

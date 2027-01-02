@@ -71,7 +71,7 @@ More output types, each drawn by the chart:
 - `background`: shades the whole bar's column (sessions, regimes): `regime: { type: 'background', color: '#2962ff22' }`. Return `true` (or a colour) on the bars it shades; a bar where it is `false`, `null` or left out is not shaded.
 - `barcolor`: recolours the chart's own candles bar by bar (Pine's `barcolor`): `trend: { type: 'barcolor', color: '#2962ff' }`. Paint in colours the candles do not already use (blue, orange, purple, yellow), never the chart's own up / down green and red (`#26a69a`, `#ef5350`, `#089981`, `#f23645`): a candle painted the colour it already has looks unpainted. Colours the member names are theirs.
   Return a colour, `true` (its declared `color`), or `null` / `false` (the candle keeps its own colour).
-- A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (up to 4 letters are drawn alone, centred on the mark: a dash, a star, `'13'`, `'BUY'`; longer words, 24 characters at most, stand beside a dot).
+- A `marker` may draw a character instead of a glyph (Pine's `plotchar`): `char: '★'` (up to 6 letters are drawn alone, centred on the mark: a dash, a star, `'13'`, `'BUY'`; longer words, 24 characters at most, stand beside a dot).
 - A marker AT A PRICE (Pine's `location.absolute`): `position: 'value'`, returning the number it sits at (`0` on the zero line) or `null`; `size` is `'tiny'` to `'huge'` or 0.25 to 4.
 - `arrow`: Pine's `plotarrow`: `mom: { type: 'arrow', colorUp: '#26a69a', colorDown: '#ef5350', minHeight: 5, maxHeight: 100 }`.
   Return a number: an up arrow below the bar where it is above 0, a down arrow above the bar where below (0 or `null`: none),

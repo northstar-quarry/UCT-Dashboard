@@ -166,6 +166,7 @@ export function paintPineMark(ctx, mk, m, rows = null) {
     // stack wherever two kinds stood side by side. The row is the reading; a word (three letters or more) still gives way
     const strip = !!mk.edge && symbolOf(mk.char)
     const mid = own + (rows && at.d && !strip ? rows.offset(widthOf(ctx, mk.char, f), x, own - (at.d * tall) / 2, at.d > 0, tall) : 0)
+    if (rows && strip) rows.stand(widthOf(ctx, mk.char, f), x, own, f)   // (a word of a later output keeps off the row)
     ctx.fillText(mk.char, x, mid + (CAP * f) / 2)
     beside(ctx, mk, x, mid, f, at.d, words)
   } else if (mk.shape === 'labelUp' || mk.shape === 'labelDown') {

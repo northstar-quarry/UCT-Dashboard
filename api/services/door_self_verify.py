@@ -2531,6 +2531,9 @@ def repair_note(facts: Mapping[str, Any], findings: Sequence[Finding], lane: str
     held = next((f.sessions for f in findings if f.sessions), 0)
     if held:
         hint += f" {HELD_HISTORY_HINT.format(n=held)}"
+    if any(f.code in SHOWS_NOTHING_CODES for f in findings):
+        from api.services import door_silent_before    # (2027-01-01) the member's own number is never loosened to make it show
+        hint += f" {door_silent_before.KEEP_NUMBERS}"
     if any(f.code == "state-stuck" for f in findings):
         from api.services import door_build_rules
         hint += f" {door_build_rules.STAGE_COUNTER_RULE} {door_build_rules.STAGE_ENDS_RULE}"
@@ -3765,6 +3768,28 @@ def _all_empty(col: Any) -> bool:
     return isinstance(col, list) and not any(num(x) or (isinstance(x, list) and any(num(y) for y in x)) for x in col)
 
 
+class Unheld(set):
+    """⭐⭐ (2027-01-01, a 20-month average on a daily chart) The names of the reads that came back blank, settled over every run of
+    one check: a read is not held here only when NO run got a value of it. The first run is a year long, a 20-month average
+    has no value on it, and the longer run that read all of it left the name standing: every figure of the build was then
+    withheld ("I can't quote it") and its signals were not counted."""
+
+    def __init__(self, names: Any = ()) -> None:
+        super().__init__(names)
+        self._blank: Dict[str, str] = {}
+        self._had: set = set()
+
+    def note(self, key: str, name: str, blank: bool) -> None:
+        if not blank:
+            self._had.add(key)
+            self._blank.pop(key, None)
+            if name not in self._blank.values():
+                self.discard(name)
+        elif key not in self._had:
+            self._blank[key] = name
+            self.add(name)
+
+
 def watched(given: Mapping[str, Any], empty: set) -> Dict[str, Any]:
     """⭐⭐ (2026-12-13, set d on 398345: ambiguous_clarify-D004 "the oil correlation" and -D001 "options flow net premium":
     "UCT's check on 1500 bars: `Correlation with oil` has no value on any bar" under a chart that draws it) ``given`` (a
@@ -3780,8 +3805,12 @@ def watched(given: Mapping[str, Any], empty: set) -> Dict[str, Any]:
 
             def read(key: str) -> Any:
                 ans = inner(key)
-                if isinstance(ans, Mapping) and _all_empty(ans.get("v")):
-                    empty.add(str(key).split("|")[0] or str(key).split("|")[1] or str(key))
+                if isinstance(ans, Mapping):
+                    blank, name = _all_empty(ans.get("v")), str(key).split("|")[0] or str(key).split("|")[1] or str(key)
+                    if isinstance(empty, Unheld):
+                        empty.note(str(key), name, blank)
+                    elif blank:
+                        empty.add(name)
                 return ans
             out["reads"] = {**reads, "read": read}
         from api.services import door_chart_reads as der
@@ -3848,7 +3877,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         supply = js_supply(source, sym, tf)
         if supply is None:
             return _skip(v, "declares-reads")          # reads this check cannot supply: not run, nothing said
-        empty: set = set()                             # (2026-12-13) the declared reads that came back with no value
+        empty: set = Unheld()                          # (2026-12-13) the declared reads that came back with no value
         raw_supply = supply
         # (2026-12-21) every run of this check is on the chart's own symbol, as the chart runs it (`bar.ticker`)
         supply = lambda rows_: {**watched(raw_supply(rows_), empty), "ticker": sym}   # noqa: E731
