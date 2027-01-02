@@ -105,7 +105,7 @@ vi.mock('../../../components/StockChart', async () => {
   const { BoardVisibilityContext: BVC, forwardWhileCurrent } = await import('../../../components/chart/boardVisibility')
   return {
     default: (props) => {
-      const { sym, tf, onDateNavApi, replayCutoff, anchorDate, anchorWidth } = props
+      const { sym, tf, onDateNavApi, replayCutoff, replayViewCutoff, anchorDate, anchorWidth } = props
       renders.bySym[sym] = (renders.bySym[sym] || 0) + 1
       ;(renders.props[sym] = renders.props[sym] || []).push(props)
       const report = useContext(LayerPaintContext)
@@ -135,7 +135,7 @@ vi.mock('../../../components/StockChart', async () => {
         const bars = renders.storeBars[`${sym}@${tf}`] ?? renders.storeBars[sym]
         renders.reports.push({ sym, bars })
         drawn.current = bars
-        report?.({ sym, tf, ext: false, bars, cutoff: replayCutoff || null, anchor: anchorWidth ? `${anchorDate}|${anchorWidth}` : null })
+        report?.({ sym, tf, ext: false, bars, cutoff: replayCutoff || null, shown: replayCutoff ? replayViewCutoff || replayCutoff : null, anchor: anchorWidth ? `${anchorDate}|${anchorWidth}` : null })
       })
       useLayoutEffect(() => { renders.mounts += 1; return () => { renders.unmounts += 1 } }, [])
       useEffect(() => {
@@ -263,7 +263,7 @@ const DOORS = Object.freeze({ stepReplayTo: () => {}, setReplayPlayId: () => {},
 let wrapStore = null
 let wrapAhead = null
 const CHROME = Object.freeze({ left: <span>dot</span>, right: <span>controls</span>, dragHandleClass: 'charts-widget-drag-handle' })
-function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, second = false, doors = false, tf = 'D', many = 0, counted = true, count = null, chrome = false }) {
+function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff = null, load = null, second = false, doors = false, tf = 'D', many = 0, counted = true, count = null, chrome = false }) {
   const [store] = useState(() => createGroupSymsStore({ A: initial, B: null, C: null, D: null }))
   wrapStore = store
   const [ahead] = useState(() => createAheadWrites(store))
@@ -279,8 +279,9 @@ function Wrap({ initial = 'AAA', scoped = true, board = null, log = null, cutoff
     aiSearchBus: { subscribe: () => () => {}, request: () => false },
     activeChartRef: { current: null },
     replayCutoff: cutoff,
+    replayLoadCutoff: load,
     ...(doors ? DOORS : {}),
-  }), [scoped, store, groupSyms, cutoff, doors])
+  }), [scoped, store, groupSyms, cutoff, load, doors])
   return (
     <MemoryRouter>
       <WorkspaceContext.Provider value={value}>
@@ -367,6 +368,30 @@ test('W19b while a replay runs only the front chart holds the controls; they mov
   act(() => { setGroup('BBB') })
   expect(dbm.doubleBufferStats().flips).toBe(1)
   expect([ctlOf('BBB') !== null, ctlOf('AAA')], 'in the flip itself').toEqual([true, null])
+})
+
+// (2027-01-02, `uct.press.replayDay`) W19b's stand-in never said what the real chart says of itself since the step bar (StockChart replayMeta): every
+// press in a replay was the full redraw, and that test stayed green
+const inReplay = (p) => ({ frame: { fromRight: 160, toRight: -5, locked: false }, activeRange: null, priceAuto: true,
+  replay: { can: !!p.replayControls, mode: !!(p.replayCutoff && p.replayControls?.active), playing: false } })
+test('W19f the front says that a replay is on: the press flips, at the day the step bar shows, before and after a step', async () => {
+  renders.meta = inReplay
+  const { rerender } = render(<Wrap doors cutoff="2006-03-15" load="2006-03-20" />)
+  await settle()
+  expect(symIn(layer('shadow'))).toBe('BBB')
+  expect([latestProps('AAA').replayCutoff, latestProps('AAA').replayViewCutoff], 'NON-VACUITY: two days').toEqual(['2006-03-20', '2006-03-15'])
+  expect([inReplay(latestProps('AAA')).replay.mode, inReplay(latestProps('BBB')).replay.mode], 'NON-VACUITY: the front alone says it').toEqual([true, false])
+  // one seat for the step bar, for both charts
+  expect(latestProps('AAA').replaySeat).not.toBe(null)
+  expect(latestProps('BBB').replaySeat).toBe(latestProps('AAA').replaySeat)
+  rerender(<Wrap doors cutoff="2006-03-16" load="2006-03-20" />)   // ›: one candle on
+  await settle(200)
+  act(() => { setGroup('BBB') })
+  expect(dbm.doubleBufferStats().flips, JSON.stringify(dbm.doubleBufferStats().why)).toBe(1)
+  expect(symIn(layer('front'))).toBe('BBB')
+  expect([ctlOf('BBB') !== null, ctlOf('AAA')]).toEqual([true, null])
+  rerender(<Wrap doors />)
+  expect([latestProps('AAA').replaySeat, latestProps('BBB').replaySeat], 'the replay ended').toEqual([null, null])
 })
 
 test('W19c a replay that starts, then ends, with a hidden layer set: the controls move at once', async () => {

@@ -17,22 +17,26 @@ const SPEED_OPTIONS = REPLAY_SPEEDS.map((s) => ({ value: s, label: `${s}x` }))
 
 export default function ReplayStepBar({
   label = '', playing = false, speed = 1, canBack = true, canForward = true,
-  onBack, onForward, onPlayPause, onSpeed, onExit, bottom = 38, left = null,
+  onBack, onForward, onPlayPause, onSpeed, onExit, bottom = 38, left = null, seat = null,
 }) {
   const ref = useRef(null)
-  const [hot, setHot] = useState(true)
+  // (2027-01-02) put up by a ticker press that showed the widget's other chart: as bright as the bar that chart took down (replaySeat.js)
+  const [hot, setHotState] = useState(() => seat?.hot?.() ?? true)
   // the chart (the bar's positioned parent) is what "hovered" means, not the bar alone
   useEffect(() => {
     const host = ref.current?.parentElement
     if (!host) return undefined
+    const setHot = (v) => { seat?.setHot?.(v); setHotState(v) }
     const on = () => setHot(true)
     const off = () => setHot(false)
     host.addEventListener('pointerenter', on)
     host.addEventListener('pointerleave', off)
     // where the pointer is when the bar appears (a replay started from the Scanner: the pointer is on another widget)
-    const raf = requestAnimationFrame(() => { try { setHot(!!host.matches(':hover')) } catch { /* no :hover support */ } })
-    return () => { cancelAnimationFrame(raf); host.removeEventListener('pointerenter', on); host.removeEventListener('pointerleave', off) }
-  }, [])
+    // (not where another chart of the widget told it already: a layer just shown is no `:hover` yet, whatever lies under the pointer)
+    const told = seat?.hot?.() != null
+    const raf = told ? 0 : requestAnimationFrame(() => { try { setHot(!!host.matches(':hover')) } catch { /* no :hover support */ } })
+    return () => { if (raf) cancelAnimationFrame(raf); host.removeEventListener('pointerenter', on); host.removeEventListener('pointerleave', off) }
+  }, [seat])
   // one candle per step on every timeframe (owner 12-09: intraday steps candle by candle too)
   const word = 'candle'
   return (
