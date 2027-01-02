@@ -322,7 +322,8 @@ describe('L9 a quiet name, opened again when its last minute is over', () => {
   // left at three in the afternoon; the last trade at 15:59:50, the official close a little higher, written at 16:10
   const E = [[5, 100, 900], [19790, 103, 100], [23390, 97, 400]], close = { h: 103, l: 97, c: 97.25, v: 1400 }
   const noon = async (w) => { const off = w.open(); await w.go(19790); w.told(19790); await w.go(19800); expect(w.candle().c).toBe(103); off() }
-  it.each(['D', 'W', 'M'].flatMap((tf) => [[tf, 40], [tf, 1400]]))('%s in the evening, the answer after %i ms: the official close', async (tf, late) => {
+  // (a week and a month still run in the evening; the day is a finished row from the bell on)
+  it.each(['W', 'M'].flatMap((tf) => [[tf, 40], [tf, 1400]]))('%s in the evening, the answer after %i ms: the official close', async (tf, late) => {
     const w = quiet(tf, E, [{ i: 19780, rev: 19780 }, { i: 23400, rev: 24000, c: 97.25, late }], 19700)
     await noon(w)
     await w.go(25200)
@@ -334,16 +335,44 @@ describe('L9 a quiet name, opened again when its last minute is over', () => {
     await run(900_000)                                              // (and the answers after it say the same)
     expect(w.candle()).toMatchObject(close)
   })
-  it.each([40, 1400])('D the next morning, the answer after %i ms: the finished day is the server\'s', async (late) => {
-    const w = quiet('D', E, [{ i: 19780, rev: 19780 }, { i: 23400, rev: 38400, c: 97.25, over: true, late }], 19700)
+  it.each(['W', 'M'].flatMap((tf) => [
+    [tf, 'its row written by that very question', [{ i: 23400, rev: 19780, c: 97.25 }, { i: 23400, rev: 25200.2, c: 97.25 }]],
+    [tf, 'a slow answer', [{ i: 23400, rev: 24000, c: 97.25, late: 1400 }]],
+  ]))('%s in the evening, %s; the last minute told again, then by a new connection, whose first frame has no stamp: the official close', async (tf, _, says) => {
+    const w = quiet(tf, E, [{ i: 19780, rev: 19780 }, ...says], 19700)
     await noon(w)
-    await w.go(81000)
+    await w.go(25200)
     w.open()
     await run(300)
-    w.told(23390, 81000.3)
-    await run(2000)
-    expect(w.candle()).toBe(null)
-    expect(w.rows().at(-1)).toMatchObject(close)
+    w.told(23390, 25200.3)
+    await run(500)
+    w.told(23390, null)
+    expect(w.candle().c).toBe(97)                                   // (the last trade: nothing newer has come)
+    await run(400_000)
+    expect(w.candle()).toMatchObject(close)
+  })
+  it.each([['in the evening', 25200, 24000], ['the next morning', 81000, 38400]].flatMap((x) => [[...x, 40], [...x, 1400]]))(
+    'D %s (second %i, its row written at %i), the answer after %i ms: the finished day is the server\'s', async (_, at, rev, late) => {
+      const w = quiet('D', E, [{ i: 19780, rev: 19780 }, { i: 23400, rev, c: 97.25, over: true, late }], 19700)
+      await noon(w)
+      await w.go(at)
+      w.open()
+      await run(300)
+      w.told(23390, at + 0.3)
+      await run(500)
+      w.told(23390, null)
+      await run(1500)
+      expect(w.candle()).toBe(null)
+      expect(w.rows().at(-1)).toMatchObject(close)
+    })
+  it('a new connection\'s first frame, without a stamp and a trade behind: it changes nothing', async () => {
+    const w = quiet('D', [[5, 100, 900], [3722, 101, 50], [3725, 102, 100]], [{ i: 3700, rev: 3700 }], 3700); w.open()
+    await w.go(3725)
+    w.told(3725)
+    const now = w.candle()
+    expect(now.c).toBe(102)
+    w.told(3722, null)
+    expect(w.candle()).toEqual(now)
   })
 })
 

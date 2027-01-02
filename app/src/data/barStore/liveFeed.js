@@ -44,7 +44,8 @@
 //     after half an hour hears its newest minute told again, stamped with the moment it is SENT. That minute was over when the chart came back, so it was
 //     taken for older than the candle and set no price, but its stamp became the candle's: the price of the last visit stood, over the server's answer too,
 //     until the next trade; in the evening in place of the official close. Now a candle the stream made takes the price of every minute from its own last
-//     one on (`from`), and no stamp from a minute that is later than the end of it (`priceRev`).
+//     one on (`from`), and no stamp from a minute that is later than the end of it (`priceRev`). That holds for a new connection's first frame too, which
+//     has no stamp of its own and goes by the newest one heard.
 
 import * as barsStream from '../../lib/barsStreamManager'
 import * as candleFeed from '../../lib/realtimeCandle'
@@ -217,7 +218,8 @@ export function foldMinute(st, m, tf, rev) {
   }
   st.rev = Math.max(st.rev ?? -Infinity, finite(rev) ? rev : -Infinity)
   const bar = { t: st.base.t * 1000, o: st.base.o, h: Math.max(h, c), l: Math.min(l, c), c, v, final: false }
-  if (st.keeps && finite(rev)) return { t_s: st.base.t, bar, rev, priceRev: Math.min(rev, (m.t + 60) * 1000 - 1) }
+  const sent = finite(rev) ? rev : st.rev
+  if (st.keeps && finite(sent)) return { t_s: st.base.t, bar, rev: sent, priceRev: Math.min(sent, (m.t + 60) * 1000 - 1) }
   return { t_s: st.base.t, bar, rev: finite(st.rev) ? st.rev : null }
 }
 
