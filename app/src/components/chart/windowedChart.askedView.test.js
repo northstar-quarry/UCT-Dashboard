@@ -6,7 +6,9 @@
 //   A2 a range and then a position before the draw: the view the library then draws (two positions: the last one); a position alone: null
 //   A3 under a right cut (a view years back, the window's end left of the newest bar): the asked range is the one drawn
 //   A4 any view move whose result is not known here takes it back: null
-//   A5 older rows joined in front before the draw: null (the numbers mean other bars now); a newest bar appended: still known
+//   A5 a range alone: older rows joined in front before the draw: null (the numbers mean other bars now); a newest bar appended: still known
+//   A10 a range and then a position, the way StockChart asks: the library counts the right edge from the newest bar at the DRAW, so 1, 8 and
+//      30 newer bars, older rows in front, or both, and the view it says is still the one that is drawn
 //   A6 a compare series on the axis (logical index is not the candle's row): a position's view is the library's
 //   A7 a range applied in the call (#6581): the library's own report is right at once, so null
 //   A8 the window switched off (the pass-through): null, the app needs no branch
@@ -133,6 +135,27 @@ describe('until its first draw, the render window knows the view that was asked'
     near(b.asked(), { from: 2700, to: 3005 })
     b.candles.setData(BARS)                                             // (older rows in front: row 2,700 is another bar)
     expect(b.asked()).toBe(null)
+  })
+
+  it('A10 a range and then a position: newer bars, older rows in front, or both, before the draw: the view the library draws', async () => {
+    const more = (n) => Array.from({ length: n }, (_, k) => ({ ...BARS[N - 1], time: T(N + k) }))
+    for (const [name, join] of [
+      ['1 newer bar', (b) => b.candles.update(more(1)[0])],
+      ['8 newer bars', (b) => more(8).forEach((x) => b.candles.update(x))],
+      ['30 newer bars', (b) => more(30).forEach((x) => b.candles.update(x))],
+      ['as many rows, 10 of them newer', (b) => b.candles.setData(BARS.concat(more(10)).slice(-3000))],
+      ['older rows in front', (b) => b.candles.setData(BARS)],
+      ['older rows in front and 6 newer bars', (b) => b.candles.setData(BARS.concat(more(6)))],
+    ]) {
+      const b = board({ rows: BARS.slice(-3000) })
+      b.ts.setVisibleLogicalRange({ from: 2922, to: 3004 }); b.ts.scrollToPosition(5, false)
+      near(b.asked(), { from: 2922, to: 3004 })
+      join(b)
+      const said = b.asked()
+      await frame()
+      const drawn = b.ts.getVisibleLogicalRange()
+      expect(Math.abs(said.from - drawn.from) + Math.abs(said.to - drawn.to), `${name}: said ${JSON.stringify(said)}, drawn ${JSON.stringify(drawn)}`).toBeLessThan(0.05)
+    }
   })
 
   it('A6 a compare series between the candles: a position is counted on the library\'s axis, and so is its view', async () => {

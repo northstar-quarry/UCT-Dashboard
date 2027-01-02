@@ -399,14 +399,17 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
   // instead of 78 and 390, on 7 of 672 openings.
   // ⛔ NEVER AFTER THAT DRAW: from then on the library's report is what the member sees, and every pass reads it, as before (the first
   // build kept an asked view at any time: a frame asked on the outgoing board then survived into the switch, StockChart.metaSettle 3, 4).
-  // Known while the rows still begin at the same bar (a range is a pair of row numbers; an append moves none of them). The library asked
-  // for its frame inside the call, before this one does: its draw has run when `done` does. A view move whose result is not known here (a
-  // fit, a reset, a time range, an animated return, a right offset) takes it back: the library's report decides, as before.
+  // A range alone is a pair of row numbers: known while the rows still begin at the same bar. After a position (StockChart asks a range and
+  // then a position) the library counts the right edge from the axis' newest point AT THE DRAW, so it is counted here when it is read:
+  // newer candles that join in between move it along, older rows joined in front change nothing. (Not under a right cut, whose end the
+  // facade itself may move before the draw.) The library asked for its frame inside the call, before this one does: its draw has run when
+  // `done` does. A view move whose result is not known here (a fit, a reset, a time range, an animated return, a right offset) takes it
+  // back: the library's report decides, as before.
   let asked = null, firstDrawn = false, watching = false
   const firstRowTime = () => { const f = primary ? series.get(primary)?.full : null; return f && f.length ? f[0].time : null }
-  function keepAsked(from, to) {
+  function keepAsked(from, to, pos = null) {
     const first = firstDrawn ? null : firstRowTime()
-    asked = first != null && to > from ? { from, to, first } : null
+    asked = first != null && to > from ? { from, to, first, pos } : null
     if (first == null || watching) return
     watching = true
     const done = () => { firstDrawn = true; asked = null }
@@ -414,6 +417,12 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
   }
   function askedView() {
     if (!asked) return null
+    if (asked.pos != null && st.we == null) {
+      try {
+        const raw = ts(), to = plus(raw.getVisibleLogicalRange()).to - raw.scrollPosition() + asked.pos
+        if (Number.isFinite(to)) return { from: to - (asked.to - asked.from), to }
+      } catch { /* as for a range */ }
+    }
     const first = firstRowTime()
     return first != null && cmpTime(first, asked.first) === 0 ? { from: asked.from, to: asked.to } : null
   }
@@ -559,7 +568,7 @@ export function createWindowedChart(chart, { disabled = renderWindowDisabled, an
     let end = NaN
     if (was && rest[0] !== true) { try { end = plus(raw.getVisibleLogicalRange()).to - raw.scrollPosition() } catch { end = NaN } }
     const out = raw.scrollToPosition(pos, ...rest)
-    if (Number.isFinite(end)) keepAsked(end + pos - (was.to - was.from), end + pos)
+    if (Number.isFinite(end)) keepAsked(end + pos - (was.to - was.from), end + pos, pos)
     return out
   }
 

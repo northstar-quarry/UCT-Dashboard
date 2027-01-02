@@ -17,6 +17,9 @@
 //   F3 three phases before the first draw: likewise
 //   F4 (control) the longer history after the first draw: as before
 //   F5 another ticker before the first draw: the opening width is the one that is carried
+//   F9 newer candles that join before the first draw (an append, no frame of its own), then the older history: the opening view, its newest
+//      candle as far from the right edge as ever (F9b: as many rows, six of them newer)
+//   F10 the same under a saved view (no net puts the newest candle back there)
 //   F8 each of those passes restates its frame as a distance from the newest bar, as before (an axis that gained points in between)
 //   F6 a view the member moved (drawn) is still what a later phase keeps
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -34,6 +37,7 @@ const track = vi.hoisted(() => (obj) => {
 
 vi.mock('lightweight-charts', () => {
   const axisLen = () => Math.max(0, ...lw.series.map((s) => s.rows.length))
+  const timeKey = (t) => (t && typeof t === 'object' ? `${t.year}-${t.month}-${t.day}` : String(t))
   const view = () => { const to = lw.axisLen - 1 + lw.ro; return { from: to - lw.width, to } }
   // the library's draw: one per animation frame in which something was invalidated; the queue applied in order
   const draw = () => {
@@ -53,8 +57,13 @@ vi.mock('lightweight-charts', () => {
     const s = { rows: [] }
     const api = {
       // the axis re-bases at once (the old right offset kept): what getVisibleLogicalRange reports mid-pass
-      setData: (d) => { s.rows = Array.isArray(d) ? d : []; lw.axisLen = axisLen(); invalidate() },
-      update: () => {}, applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
+      setData: (d) => { s.rows = Array.isArray(d) ? d.slice() : []; lw.axisLen = axisLen(); invalidate() },
+      update: (p) => {
+        const n = s.rows.length, same = n > 0 && timeKey(s.rows[n - 1].time) === timeKey(p.time)
+        if (same) s.rows[n - 1] = p; else s.rows.push(p)
+        lw.axisLen = axisLen(); invalidate()
+      },
+      applyOptions: () => {}, priceScale: () => ({ applyOptions: () => {} }),
       createPriceLine: () => ({ applyOptions: () => {} }), removePriceLine: () => {}, setMarkers: () => {}, attachPrimitive: () => {},
       detachPrimitive: () => {}, priceToCoordinate: () => 0, coordinateToPrice: () => 0, options: () => ({}),
       dataByIndex: (i) => s.rows[i] ?? null, getPane: () => ({ getHeight: () => 300, paneIndex: () => 0 }),
@@ -63,7 +72,6 @@ vi.mock('lightweight-charts', () => {
     lw.series.push(s)
     return api
   }
-  const timeKey = (t) => (t && typeof t === 'object' ? `${t.year}-${t.month}-${t.day}` : String(t))
   const timeScale = track({
     applyOptions: () => {}, fitContent: () => {},
     setVisibleLogicalRange: (r) => { lw.pending.push(['range', { from: r.from, to: r.to }]); invalidate() },
@@ -124,6 +132,9 @@ const SHORT = LONG.slice(-600)          // (the first phase: the newest 600 rows
 const MID = LONG.slice(-1500)
 const SAME = SHORT.map((b) => ({ ...b, v: b.v + 1 }))   // (as many rows, another answer)
 const OTHER = dailyOf('2008-01-02', '2014-12-31')
+const LONG6 = dailyOf('2005-01-03', '2015-01-08')       // (the same rows and 6 newer candles)
+const SHORT6 = LONG6.slice(-606)                          // (the first phase's rows and the 6)
+const SAME6 = LONG6.slice(-600)                           // (as many rows, 6 of them newer)
 
 // the page's animation frames, pumped by hand: the library's draw and the chart's own frame callbacks, in the order queued
 let rafs = []
@@ -148,14 +159,15 @@ beforeEach(() => {
 })
 
 const { default: StockChart } = await import('./StockChart')
-const Chart = ({ sym = 'AAA', bars }) => (
-  <StockChart sym={sym} tf="D" chartId="first-view-kept" barsOverride={bars} keepPresentOnSymbolChange />
+const LOCK = 'uct.charts.viewLock.first-view-kept'
+const Chart = ({ sym = 'AAA', bars, locked = false }) => (
+  <StockChart sym={sym} tf="D" chartId="first-view-kept" barsOverride={bars} keepPresentOnSymbolChange viewLockKey={locked ? LOCK : null} />
 )
 /** A drawn view as the member sees it: how many candles wide, and how far the newest candle stands from the right edge. */
 const seen = (r, rows) => ({ wide: Math.round((r.to - r.from) * 100) / 100, right: Math.round((r.to - (rows.length - 1)) * 100) / 100 })
 /** The view the chart opens with when its whole answer is there at once. */
-const openingView = async (bars) => {
-  const view = render(<Chart bars={bars} />)
+const openingView = async (bars, locked = false) => {
+  const view = render(<Chart bars={bars} locked={locked} />)
   await pump(6)
   const out = seen(lw.drawn[lw.drawn.length - 1], bars)
   view.unmount()
@@ -182,6 +194,8 @@ describe('StockChart opens with the view it asked for (lightweight-charts queue 
     ['F2b likewise, the library\'s start view with a right margin wider than the chart\'s own', [SHORT, SAME], 0, { ro: 11 }],
     ['F3 three phases before the first draw', [SHORT, MID, LONG], 0],
     ['F4 control: the longer history after the first draw', [SHORT, LONG], 1],
+    ['F9 six newer candles, then the older history, before the first draw', [SHORT, SHORT6, LONG6], 0],
+    ['F9b as many rows, six of them newer, then the older history, before the first draw', [SHORT, SAME6, LONG6], 0],
   ]) {
     it(`${label}: the opening view, in every drawn frame`, async () => {
       const last = phases[phases.length - 1]
@@ -197,6 +211,25 @@ describe('StockChart opens with the view it asked for (lightweight-charts queue 
       view.unmount()
     })
   }
+  it('F10 a saved view (the lock), newer candles and the older history before the first draw: the saved view, its newest candle where the member had it', async () => {
+    const save = () => localStorage.setItem(LOCK, JSON.stringify({ anchorFrac: 0.8, width: 50, tf: 'D', hLocked: true }))
+    save()
+    const want = await openingView(LONG6, true)
+    expect(want).toEqual({ wide: 50, right: 10 })
+    for (const phases of [[SHORT, SHORT6, LONG6], [SHORT, SAME6, LONG6], [SHORT, LONG6]]) {
+      save()
+      const view = render(<Chart bars={phases[0]} locked />)
+      for (const rows of phases.slice(1)) view.rerender(<Chart bars={rows} locked />)
+      const mark = lw.drawn.length
+      await pump(6)
+      const after = lw.drawn.slice(mark)
+      expect(after.length).toBeGreaterThan(0)
+      for (const r of after) expect(seen(r, LONG6)).toEqual(want)
+      view.unmount()
+      Object.assign(lw, { series: [], pending: [], ro: 0, width: 58, axisLen: 0, drawn: [], frames: [], drawQueued: false })
+      rafs = []
+    }
+  })
   it('F8 a second pass that frames before the first draw says its frame as a distance from the newest bar too', async () => {
     const view = render(<Chart bars={SHORT} />)
     expect(lw.pending.map((p) => p[0]).slice(-2), 'the first pass: a range, then its restate').toEqual(['range', 'ro'])
