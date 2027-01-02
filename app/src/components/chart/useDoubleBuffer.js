@@ -322,6 +322,7 @@ export const TF_INTENT_MS = 1500
  * @param {object|null} o.settings    the pane's stored settings (identity)
  * @param {string|null} o.cutoff     the widget's replay cutoff (change-date mode), or null: a flip needs a hidden chart that
  *                                    drew under the same one
+ * @param {string|null} o.shown      (2027-01-02) the day the replay's step bar shows (null: the cutoff itself): likewise
  * @param {string|null} o.anchor     the date the member went to (the date box, `date|width`), or null: likewise
  * @param {string|null} o.dateDraft  (2027-01-01) the date typed into the date box and not gone to yet (`date|width`, its candles
  *                                    on the page), or null: the hidden chart takes the front's row at it, and Enter on it may swap
@@ -334,7 +335,7 @@ export const TF_INTENT_MS = 1500
  *                                    widget shows something of its symbol outside the layers; null: yes
  * @returns {{on: boolean, syms: (string|null)[], tfs: (string|null)[], front: number, handles: object[], reporters: Function[], viewChanged: Function, focusFront: Function}}
  */
-export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, anchor = null, dateDraft = null, scope, member, parentVis, panes, layerEls, boardCharts = null, swapOk = null, choices = null }) {
+export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settings, cutoff = null, shown = null, anchor = null, dateDraft = null, scope, member, parentVis, panes, layerEls, boardCharts = null, swapOk = null, choices = null }) {
   const [owner] = useState(() => ({}))
   const [slotOk, setSlotOk] = useState(false)
   // each layer's handle: NESTED in the board's and CURRENT, made once, disposed at unmount
@@ -499,7 +500,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     const want = !fr ? null : tfPress ? { press: 'tf', sym: want_sym, tf: String(wantTf), ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(wantTf), seen }
       // (a date press takes no shorter proof of the candles: the whole array, or all of it but the candle being made)
       : datePress ? { press: 'date', sym: want_sym, tf: fr.tf, ext: fr.ext, settings: set, cutoff: cut || null, anchor: anch, need: 0, seen: null }
-      : { sym: want_sym, tf: fr.tf, ext: symExt, settings: set, cutoff: cut || null, anchor: anch || null, need: needOf(fr.tf), seen }
+      // (2027-01-02) ...nor does a press in a replay: the shorter proofs compare the NEWEST rows of the two arrays, and a replay draws older ones
+      : { sym: want_sym, tf: fr.tf, ext: symExt, settings: set, cutoff: cut || null, shown: cut ? shownRef.current || cut : null, anchor: anch || null, need: cut ? 0 : needOf(fr.tf), seen: cut ? null : seen }
     const report = okSlot && holdsAt(s) ? reportsRef.current[s] : null
     let detail = null
     let rowsToDate = 0   // (a date press) the rows the hidden chart holds at or before its date
@@ -617,6 +619,8 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   useEffect(() => () => clearTimeout(flipWakeRef.current), [])
   const cutoffRef = useRef(cutoff)
   cutoffRef.current = cutoff
+  const shownRef = useRef(shown)
+  shownRef.current = shown
   const anchorRef = useRef(anchor)
   anchorRef.current = anchor
   const eligibleRef = useRef(eligible)
@@ -636,7 +640,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
   const freshenedNow = (s) => { const fr = freshRef.current; return !!(fr && fr.tok === _task && fr.sym === s) }
   const carriedFor = (want_sym, b, okSlot, set, cut, anch) => {
     const m = probedRef.current
-    if (!m || m.tok !== _task || m.sym !== want_sym || m.b !== b || m.ok !== okSlot || m.set !== set || m.cut !== cut || m.anch !== anch) return null
+    if (!m || m.tok !== _task || m.sym !== want_sym || m.b !== b || m.ok !== okSlot || m.set !== set || m.cut !== cut || m.day !== shownRef.current || m.anch !== anch) return null
     const r = reportsRef.current
     if (m.r0 !== r[0] || m.r1 !== r[1] || m.fw !== frontWasRef.current || m.rev == null || m.rev !== _storeRev()) return null
     return m.out
@@ -660,7 +664,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
         const out = decideRef.current(s, b, ok, set, cut, anch)
         if (out.d.flip !== true) return false
         const r = reportsRef.current
-        probedRef.current = { tok: _taskNow(), sym: s, b, ok, set, cut, anch, r0: r[0], r1: r[1], fw: frontWasRef.current, rev, out }
+        probedRef.current = { tok: _taskNow(), sym: s, b, ok, set, cut, day: shownRef.current, anch, r0: r[0], r1: r[1], fw: frontWasRef.current, rev, out }
         _proofStats.probed += 1
         return true
       } catch { return false }
@@ -1103,7 +1107,7 @@ export function useDoubleBuffer({ eligible, sym, tf = null, tfBar = null, settin
     // flippable to the old row while its component has already rendered the new one (the F1 hole, by another door).
     // The hold ends when the issued row is reported or the re-target commits; never by time, never by the plan's end.
     // (one copy of what it said, whichever it is kept as: a field left out of one of two is a press refused for nothing)
-    const said = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, prevDayStands: r.prevDayStands ?? null, prevDayLate: r.prevDayLate ?? null, cutoff: r.cutoff || null, anchor: r.anchor || null, settings: settingsRef.current }
+    const said = { sym: r.sym, tf: r.tf, ext: !!r.ext, forced: !!r.forced, bars: r.bars, rowsBack: r.rowsBack ?? null, drawingsFrom: r.drawingsFrom ?? null, labelRows: r.labelRows ?? null, heldRows: r.heldRows ?? null, panesStand: r.panesStand ?? null, prevDayStands: r.prevDayStands ?? null, prevDayLate: r.prevDayLate ?? null, cutoff: r.cutoff || null, shown: r.shown || null, anchor: r.anchor || null, settings: settingsRef.current }
     const iss = issuedRef.current[i]
     if (iss) {
       // (reviewer, Edge A) a chart reports its RESOLVED timeframe, which can differ from the code it was set to (an
