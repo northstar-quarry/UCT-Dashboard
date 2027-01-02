@@ -512,6 +512,7 @@ PUT_RIGHT = [
     ("POM", 35.97, 6.34, 8.59, [("2026-06-22", 0.0556), ("2026-10-21", 0.3)], 10.7898, 10.791),    # took the first in already
     ("LATE", 100.0, 5.0, 60.0, [("2026-10-21", 0.1), ("2026-12-21", 0.5)], 5.0, 5.0),              # took neither
     ("UNFOLLOWED", 55.06, 2.19, None, [("2026-12-23", 0.04)], 2.2025, 2.2024),
+    ("SEGG", 4.205728, 0.73, 4.2057, [("2026-08-03", 1 / 7), ("2026-12-29", 1 / 6)], 0.700955, 0.700955),       # FMP is as late
     ("SNDK", 18.9, 151.2, 148.0, [("2026-11-20", 8.0)], 151.2, 151.2),
     ("OPTT", 9.005, 1.36, None, [("2026-12-14", 1 / 6.6)], 1.3644, 9.005 / 6.6),
     ("TINY", 0.5, 0.014, None, [("2026-12-23", 0.04)], 0.02, 0.02),                # $153,000
@@ -543,6 +544,8 @@ LEFT_ALONE = [
     ("RMTX", 3.0925, 0.54, 0.5363, [("2026-11-25", 1 / 6)], 0.5363),    # merged into an empty company, of which the others still speak
     ("MERGED", 20.0, 0.54, 0.5363, [("2026-11-25", 1 / 6)], 0.5363),
     ("NO NIGHT", 55.06, 2.19, 2.29, [("2026-12-23", 0.04)], None),
+    ("BORNE OUT", 4.205728, 1.2, 4.2057, [("2026-12-29", 1 / 6)], 0.700955),    # FMP says so, and the printed one is not the split's either
+    ("BORNE OUT", 4.205728, 0.73, 4.2057, [("2026-12-29", 1 / 6)], 0.69),       # nor is the night before
     ("OPTT", 9.005, 5.16, None, [("2026-12-14", 1 / 6.6)], 1.3644),     # ten days later: it has sold shares, the old count is nearer
     ("NIVF", 0.526, 0.01, None, [("2026-12-28", 0.005)], 0.00263),      # 2,630 shares, $20,000: no company is worth that
     ("EARLY", 0.1616, 0.89, 0.04, [("2026-12-07", 1 / 22)], 0.1616 / 22),       # Abits: the split was in it before its day
@@ -626,10 +629,12 @@ def test_the_splits_are_asked_for_only_where_a_count_is_in_doubt():
     def refuse():
         raise AssertionError("asked")
 
-    for n, listed, fmp in ((100.0, 100.0, 20.0), (100.0, 85.0, 20.0), (100.0, 20.0, 100.0), (100.0, None, 100.0)):
+    for n, listed, fmp in ((100.0, 100.0, 20.0), (100.0, 85.0, 20.0), (100.0, None, 100.0)):
         assert ls.counted("AAA", n * M, 1.0, listed and listed * M, {"listed_cap": fmp * M, "price": 1.0}, refuse, refuse) == n * M
     with pytest.raises(AssertionError):
         ls.counted("AAA", 100 * M, 1.0, 20 * M, None, refuse, refuse)
+    with pytest.raises(AssertionError):                                      # FMP may be as late with a split
+        ls.counted("AAA", 100 * M, 1.0, 20 * M, {"listed_cap": 100 * M, "price": 1.0}, refuse, refuse)
 
 
 @pytest.mark.parametrize("night, since, right", [
