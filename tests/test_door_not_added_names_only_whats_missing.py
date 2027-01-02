@@ -6,7 +6,16 @@ Fifteen replies described a part and then said it was not added: the program spe
 the reply's own sentences said it was there. A part the reply STATES, or the program spells its own way, is never listed;
 a part the reply only OFFERS in a question, or says nothing of, still is.
 """
+import pytest
+
 from api.services import output_budget
+
+
+@pytest.fixture(autouse=True)
+def _by_name(monkeypatch):
+    """(2027-01-02) the guess by name is switched off in the product (`output_budget.BY_NAME_ENV`); these rules are its own"""
+    monkeypatch.setenv("DOOR_UNBUILT_BY_NAME", "on")
+
 
 TAIL = ", keltner channel, ichimoku cloud, supertrend and pivot points"       # never built below: the controls
 VW_ASK = ("Pane of where each day closes inside its range, weighted by volume, smoothed with 10 and 20 bar averages, "

@@ -19,6 +19,13 @@ from tests.test_p2x_truth_converse import clean_env  # noqa: F401 -- fixture by 
 from tests.test_picture_script_lanes import js_writes, model  # noqa: F401 -- fixture by name
 from tests.test_script_conversation import lane  # noqa: F401 -- fixture by name
 
+
+@pytest.fixture(autouse=True)
+def _by_name(monkeypatch):
+    """(2027-01-02) the guess by name is switched off in the product (`output_budget.BY_NAME_ENV`); these rules are its own"""
+    monkeypatch.setenv("DOOR_UNBUILT_BY_NAME", "on")
+
+
 DAILY = {"sym": "NVDA", "tf": "D"}
 ACCEPTS_JS = ["note.by", "offer", "script", "js"]
 JOIN = lambda reply, line: f"{reply} {line}"   # noqa: E731

@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import { afterEach, describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
 import { render, cleanup, act } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
 
@@ -189,5 +189,39 @@ describe('grid cells (backgroundWarm=false): no background herd', { timeout: 600
     expect(reqs.filter(r => r.to).length).toBe(1)
     const drawn = draws.list.filter(d => d.n > 0)
     expect(drawn[drawn.length - 1].lastT).toBe(drawn[0].lastT)
+  })
+})
+
+// ⭐⭐ (2027-01-02, blind ask sfresh-031) "today's volume at this time against the last ten sessions" drew an empty pane on a small
+// five-minute chart: it held about 600 bars, and a program that remembers earlier bars cannot say how many it needs.
+describe('a small chart with an indicator that remembers earlier bars', { timeout: 60000 }, () => {
+  const SRC = `indicator({ name: 'Memory', pane: 'own', inputs: {}, data: [], symbols: [], timeframes: [],
+    outputs: { n: { type: 'line', label: 'Bars so far', color: '#ffcc00' } }, compute(bar) { const s = bar.state; s.n = (s.n ?? 0) + 1; return { n: s.n } } })`
+  const ID = 'u_00000000ab31'
+  const noop = () => {}
+  const withStudy = (hidden) => ({ indicatorInstances: [{ instanceId: `t:${ID}`, defId: ID, inputs: {}, hidden, placement: { target: 'pane' } }] })
+  const SHOWN = withStudy(false), HIDDEN = withStudy(true)
+  beforeAll(async () => {
+    const { loadSandbox, runScript } = await import('./chart/engine/jsLane/jsSandbox.js')
+    const { definitionFromScript } = await import('./chart/builder/authoring/jsScriptAnswer')
+    const { installUserDefinitions } = await import('./chart/engine/nativeRegistry')
+    const bars = Array.from({ length: 30 }, (_, i) => ({ t: 1700000000 + i * 86400, o: 10, h: 11, l: 9, c: 10, v: 100 }))
+    const { meta } = runScript(await loadSandbox(), SRC, { bars })
+    expect(installUserDefinitions([definitionFromScript({ source: SRC }, meta, { id: ID })]).errors).toEqual([])
+  })
+  it('reads the older windows a chart opened on its own reads', async () => {
+    serve()
+    render(<StockChart sym="GRIDM" tf="15" backgroundWarm={false} settingsOverride={SHOWN} onSettingsPersist={noop} />)
+    await settle(5000)
+    const asked = reqs.filter((r) => r.to)
+    expect(asked.length).toBeGreaterThan(0)
+    expect(asked.length).toBeLessThanOrEqual(2)
+    expect(draws.list.filter((d) => d.n > 0).at(-1).n).toBeGreaterThan(1500)
+  })
+  it('CONTROL: switched off, it asks for nothing', async () => {
+    serve()
+    render(<StockChart sym="GRIDH" tf="15" backgroundWarm={false} settingsOverride={HIDDEN} onSettingsPersist={noop} />)
+    await settle(4000)
+    expect(reqs.filter((r) => r.to).length).toBe(0)
   })
 })
