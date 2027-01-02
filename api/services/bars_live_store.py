@@ -145,7 +145,7 @@ _last_daily: dict[str, tuple] = {}
 #: the feed of the epoch that last covered it stopped. Absent = never covered here.
 _gap_from: dict[str, int] = {}
 #: Those of them no live minute stands behind: none was known when their epoch ended (a night, a holiday, a silent vendor), so its
-#: boundary bucket took the minute's place. Their repair begins at the newest candle stored before it (`_backfill_one`).
+#: boundary bucket took the minute's place. Their repair begins at a candle the store really has before it (`_backfill_one`).
 _gap_unseen: set[str] = set()
 #: The boundary bucket of the current epoch, minute by minute.
 #: Stream minutes: sym -> minute_s -> (o, h, l, c, v). Provider minutes likewise.
@@ -1143,6 +1143,8 @@ def _adopt_restored_locked(r: dict) -> None:
     for sym in r["covered"]:
         if sym not in _gap_from:                # (else: covered, but for a minute it still waited for: repaired from there)
             _covered5.add(sym)
+        elif not r["watermark_ms"]:
+            _gap_unseen.add(sym)                # (no live minute stands behind that start either)
     # 1m likewise: every acknowledged push's minutes were committed before its ack.
     if enabled1():
         for sym in r.get("covered1") or ():
@@ -1163,7 +1165,7 @@ def _gaps_from_restored_locked(r: dict) -> None:
     feed stopped (or in full, when that is older than BACKFILL_DAYS)."""
     if enabled1():
         _gaps1_from_restored_locked(r)
-    # (no minute yet in this database's life: a covered ticker is whole up to that epoch's boundary bucket)
+    # (no minute known: a covered ticker was repaired up to that epoch's boundary bucket. `_gap_unseen`)
     wm = r.get("watermark_ms") or (r.get("first_full_bucket_ms") or 0) - BUCKET_S * 1000
     if wm <= 0:
         return
@@ -2240,10 +2242,11 @@ def _backfill_one(sym: str, epoch: int, ffb_s: int) -> bool:
     gap = _gap_from.get(sym)
     if gap is not None and sym in _gap_unseen:
         # Only an earlier repair stands behind this start, and a repair takes an answer without bars for "no bars", also from a vendor
-        # that is silent just then. So it begins at the newest candle the store really has before it: one call, as ever.
-        last = _newest_stored5(sym, gap)
-        if last is not None:
-            gap = min(gap, max(last, (int(_t0) - BACKFILL_DAYS * 86400) // BUCKET_S * BUCKET_S))
+        # that is silent just then. So it begins at the newest candle stored before it, and one from before the minutes that are asked
+        # for again (`_read_again`, RECENT1_S at most) where there is one: a minute of that silence may have made a candle of its own
+        # since. With nothing stored: where a full repair does. One call, as ever.
+        last = _newest_stored5(sym, gap - RECENT1_S - BUCKET_S) or _newest_stored5(sym, gap) or 0
+        gap = min(gap, max(last, (int(_t0) - BACKFILL_DAYS * 86400) // BUCKET_S * BUCKET_S))
     if gap is None:
         now = datetime.now(_ET)
         frm = (now - timedelta(days=BACKFILL_DAYS)).strftime("%Y-%m-%d")

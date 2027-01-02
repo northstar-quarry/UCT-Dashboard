@@ -21,7 +21,8 @@ Against the rule before this one H1 to H4 and H7 to H10 are red; H5, H6, H11 and
       minutes
   H8  pushes in the seconds after the end prove nothing: the last minute's bars may still be on their way
   H9  nothing was acknowledged (the answer got lost): the same push comes again, nothing is missing, no resync
-  H10 no minute yet in this database's life: each ticker costs its candle's minutes, never a repair of all its days
+  H10 no minute yet in this database's life: each ticker costs its candle's minutes and one call for what lies before it, never a
+      repair of all its days
   H11 taken over once in a quiet night and replaced again three seconds later: taken over again
   H12 1m: the minutes of a 1m-covered name are all there after such a restart, and it is repaired, not forgotten
   H13 the vendor was silent, on its socket and over REST, while both were replaced: the repair of then got nothing and vouches for
