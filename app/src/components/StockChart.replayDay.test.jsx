@@ -81,7 +81,7 @@ describe('what a pass reports to the widget', () => {
   )
   it('P1 the day loaded to and the day shown; a step moves the second alone', async () => {
     const said = []
-    const report = (r) => said.push([r.cutoff, r.shown])
+    const report = (r) => said.push([r.cutoff ?? null, r.shown ?? null])
     const view = render(one({ replayCutoff: day(40), replayViewCutoff: day(30), replayControls: CTL }, report))
     await wait(60)
     expect(said.at(-1)).toEqual([day(40), day(30)])
@@ -95,7 +95,7 @@ describe('what a pass reports to the widget', () => {
   })
   it('P2 CONTROL: no replay', async () => {
     const said = []
-    render(one({}, (r) => said.push([r.cutoff, r.shown])))
+    render(one({}, (r) => said.push([r.cutoff ?? null, r.shown ?? null])))
     await wait(60)
     expect(said.length, 'NON-VACUITY: it reported').toBeGreaterThan(0)
     expect(said.at(-1)).toEqual([null, null])
