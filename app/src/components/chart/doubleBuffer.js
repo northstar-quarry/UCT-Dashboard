@@ -23,13 +23,14 @@
 
 import { chartSpeedKilled } from '../../lib/chartSpeed'
 import { scanNeighborsFor } from './neighborFrames'
-import { lastCandlePos } from './rightMargin'
+import { lastCandlePos, lockInPast } from './rightMargin'
 import { MIN_BAR_SPACING } from './zoomOutLimit'
 import { isIntradayTf } from '../../data/barStore/types'
 import { afterPaint } from '../../utils/afterPaint'
 import { whenInputQuiet, noteTransitionStarved, transitionsStarve, __resetTransitionStarveForTests } from './boardVisibility'
 import { isDesktopApp } from '../../lib/desktopBridge'
 import { samePictureRefusal, noteSamePicture, samePictureStats, samePictureWhy, __resetSamePictureStatsForTests } from './samePicture'
+import { pressHandScaleOn } from './pressSwitch'
 
 export const DOUBLE_BUFFER_KEY = 'uct.doubleBuffer'
 /** The touch tier: one chart, a phone's memory. No shadow there (owner ruling, 2026-11-27). */
@@ -291,9 +292,8 @@ export function tfPinFrameFor(front, shadow) {
   // axis widths differ, is a pre-existing post-paint shift of the normal path: not copied here.
   const ps = shadow.plotWidthPx
   // ⛔ (2026-12-03, the owner's 30m chart, Right margin 4: every pressed timeframe refused 'view-frame') THE MEMBER'S OWN
-  // RIGHT GAP replaces the width fraction in every pin the chart makes (rightMargin.js pinNewestRange `memberGapBars`):
-  // the switch lands the newest bar that many bars from the axis, so the prepared frame must too
-  const mg = Number.isFinite(shadow.memberGapBars) && shadow.memberGapBars >= 0 ? shadow.memberGapBars : null
+  // RIGHT GAP: the switch lands the newest bar that many bars from the axis, so the prepared frame must too (memberGapOf)
+  const mg = memberGapOf(shadow)
   const g = mg != null ? null : gapFracOf(ps)
   if ((mg == null && g == null) || !Number.isFinite(shadow.pinReserve)) return null
   const toRight = -(mg != null ? mg : w * g)
@@ -336,7 +336,7 @@ export function lockedFlipPair(ctx) {
 }
 const intradayPair = lockedFlipPair
 function lockedTfParity(front, shadow, ctx = {}) {
-  const b = viewBlocked(front) || viewBlocked(shadow)
+  const b = pressBlocked(front, shadow)
   if (b) return b
   // the lock the front keeps through the switch is the lock the shown chart must hold after the flip
   if (!sameLocks(front, shadow)) return 'view-lock'
@@ -359,15 +359,19 @@ function lockedTfParity(front, shadow, ctx = {}) {
  * lock: the front's lock (copied: the chart keeps it through a timeframe switch) at the pin the switch would give it
  * (tfPinFrameFor). null when it is already there, or nothing may be mirrored (no lock, a replay lock, a date, a hand-set
  * price scale, a running replay, the pin unknown).
+ * (`uct.press.handScale`) a hand-set price scale is no bar: `vert: true` asks the hidden chart to put its own as the switch leaves it
+ * (StockChart restoreView), and only when it does not stand so already.
  */
 export function tfMirrorFrameFor(front, shadow, ctx = {}) {
-  if (viewBlocked(front) || viewBlocked(shadow)) return null
+  const hand = handScale(front, shadow)
+  if (viewBlocked(front, !hand) || viewBlocked(shadow, !hand)) return null
   if (!lockedTfPress(front, shadow)) return null
+  const stands = !hand || scaleStands(front, shadow)
   if (!intradayPair(ctx) || shadow.pinReserve > 0 || (front.pinReserve > 0 && lockedFlipTf(ctx.fromTf))) return null   // refused (lockedTfParity): nothing to prepare
   const want = tfPinFrameFor(front, shadow)
   if (!want) return null
-  if (sameLocks(front, shadow) && atFrame(shadow, want)) return null
-  return { fromRight: want.fromRight, toRight: want.toRight, activeRange: null, locked: true, lock: { ...lockOf(front) }, replayLock: null }
+  if (stands && sameLocks(front, shadow) && atFrame(shadow, want)) return null
+  return { fromRight: want.fromRight, toRight: want.toRight, activeRange: null, locked: true, lock: { ...lockOf(front) }, replayLock: null, ...(stands ? {} : { vert: true }) }
 }
 /** (2027-01-01, `uct.press.tfShort`) Does the hidden chart of a TIMEFRAME press stand at the pin the ordinary switch gives it (tfPinFrameFor, and the
  *  slot kept for a day, week or month still developing)? Asked of one whose rows are fewer than the view (useDoubleBuffer `decide`): with no view
@@ -462,8 +466,8 @@ export function flipDecision(want, report, barsNow, view) {
 // What frames the NEXT symbol on a normal switch on /charts (StockChart's symbol-switch branch, in this order):
 //   1. a REPLAY VIEW LOCK (a pan or zoom in change-date mode; replay only): `to = rows - barsFromRight`, its width;
 //   2. a VIEW LOCK (a range button writes one, as a pan or a zoom does; tf-tagged): the newest bar at `anchorFrac` of
-//      `width` (`from = lastIdx - anchorFrac x width`); one with the newest bar past the right edge (`anchorFrac > 1`)
-//      is refused by the switch's back-in-time guard, which frames the default instead;
+//      `width` (`from = lastIdx - anchorFrac x width`); one that stands in the past (the newest bar past the right edge,
+//      rightMargin.js `lockInPast`) frames no next symbol, the pin does (2027-01-02; before, the default zoom);
 //   3. otherwise the PIN (`keepPresentOnSymbolChange` -> chart/rightMargin.js `pinNewestRange`): the zoom WIDTH kept,
 //      the newest bar at the right margin (to = lastIdx + reserve + width x gap, the gap a fraction of the plot that
 //      depends only on its pixel width, `reserve` the new SYMBOL's own developing-period slot), from ANY outgoing frame:
@@ -477,13 +481,40 @@ export function flipDecision(want, report, barsNow, view) {
 // ⚰️ (owner, 2026-11-27) Until the view mode, a range, a lock and replay were refused outright: zoomed out (2014-2026) or
 // in change-date mode (a 2006 cutoff) every press was the normal switch.
 const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 0.5
+/** The member's OWN right gap in bars (Chart Settings > Right margin, or its handle on the axis), or null: it replaces the width fraction in
+ *  every pin the chart makes (rightMargin.js pinNewestRange `memberGapBars`), so it does in every pin prepared here. */
+const memberGapOf = (m) => (Number.isFinite(m.memberGapBars) && m.memberGapBars >= 0 ? m.memberGapBars : null)
 const spanOf = (f) => f.fromRight - f.toRight
 const _same = (a, b) => (a == null && b == null) || (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-6)
-function viewBlocked(m) {
+/** What overrides a chart's frame whatever its locks. `price` false: the price scale is judged apart (`scaleStands`). */
+function viewBlocked(m, price = true) {
   if (!m || !m.frame || !Number.isFinite(m.frame.fromRight) || !Number.isFinite(m.frame.toRight)) return 'view-unknown'
-  if (m.priceAuto === false) return 'view-price'
+  if (price && m.priceAuto === false) return 'view-price'
   if (m.replay && (m.replay.on || m.replay.mode)) return 'replay'   // a bar-by-bar replay is running on that chart
   return null
+}
+/** ⭐ (2027-01-02, `uct.press.handScale`) A PRICE SCALE DRAGGED BY HAND IS NOT CARRIED TO THE NEXT CHART; ITS PROPORTIONS ARE. A press that
+ *  changes the symbol or the timeframe lets go of the dragged range and fits the next rows (StockChart updateChart: the pin off, `autoScale`
+ *  on) between the margins the view lock holds (`top` / `bottom`: a drag of the price axis writes them, they outlive a reload), or the
+ *  chart's own. So the front's scale says nothing about the next picture; the hidden chart must stand as that press would leave it. Until
+ *  then every press of a member who had once dragged the scale was the normal switch (357 of the 925 refusals of 2026-12-31).
+ *  Only where both charts say how their scales stand (`vert`, StockChart getDateMeta). A DATE press keeps the front's symbol and timeframe,
+ *  and with them the dragged range: dateViewParity asks as before. */
+const handScale = (front, shadow) => !!(front && front.vert && shadow && shadow.vert) && pressHandScaleOn()
+/** Does the hidden chart's price scale stand as such a press leaves it? `next`: the margins the front's lock gives the next chart, or null. */
+function scaleStands(front, shadow) {
+  const v = shadow.vert
+  const want = front.vert.next
+  if (v.auto !== true || v.pinned) return false
+  if (!want) return v.held == null
+  return v.held != null && _same(v.held.top, want.top) && _same(v.held.bottom, want.bottom) && _same(v.top, want.top) && _same(v.bottom, want.bottom)
+}
+/** viewBlocked, asked of both charts of a symbol or timeframe press. */
+function pressBlocked(front, shadow) {
+  const hand = handScale(front, shadow)
+  const b = viewBlocked(front, !hand) || viewBlocked(shadow, !hand)
+  if (b || !hand || scaleStands(front, shadow)) return b
+  return !front.anchor && !sameLocks(front, shadow) ? 'view-lock' : 'view-price'
 }
 /** The view lock a chart holds (StockChart userLockedViewRef, as getDateMeta reads it back), or null. */
 const lockOf = (m) => (m.frame.locked && m.frame.lock ? m.frame.lock : null)
@@ -492,19 +523,14 @@ const sameLock = (a, b) => (!a && !b) || (!!a && !!b && _same(a.anchorFrac ?? nu
 const sameReplayLock = (a, b) => (!a && !b) || (!!a && !!b && _same(a.barsFromRight, b.barsFromRight) && _same(a.width, b.width))
 const sameLocks = (front, shadow) => !!lockOf(front) === !!lockOf(shadow) && sameLock(lockOf(front), lockOf(shadow))
   && sameReplayLock(front.replayLock ?? null, shadow.replayLock ?? null)
-/**
- * The frame the switch gives the next symbol under the front's locks ({fromRight, toRight}), `{refuse}` when the switch
- * would frame what cannot be proved here (a lock past the newest bar: its default view), or null: no lock frames it (the
- * pin does).
- */
+/** The frame the switch gives the next symbol under the front's locks ({fromRight, toRight}), or null: no lock frames it (the pin does; so it does
+ *  under a lock that stands in the past: rightMargin.js `lockInPast`, StockChart `hLockFrames`). */
 function lockFrameFor(front, tf) {
   const rl = front.replayLock
   if (rl && Number.isFinite(rl.barsFromRight) && rl.width > 0) return { fromRight: rl.barsFromRight - 1 + rl.width, toRight: rl.barsFromRight - 1 }
   const l = lockOf(front)
-  if (l && Number.isFinite(l.anchorFrac) && l.width > 0 && (l.tf == null || l.tf === tf)) {
-    const toRight = (l.anchorFrac - 1) * l.width
-    if (toRight > 0.5) return { refuse: 'view-locked-past' }
-    return { fromRight: l.anchorFrac * l.width, toRight }
+  if (l && Number.isFinite(l.anchorFrac) && l.width > 0 && (l.tf == null || l.tf === tf) && !lockInPast(l)) {
+    return { fromRight: l.anchorFrac * l.width, toRight: (l.anchorFrac - 1) * l.width }
   }
   return null
 }
@@ -517,7 +543,7 @@ function lockFrameFor(front, tf) {
  * the lock's width or the axis's most bars, whichever is less. Unchanged when the axis width is unknown or holds the lock.
  */
 function lockFrameOnAxis(lf, plotWidthPx) {
-  if (!lf || lf.refuse || !(plotWidthPx > 0)) return lf
+  if (!lf || !(plotWidthPx > 0)) return lf
   const most = plotWidthPx / MIN_BAR_SPACING - 1
   const w = lf.fromRight - lf.toRight
   return w > most ? { fromRight: lf.toRight + most, toRight: lf.toRight } : lf
@@ -527,9 +553,10 @@ const sameAnchor = (a, b) => (!a && !b) || (!!a && !!b && a.date === b.date && _
 const shortOf = (m) => Number.isFinite(m.rows) && m.frame.fromRight > m.rows - 1 + 0.5
 /** 'ok' when the normal switch from the front's view would frame the symbol as the hidden chart shows it: the same
  *  locks, at the frame they give it (or, with none framing it, the same width), its history covering that frame; nothing
- *  that overrides the frame on either (a hand-set price scale, a running replay). `ctx.tf`: the front chart's timeframe. */
+ *  that overrides the frame on either (a running replay; a hand-set price scale, unless the hidden chart's stands as the switch leaves
+ *  it: `scaleStands`). `ctx.tf`: the front chart's timeframe. */
 export function viewParity(front, shadow, ctx = {}) {
-  const b = viewBlocked(front) || viewBlocked(shadow)
+  const b = pressBlocked(front, shadow)
   if (b) return b
   // (owner, 2026-11-27) THE DATE THE MEMBER WENT TO frames every switch before any lock or pin (StockChart
   // anchorOwnsFrame): each chart frames its OWN rows at it (a prop both layers get), and reads back the frame it gives
@@ -548,12 +575,15 @@ export function viewParity(front, shadow, ctx = {}) {
   }
   if (!sameLocks(front, shadow)) return 'view-lock'
   const lf = lockFrameFor(front, ctx.tf)
-  if (lf && lf.refuse) return lf.refuse
   if (lf) {
     // the frame the normal switch draws on the hidden chart's own axis (lockFrameOnAxis), bar for bar
     const want = lockFrameOnAxis(lf, shadow.plotWidthPx)
     if (!near(shadow.frame.fromRight, want.fromRight) || !near(shadow.frame.toRight, want.toRight)) return 'view-frame'
   } else if (!near(spanOf(front.frame), spanOf(shadow.frame))) return 'view-zoom'
+  // (2027-01-02) with no lock framing it the switch pins the newest candle left of the edge. A hidden chart that stands in the past (the front
+  // until the last press, left there by the member: the same width, the same lock) is not the picture of the way back to it. Asked before its rows
+  // are: 'view-short' is the last answer.
+  else if (shadow.frame.toRight > 0.5) return 'view-frame'
   if (shortOf(shadow)) return 'view-short'
   return 'ok'
 }
@@ -568,8 +598,8 @@ export const ANCHOR_PRESENT = 'present'
  * lockFrameOnAxis), and its rows hold the date and reach the frame's left edge. ⛔ Never a neighbouring day: a date that is not
  * equal refuses, and so does one before the chart's first candle (`anchorEarliest`: its oldest bars, with a note). 'view-short' is
  * the last answer: everything but the rows left of the view matched.
- * The library applies a range at its next draw. Until then the chart reads at the frame it STATED, in full (StockChart `_viewNow`):
- * a wide view is not yet cut to the axis, whose width is still the last ticker's. Or, where no full pass ran (another date on
+ * The library applies a range at its next draw. Until then the chart reads at the frame it STATED (StockChart `_viewNow`), in full or cut to
+ * the axis as wide as it stands then, which is still the last ticker's (`statedView`). Or, where no full pass ran (another date on
  * the same rows), at the old frame, with `anchorUndrawn` (getDateMeta): exactly this frame is stated and not drawn. Either way the
  * first picture it draws is the date's (StockChart.dateSwap.test.jsx R5, R6). Every other part is asked as always.
  */
@@ -595,12 +625,19 @@ function gapFracOf(plotWidthPx) {
 function pinFrameFor(front, shadow, w, restate = false) {
   const ws = spanOf(shadow.frame)
   const own = Number.isFinite(shadow.pinReserve) ? Math.max(0, shadow.pinReserve) : null
+  // ⛔ (2027-01-02) the member's own right gap, as in tfPinFrameFor: until then this pin had the width fraction alone, and a ticker press of a member
+  // with a right margin showed the newest candle at the default place
+  const mg = memberGapOf(shadow)
   if (near(w, ws)) {
-    const g = gapFracOf(shadow.plotWidthPx)
+    const g = mg != null ? 0 : gapFracOf(shadow.plotWidthPx)
     if (g == null || own == null) return null
-    const pin = -(own + ws * g)
+    const pin = -(own + (mg ?? ws * g))
     if (!restate && Math.abs(shadow.frame.toRight - pin) <= 0.5) return null
     return { fromRight: pin + ws, toRight: pin }
+  }
+  if (mg != null) {
+    const toRight = -((own ?? Math.max(0, Math.round(-shadow.frame.toRight - mg))) + mg)
+    return { fromRight: toRight + w, toRight }
   }
   const gf = gapFracOf(shadow.plotWidthPx) ?? gapFracOf(front.plotWidthPx)
   // without a plot width, the margin is read from the hidden chart itself (its whole right edge, no reserve)
@@ -613,7 +650,7 @@ function pinFrameFor(front, shadow, w, restate = false) {
  * The frame that prepares the hidden chart in the front's view MODE (StockChart restoreView): the front's locks (view
  * lock, replay view lock) and the frame they give its symbol, or, with none framing it, the front's WIDTH pinned as the
  * switch pins it. null when it is already there, or when nothing may be mirrored (a hand-set price scale, a running
- * replay, a lock past the newest bar). The pin's `reserve` is the one the hidden chart says a switch would use now
+ * replay). The pin's `reserve` is the one the hidden chart says a switch would use now
  * (`pinReserve`, StockChart getDateMeta), or else is read back from its current pin: its right edge minus its width's
  * margin. (review of #2932) The widths alike, the hidden chart is still re-pinned when its right edge is more than half a
  * bar off that pin: the widget was resized while it was hidden (a new plot width, a new margin), or a D/W/M chart got
@@ -627,18 +664,21 @@ function pinFrameFor(front, shadow, w, restate = false) {
  * after its pass, the pin, and stood at 4.845 once the library had drawn, where nothing moved it again (the mirror never
  * frames the front). Stating the pin again, after the pass, is what that draw then applies. Still null when the pin is
  * not known or nothing may be mirrored.
+ * (`uct.press.handScale`) `vert: true` in the frame: the hidden chart's price scale does not stand as the switch would leave it
+ * (`scaleStands`), and StockChart restoreView puts it so. Never said when it stands already.
  */
 export function mirrorFrameFor(front, shadow, ctx = {}) {
   const restate = ctx.restate === true
-  if (viewBlocked(front) || viewBlocked(shadow)) return null
+  const hand = handScale(front, shadow)
+  if (viewBlocked(front, !hand) || viewBlocked(shadow, !hand)) return null
   // (owner, 2026-11-27) never over a date anchor: each chart frames its own symbol at it (the prop both layers get)
   if (front.anchor || shadow.anchor) return null
-  const locksAlike = sameLocks(front, shadow)
+  const stands = !hand || scaleStands(front, shadow)
+  const locksAlike = stands && sameLocks(front, shadow)
   const l = lockOf(front)
   const modeOf = (f) => ({ fromRight: f.fromRight, toRight: f.toRight, activeRange: null, locked: !!l, lock: l ? { ...l } : null,
-    replayLock: front.replayLock ? { ...front.replayLock } : null })
+    replayLock: front.replayLock ? { ...front.replayLock } : null, ...(stands ? {} : { vert: true }) })
   const lf = lockFrameFor(front, ctx.tf)
-  if (lf && lf.refuse) return null
   if (lf) {
     if (!restate && locksAlike && near(shadow.frame.fromRight, lf.fromRight) && near(shadow.frame.toRight, lf.toRight)) return null
     return modeOf(lf)
@@ -660,11 +700,11 @@ export function viewDetail(front, shadow, ctx = {}) {
     fromRight: r1(m.frame?.fromRight), toRight: r1(m.frame?.toRight), locked: !!m.frame?.locked,
     lock: m.frame?.lock ? { anchorFrac: r1(m.frame.lock.anchorFrac), width: r1(m.frame.lock.width), tf: m.frame.lock.tf ?? null } : null,
     replayLock: m.replayLock || null, rows: m.rows ?? null, plotWidthPx: r1(m.plotWidthPx), pinReserve: m.pinReserve ?? null,
-    anchor: m.anchor || null, priceAuto: m.priceAuto ?? null,
+    anchor: m.anchor || null, priceAuto: m.priceAuto ?? null, ...(m.vert ? { vert: m.vert } : {}),
   })
   let lf = null
   try { lf = front && front.frame ? lockFrameFor(front, ctx.tf) : null } catch { lf = null }
-  return { front: of(front), shadow: of(shadow), lockFrame: lf ? { fromRight: r1(lf.fromRight), toRight: r1(lf.toRight), refuse: lf.refuse ?? null } : null, tf: ctx.tf ?? null }
+  return { front: of(front), shadow: of(shadow), lockFrame: lf ? { fromRight: r1(lf.fromRight), toRight: r1(lf.toRight) } : null, tf: ctx.tf ?? null }
 }
 
 /** (N4) Is the mirror's frame still the front's mode at the write? restoreView writes the hidden chart's view lock under
