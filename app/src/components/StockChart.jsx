@@ -113,7 +113,7 @@ import { isStrategyWindowDefinition, strategyNeedsFullDailyHistory } from './cha
 import { servedFromListingOf, listingReferenceDate, listingStartOf, listingOutOfReachOf } from './chart/engine/listingSeed'
 import { tvRunStartFor } from './chart/engine/tvRunStartStamp'
 import { tvStartPermitted } from '../lib/runtimePanePermission'
-import { definitionWithholdsOffListing, wantsListingDeepen, listingDeepenGate } from './chart/engine/listingDeepen'
+import { definitionWithholdsOffListing, definitionRemembersBars, wantsListingDeepen, listingDeepenGate } from './chart/engine/listingDeepen'
 import { olderBarsAt, olderBarsWanted, onOlderBarsChange, olderBarsAreSpent, setOlderBarsSpent } from './chart/engine/olderBars'
 import useWatermarkDrag from '../hooks/useWatermarkDrag'
 import { panelFor, toolbarFor, commandBarFor, parseColor, luminance, menuThemeVars } from '../utils/dividerColor'
@@ -10211,6 +10211,12 @@ function StockChartBody({
       return (_storedInstances() || []).some((i) => definitionWithholdsOffListing(_defOf(i && i.defId)))
     } catch { return false }
   }, [_storedInstances, _defOf, userDefsGeneration])
+  // ⭐⭐ (2027-01-02) ...and does one that is shown remember earlier bars? Then a small intraday chart reads the older windows too.
+  const _carriesMemory = useMemo(() => {
+    try {
+      return (_storedInstances() || []).some((i) => i && i.hidden !== true && definitionRemembersBars(_defOf(i.defId)))
+    } catch { return false }
+  }, [_storedInstances, _defOf, userDefsGeneration])
   // ⭐ W9-T11-F1 r1 (review N1) — does this chart hold a strategy document? Only then is the
   // strategy window asked for (`useStrategyHistoryWindow` below): a chart of indicators never asks.
   const _holdsStrategyWindow = useMemo(() => {
@@ -10434,7 +10440,7 @@ function StockChartBody({
     // (2026-12-26, review of #6571 F1) ...and how far left of it this chart's studies read: a dated window lands only the
     // rows they need (network `_trimWindow`), or whole (windowLookback NO_TRIM)
     _windowLookback,
-    compareSymbol, backgroundWarm, deepWarm, barsOverride, barsOverridePending, _liveSane, _sessQ,
+    compareSymbol, backgroundWarm, deepWarm: deepWarm || (isIntraday && _carriesMemory), barsOverride, barsOverridePending, _liveSane, _sessQ,
     _gridQ, instFetcher, fetchDepth, _fpBars, _fullTarget, _pinnedFull, _deepFirstPaint,
     _overlayActive, barCount, _depthKey, _fpDwellReady, _setFpDwellReady, _intradayDeepArmed,
     _setIntradayDeepArmed, axisWidthRatchetRef, _sinceBaseRef, _loadSeqRef, barsMutateRef,

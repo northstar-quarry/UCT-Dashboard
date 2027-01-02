@@ -332,8 +332,15 @@ def judged(meta: Any, columns: Any, message: Any, earlier: Sequence[Any] = ()) -
             and isinstance(columns, Mapping))
 
 
+def _clear(v: Any) -> bool:
+    """Is this painted colour fully see-through? The run answers every wholly clear colour (`#00000000`, `#2962ff00`) with this one number."""
+    return float(v) == 0xFFFFFFFF
+
+
 def _painted(col: Any) -> int:
-    return sum(1 for v in col or [] if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v != 0)
+    """The bars a shade shows on. ⚰️ (2027-01-02, sfresh-020) a see-through bar colour HIDES the chart's candles behind the build's own, as
+    the lane's contract says to; it was sent back as a tint on every bar, and the repair put a row of grey squares in its place."""
+    return sum(1 for v in col or [] if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v != 0 and not _clear(v))
 
 
 def repair(meta: Any, columns: Any, key: str, pct: int, message: Any = None, earlier: Sequence[Any] = ()) -> str:

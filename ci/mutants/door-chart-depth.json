@@ -24,8 +24,8 @@
    "id": "D3",
    "mutant": "an agreeing deep run replaces the facts anyway",
    "file": "api/services/door_chart_depth.py",
-   "from": "        if not what:\n            return None\n",
-   "to": "        if False:\n            return None\n",
+   "from": "        if not what and not always:",
+   "to": "        if False:",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_chart_depth.py",
    "expectRed": "test_CONTROL_a_build_that_reads_a_few_bars_back_keeps_every_fact_and_its_line"
   },

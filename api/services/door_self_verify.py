@@ -3286,6 +3286,9 @@ def run_facts_text(facts: Any) -> str:
         to, since = _fact_day(facts.get("to")), _fact_day(facts.get("from"))
         lines = [f"Checked on {facts['sym']} {tf_word(str(facts['tf']))}, {int(facts['bars']):,} bars"
                  + (f" from {since}" if since and to else "") + (f" to {to}" if to else "") + "."]
+        if isinstance(facts.get("short_of"), int) and facts["short_of"] > int(facts["bars"]):
+            lines.append(f"The member's chart holds {facts['short_of']:,} bars, and what it shows counts all of them: every count, total and "
+                         "average below is of the newest bars only and is NOT the number on the chart. Say so beside any of them.")
         vals = []
         for row in (facts.get("last_values") or [])[:LAST_VALUES_MAX]:
             on = _fact_day(row.get("on")) if row.get("on") else ""
@@ -3930,6 +3933,7 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                 return _threw(v, refused.sentence, started)   # another of the prelude's refusals of a program mistake
             return _skip(v, "engine:refused")          # the sandbox's own named refusal is said by its own door
         first_s = time.monotonic() - started
+        reads_clock = None
         clocks = [(len(rows), run_s)]                  # (2026-12-23) each run's own time: `door_chart_depth.affordable`
         work: Optional[Finding] = None
         kept_newest = None                             # (2026-12-22) `door_dropped_drawings.fact`, of the longer run
@@ -3957,8 +3961,10 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
                     except (der.NotSupplied, ssl.ScriptRefused):
                         return None
                 try:
+                    reads_started = time.perf_counter()
                     given_longer = supply(longer)
                     long_started = time.perf_counter()
+                    reads_clock = (len(longer), long_started - reads_started)   # (2027-01-02) `door_chart_depth.reads_fit`
                     long_full = ssl.run(source, longer, **given_longer)
                     long_s = time.perf_counter() - long_started
                     clocks.append((len(longer), long_s))
@@ -4049,8 +4055,19 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
         from api.services import door_chart_depth, door_run_reading
         # ⭐⭐ (2026-12-23, rig set m capability-M001) a check whose first run waited on its own setup (a cold engine, reads
         # gathered) is judged on its runs' own times, not denied the chart's depth (`door_chart_depth.affordable`)
+        # ⭐⭐ (2027-01-02, blind asks sfresh-003 and -013) a build that reads another symbol or a longer chart is run there too where its
+        # reads are quick, and "never fired" is settled on every bar the chart holds, not on the newest six years
+        quiet = door_chart_depth.quiet_only(v.findings)
+        deep_run: List[Any] = []
+        whole: List[Any] = []                          # the chart's whole history, read from the store once at most
+
+        def read_whole() -> Sequence[Any]:
+            if not whole:
+                whole.append(read_history(sym, tf, door_chart_depth.chart_bars(tf)))
+            return whole[0]
+        fits = not empty and (not supplied or door_chart_depth.reads_fit(reads_clock, tf))
         if ((longer_affordable or door_chart_depth.affordable(clocks, confirm_cap(tf), bars is None))
-                and not v.findings and not supplied and not empty):
+                and (not v.findings or quiet) and fits):
             # ⭐⭐ (2026-12-22, rig sets x / d / m) the member's chart runs every bar it loads: where a run that deep reads
             # the newest bars differently, the facts are that run's (`door_chart_depth`); an agreeing run changes nothing
             # ⭐ (2027-01-01, state_machine-004) a state that holds for twenty years is not stuck in the newest six: the state
@@ -4058,18 +4075,27 @@ def _verify_js(source: Any, message: Any, chart: Any, bars: Optional[List[Mappin
             stuck: List[Finding] = []
             deep = door_chart_depth.at_depth(source=source, sym=sym, tf=tf, rows=probed[0], columns=reached[1],
                                              facts=v.facts, supply=supply, spent=time.monotonic() - started,
-                                             history=history,
+                                             history=history, always=quiet, read=read_whole,
                                              judge=lambda m, c: stuck.extend(check_states(m, c, intent_of(message))),
-                                             told=lambda *run: door_run_reading.keep(v, tf, *run))
+                                             told=lambda *run: (deep_run.append(run), door_run_reading.keep(v, tf, *run)))
+            if quiet and deep_run:
+                _f, m_, c_, rows_, drew_ = deep_run[0]
+                v.findings = confirmed(v.findings, js_checks(source, m_, c_, rows_, intent_of(message), None, drew_, None))
             v.findings = v.findings + stuck
             if deep and deep.get("threw"):
                 return _threw(v, deep["threw"], started)
-            if deep:
+            if deep and "facts" not in deep:       # (2027-01-02) the chart counts more bars than any run here could
+                v.facts = {**v.facts, **deep}
+                if v.reading_facts:
+                    v.reading_facts = {**v.reading_facts, **deep}
+            elif deep:
                 v.facts, v.record = door_chart_depth.adopted(v.facts, deep["facts"]), deep["record"]
                 reached, probed = (deep["meta"], deep["columns"]), (deep["rows"], deep["given"], None)
                 reached_drawn = deep.get("drawings")
                 from api.services import door_in_view_repair   # (2026-12-23) what is in view is the deep run's too
                 v.facts = door_in_view_repair.at_depth(v.facts, tf, deep)
+        if bars is None and not deep_run and "short_of" not in v.facts:
+            v.facts = {**v.facts, **door_chart_depth.short_of(sym, tf, int(v.facts.get("bars") or 0), read_whole)}
         # ⭐⭐ (2026-12-19, dev asks M035, M036) a state that never showed on the run the line names (`unseen_states`)
         reach = unseen_states(reached[0], reached[1], message, reached_drawn)
         if reach:

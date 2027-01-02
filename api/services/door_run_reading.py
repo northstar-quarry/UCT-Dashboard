@@ -181,7 +181,10 @@ _RESULT = re.compile(r"\bback.?test|\btest (?:this|the|my|an?|it)\b|\b(?:total|w
                      re.I)
 _ASKS = re.compile(r"\?|^\s*(?:what|whats|why|when|where|how|hows|which|who|is|are|does|do|did|has|have|was|were)\b"
                    r"|(?:[.!;,]\s+|\band\s+|\balso\s+)(?:what|whats|how\s+(?:many|much|often|far|long|high|low)|did|does|was|were)\b"
-                   r"|\b(?:tell|give)\s+me\s+(?:the|both|how|what|its|todays?)\b|\b(?:tell|show)\s+me\s+(?:if|whether|when|which|where|why)\b", re.I)
+                   r"|\b(?:tell|give)\s+me\s+(?:the|both|how|what|its|todays?)\b|\b(?:tell|show)\s+me\s+(?:if|whether|when|which|where|why)\b"
+                   # (2027-01-02, sfresh-040) a saying to be settled: "prove him wrong or right", "show what the next day did"
+                   r"|\bprove\b|\b(?:right\s+or\s+wrong|wrong\s+or\s+right|true\s+or\s+(?:not|false)|settle\s+(?:it|this|a\s+bet))\b"
+                   r"|\bshow\s+(?:me\s+)?what\b[^.?!]{0,60}\b(?:did|does|do|happen(?:s|ed)?)\b", re.I)
 #: "can you make it red?" asks for a change and for no figure
 _COURTESY = re.compile(r"\b(?:can|could|would|will)\s+(?:you|u|we|i)\b[^?.!]*\?", re.I)
 

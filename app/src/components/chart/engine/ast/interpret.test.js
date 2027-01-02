@@ -1248,7 +1248,14 @@ describe('the interpreter is PURE', () => {
     // session constant, and that constant is GRAMMAR, so it lives with the table
     // where both the interpreter and the repaint linter can see it. Admitting an
     // edge to a module already inside the scanned set widens nothing.
-    expect(budgetScan.imports.sort()).toEqual(['./interpret.js', './parse.js'])
+    // ⭐ (2027-01-02) `../jsLane/scriptReadBudget.js` (the budget of one read of a JavaScript indicator, known by identity) is the one
+    // edge added here: scanned with the same allowlist, one frozen object, importing NOTHING.
+    expect(budgetScan.imports.sort()).toEqual(['../jsLane/scriptReadBudget.js', './interpret.js', './parse.js'])
+    const readSrc = fs.readFileSync(path.join(path.dirname(SELF), '..', 'jsLane', 'scriptReadBudget.js'), 'utf8')
+    expect(readSrc).toContain('SCRIPT_READ_BUDGET')
+    const readScan = scan(acorn.parse(readSrc, { ecmaVersion: 2023, sourceType: 'module' }))
+    expect(readScan.findings, 'scriptReadBudget.js reached something outside pure arithmetic').toEqual([])
+    expect(readScan.imports).toEqual([])
 
     // ─── AND THE THIRD EDGE, ADDED BY PHASE F, MEASURED THE SAME WAY ────────
     //

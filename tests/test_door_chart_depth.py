@@ -448,3 +448,66 @@ def test_THE_RULE_a_page_within_a_few_bars_of_full_is_full(pod):
     assert depth.page_is_full("old")
     pod["page"] = lh.CHART_DAILY_DEPTH - depth.FULL_PAGE_SLACK - 1
     assert not depth.page_is_full("OLD") and not depth.page_is_full("") and not depth.page_is_full(None)
+
+
+# ── (2027-01-02, a fifth blind set of forty) every total and every "never" is the chart's own ──────────────────────────
+#: fires on the jump of bar 100 alone: a pattern the newest 1,500 bars do not hold
+RARE = """indicator({ name: 'Rare', pane: 'price', inputs: {}, data: [], symbols: [], timeframes: [%s],
+  outputs: { hit: { type: 'marker', label: 'Low-priced jump', position: 'below', shape: 'triangleUp' } },
+  compute(bar) { const p = bar.past('close', 1); return { hit: p !== null && p < 20 && bar.open > p * 1.04 } },
+})"""
+
+
+def test_THE_FINDING_a_rare_mark_is_looked_for_on_every_bar_the_chart_holds(store):
+    """BEFORE: "never fired ... is not shown on the chart", of a mark the chart does show, years back"""
+    store["bars"] = JUMPED
+    v = dsv.verify_js(RARE % "", "mark a low-priced jump at the open", CHART)
+    assert v.ran and not v.findings, [f.code for f in v.findings]
+    assert v.facts["bars"] == N and (v.facts["events"][0]["count"], v.facts["events"][0]["back"]) == (1, N - 1 - 100)
+    assert "never fired" not in (dsv.line_for(v) or "")
+
+
+def test_a_mark_no_bar_of_the_chart_meets_is_still_a_finding_and_names_every_bar(store):
+    v = dsv.verify_js((RARE % "").replace("p < 20", "p < 0"), "mark a low-priced jump at the open", CHART)
+    assert "never-fires" in [f.code for f in v.findings] and v.facts["bars"] == N
+
+
+TOTAL = """indicator({ name: 'Up days', pane: 'own', inputs: {}, data: [], symbols: [], timeframes: [%s],
+  outputs: { n: { type: 'line', label: 'Up days so far' } },
+  compute(bar) { const s = bar.state, p = bar.past('close', 1); %s s.n = (s.n ?? 0) + (p !== null && bar.close > p ? 1 : 0); return { n: s.n } },
+})"""
+
+
+def test_THE_FINDING_a_build_that_reads_a_longer_chart_is_counted_over_the_whole_history(store, monkeypatch):
+    """BEFORE: a build with a weekly read was never run there, and its totals were quoted from the newest six years"""
+    weekly = TOTAL % ("'W'", "bar.tf('W', 'close');")
+    v = dsv.verify_js(weekly, "how many up days has it had?", CHART)
+    assert v.ran and v.facts["bars"] == N, v.facts.get("short_of")
+    monkeypatch.setattr(depth, "READS_MAX_S", 0.0)          # reads too slow for the whole history: said, never guessed at
+    v = dsv.verify_js(weekly, "how many up days has it had?", CHART)
+    assert v.facts["bars"] < N and v.facts["short_of"] == N
+    said = dsv.run_facts_text(v.facts)
+    assert f"{N:,} bars" in said and "NOT the number on the chart" in said
+
+
+def test_THE_FINDING_a_run_the_clock_stops_falls_back_to_the_longer_history_and_says_what_the_chart_holds(store, monkeypatch):
+    real = ssl.run
+
+    def slow(source, bars, **kw):
+        if len(bars) > dsv.confirm_cap("D"):
+            raise ssl.ScriptRefused(ssl.GUARD_DEADLINE, "the script ran past 4 s and was stopped")
+        return real(source, bars, **kw)
+    monkeypatch.setattr(ssl, "run", slow)
+    v = dsv.verify_js(TOTAL % ("", ""), "how many up days has it had?", CHART)
+    assert v.ran and v.facts["bars"] == dsv.confirm_cap("D") and v.facts["short_of"] == N
+
+
+def test_the_deep_run_has_the_time_a_long_backtest_takes_and_never_the_whole_checks():
+    assert ssl.TIME_LIMIT_S < depth.DEPTH_RUN_MAX_S <= ssl.LONG_TIME_LIMIT_S
+    assert depth.clock_for(0) == depth.DEPTH_RUN_MAX_S
+    assert depth.clock_for(dsv.CHECK_CEILING_S - depth.DEPTH_LEAVES_S - 1) == pytest.approx(1.0, abs=0.2)
+
+
+def test_a_total_over_every_bar_says_nothing_of_a_shorter_history(store):
+    v = dsv.verify_js(TOTAL % ("", ""), "how many up days has it had?", CHART)
+    assert v.facts["bars"] == N and "short_of" not in v.facts and "NOT the number on the chart" not in dsv.run_facts_text(v.facts)
