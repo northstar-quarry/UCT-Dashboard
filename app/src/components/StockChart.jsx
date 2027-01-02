@@ -4181,7 +4181,7 @@ function candleFrameOf(ts, lr, candleSeries, n) {
  * candle `a` sits at
  * timeToIndex(its time), not at `a`, and the library keeps its right offset when those points go: a range set as it
  * is would slide by their count (the 12-12 sweep: five weekly views flipped in 8 bars left of their pin).
- * `d`: the candle series' rows, when the caller already read them.
+ * `d`: the candle series' rows, when the caller already read them. Returns the right offset it stated, or null (the range alone).
  */
 function setCandleFrame(ts, r, d) {
   ts.setVisibleLogicalRange(r)
@@ -4191,8 +4191,28 @@ function setCandleFrame(ts, r, d) {
   const now = ts.getVisibleLogicalRange()
   const rightOffset = ts.scrollPosition?.()
   if (a >= 0 && typeof la === 'number' && Number.isFinite(la) && now && typeof rightOffset === 'number' && Number.isFinite(rightOffset)) {
-    ts.scrollToPosition((r.to - a + la) - (now.to - rightOffset), false)
+    const off = (r.to - a + la) - (now.to - rightOffset)
+    ts.scrollToPosition(off, false)
+    return off
   }
+  return null
+}
+
+/**
+ * ⭐ (2026-12-06, 2027-01-02) A FRAME JUST STATED, AND WHAT THE LIBRARY STILL READS BACK. The library applies a range and a right offset at
+ * its next DRAW: until then it reads back the view before, on a symbol switch the PREVIOUS symbol's range in the new symbol's rows. What a
+ * hidden chart was given is kept with that read-back (StockChart `splitStatedRef`), and getDateMeta reports it while the library reads the
+ * same (`_viewNow`): a press in between is decided on the frame the next draw shows.
+ * `r`: the frame in candle indexes, `off`: the right offset it was stated with (null: `r` is a range of the axis itself), `n`: the rows it
+ * was counted in. Kept in the AXIS's indexes, as the library reads them (they differ while the axis holds points the candles do not), and no
+ * wider than the axis holds: the draw keeps the right edge (a lock made on a wider axis; doubleBuffer.js lockFrameOnAxis).
+ */
+function statedView(ts, r, off, n) {
+  const seen = ts.getVisibleLogicalRange(), pos = ts.scrollPosition?.()
+  if (!seen || !r || !(n > 0) || typeof pos !== 'number' || !Number.isFinite(pos)) return null
+  const k = off == null ? 0 : off + (seen.to - pos) - r.to
+  const w = ts.width?.(), most = w > 0 ? w / MIN_BAR_SPACING - 1 : Infinity
+  return { from: Math.max(r.from, r.to - most) + k, to: r.to + k, n, seen: { from: seen.from, to: seen.to, pos } }
 }
 
 /**
@@ -13808,6 +13828,16 @@ function StockChartBody({
         lastLayerReportRef.current = report; try { layerPaint(report) } catch { /* a proof never costs a paint */ }
       }
     })()
+    const restate = () => {
+      try {
+        if (!_framedRange) return
+        const ts = chart?.timeScale()
+        const want = _logicalOffsetOf(ts, _framedRange)
+        if (want == null) return
+        ts.scrollToPosition(want, false)
+        splitStatedRef.current = statedView(ts, _framedRange, want, filteredBarsRef.current?.length)
+      } catch { /* a pass that returned before it framed anything: nothing to restate */ }
+    }
     if (_splitQ) {
       // the series after candles and volume, one per task; the report after the last (or at once on a show / unmount: see
       // `flush`). A cancel (a newer pass) drops what is left and reports nothing: the newer pass reports its own row.
@@ -13831,19 +13861,7 @@ function StockChartBody({
       // does not move. Only a split (hidden) pass ends here; a show mid-split ends it in the show's own task.
       // ...and until that draw the library still reads back the view before it: `splitStatedRef` holds the frame for
       // getDateMeta (`_viewNow`), so a press that ends the split in its own task decides on the frame the layer reports
-      // with, not on the previous one.
-      const restate = () => {
-        try {
-          if (!_framedRange) return
-          const ts = chart?.timeScale()
-          const want = _logicalOffsetOf(ts, _framedRange)
-          if (want == null) return
-          ts.scrollToPosition(want, false)
-          const seen = ts.getVisibleLogicalRange()
-          const n = filteredBarsRef.current?.length
-          splitStatedRef.current = seen && n > 0 ? { from: _framedRange.from, to: _framedRange.to, n, seen: { from: seen.from, to: seen.to, pos: ts.scrollPosition() } } : null
-        } catch { /* a pass that returned before it framed anything: nothing to restate */ }
-      }
+      // with, not on the previous one (`restate`, above: the end of a hidden pass that was NOT split does the same).
       const done = () => { unpend(); _splitQ.closed = true; if (splitApplyRef.current === state) splitApplyRef.current = null; restate(); state.report?.() }
       const step = () => {
         timer = null
@@ -14652,7 +14670,11 @@ function StockChartBody({
       colorByNetChange, userCandleColors, boldCandles, modelBookLook, mbVolUp, mbVolDown,
     }, _paintStoreDev)
     if (_ratioId && !BARSTORE) _paintStoreDev(true)   // (the legacy writers know nothing of a ratio's forming candle)
-    if (_appendFollow) applyFollow(chartRef.current, _appendFollow, _newestNow(__heavy.committed.displayBars))
+    if (_appendFollow) {
+      const _followed = applyFollow(chartRef.current, _appendFollow, _newestNow(__heavy.committed.displayBars))
+      // (read before the next draw, the view before the new bar stands one bar off: `statedView`)
+      if (_followed && _passHidden) { try { splitStatedRef.current = statedView(chartRef.current.timeScale(), _followed, null, filteredBarsRef.current?.length) } catch { /* disposed */ } }
+    }
 
     // ── THE INDICATOR ENGINE (Phase B) — what it owns, decided here ───────────
     //
@@ -17019,6 +17041,10 @@ function StockChartBody({
         }
       }
     } catch { /* mid-load: the frame above stands */ }
+    // ⭐ (2027-01-02, the members' typed tickers: 75 to 150 charts a day refused 'view-frame', next to none of a click, an arrow or a
+    // timeframe) A HIDDEN PASS THAT WAS NOT SPLIT SAYS ITS FRAME AS THE END OF A SPLIT DOES. A typed name's layer and a named row's are drawn
+    // whole (`typedAimNow`, 2026-12-17: the pass lands a few ms before Enter), so no split ended here, and nothing said the frame.
+    if (_passHidden && !_split && _framedRange) restate()
     // Track current bar count + bars so the next ticker switch can right-anchor the
     // preserved view and measure the outgoing vertical placement.
     lastBarCountRef.current = __heavy.committed.filteredBars.length
@@ -23342,8 +23368,8 @@ function StockChartBody({
       // ⛔ (2026-12-12 sweep, ESI / EGP / LKQ / VOD / WTFC W) stated from the newest candle on the axis as it is: set as a
       // plain logical range it was 8 bars short of the pin while the hidden chart's axis held 8 points its candles did
       // not, and slid there when they went (setCandleFrame). Rail: StockChart.restoreViewNewest.test.jsx.
-      setCandleFrame(ts, { from, to }, candleSeriesRef.current?.data?.() || [])
-      splitStatedRef.current = null   // (this frame is the view now; a finished split's is not)
+      const off = setCandleFrame(ts, { from, to }, candleSeriesRef.current?.data?.() || [])
+      splitStatedRef.current = statedView(ts, { from, to }, off, bars.length)   // (this frame is the view now, no finished pass's: read at once)
       // ⛔ (re-review of #3348, F-NEW) A FRAME WRITTEN HERE ENDS A SWITCH'S SETTLING GUARD. The double buffer's mirror (and
       // UCT Agent's Undo) states the frame outright; a guard still armed from this chart's own switch (a hidden pane
       // re-targeted A -> B, or to the next row) would re-pin ITS outgoing width on the next commit, and a pane flipped
