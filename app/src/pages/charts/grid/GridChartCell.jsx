@@ -52,7 +52,7 @@ import CellChartLayers from './CellChartLayers'
 import { createCellTyping } from './gridTypedLayer'
 import { gridAxisKeepOn } from '../../../components/chart/pressSwitch'
 import { refocusAfterPaint } from './refocusAfterPaint'
-import { keysToChart } from '../../../components/chart/keysToChart'
+import { keysAfterPress } from '../../../components/chart/keysToChart'
 
 // ⛔ Resolved ONCE at module scope: a lookup inside the handler would re-scan the
 // table on every keystroke, and a miss would silently disable the binding.
@@ -194,8 +194,6 @@ function GridChartCell({
     if (tf === cell.tf) return
     onChange({ ...cell, tf })
   }, [cell, onChange])
-  // (2027-01-02) a timeframe chosen with the mouse or in the menu gives the keyboard back to the cell's chart too
-  const handleTfChosen = useCallback((from) => { keysToChart(focusableRef.current, from) }, [])
 
   // The member's MAIN chart settings — what every cell draws (owner 2026-12-05, 1a). On /charts the board
   // hands the blob from its IN-MEMORY layout (`mainChartSource`): the saved pref lags the board's autosave,
@@ -384,7 +382,9 @@ function GridChartCell({
   ) : chart)
 
   return (
-    <div className={styles.cell} data-grid-cell-id={cell.id} data-widget-id={cell.id} onPointerDownCapture={claimRange} onWheelCapture={claimRange} onFocusCapture={takeLayer}>
+    // (2027-01-02) `onClick`: a press of the mouse in the cell's header gives the keyboard back to its chart (chart/keysToChart.js)
+    <div className={styles.cell} data-grid-cell-id={cell.id} data-widget-id={cell.id} onPointerDownCapture={claimRange} onWheelCapture={claimRange} onFocusCapture={takeLayer}
+      onClick={(e) => keysAfterPress(e, focusableRef.current)}>
       {/* ⭐⭐ The main chart's header (owner 2026-12-19): ONE row, the one component every sheet of charts wears */}
       <CellChartHeader
         className={styles.cellHead}
@@ -397,7 +397,6 @@ function GridChartCell({
         metaItems={metaItems}
         isEcon={isEcon}
         onTf={handleTfChange}
-        onTfChosen={handleTfChosen}
         onTfIntent={primeTf}
         onTfsNear={nearTfs}
         persist={persistMainChart}

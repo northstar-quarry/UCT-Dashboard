@@ -9,6 +9,8 @@
  *      switch off: React does both at once, in the frame (control)
  *   F5 (2027-01-02) a timeframe pressed with the mouse: the cell's chart has the keyboard after the paint, and the ticker typed next goes into
  *      that cell (chart/keysToChart.js); pressed with the keyboard, the button keeps it (control)
+ *   F6 (2027-01-02) the same for any other button of the cell's header
+ *   F7 (2027-01-02) and beside the report window, a card that leaves the page live (components/help/ReportFrame.jsx)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -132,6 +134,22 @@ describe('the keyboard after a typed ticker', () => {
     expect(shown()).toEqual(['A0', 'AAPL', 'A2', 'MSFT'])
   })
 
+  it('F7 a timeframe pressed with the mouse beside the report window, then a ticker', async () => {
+    const card = document.body.appendChild(document.createElement('div'))
+    card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'false'); card.setAttribute('aria-label', 'Report a problem')
+    try {
+      await open()
+      const btn = [...document.querySelectorAll('[data-grid-cell-id="c2"] [data-guide="chart.timeframe"] button')].find((b) => b.textContent === '5m')
+      act(() => { btn.focus() })
+      act(() => { fireEvent.click(btn, { detail: 1 }) })
+      await wait(300)
+      expect(document.activeElement).toBe(region(2))
+      type('msft')
+      key('Enter')
+      expect(shown()).toEqual(['A0', 'A1', 'MSFT', 'A3'])
+    } finally { card.remove() }
+  })
+
   it.each([['the mouse', 1], ['the keyboard', 0]])('F5 a timeframe pressed with %s, then a ticker', async (_, detail) => {
     await open()
     const btn = [...document.querySelectorAll('[data-grid-cell-id="c2"] [data-guide="chart.timeframe"] button')].find((b) => b.textContent === '5m')
@@ -141,6 +159,22 @@ describe('the keyboard after a typed ticker', () => {
     expect(document.activeElement, 'nothing of it in the press').toBe(btn)
     await wait(300)
     if (!detail) { expect(document.activeElement).toBe(btn); return }
+    expect(document.activeElement).toBe(region(2))
+    type('msft')
+    key('Enter')
+    expect(shown()).toEqual(['A0', 'A1', 'MSFT', 'A3'])
+    expect(lost).toEqual([])
+  })
+
+  it('F6 (red first) another button of the cell\'s header pressed with the mouse, then a ticker', async () => {
+    await open()
+    const cell = document.querySelector('[data-grid-cell-id="c2"]')
+    const btn = [...cell.querySelectorAll('button')].find((b) => !b.closest('[data-guide="chart.timeframe"]') && !region(2).contains(b) && !b.hasAttribute('aria-expanded') && !b.disabled
+      && (region(2).compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING) && !/remove|close|maxim|settings|ticker|symbol/i.test(`${b.getAttribute('aria-label')} ${b.title}`))
+    expect(btn, `NON-VACUITY: ${[...cell.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') || b.title || b.textContent).join(' | ')}`).toBeTruthy()
+    act(() => { btn.focus() })
+    act(() => { fireEvent.click(btn, { detail: 1 }) })
+    await wait(300)
     expect(document.activeElement).toBe(region(2))
     type('msft')
     key('Enter')

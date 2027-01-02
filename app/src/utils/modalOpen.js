@@ -116,6 +116,11 @@ function _watch() {
   return true
 }
 
+/** The windows on screen, by the question above; the page is read only when there is one. */
+export function openDialogs() {
+  return isModalOpen() ? [...document.querySelectorAll(MODAL_SELECTOR)] : []
+}
+
 /** (rails, diagnostics) how many times the page itself was asked. */
 export function modalOpenStats() { return _stats }
 /** Tests: forget the observer and the kept answer (the next question builds them again). */
