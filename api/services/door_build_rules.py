@@ -500,10 +500,13 @@ ONLY_IN["formula"] += (FORMULA_LATEST_EVENT_RULE, FORMULA_FROM_HIGH_RULE, FORMUL
 #: flat zero across the visible bars, a +/-0.05 axis, nothing on the candles; "want a marker too?" was offered instead
 FORMULA_ALERT_MARK_RULE = (
     "AN ALERT ON A YES/NO CONDITION IS SEEN ON THE CANDLES. When the indicator is that condition and nothing else the "
-    "member asked to see, build it with placement \"price\" and set_marker on the yes/no output (an up shape below the "
+    "member asked to see, build it with placement \"price\" and set_marker on the yes/no output, TRUE ONLY ON THE BAR IT BEGINS (crossUnder, "
+    "or the condition && !(offset 1 of it)), as the alert fires, never on every bar it stays true (an up shape below the "
     "bar for a bullish or oversold condition, a down shape above it for a bearish one), with request_alert on the same "
     "output: never a 0/1 line in a pane of its own. Plot the numbers it compares (the RSI, the average) only when the "
-    "member asks to see them.")
+    "member asks to see them; but a PRICE LINE the condition is measured against (the VWAP, an average, a level) is always an output of its "
+    "own on the candles, never an offer to add it. Say of today's unfinished bar that its mark can come and go until the close and the "
+    "alert waits for the close: never that the mark itself appears only once the bar closes.")
 ONLY_IN["formula"] += (FORMULA_ALERT_MARK_RULE,)
 #: ⭐⭐ (2026-12-10, recreate-from-a-picture run, round 2) THE SHAPES TRADERS EXPECT, for the two lanes that draw boxes and
 #: line segments (a formula draws neither): gap and order-block boxes end where filled, a channel draws both lines,
@@ -809,7 +812,8 @@ MISSING_DAY_RULE = (
 #: ALERT LEVEL (alerts-016, lane_specific-020): a pane whose alert fires at 8 drew no line at 8
 ALERT_LEVEL_RULE = (
     "AN ALERT OR A MARK AT A FIXED LEVEL DRAWS THAT LEVEL: in the indicator's own pane, a dashed `hline` at the number it waits "
-    "for, moved by the same setting, so the member sees how near it is.")
+    "for, moved by the same setting, so the member sees how near it is. A MOVING LINE it is measured against (an average, the VWAP, a band) "
+    "is drawn too, as its own output, never left out with an offer to add it.")
 #: ⭐⭐ (2027-01-01, a fresh run's volume-022: two extremes of one year shipped as "at or above 95% of the
 #: year" beside a 20-bar spread, because the strict rule is rare)
 STATED_EXTREME_RULE = (
@@ -869,6 +873,19 @@ ALERT_EACH_RULE = (
     "AN ALERT FOR EACH OF SEVERAL SIGNALS IS A `marker` OUTPUT FOR EACH: every marker is offered as an alert of its own, under its "
     "label, so the member arms one without the other. Say so in the reply, naming the labels. Add no `bar.alert` for them "
     "(it is one stream for the whole script) unless the member asks what the message should say.")
+#: ⭐⭐ (2027-01-01, a blind strategy ask) the curve beside the holding curve: one flat line under a steep one, a year apart at the start
+VERSUS_HOLDING_RULE = (
+    "RULES AGAINST HOLDING ARE COMPARED OVER ONE SPAN. Both start at 100 on the first bar the rules COULD have traded (every "
+    "average, high and filter it reads has a value), never on the chart's first bar: holding is 100 times the close over that "
+    "bar's close. Draw both as growth of 100 in one own pane, each with `logScale: true`: over decades one side is many times the "
+    "other, and on a plain axis the smaller one is a flat line. Name the start day in the table, and give each side's total in "
+    "percent and its deepest drop.")
+#: (2027-01-01) a trailing line joined from under the candles to over them: a tall spike on every flip
+FLIPPING_LINE_RULE = (
+    "A TRAILING LINE THAT CHANGES SIDES IS TWO OUTPUTS, one for each side, each null on every bar of the other: one output joins "
+    "the two sides with a tall spike on the flip. Supertrend is `bar.ta.supertrend(factor, length)`, never written by hand: its "
+    "`value` goes to the output for its `dir`.")
+ONLY_IN["js"] += (VERSUS_HOLDING_RULE, FLIPPING_LINE_RULE)
 ONLY_IN["js"] += (OWN_MEASURE_RULE, STAGE_RULE, LEVEL_SET_RULE, LISTING_RULE, ALERT_EACH_RULE)
 ONLY_IN["js"] += (SIGNED_COLUMNS_RULE, TIME_SLOT_RULE, SEVERAL_LANGUAGES_RULE, NICKNAME_RULE, MISSING_DAY_RULE, ALERT_LEVEL_RULE,
                   STATED_EXTREME_RULE, RETEST_RULE, HOW_MANY_RULE)
@@ -916,6 +933,9 @@ JS_GATES = (
     (VOLATILITY_UNITS_RULE, r"implied|\biv\b|realis|realiz|volatil"),
     (ZONE_BASE_RULE, r"supply|demand|zone|order.?block"),
     (STOP_RESTART_RULE, r"stop|trail"),
+    (FLIPPING_LINE_RULE, r"super.?trend|trail\w*|chandelier|\bsar\b|parabolic|atr (stop|line)|\bflips?\b"),
+    (VERSUS_HOLDING_RULE, r"buy.{0,5}hold|\bholding\b|just (hold|held)|benchmark|equity curve|(beat|versus|vs\.?|against|compared? (to|with)) (the )?(market|index|spy|qqq)|"
+                          r"backtest|strategy"),
     (LEVEL_GRID_RULE, r"round|level|ladder|grid|whole number"),
     (SWING_EXTREME_RULE, r"swing|pivot|zig.?zag|structure|higher high|lower low|higher low|lower high|wave|fractal"),
     (SHAPE_RULE, r"gap|fvg|imbalance|order.?block|channel|support|resistance|zone|level|box"),
@@ -927,7 +947,7 @@ JS_GATES = (
     (EDIT_LEAVES_RULE, _EDIT_LEAVES_WORDS),
     (BAR_EVENT_RULE, _BAR_EVENT_WORDS),
     (NICKNAME_RULE, r"\bthe [\w./%-]+ (one|thing)\b|\b[a-z]+ thing\b|\b(made|used|invented) by\b|'s (indicator|setup|tool|system|scan)\b"),
-    (ALERT_LEVEL_RULE, r"\b(alert|notify|tell me|ping|mark|flag|highlight)\w*\b.{0,80}\b(above|below|over|under|past|crosses|hits|reaches)\b.{0,20}\d"),
+    (ALERT_LEVEL_RULE, r"\b(alert|notify|tell me|ping|warn|mark|flag|highlight)\w*\b.{0,80}\b(above|below|over|under|past|crosses|hits|reaches|loses|reclaims?)\b.{0,20}(\d|\b(ema|sma|ma|vwap|average|band)\b)"),
     (MISSING_DAY_RULE, r"breadth|advanc|declin|new (52.?week )?(high|low)s|put.?call|mcclellan|\bnh\b|\bnl\b|% ?(of stocks )?above|"
                        r"percent (of stocks )?above|high.?low index"),
     (SIGNED_COLUMNS_RULE, r"\bnet\b|difference|minus|\bspread\b|histogram|columns?\b|oscillator|\bless\b"),

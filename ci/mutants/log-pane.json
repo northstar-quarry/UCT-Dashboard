@@ -1,0 +1,41 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "LP-1",
+      "mutant": "a log pane is drawn on a plain axis",
+      "file": "app/src/components/chart/engine/placement.js",
+      "from": "p.logScale === true) ? 1 : 0",
+      "to": "p.logScale === true) ? 0 : 0",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptLogPane.test.js",
+      "expectRed": "draws that pane on a logarithmic axis"
+    },
+    {
+      "id": "LP-2",
+      "mutant": "the stored line forgets its log pane",
+      "file": "app/src/components/chart/engine/jsLane/scriptDrawings.js",
+      "from": "...(o.logScale === true ? { logScale: true } : {}),",
+      "to": "",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptLogPane.test.js",
+      "expectRed": "draws that pane on a logarithmic axis"
+    },
+    {
+      "id": "LP-3",
+      "mutant": "a log line is accepted on the price chart",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "if (lp === \"price\" || lp === \"under\") __refuse(",
+      "to": "if (false) __refuse(",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptLogPane.test.js",
+      "expectRed": "is refused by name where it cannot be"
+    },
+    {
+      "id": "LP-4",
+      "mutant": "a stacked top comes back to the legend",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "t3 === \"area\")) m3.legend = false;",
+      "to": "t3 === \"area\")) m3.legend = undefined;",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptLogPane.test.js",
+      "expectRed": "running top out of the legend"
+    }
+  ]
+}

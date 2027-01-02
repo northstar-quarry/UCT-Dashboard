@@ -650,7 +650,7 @@ FUTURE_DATE_NOTE = ("Where it sits: anything this draws for the next scheduled r
 #: (2026-12-16) a drawing may now be placed ahead of the bar (`drawingBounds.json` maxFutureBars): a program that does is
 #: not described by the note
 _DRAWS_AHEAD_RX = re.compile(r"\bbar\s*\.\s*(?:index|count)\s*\+")
-_DRAWING_CALL_RX = re.compile(r"\bbar\s*\.\s*(?:line|label|box)\s*\(")
+_DRAWING_CALL_RX = re.compile(r"\bbar\s*\.\s*(?:line|label|shape|box)\s*\(")
 
 
 def future_schedule_reads(source: Any) -> List[str]:
@@ -2372,6 +2372,11 @@ RUN_FACTS_ENV = "DOOR_QUESTION_RUN_FACTS"
 RUN_FACTS_NOTE = ("These are the working build's real numbers on the member's chart data as UCT holds it. When the member "
                   "asks what it reads now, or when something last happened, answer from them, and say the date of the bar "
                   "the number is from: the member's live chart can hold a newer bar, where the number will have moved. "
+                  # (2027-01-01) "it closed 7 trades, all losers" was said beside the member's own table of 58
+                  "A total (trades, a win rate, a return, a count of signals) covers exactly the bars named on the first "
+                  "line: always say it with that span, and say that the table on the member's chart counts every bar the "
+                  "chart has loaded, so its totals can differ. Explain the result by the rules, which hold on any span; never "
+                  "lean on a total as if it were the one on the member's screen. "
                   # (2026-12-21, set m M032: 30 grade notes "hedges between two causes instead of checking the bars")
                   "When the member asks why it did not fire, say what these numbers show happened: which condition "
                   "was not met and since when, in the member's words (never a code name). Never \"most likely\", and "

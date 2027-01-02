@@ -43,6 +43,7 @@ const BAR_BASE = Object.freeze([
   ['tfTa', '(code, name, src, len)', 'number | null', 'a helper computed on a higher timeframe: bar.tfTa(\'D\', \'atr\', 14)'],
   ['intrabars', "('5', src = 'close', { extended })", 'number[]', "the bars inside this one, oldest first: '1', '5', '15', '30' or '60' minutes, or 'D' in a weekly or monthly bar"],
   ['label', '(id, x, y, text, {color, textColor, style, size})', 'id', 'a text callout at a bar and a price'],
+  ['shape', '(id, x, y, kind, {size, height, angle, color, border, offsetX, offsetY})', 'id', 'a circle, square, diamond, triangle, star or heart of so many pixels'],
   ['line', '(id, x1, y1, x2, y2, {color, width, style, extend})', 'id', 'a line between two points'],
   ['box', '(id, x1, y1, x2, y2, {border, bg, width, style, extend, text})', 'id', 'a rectangle between two points'],
   ['table', '(id, position, rows, {bg, border, frame})', 'id', 'a table in a corner of the pane; a cell is a text, a number, or { text, color, bg, span, spark: [values], meter: 0 to 100 }'],

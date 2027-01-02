@@ -1,0 +1,50 @@
+{
+ "schema": "uct.ci-mutants/v1",
+ "mutants": [
+  {
+   "id": "CF-1",
+   "mutant": "a saved program keeps its fixed colours",
+   "file": "app/src/components/chart/builder/authoring/jsScriptAnswer.js",
+   "from": "const plots = coloursFollow(drawn, inputs)",
+   "to": "const plots = drawn",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/colourFollows.test.js",
+   "expectRed": "the line is drawn in the default, and in the member's colour"
+  },
+  {
+   "id": "CF-2",
+   "mutant": "one colour by chance is enough",
+   "file": "app/src/components/chart/engine/jsLane/colourFollows.js",
+   "from": ".some((w) => words.has(w))",
+   "to": ".some(() => true)",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/colourFollows.test.js",
+   "expectRed": "CONTROLS: one colour by chance"
+  },
+  {
+   "id": "CF-3",
+   "mutant": "two settings that could be meant, the first is taken",
+   "file": "app/src/components/chart/engine/jsLane/colourFollows.js",
+   "from": "if (mine.length !== 1) return p",
+   "to": "if (!mine.length) return p",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/colourFollows.test.js",
+   "expectRed": "CONTROLS: one colour by chance"
+  },
+  {
+   "id": "CF-4",
+   "mutant": "a line coloured bar by bar is given one colour",
+   "file": "app/src/components/chart/engine/jsLane/colourFollows.js",
+   "from": " && p.colorMode === undefined ?",
+   "to": " ?",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/colourFollows.test.js",
+   "expectRed": "CONTROLS: one colour by chance"
+  },
+  {
+   "id": "CF-5",
+   "mutant": "a marker is left out",
+   "file": "app/src/components/chart/engine/jsLane/colourFollows.js",
+   "from": ", 'markers'])",
+   "to": "])",
+   "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/colourFollows.test.js",
+   "expectRed": "a marker follows its setting too"
+  }
+ ]
+}

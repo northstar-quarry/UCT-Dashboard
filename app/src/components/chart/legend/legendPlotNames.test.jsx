@@ -8,7 +8,7 @@ import { describe, it, expect, beforeAll, afterEach } from 'vitest'
 import { render, cleanup } from '@testing-library/react'
 import IndicatorChip from './IndicatorChip'
 import LegendRow from './LegendRow'
-import { legendRows } from './legendRows'
+import { leadName, legendRows, rowNamesItsValues } from './legendRows'
 import { engineChips, chipValueText } from '../engine/readout'
 import { loadSandbox, runScript } from '../engine/jsLane/jsSandbox.js'
 import { definitionFromScript } from '../builder/authoring/jsScriptAnswer.js'
@@ -59,7 +59,7 @@ const BACKTEST = `indicator({ name: 'Pullback backtest', pane: 'price', outputs:
 const paneRow = (chips, more = {}) => {
   const [row] = legendRows(chips)
   const { container } = render(<LegendRow vertical rowId="i1" label={row.chip.label} value={chipValueText(row.chip)} color={row.chip.color}
-    valueName={row.chip.plotName} valueNameAlone={row.chip.plotNameAlone === true}
+    valueName={leadName(row.chip.plotName, row.chip.label)} valueNameAlone={row.chip.plotNameAlone === true}
     moreValues={row.more.map((m) => ({ key: m.plotKey, text: chipValueText(m), color: m.color, name: m.plotName }))} {...more} />)
   const out = { names: [...container.querySelectorAll('[data-value-name]')].map((n) => n.textContent),
     values: [...container.querySelectorAll('[data-more-value]')].map((n) => n.textContent), text: container.textContent }
@@ -104,7 +104,7 @@ describe('the JavaScript lane: one value alone on a legend row', () => {
     const chips = paneChips(BACKTEST, 'u_names00002', { ema: 101.2, eq: 139 })
     const eq = chips.filter((c) => c.plotKey === 'eq')
     expect(eq[0].label).toBe('Equity')
-    expect(eq[0].plotName).toBeUndefined()
+    expect(eq[0].plotNameAlone).toBeUndefined()
     expect(rowText(eq)).toEqual({ text: 'Equity 139', names: [] })
   })
   it('⛔ CONTROL: an indicator of ONE line (and a marker) prints its name and the number, as before', () => {
@@ -197,5 +197,46 @@ describe('the Pine lane: an untitled plot is named from what it draws', () => {
     expect(titlesOf({ ...def }).get('out2')).toBe('Plot')
     expect(titlesOf({ ...def }, drawnNameOfPlot).get('out2')).toBe('EMA 50')
     expect(titlesOf({ ...def }, () => { throw new Error('a namer that throws') }).get('out2')).toBe('Plot')
+  })
+})
+
+// ⭐⭐ (2027-01-01, a fresh blind set: "Swing Score 6.97 0.66 0.66 0.66 7") ONE OUTPUT CALLED WHAT ITS INDICATOR IS CALLED
+// left every value on the row bare, because that one chip carried no name of its own.
+const SCORE = (legend) => `indicator({ name: 'Swing Score', pane: 'own', outputs: {
+    a: { type: 'histogram', label: 'Tightness', color: '#facc15', decimals: 1${legend} },
+    b: { type: 'histogram', label: 'Range position', color: '#2962ff', decimals: 1${legend} },
+    ${legend ? `ra: { type: 'value', label: 'Tightness', color: '#facc15', legend: true, decimals: 1 },
+    rb: { type: 'value', label: 'Range position', color: '#2962ff', legend: true, decimals: 1 },` : ''}
+    tot: { type: 'line', label: 'Swing Score', color: '#e5e7eb', decimals: 1 } },
+  compute(bar) { return { a: 31, b: 21, ra: 10, rb: 21, tot: 31 } } })`
+
+describe('⭐ an output named like its indicator', () => {
+  const MACD = `indicator({ name: 'MACD histogram', pane: 'own', outputs: {
+      hist: { type: 'histogram', label: 'MACD histogram', color: '#26a69a', decimals: 2 },
+      signal: { type: 'line', label: 'Signal', color: '#9ca3af', decimals: 2 } },
+    compute(bar) { return { hist: 1, signal: 2 } } })`
+
+  it('as the leading value it wears the row name, and the others keep theirs, on both rows', () => {
+    const chips = paneChips(MACD, 'u_macd', { hist: -1.62, signal: 1.35 })
+    expect(rowText(chips).names).toEqual(['Signal'])
+    expect(rowText(chips).text).toContain('MACD histogram -1.62 Signal 1.35')
+    expect(paneRow(chips).names).toEqual(['Signal'])
+  })
+
+  it('further along the row it prints its name, so no number stands unnamed', () => {
+    const chips = paneChips(SCORE(''), 'u_score', { a: 31, b: 21, tot: 31 })
+    expect(paneRow(chips).names).toEqual(['Tightness', 'Range position', 'Swing Score'])
+  })
+
+  it('⭐ a stacked column keeps its running top out of the legend: each part reads its own amount', () => {
+    const chips = paneChips(SCORE(', legend: false, axisLabel: false'), 'u_score2', { a: 31, b: 21, ra: 10, rb: 21, tot: 31 })
+    expect(chips.map((c) => [c.label, c.value])).toEqual([['Tightness', 10], ['Range position', 21], ['Swing Score', 31]])
+  })
+
+  it('CONTROL a value with no name that does not lead still leaves the whole row bare, as before', () => {
+    expect(rowNamesItsValues(['Upper', ''])).toBe(false)
+    expect(rowNamesItsValues([''])).toBe(false)
+    expect(rowNamesItsValues(['', 'Upper', 'Upper'])).toBe(false)
+    expect(rowNamesItsValues(['', 'Signal'])).toBe(true)
   })
 })

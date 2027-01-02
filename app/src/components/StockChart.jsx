@@ -278,7 +278,7 @@ import { phoneTapOpensMenu } from './chart/legend/phoneChipTap'
 // overlays and the volume pane. They became removable with `chartDefaults`'s
 // overlay tombstone, so they get the eye / gear / ✕ the chips have always had.
 import LegendRow from './chart/legend/LegendRow'
-import { priceStackChips, legendRows } from './chart/legend/legendRows'
+import { priceStackChips, legendRows, leadName } from './chart/legend/legendRows'
 import { createLegendPointerHold } from './chart/legend/legendPointerHold'
 import { createLegendHoverPeek, legendZone } from './chart/legend/legendHoverPeek'
 import { menuAnchorWithRoom } from './chart/legend/legendMenuPlace'
@@ -25823,7 +25823,7 @@ function StockChartBody({
               secondary={ci > 0 && paneRows[ci - 1].chip.instanceId === c.instanceId}
               moreValues={more.length
                 ? more.map((m) => ({ key: m.plotKey, text: chipValueText(m), color: m.color, name: m.plotName })) : undefined}
-              valueName={c.plotName} valueNameAlone={c.plotNameAlone === true}
+              valueName={leadName(c.plotName, c.label)} valueNameAlone={c.plotNameAlone === true}
               /* ⭐⭐ THE ROW ID IS THE INSTANCE ID, and that is what wires the door
                  with no adapter: `LegendRow` calls `onOpen(rowId, anchor)` and the
                  pane readout hands it straight to `handlePaneRowMenu`, which looks

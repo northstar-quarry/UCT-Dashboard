@@ -56,6 +56,7 @@ Colours are `'#RRGGBB'`, or `'#RRGGBBAA'` where `AA` is the opacity (`00` clear,
 at 20%. Write colours in hex; a pasted program's `rgba(r, g, b, a)` and colour names are read as their hex.
 A `fill` or `background` may return `{ color }` on a bar as well as the colour itself; a line's `dash: [on, off]` draws dotted (2 px or less) or dashed.
 A "light", "pale" or "soft" colour is a pale hue (`#93c5fd` light blue), `55` in fills: a strong hue at low opacity draws a dark wash. Never a fill below `1A` (10%), which disappears.
+CANDLES ARE READ THROUGH WHATEVER LIES OVER THEM: a `background` on the price chart is the full height of the pane, so it is `26` to `33` (a "light" one too: the pale hue at `33`), and a box drawn over candles has a solid `border` and a `bg` of `1F` to `2B`. Stronger only when the member asks for a strong one.
 
 More output types, each drawn by the chart:
 
@@ -86,11 +87,15 @@ More output types, each drawn by the chart:
 - How an output's number is shown in the legend: `decimals: 0` for a count or a score (it reads 3, not 3.00; 0 to 6, or 8), `format: 'volume'` for a large quantity (41.3M) and `format: 'percent'` for a percentage. With none it shows two decimals. A percent output holds 25 for 25%, never 0.25.
 - An output drawn only while a true/false setting is on (a line the member switches on): `showWhen: 'showSignal'` on a
   line, step, histogram, area or marker, naming a `bool` setting.
+- A PANE OF GROWTH CURVES (an equity line beside holding, two stocks over years): `logScale: true` on a `line`, `step` or `area` in an own pane draws that pane on a logarithmic axis, where equal moves in percent are equal heights. Return growth of 100 (never a percent from 0: a logarithm needs values above 0).
+- COLUMNS STACKED INTO A TOTAL (the parts of a score) are drawn as running tops, and a top is not a number to read: each stacked `histogram` says `legend: false, axisLabel: false`, and beside it a `value` output with `legend: true`, the same `label` and `color`, returns that part's OWN amount.
 - A state, a phase or a stage is read by its NAME, never as a number: `names: { 1: 'Accumulation', 2: 'Advance', 3: 'Distribution', 4: 'Decline' }` on an output (a `value` with `legend: true`, or a `line` / `step`) and the legend prints that name for that value. The script still returns the number.
 - A `histogram` whose values sit around a level (an oscillator centred on 50) declares `base: 50`: its bars grow from 50, not from zero (without it they draw as one solid block up from zero).
 - `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting, and `offset: '-<int input>'` is that setting's value BACK (`offset: '-right'` with `right` 2 draws 2 bars back). A line or step shifted AHEAD (`offset: 26`, or `offset: '<int input>'`) is drawn past the newest bar too: the chart carries its newest values into the space ahead of price, and a `fill` between two lines shifted alike with them (an Ichimoku cloud projected ahead). Never draw that part yourself with `bar.line` or `bar.polyline`.
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
+  HOLLOW candles: declare `hollow: true` and an up candle is an outline with an open body; return `hollow: true` or `false` with the bar to choose
+  which ones yourself.
   Candles that REPLACE the chart's own (Heikin Ashi, an opacity or colour set per bar) also HIDE the chart's: declare
   `hide: { type: 'barcolor', color: '#00000000', label: 'Hide chart candles' }` and return `true` for it on every bar, or the chart's solid candles
   show through yours and the look you built cannot be seen.
@@ -145,10 +150,19 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
 - `bar.label(id, x, y, text, { color, textColor, style: 'down'|'up'|'left'|'right'|'none', size, tooltip, bold, italic, align, pill })`: a callout
   (`'down'`, the default, sits above the point and points down to it; `'center'` is a body centred on the point, and
   `'upper_left'`, `'upper_right'`, `'lower_left'`, `'lower_right'` put that corner of the body on it; `'none'` is bare text just ABOVE the point, so a dot ON a point is
-  its own label, `'•'` with `style: 'center', color: '#00000000'`, and its name a second one, `style: 'left'`). Leave `textColor` out on a filled label: it is then written in white or dark, whichever reads. `size` is `'tiny'` to `'huge'` or points (6 to 40);
+  a `bar.shape`, and its name a label, `style: 'left'`). Leave `textColor` out on a filled label: it is then written in white or dark, whichever reads. `size` is `'tiny'` to `'huge'` or points (6 to 40);
   `pill: true` rounds the body's ends (a pill or rounded label; with `style: 'center'` it has no pointer);
   `bold` / `italic` are true or false; `align` is `'left'`, `'center'` or `'right'` (the text's lines); `offsetX` /
   `offsetY` nudge it that many screen pixels from its point (right and down are positive, -200 to 200).
+- `bar.shape(id, x, y, kind, { size, height, angle, color, border, borderWidth, offsetX, offsetY, tooltip, pane })`: a figure centred on
+  its point, `kind` `'circle'`, `'square'`, `'diamond'`, `'triangleUp'`, `'triangleDown'`, `'star'` or `'heart'`, `size` its width in SCREEN PIXELS (2 to 300,
+  12 when left out), `height` another height (an oval: a petal, a flame, a drop), `angle` degrees clockwise. It keeps that size at every zoom.
+  EVERY round or solid thing is one: a dot sized by volume, a bubble, a bulb, a petal, an eye, a wheel, never a typed
+  character (`'●'` in a label is a few pixels wide at any size). A candle is about 8 pixels wide, so a mark meant to be seen is 14 or
+  more, and a picture's parts 20 or more. Shapes on one point make a picture by their `offsetX` / `offsetY` (a flower: 5 circles of 16
+  around a centre of 14, 13 away), and a picture stands within 70 pixels of its point, or it runs off the top of the chart: too close
+  together, they are made smaller or fewer, never lifted higher; a colour fades by its alpha (`'#22d3ee55'`, never under `'55'` where it must be seen on a dark chart).
+  A picture the member wants on the chart, or beside the last candle, stands on the price pane (`x` up to {{MAX_FUTURE_BARS}} bars ahead), not in a pane of its own.
 - `bar.box(id, x1, y1, x2, y2, { border, bg, width, style: 'solid'|'dashed'|'dotted', extend: 'none'|'right'|'left'|'both', text, textColor, textSize })`.
 - `bar.line(id, x1, y1, x2, y2, { color, width, style, extend })`: a trendline, a pivot, a support level
   (`extend: 'right'` carries it on into the future on screen; its points stay on past bars).
@@ -160,6 +174,8 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
   bold, italic }` (`align` `'left'`/`'center'`/`'right'`, `valign` `'top'`/`'middle'`/`'bottom'`, `size` a word or points).
   `border` / `borderWidth` draw the lines between cells, `frame` / `frameWidth` the table's outer edge (pixels, 0 to 10). Draw a
   table on the last bar only: `if (bar.isLast) bar.table('dash', null, [['ADR', adr.toFixed(1) + '%']])`.
+  ⛔ The newest bar of a minute chart is an EVENING or a pre-market bar for most of the day: whatever is drawn on `bar.isLast` (a table, a
+  level's name, a gap label) is drawn before any `return` for a bar outside the session or a time window, from values kept in `bar.state`.
 - `bar.remove(id)`: deletes a drawing that is replaced or asked to go; a broken line stays, ended at its break bar.
 - Sizes are `'tiny'`, `'small'`, `'normal'`, `'large'`, `'huge'`; `width` is 1 to 10 pixels.
 

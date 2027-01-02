@@ -302,7 +302,7 @@ export default function LegendRow({
   const moreVals = moreAll.slice(0, Math.max(0, LEGEND_ROW_VALUES_MAX - (value ? 1 : 0)))
   const moreOver = moreAll.length - moreVals.length
   const namedRow = vertical && rowNamesItsValues([valueName || '', ...moreVals.map((m) => m.name || '')], valueNameAlone)
-  const nameOf = (n) => (namedRow ? <span className={styles.vValName} data-value-name="" title={n}>{shortValueName(n)}</span> : null)
+  const nameOf = (n) => (namedRow && n ? <span className={styles.vValName} data-value-name="" title={n}>{shortValueName(n)}</span> : null)
   const moreInk = (m) => { const c = inkCssColour(m.color); return c ? { '--row-color': c } : undefined }
   const hasActs = interactive && (typeof onToggleHidden === 'function' || typeof onSettings === 'function')
   const actsCount = hasActs

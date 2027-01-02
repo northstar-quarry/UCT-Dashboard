@@ -69,8 +69,8 @@
    "id": "SB7",
    "mutant": "a currency pair's price reaches the model",
    "file": "api/services/definition_conversation.py",
-   "from": "        markets = data_catalogue.unheld_markets(message)\n        if not markets:\n            return None",
-   "to": "        markets = []\n        if not markets:\n            return None",
+   "from": "        markets = data_catalogue.unheld_markets(message)\n        if not markets or",
+   "to": "        markets = []\n        if not markets or",
    "rail": "python -m pytest -q -p no:cacheprovider tests/test_door_capability_sweep_dec1_b.py -k refused_by_name_with_no_call",
    "expectRed": "failed"
   },

@@ -69,9 +69,23 @@ export const dvSide = (m) => (m && Number.isFinite(m.px) && m.px > 0 && DV_SIZED
 /** Its centre's distance from the bar's high (above) or low (below). */
 export const dvStand = (m) => DV_STAND_AT + DV_STAND_PER_PX * m.px
 
+/** ⭐⭐ (2027-01-01, a blind ask for big dots and small dots: both drew alike) A DECLARED SIZE UNDER NORMAL IS DRAWN UNDER NORMAL.
+ *  The library never draws its four shapes smaller than at a 12 px bar (`markerPixels.test.js` mirrors its floor), so 'tiny', 'small'
+ *  and 'normal' were one picture. A mark whose author declared its size (`marker.sized`) and that is now below 1 is this chart's own
+ *  glyph, at that share of what the library draws at normal: the same growth with the bar spacing, then the size. ⛔ Never under
+ *  a side that can be seen. Normal and larger stay the library's. */
+const SIZED_SHARE = Object.freeze({ circle: 0.8, square: 0.7, arrowUp: 1, arrowDown: 1 })
+const SIZED_LEAST = Object.freeze({ circle: 4, square: 4, arrowUp: 6, arrowDown: 6 })
+export function sizedSide(mk, barSpacing = 12) {
+  if (!mk || mk.sized !== true || !(mk.size < 1) || !SIZED_SHARE[mk.shape]) return null
+  const at = Math.min(30, Math.max(12, Number.isFinite(barSpacing) ? barSpacing : 12)) - 2
+  return Math.max(SIZED_LEAST[mk.shape], at * SIZED_SHARE[mk.shape] * mk.size)
+}
+
 // a mark at the pane's edge is never LWC's: its markers have no such place; nor is one at Deepvue's size (LWC's have a floor)
 // …nor a script's own (`pineMarks.js`: TradingView's sizes)
-const isNative = (m) => !m.edge && !isPineMark(m) && dvSide(m) === null && LWC_MARKER_SHAPES.includes(m.shape)
+// …nor one a JavaScript indicator declared SMALLER than normal (`sizedSide`)
+const isNative = (m) => !m.edge && !isPineMark(m) && dvSide(m) === null && sizedSide(m) === null && LWC_MARKER_SHAPES.includes(m.shape)
 
 /** ⭐ (2026-12-22, flag-top, measured on Deepvue's AMD 1D: #213's flags) A TOP ROW'S CENTRE: this far under the pane's top. */
 export const EDGE_ROW_PX = 10
@@ -199,7 +213,8 @@ export function paintGlyphMarkers(ctx, markers, m) {
     if (Number.isFinite(mk.arrowPx)) { paintPineArrow(ctx, mk, m); continue }
     if (isPineMark(mk)) { paintPineMark(ctx, mk, m, m.seat ? rows : null); continue }
     const dv = dvSide(mk)
-    const glyph = GLYPH_OF[mk.shape] || (mk.edge || mk.stranded || dv !== null ? NATIVE_GLYPH[mk.shape] : null)
+    const small = mk.edge ? null : sizedSide(mk, m.barSpacing)
+    const glyph = GLYPH_OF[mk.shape] || (mk.edge || mk.stranded || dv !== null || small !== null ? NATIVE_GLYPH[mk.shape] : null)
     if (!glyph) continue
     const x = m.timeToX(mk.time)
     if (mk.edge) {
@@ -222,7 +237,7 @@ export function paintGlyphMarkers(ctx, markers, m) {
     const bar = valued ? held : own !== null ? { high: own, low: own, value: own }
       : (Number.isFinite(mk.stand) ? { high: mk.stand, low: mk.stand, value: mk.stand } : null)
     if (x == null || !bar) continue
-    const s = markSide(mk)
+    const s = small ?? markSide(mk)
     const hi = Number.isFinite(bar.high) ? bar.high : bar.value
     const lo = Number.isFinite(bar.low) ? bar.low : bar.value
     const pos = mk.position || 'aboveBar'
@@ -492,6 +507,7 @@ export function markersFor({ column, times, marker, color,
       m.text = marker.text ? `${marker.text} ${shown}` : shown
     }
     if (Number.isFinite(marker.size)) m.size = marker.size
+    if (marker.sized === true) m.sized = true
     if (Number.isFinite(marker.px) && marker.px > 0) m.px = marker.px
     // (2026-12-20, N041) where the host has no point on this bar, the value the glyph stands on (`binder.glyphStandColumn`)
     if (standColumn && i < standColumn.length && Number.isFinite(standColumn[i])) m.stand = standColumn[i]

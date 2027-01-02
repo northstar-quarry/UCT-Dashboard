@@ -1,0 +1,149 @@
+{
+  "schema": "uct.ci-mutants/v1",
+  "mutants": [
+    {
+      "id": "BT-1",
+      "mutant": "a shape is drawn at half its size",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "const a = fig.w / 2, b = fig.h / 2",
+      "to": "const a = fig.w / 4, b = fig.h / 4",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/drawnShapes.test.js",
+      "expectRed": "a circle of 40 is 40 pixels across"
+    },
+    {
+      "id": "BT-2",
+      "mutant": "a shape never leaves the program",
+      "file": "app/src/components/chart/engine/objectRenderState.js",
+      "from": "...(p.figure && typeof p.figure === 'object' ? { figure: p.figure } : {}),",
+      "to": "",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/drawnShapes.test.js",
+      "expectRed": "a circle of 40 is 40 pixels across"
+    },
+    {
+      "id": "BT-3",
+      "mutant": "a label sized by a number is written at the normal size again",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "if (typeof size !== 'number' || !(size > 0) || pointSizeWord(size, 'label'))",
+      "to": "if (true)",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/drawnShapes.test.js",
+      "expectRed": "a label at 40 is written at 40"
+    },
+    {
+      "id": "BT-4",
+      "mutant": "a cell sized by a number is written at the normal size again",
+      "file": "app/src/components/chart/engine/objectCanvas.js",
+      "from": "return table === TEXT_SIZE_PX ? size : (size * table.huge)",
+      "to": "return table === TEXT_SIZE_PX ? table.normal : (size * table.huge)",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/drawnShapes.test.js",
+      "expectRed": "a table cell at 16 is 16"
+    },
+    {
+      "id": "BT-5",
+      "mutant": "a hollow candle is filled",
+      "file": "app/src/components/chart/engine/jsLane/prelude.js",
+      "from": "(cs && typeof cs.hollow === \"boolean\" ? cs.hollow : cc >= co) ? null :",
+      "to": "false ? null :",
+      "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/hollowCandles.test.js",
+      "expectRed": "an up candle is open"
+    },
+    {
+      "id": "BT-6",
+      "mutant": "an arrow on every bar of a state is not found",
+      "file": "api/services/door_state_marks.py",
+      "from": "bars >= RUN * runs",
+      "to": "bars >= 1000 * runs",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_an_arrow_on_every_bar_of_a_state_is_found"
+    },
+    {
+      "id": "BT-7",
+      "mutant": "an edit of a working build is rewritten",
+      "file": "api/services/door_state_marks.py",
+      "from": "or not any(op.get(\"op\") == \"create\" for op in rows)",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_CONTROL_marks_that_are_left_alone"
+    },
+    {
+      "id": "BT-8",
+      "mutant": "level names gone in the evening are not found",
+      "file": "api/services/door_after_hours.py",
+      "from": "if label and \"label\" not in evening and",
+      "to": "if False and",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_level_names_left_out_of_the_evening_are_found"
+    },
+    {
+      "id": "BT-9",
+      "mutant": "the morning is not looked at",
+      "file": "api/services/door_after_hours.py",
+      "from": "or \"label\" in _morning(rows, dsv._ET, run)",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_level_names_left_out_of_the_evening_are_found"
+    },
+    {
+      "id": "BT-10",
+      "mutant": "a part named by one letter is called missing",
+      "file": "api/services/output_budget.py",
+      "from": "_ONE_LETTER.findall(text)",
+      "to": "[]",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_a_part_named_by_a_letter_the_program_holds_is_not_called_missing"
+    },
+    {
+      "id": "BT-11",
+      "mutant": "a comparison is called a missing part",
+      "file": "api/services/output_budget.py",
+      "from": "(?:like|as\\s+(?:if|though)|because",
+      "to": "(?:as\\s+(?:if|though)|because",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_a_comparison_or_a_story_is_no_part"
+    },
+    {
+      "id": "BT-12",
+      "mutant": "a question is answered without the member's own table",
+      "file": "api/services/door_self_verify.py",
+      "from": "facts.get(\"table_rows\") or facts.get(\"results\")",
+      "to": "facts.get(\"results\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_a_question_reads_the_members_own_table"
+    },
+    {
+      "id": "BT-13",
+      "mutant": "a true sentence about drawn dots is struck from the reply",
+      "file": "api/services/door_check.py",
+      "from": "\\bbar\\s*\\.\\s*shape\\s*\\(",
+      "to": "\\bbar\\s*\\.\\s*shapes\\s*\\(",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_a_drawn_dot_is_a_dot_to_every_reader_of_the_build"
+    },
+    {
+      "id": "BT-14",
+      "mutant": "a build is sent back for dots it has",
+      "file": "api/services/ask_part_evidence.py",
+      "from": "bar\\.(?:label|shape)\\(",
+      "to": "bar\\.(?:label)\\(",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_a_drawn_dot_is_a_dot_to_every_reader_of_the_build"
+    },
+    {
+      "id": "BT-15",
+      "mutant": "a moving line a warning is measured against is only offered",
+      "file": "api/services/door_build_rules.py",
+      "from": "(\\d|\\b(ema|sma|ma|vwap|average|band)\\b)\")",
+      "to": "(\\d\\d\\d\\d)\")",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_blind_run_two.py",
+      "expectRed": "test_the_line_a_warning_is_measured_against_is_asked_for"
+    },
+    {
+      "id": "BT-16",
+      "mutant": "a base told without its name is written by hand",
+      "file": "app/src/components/chart/engine/jsLane/helperTable.json",
+      "from": "flat.?top|table.?top|",
+      "to": "",
+      "rail": "python -m pytest -q -p no:cacheprovider tests/test_js_bases_gate.py",
+      "expectRed": "test_an_ask_about_bases_is_handed_the_helper_its_steer_and_its_example"
+    }
+  ]
+}

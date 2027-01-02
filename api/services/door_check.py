@@ -482,6 +482,8 @@ def from_js(source: Any) -> Artifact:
                      ("rows", "table"), ("linefill", "fill"), ("alert", "alert"), ("polyline", "polyline")):
         if re.search(r"\bbar\s*\.\s*" + fn + r"\s*\(", code):
             art.visuals.add(kind)
+    if re.search(r"\bbar\s*\.\s*shape\s*\(", code):   # (2027-01-01) a dot, a circle, a star: a reply that names one says something true
+        art.visuals.add("marker")
     if (art.visuals & {"background", "bar_colour", "coloured_line"}
             and re.search(r"\b(rgb|rgba|hsl|hsla)\s*\(|\b\w*(gradient|lerp|interpolat|blend|mix)\w*\s*\(", code, re.I)):
         art.visuals.add("gradient")

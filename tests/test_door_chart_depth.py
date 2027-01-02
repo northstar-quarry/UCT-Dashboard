@@ -240,6 +240,31 @@ def test_CONTROL_that_mistake_is_not_seen_without_the_deep_run(store, monkeypatc
 
 # ── the deep run agrees: not a byte changes ────────────────────────────────────────────────────────────────────────
 
+TALLY = """indicator({ name: 'Up days', pane: 'price', outputs: { c: { type: 'line', label: 'Close' } },
+  compute(bar) {
+    const p = bar.past('close', 1)
+    if (p !== null && bar.close > p) bar.state.n = (bar.state.n || 0) + 1
+    if (bar.isLast) bar.rows('t', null, [['Trades', bar.state.n || 0], ['Win rate', 50, 'pct']], { header: ['Backtest', 'Value'] })
+    return { c: bar.close }
+  } })"""
+
+
+def test_THE_FINDING_a_table_of_totals_is_read_over_the_charts_history(store):
+    """BEFORE (2027-01-01): a build whose only number is its table kept the shorter run's totals, and a question about it
+    was answered with trades the member's own table does not show."""
+    store["bars"] = JUMPED
+    v = dsv.verify_js(TALLY, "count the up days in a table", CHART)
+    assert v.ran and v.facts["bars"] == N and v.facts["depth"]["differs"] == ["results"]
+    told = int(str(dict(v.facts["results"])["Trades"]).replace(",", ""))
+    assert told == sum(1 for a, b in zip(JUMPED, JUMPED[1:]) if b["c"] > a["c"])
+
+
+def test_THE_RULE_a_results_table_is_compared_as_it_is_shown():
+    a = depth.located({"results": [["Trades", "7"]]}, {}, 100)
+    assert depth.differs(a, depth.located({"results": [["Trades", "7"]]}, {}, 100)) == []
+    assert depth.differs(a, depth.located({"results": [["Trades", "58"]]}, {}, 100)) == ["results"]
+
+
 def test_CONTROL_a_build_that_reads_a_few_bars_back_keeps_every_fact_and_its_line(store, monkeypatch):
     store["bars"] = JUMPED
     runs = []

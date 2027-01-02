@@ -728,7 +728,7 @@ export function chipsFrom(entries, seriesData, registry, inputsFor, displayFor, 
       ...(valueHidden ? { valueHidden: true } : {}),
       // (2026-12-17) a script's output keeps its OWN name beside the indicator's: when several of them share one legend
       // row (`legend/legendRows.js`) each value is printed after its name, so a member can tell the upper band from the stop
-      ...(def.compute && def.compute.kind === 'script' && typeof plot.label === 'string' && plot.label.trim() && plot.label !== label
+      ...(def.compute && def.compute.kind === 'script' && typeof plot.label === 'string' && plot.label.trim()
         ? { plotName: nameAtSettings(plot.label.trim(), def, inputs) } : {}),      // (2026-12-30) "EMA 50" set to 20 reads "EMA 20"
       // ⭐ (2026-12-21) ...and ALONE on its row too, when the indicator reads other named lines somewhere else (another pane
       // of its own, or a sibling with no value on this bar): "Pullback backtest Trend EMA 101.20". ⚰️ A backtest's trend
