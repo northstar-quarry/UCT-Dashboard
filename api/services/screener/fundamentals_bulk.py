@@ -406,6 +406,8 @@ class _Spec(NamedTuple):
                     `requires_positive`, two negatives make an attractive
                     positive: Abivax' loss was a net margin of +17,489% on
                     2026-12-30, the highest of all companies of its size.
+                    Sales too small for the digits of a share's part have
+                    their sign in the P/S alone (Nova Minerals, -540,812).
     """
     field: str
     scale: float
@@ -718,7 +720,7 @@ def value_for(spec: _Spec, raw_row: dict):
             # `priceToEarningsGrowthRatioTTM` are present on exactly the same
             # 3,653 rows.
             return None
-    if spec.of_sales and (_num(raw_row.get("revenuePerShareTTM")) or 0.0) < 0.0:
+    if spec.of_sales and any((_num(raw_row.get(f)) or 0.0) < 0.0 for f in ("revenuePerShareTTM", "priceToSalesRatioTTM")):
         return None
     if spec.quotient_of and val != 0:
         num = _num(raw_row.get(spec.quotient_of))

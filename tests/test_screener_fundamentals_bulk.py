@@ -131,8 +131,17 @@ def test_sales_below_zero_make_no_margin(column):
     spec = fb.RATIO_SPECS[column]
     ask = lambda sales, v="0.4": fb.value_for(spec, {spec.field: v, **({} if sales is None else {"revenuePerShareTTM": sales})})
     assert ask("-0.0268") is None and ask("-0.0268", "-0.4") is None
-    assert ask("0.0268") == ask(None) == pytest.approx(0.4 * spec.scale) and ask("0.01", "-45.8") == pytest.approx(-45.8 * spec.scale)
+    assert ask("0.0268") == ask(None) == pytest.approx(0.4 * spec.scale)
+    assert ask("0.01", "-45.8") == (None if column == "ps" else pytest.approx(-45.8 * spec.scale))
     assert sorted(c for c, s in {**fb.RATIO_SPECS, **fb.KEY_METRIC_SPECS}.items() if s.of_sales) == sorted(OF_SALES)
+
+
+@pytest.mark.parametrize("column", OF_SALES)
+def test_sales_below_zero_that_a_share_s_part_rounds_away(column):
+    """Nova Minerals, 2027-01-02: sales of -$209, $0.00 a share, and a P/S of -540,812 before every other in a list of the lowest."""
+    spec = fb.RATIO_SPECS[column]
+    ask = lambda ps: fb.value_for(spec, {"revenuePerShareTTM": "0", **({} if column == "ps" else {spec.field: "0.4"}), "priceToSalesRatioTTM": ps})
+    assert ask("-540811.8") is None and ask("2.5") == pytest.approx(2.5 if column == "ps" else 0.4 * spec.scale)
 
 
 def test_an_enterprise_value_over_sales_below_zero_is_no_multiple():
