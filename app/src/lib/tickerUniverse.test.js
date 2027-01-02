@@ -1,6 +1,7 @@
 // The ticker universe the symbol search reads at the keystroke (lib/tickerUniverse.js).
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { ensureTickerUniverse, ensureCommonShares, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions, universeSample, cachedUniverseSample, __resetTickerUniverseForTests } from './tickerUniverse'
+import { INDEX_NAMES } from '../data/barStore/indexFeed'
+import { ensureTickerUniverse, ensureCommonShares, isIndexName, isKnownTicker, uniqueCompletion, hasLongerCompletion, noteTickerUniverseVersion, rankedCompletions, universeSample, cachedUniverseSample, __resetTickerUniverseForTests } from './tickerUniverse'
 
 const LIST = ['GOOGL', 'GOOG', 'CRBG', 'CRBN', 'NVDA', 'nvo']
 const fetchOk = (symbols = LIST, v = 'abc') => vi.fn(async () => ({ ok: true, json: async () => ({ v, symbols }) }))
@@ -22,6 +23,21 @@ describe('tickerUniverse', () => {
     expect(['BTCUS', 'LUSD', 'BTCUSDT', 'USD'].map(isKnownTicker)).toEqual([false, false, false, false])
     expect(rankedCompletions('SOLUSD', 3, { exactOther: true })).toEqual(['SOLUSD'])
     expect(rankedCompletions('SOLUSD', 3), 'the visible list keeps its rows').toEqual([])
+  })
+
+  // (2027-01-02) Mutation proof: `INDEXES.has(t)` taken out of isKnownTicker -> red at the first line; a name missing -> red at the second
+  it('an index is known with or without a list, and is listed only as the exact text', async () => {
+    expect(['spx', ' RUT ', 'VIX'].map(isKnownTicker)).toEqual([true, true, true])
+    expect([...INDEX_NAMES].filter((s) => !isIndexName(s) || isKnownTicker(s) !== true), 'every index the server serves').toEqual([])
+    expect(['SPXL', 'SP', 'SPXW', 'COMP', ''].map(isIndexName)).toEqual([false, false, false, false, false])
+    expect(isKnownTicker('SPXL'), 'no list held: nobody can say').toBe(null)
+    await ensureTickerUniverse({ fetchImpl: fetchOk([...LIST, 'SPXL', 'SPXS']) })
+    expect(isKnownTicker('SPX')).toBe(true)
+    expect(isKnownTicker('COMP')).toBe(false)
+    expect(hasLongerCompletion('SPX')).toBe(true)
+    expect(uniqueCompletion('RU'), 'a prefix never becomes an index').toBe(null)
+    expect(rankedCompletions('SPX', 3, { exactOther: true })).toEqual(['SPX', 'SPXL', 'SPXS'])
+    expect(rankedCompletions('SPX', 3), 'the visible list keeps its rows').toEqual(['SPXL', 'SPXS'])
   })
 
   it('once loaded: an exact ticker is known (any case), a non-ticker is not', async () => {
