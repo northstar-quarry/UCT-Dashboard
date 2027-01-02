@@ -312,6 +312,11 @@
 
 /* ── Inline editor ── */
 .editorPane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.changedElsewhere {
+  display: flex; align-items: center; gap: 10px; padding: 6px 12px; flex: 0 0 auto; font-size: 11.5px; line-height: 1.45;
+  color: var(--nb-text, var(--widget-text-strong, var(--text-bright))); background: color-mix(in srgb, var(--set-warn) 12%, transparent);
+}
+.changedElsewhere > span { flex: 1 1 auto; min-width: 0; }
 .editorTitle {
   background: transparent;
   color: var(--nb-text, var(--text-bright, #e4e6ea));
