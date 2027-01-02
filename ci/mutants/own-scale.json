@@ -90,6 +90,24 @@
       "to": "",
       "rail": "cd app && node node_modules/vitest/vitest.mjs run --maxWorkers=1 src/components/chart/engine/__tests__/scriptOwnScale.test.js",
       "expectRed": "a shaded band is never placed by a line on a scale of its own"
+    },
+    {
+      "id": "OS-11",
+      "mutant": "a level of a window is never told where to begin",
+      "file": "api/services/door_build_rules.py",
+      "from": "(WINDOW_LEVEL_RULE, r\"opening range|\\borb\\b|initial balance|\\blunch|pre-?market|",
+      "to": "(WINDOW_LEVEL_RULE, r\"zzzz|",
+      "rail": "python -m pytest tests/test_window_levels.py",
+      "expectRed": "test_a_window_of_time_brings_the_rule"
+    },
+    {
+      "id": "OS-12",
+      "mutant": "the example begins a line with the range",
+      "file": "api/data/script_lane_contract.md",
+      "from": "bar.line(id + '-hi', st.known, st.hi,",
+      "to": "bar.line(id + '-hi', st.start, st.hi,",
+      "rail": "python -m pytest tests/test_window_levels.py",
+      "expectRed": "test_the_example_begins_its_lines_where_the_range_ends"
     }
   ]
 }

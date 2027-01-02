@@ -340,7 +340,7 @@ indicator({
 ```
 
 An opening-range box on an intraday chart: the first 30 minutes of each New York session, boxed, with its high and low
-carried to the end of the session as lines:
+carried as lines from the bar after the range to that session's last bar:
 
 ```javascript
 indicator({
@@ -353,16 +353,18 @@ indicator({
     const s = bar.session
     if (!s || s.minute === null || !s.regular) return { orHigh: bar.state.hi ?? null, orLow: bar.state.lo ?? null }
     if (s.isNew || bar.state.day !== s.day) {
-      bar.state.day = s.day; bar.state.start = bar.index; bar.state.hi = bar.high; bar.state.lo = bar.low
+      bar.state.day = s.day; bar.state.start = bar.index; bar.state.hi = bar.high; bar.state.lo = bar.low; bar.state.known = null
     }
     const st = bar.state
     const id = 'or-' + s.day                       // one box and two lines per session
     if (s.minute < 570 + bar.input.minutes) {      // still inside the range: it grows
       st.hi = Math.max(st.hi, bar.high); st.lo = Math.min(st.lo, bar.low)
       bar.box(id, st.start, st.hi, bar.index, st.lo, { border: '#f0b90b', bg: '#f0b90b22' })
+    } else {                                       // the range is over: its levels are known from this bar on
+      st.known ??= bar.index
+      bar.line(id + '-hi', st.known, st.hi, bar.index, st.hi, { color: '#26a69a', style: 'dashed' })
+      bar.line(id + '-lo', st.known, st.lo, bar.index, st.lo, { color: '#ef5350', style: 'dashed' })
     }
-    bar.line(id + '-hi', st.start, st.hi, bar.index, st.hi, { color: '#26a69a', style: 'dashed' })
-    bar.line(id + '-lo', st.start, st.lo, bar.index, st.lo, { color: '#ef5350', style: 'dashed' })
     return { orHigh: st.hi, orLow: st.lo }
   },
 })
