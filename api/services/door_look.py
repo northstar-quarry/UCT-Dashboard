@@ -78,8 +78,8 @@ def allowed(source: Any) -> bool:
     return isinstance(source, str) and bool(source.strip()) and not _LICENSED.search(source)
 
 
-def words(turns: Any, message: Any, reply: Any, source: Any, chart: Any) -> str:
-    """Everything beside the picture."""
+def words(turns: Any, message: Any, reply: Any, source: Any, chart: Any, missing: Any = None) -> str:
+    """Everything beside the picture. ``missing``: what the chart itself says it could not give the program."""
     said = []
     for t in (turns if isinstance(turns, (list, tuple)) else [])[-8:]:
         if isinstance(t, Mapping) and isinstance(t.get("text"), str) and t["text"].strip():
@@ -88,6 +88,8 @@ def words(turns: Any, message: Any, reply: Any, source: Any, chart: Any) -> str:
     at = chart if isinstance(chart, Mapping) else {}
     return ("<conversation>\n" + "\n".join(said) + "\n</conversation>\n\n"
             + f"The chart: {str(at.get('sym') or '')[:24]}, {str(at.get('tf') or '')[:8]}.\n\n"
+            + ("Data this chart could not give the program, as the trader is told beside it (what is blank for this reason is no fault): "
+               + " ".join(str(m)[:300] for m in missing[:8]) + "\n\n" if isinstance(missing, (list, tuple)) and missing else "")
             + f"<program>\n{str(source or '')[:SOURCE_MAX]}\n</program>")
 
 
@@ -179,14 +181,14 @@ def _ask(system: str, messages: List[Dict[str, Any]], key: str, **more: Any) -> 
 
 
 def look(picture: Mapping[str, str], *, message: Any, reply: Any, source: Any, turns: Any, chart: Any,
-         trace: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+         trace: Dict[str, Any], missing: Any = None) -> Optional[List[Dict[str, Any]]]:
     """One look: the faults, or None when it was not made or its answer could not be read. Never raises."""
     try:
         if not picture or not allowed(source):
             trace["state"] = "not_allowed"
             return None
         note: Dict[str, Any] = {}
-        got = _ask(SYSTEM, request(picture, turns=turns, message=message, reply=reply, source=source, chart=chart), TRACE,
+        got = _ask(SYSTEM, request(picture, turns=turns, message=message, reply=reply, source=source, chart=chart, missing=missing), TRACE,
                    trace=note, raw=True, effort=EFFORT, max_tokens=MAX_TOKENS, timeout_s=TIMEOUT_S)
         faults = parse(got["reply"])
         said = note.get(TRACE)
@@ -233,9 +235,13 @@ def refusal(script_refusal: Any) -> Dict[str, Any]:
     return {"seen": repair_note(faults)} if faults else {}
 
 
-def offered(result: Any) -> Any:
-    """Marks a built program the browser is to take a picture of (``look: true``). Anything else: the result as it was."""
+def offered(result: Any, message: Any = "") -> Any:
+    """Marks a built program the browser is to take a picture of (``look: true``). Anything else: the result as it was. ⛔ Code
+    the member pasted is theirs: it is opened as written and never mended."""
     try:
+        from api.services import code_paste
+        if code_paste.kind_of(str(message or "")) is not None:
+            return result
         if (mode() != "off" and isinstance(result, dict) and result.get("ok") and result.get("turn") == "js"
                 and isinstance(result.get("script"), Mapping) and allowed(result["script"].get("source"))):
             return {**result, "look": True}
@@ -275,7 +281,7 @@ def answer(user_id: Any, body: Mapping[str, Any]) -> Dict[str, Any]:
         return {**out, "state": "no_picture"}
     trace: Dict[str, Any] = {}
     faults = look(picture, message=body.get("message"), reply=body.get("reply"), source=body.get("source"),
-                  turns=body.get("turns"), chart=body.get("chart"), trace=trace)
+                  turns=body.get("turns"), chart=body.get("chart"), trace=trace, missing=body.get("missing"))
     out["state"] = trace.get("state") or "error"
     log.info("[door-look] state=%s mode=%s after=%s faults=%s usd=%s", out["state"], on, bool(after),
              [f"{f['kind']}:{f['sure']}" for f in faults or []][:6], trace.get("usd"))

@@ -933,7 +933,7 @@ def _converse_turn(body: ConverseIn, user: dict) -> dict:
                                          # member's preference once they repeat it (said on this reply)
                                          view=body.view, memory=indicator_memory.Memory(user["id"]))
     from api.services import door_look           # (2027-01-02) is the browser to take a picture of what it draws?
-    return door_look.offered(result)
+    return door_look.offered(result, body.message)
 
 
 class LookIn(BaseModel):
@@ -947,6 +947,8 @@ class LookIn(BaseModel):
     chart: Optional[dict] = None
     #: a change of an indicator that was already there: how the rest of it looks is left as the member has it
     follow_up: bool = False
+    #: what the chart says it could not give the program (`jsInspection.readNotesOf`)
+    missing: list = Field(default_factory=list, max_length=8)
     #: the faults a repair was for: this is the look at the repaired chart
     after: Optional[list] = None
 

@@ -90,6 +90,7 @@ async function rememberReading(memory) {
 }
 import { GOALS, EXAMPLE_IDEAS } from './goals'
 import WaitLine from './WaitLine'
+import { UNDO_FIX } from './chartLook'
 import { useTurnClock } from './useTurnClock'
 import MicButton from './MicButton'
 import { PICTURE_ACCEPT, takePicture, pastedPictureFile, dragHoldsFile, droppedFile } from '../authoring/picturePick'
@@ -357,7 +358,8 @@ function StudioBody({
     () => offerableBuiltIns({ registry: engineRegistry, isOffered: isDefinitionOffered, canWrite: !!onChange }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- serverVersion is the re-read signal
     [serverVersion, onChange])
-  const conv = useIndicatorConversation({ sym, tf, converse, sessionKey, open, builtIns, chartOf, ...(readHistory ? { readHistory } : {}) })
+  const anchorOf = useCallback(() => (anchorRef && anchorRef.current) || null, [anchorRef])
+  const conv = useIndicatorConversation({ sym, tf, converse, sessionKey, open, builtIns, chartOf, anchorOf, ...(readHistory ? { readHistory } : {}) })
   const { state, transcript, rb, busy, saving, previewDefinition } = conv
   const [message, setMessage] = useState(() => (!conv.restored && typeof seed === 'string' ? seed : ''))
   // the wait: what is usual here for this kind of turn, and each answered turn's time kept for the next (`waitWords.js`)
@@ -1267,6 +1269,14 @@ function StudioBody({
           {live && typeof js.source === 'string'
             ? <ScriptReadNotes source={js.source} readNotes={conv.scriptReadNotes} line={liveLine} />
             : <p className={styles.replyNote}>{js.runs ? (live ? liveLine : added ? 'It is on your chart now, and saved to My Indicators.' : 'It ran on your chart.') : d.notes[0]}</p>}
+          {/* (2027-01-02) the finished chart is being looked at (`chartLook.js`); nothing here waits for it */}
+          {live && conv.lookStage && <p className={styles.replyNote} role="status" data-testid="create-indicator-look">{conv.lookStage}</p>}
+          {live && Number.isInteger(t.fixOf) && (
+            <div className={styles.cardActions}>
+              <button type="button" className={styles.ghost} data-testid="create-indicator-undo-fix" disabled={busy || saving}
+                onClick={() => conv.goBackToEntry(t.fixOf)}>{UNDO_FIX}</button>
+            </div>
+          )}
           {live && onShowBar && programMark && programMark.of === js.definition && (
             <div className={styles.cardStats}>
               <span>{lastWords(programMark.fire).replace('Last on', 'Newest mark:')}</span>
