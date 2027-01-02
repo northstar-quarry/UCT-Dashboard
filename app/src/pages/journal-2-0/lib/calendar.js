@@ -132,7 +132,7 @@ export function dowLabels() {
   return DOW_SHORT
 }
 
-export { etDayOf, todayET, tradeDay } from './tradingDay'
+export { etDayOf, lastTradeDay, todayET, tradeDay } from './tradingDay'
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 /** "Thursday, October 1"; `year` adds it ("Thursday, October 1, 2026"). For a YYYY-MM-DD day. */

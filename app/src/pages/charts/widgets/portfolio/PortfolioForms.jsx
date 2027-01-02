@@ -9,6 +9,7 @@ import OutOfCard from '../../../journal-2-0/components/OutOfCard'
 import usePositionActions from '../../../journal-2-0/hooks/usePositionActions'
 import { isBrokerAccount } from '../../../journal-2-0/lib/accountHeadline'
 import usePrivacyOn from '../../../../components/a11y/usePrivacyOn'
+import { priceNow } from '../../../../lib/journal-2-0'
 import { PRIVACY_MASK } from '../../../../lib/privacyMode'
 import { addedTo, addPatch } from './portfolioModel'
 import { sendJson } from '../../../journal-2-0/lib/sendJson'
@@ -101,7 +102,7 @@ const PortfolioForms = forwardRef(function PortfolioForms({ data, onAdded }, ref
           accountChoice={hand.length > 1 ? { value: adding, options: hand.map((a) => ({ value: a.id, label: a.name })), onChange: setAdding } : null} />
       )}
       {balance && <BalanceForm key={balance} account={accounts.find((a) => a.id === balance)} onClose={() => setBalance(null)} onSaved={async (name) => { await refresh(); say(`Saved ${name}`, 'success') }} />}
-      {more && <MoreForm key={more.id} row={more} price={prices?.[more.sym]?.price} onClose={() => setMore(null)} onSaved={async (sym) => { await refresh(); say(`Added to ${sym}`, 'success') }} />}
+      {more && <MoreForm key={more.id} row={more} price={priceNow(prices?.[more.sym])} onClose={() => setMore(null)} onSaved={async (sym) => { await refresh(); say(`Added to ${sym}`, 'success') }} />}
       {forms}
     </OutOfCard>, document.body)
 })

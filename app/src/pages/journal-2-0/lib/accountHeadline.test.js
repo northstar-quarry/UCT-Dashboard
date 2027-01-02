@@ -34,6 +34,14 @@ describe('the line', () => {
   it('when the account’s own book cannot be added up it still has its value, and no made-up day', () => {
     expect(head({})).toMatchObject({ value: 10_000, today: null, after: null })
   })
+  it('where nothing that is held has a price of now, nobody knows what the day did; the value stands', () => {
+    const live = (live, broker, cost, today = 0) => ({ netLiq: 10_250, today, todayPct: today / 10_000, vintage: { basis: 'live', components: { live, broker, cost } } })
+    for (const nothing of [live(0, 2, 0), live(0, 0, 1)]) expect(head({ live: nothing })).toMatchObject({ value: 10_250, today: null, todayPct: null })
+    expect(head({ live: live(1, 2, 0) }).today).toBe(0)                // one of them is known
+    expect(head({ live: live(0, 2, 0, 40) }).today).toBe(40)           // something was sold
+    expect(head({ live: live(0, 0, 0) }).today).toBe(0)                // nothing is held
+    expect(head({ live: live(0, 2, 0), preferBrokerMarks: true }).today).toBe(0)      // the broker's own prices are those of the day
+  })
   it("under the broker's own prices the day is never split: half of it would be another vendor's", () => {
     const positions = [{ symbol: 'NVDA', side: 'Long', shares: 10, entryPrice: 100, entryDate: '2026-09-01' }]
     const prices = { NVDA: { price: 121, session: 'post_market', regular_close: 120, prev_close: 118, ext_price: 121 } }

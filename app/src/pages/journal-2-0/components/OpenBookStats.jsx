@@ -52,7 +52,7 @@ export default function OpenBookStats({ aggregates: a, noPrices, stops = null, h
       {headline?.buyingPower != null && <Stat name="Buying power" title="What your broker lets you buy with right now"><span data-private>{whole(money, headline.buyingPower)}</span></Stat>}
       {!empty && <>
         <Stat name="Invested" title="What everything you hold is worth, and how much of your account that is">
-          {ofPrices(() => <><Sum value={a.value} share={a.invested} dp={0} />{a.unpriced > 0 && <Beside>{a.unpriced} without a price</Beside>}</>)}
+          {ofPrices(() => <><Sum value={a.value} share={a.invested} dp={0} />{a.unpriced > 0 && <Beside under>{a.unpriced} without a price</Beside>}</>)}
         </Stat>
         <Stat name="Risk" title={`What you lose from your entries if every stop is hit.${bare}`}>{ofStops(() => <Sum value={a.risk} share={a.riskPercent} dp={1} />)}</Stat>
         <Stat name="Heat" title={`What you give back from here if every stop is hit.${bare}`}>{ofPrices(() => ofStops(() => <Sum value={a.heat} share={a.heatPercent} dp={1} />))}</Stat>

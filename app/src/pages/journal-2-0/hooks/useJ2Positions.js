@@ -20,7 +20,7 @@ export default function useJ2Positions() {
   const { data, error, isLoading, mutate } = useMobileSWR(url, fetcher, {
     refreshInterval: 15_000,
     marketHoursOnly: true,
-    revalidateOnFocus: false,
+    revalidateOnFocus: true,      // like the accounts: at night the next reading is minutes away
     shouldRetryOnError: false,
   })
 

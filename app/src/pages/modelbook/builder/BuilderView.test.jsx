@@ -74,6 +74,12 @@ test('renders section cards from the overview; a created section drops its ghost
   expect(screen.queryByText(/reference manual of setups/i)).toBeNull()
 })
 
+test('one of each is said as one', () => {
+  mockOverview = { sections: [SECTION], totals: { sections: 1, entries: 1, charts: 1 } }
+  render(<BuilderView onExit={() => {}} />)
+  expect(screen.getByText('1 entry · 1 chart')).toBeInTheDocument()
+})
+
 test('template picker appears on + New entry', () => {
   mockOverview = { sections: [SECTION], totals: { sections: 1, entries: 2, charts: 5 } }
   render(<BuilderView onExit={() => {}} />)

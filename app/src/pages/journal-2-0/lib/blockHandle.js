@@ -199,12 +199,15 @@ class BlockHandleView {
     if (!rect) return
     const style = this.handle.style
     style.width = style.minWidth = ''
+    // On the Calendar's day the text stands in a card: the grip ends where the text begins, or it would stand on the card's border.
+    const inCard = Boolean(this.view.dom.closest('[data-day-note]'))
+    this.handle.toggleAttribute('data-in-card', inCard)
     const w = this.handle.offsetWidth || 24
     // On a phone the margin is narrower than the grip's 44px: there it is as wide as the margin and ends where the block begins. Until
     // 2026-12-31 it lay over the start of its block, and the first box of a task list could not be ticked while the caret was in the list.
     const room = Math.max(24, Math.floor(rect.left))
     if (w > room) style.width = style.minWidth = `${room}px`
-    style.left = `${Math.max(0, Math.round(rect.left - w - 6))}px`
+    style.left = `${Math.max(0, Math.round(rect.left - w - (inCard ? 0 : 6)))}px`
     this.handle.style.top = `${Math.round(this.gripTop(dom, rect))}px`
   }
 

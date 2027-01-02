@@ -43,7 +43,8 @@ import { Field } from '../pageParts'
 import p from '../pageParts.module.css'
 import styles from './AdherenceChecklist.module.css'
 
-const OTHER_ACCOUNT = 'This trade is in another account. Switch to that account to see its checklist.'
+// Of another account only the setup's own rules are here (`settings` are the trade's own); the rules of the account are read for the one chosen.
+const otherSays = (some) => `This trade is in another account. Switch to that account to see its ${some ? 'whole ' : ''}checklist.`
 // Log trade's own sentence for rules that failed to load (components/LogTradeChecklist.jsx).
 const RULES_FAILED = "Your rules couldn't load, so none are listed here."
 const NO_IDS = new Set()
@@ -147,7 +148,7 @@ export default function AdherenceChecklist({ trade, settings }) {
     </li>
   )
   const addedHeadId = `adherence-added-${tradeId}`
-  const says = !setup ? null : otherAccount ? OTHER_ACCOUNT : rulesState === 'error' ? RULES_FAILED : null
+  const says = !setup ? null : otherAccount ? otherSays(items.length > 0) : rulesState === 'error' ? RULES_FAILED : null
   if (!items.length && !total && !says) return null
 
   return (

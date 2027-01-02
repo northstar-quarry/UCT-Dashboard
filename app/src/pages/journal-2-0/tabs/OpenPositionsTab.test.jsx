@@ -25,7 +25,7 @@ vi.mock('../hooks/useJ2BrokerPerformance', () => ({ default: () => ({ data: null
 vi.mock('../hooks/useBrokerWarming', () => ({ default: () => ({ warming: false, broker: null }) }))
 vi.mock('../hooks/useSyncTrust', () => ({ default: () => ({ trust: { accounts: world.brokers } }) }))
 vi.mock('../hooks/useHoldingsSparklines', () => ({ default: () => ({ closes: {} }) }))
-vi.mock('../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: LIVE, isStreaming: false }) }))
+vi.mock('../../../hooks/useRealtimePrices', () => ({ default: () => ({ prices: world.prices || LIVE, isStreaming: false }) }))
 vi.mock('../../../hooks/useBrokerMarkPreference', () => ({ default: () => false }))
 vi.mock('../../../hooks/useBreakpoint', async (real) => ({ ...(await real()), useIsPhone: () => world.phone, useIsTouch: () => world.phone }))
 vi.mock('../../../components/TickerPopup', () => ({ default: ({ sym }) => <div data-testid="big-chart">{sym}</div> }))
@@ -62,7 +62,7 @@ const e500 = new Error('500')
 
 beforeEach(() => {
   localStorage.clear()
-  Object.assign(world, { phone: false, account: { id: 'a1', name: 'Test' }, other: null, options: {}, read: {}, brokers: [], positions: [pos(1, 'AAPL'), pos(2, 'MSFT'), pos(3, 'NVDA')], refresh: vi.fn(async () => world.set([...world.positions])) })
+  Object.assign(world, { phone: false, prices: null, account: { id: 'a1', name: 'Test' }, other: null, options: {}, read: {}, brokers: [], positions: [pos(1, 'AAPL'), pos(2, 'MSFT'), pos(3, 'NVDA')], refresh: vi.fn(async () => world.set([...world.positions])) })
 })
 
 describe('how it is shown', () => {
@@ -302,6 +302,14 @@ describe('what can be done with a row', () => {
     menu('Options for AAPL')
     fireEvent.click(screen.getByRole('menuitem', { name: 'Open the position' }))
     expect(screen.getByTestId('where')).toHaveTextContent('/journal-2-0/position/AAPL')
+  })
+
+  it.each([['by day', null, '110'], ['in the evening, as its row says it', { AAPL: { price: 110, ext_price: 112.5, ext_session: 'post_market' } }, '112.5']])('closing one begins with the price of now %s', async (_, prices, now) => {
+    world.prices = prices
+    book()
+    menu('Options for AAPL')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Close position' }))
+    expect(within(await screen.findByRole('dialog', { name: 'Close AAPL' })).getByDisplayValue(now)).toBeInTheDocument()
   })
 
   // ⛔ Wave 10 follow-up F7, Part C: a delete takes away the row the keyboard was in, so the place to go on from is noted before it.

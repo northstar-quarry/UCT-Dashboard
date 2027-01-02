@@ -58,6 +58,12 @@ def compute_trading_day_et(iso: str | None) -> str | None:
     return dt.astimezone(ET).strftime("%Y-%m-%d")
 
 
+def not_come_yet(day: str | None) -> bool:
+    """Is this day later than tomorrow in New York? Tomorrow itself may be today where the member lives. Until 2027-01-02 a trade could be closed
+    on any day, and a slip of the year put its result into a month to come."""
+    return bool(day) and day > (datetime.now(ET) + timedelta(days=1)).strftime("%Y-%m-%d")
+
+
 def compute_hour_et(iso: str | None) -> int | None:
     dt = _parse(iso)
     if dt is None or _is_date_only(iso, dt):

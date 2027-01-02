@@ -5,7 +5,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { render, screen, waitFor, act, fireEvent, cleanup } from '@testing-library/react'
 import { useRef, useState } from 'react'
-import { installFetch, Providers } from '../../a11y/fixtures'
+import { installFetch, Providers, landPendingAutosave } from '../../a11y/fixtures'
 import NoteEditorPage, { useAutoGrow } from './NoteEditorPage'
 import { noteOption, optionGroups } from '../../lib/testing/note.testkit'
 
@@ -41,6 +41,7 @@ describe('the note title wraps', () => {
     const title = await renderEditor()
     fireEvent.change(title, { target: { value: 'NVDA flag\ninto earnings' } })
     expect(title.value).toBe('NVDA flag into earnings')
+    await landPendingAutosave()   // saved while the page is there: a save of a page that is gone is tried again after this file's end
   })
 
   it('Enter goes on to the body and never types a newline', async () => {

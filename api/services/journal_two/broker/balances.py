@@ -689,6 +689,11 @@ def apply_intraday_growth(
         the FIFO count exceeds the row's. Entry refreshes to FIFO's weighted
         average; a placeholder stop follows it in lockstep, a real stop is
         never touched.
+      • A row whose first purchase is in no record (`entry_estimated = 1`) grows
+        where the broker's lists have shown how many there are beside those
+        (`held_now`), by what the newest fills cost; the night's list has the
+        last word. Until 2027-01-02 it waited for that list. Its cost had left
+        the cash at once, and all day the account looked poorer by it.
       • FIFO-error symbols are skipped wholesale (untrustworthy count).
       • A position that was sold and bought again since the last look is a new
         one (`held_now`, `movements`: see open_positions.sold_out).
@@ -776,12 +781,20 @@ def apply_intraday_growth(
                 )
                 created += 1
                 continue
-            if existing["entry_estimated"] == 1:
-                continue
             prior = existing["shares"] if existing["shares"] is not None else 0.0
+            prior_entry = existing["entry_price"]
+            if existing["entry_estimated"] == 1:
+                way = 1 if side == "Long" else -1
+                more = round((held_now or {}).get(sym, 0.0) * way - prior, 4)
+                cost = None
+                if more > 1e-6 and prior_entry and prior_entry > 0:
+                    from api.services.journal_two.broker import session_fills      # it imports half the folder
+                    cost = session_fills.price_of_the_last(conn, user_id, broker_account_id, sym, way * more)
+                if cost is None:
+                    continue
+                shares, entry = round(prior + more, 4), (prior * prior_entry + more * cost) / (prior + more)
             if shares <= prior + 1e-6:
                 continue  # not an add (shrinks belong to the shrink path)
-            prior_entry = existing["entry_price"]
             prior_stop = existing["stop_price"]
             # ⚰️ H14 — the SECOND inline copy of the same expression, in the
             # same file, retired onto the shared definition. Two copies of one

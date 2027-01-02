@@ -32,6 +32,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from api.services.journal_two.broker import activities_store, connections
+from api.services.journal_two.broker import snaptrade_adapter as adapter
 from api.services.journal_two.broker import snaptrade_client as snap
 
 logger = logging.getLogger("broker_recent_orders")
@@ -149,7 +150,7 @@ def order_to_provisional_activity(order: dict) -> dict | None:
         "units": units,
         "price": price,
         "fee": 0,
-        "symbol": {"symbol": ticker},
+        "symbol": {"symbol": ticker, **({"type": {"code": "crypto"}} if adapter.is_coin({"symbol": order.get("universal_symbol")}) else {})},
         "trade_date": str(executed_at),
         "currency": "USD",
         "_provisional": True,  # visible in raw ledger views/debugging

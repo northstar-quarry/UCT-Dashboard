@@ -19,42 +19,35 @@
  * create is the Notebook's own and is not done from Today.
  * On a board the card shows what the note says so far (hooks/useDailyNote.js, a read that never makes one), so the
  * plan is in front of the member; with nothing written it says so. A failed read only leaves the button.
- * The day's page in the calendar has boxes of its own for the same day (DayReflection.jsx). Words in one of them are one line here,
- * which opens that page. Until 2026-12-31 a member who had written there read "Nothing written today yet." here.
+ * Words that stand in the boxes of the day's page in the calendar, and not in this note, are one line here (`old`, in the same answer),
+ * which opens that page. Until 2026-12-31 a member who had written there read "Nothing written today yet." here. The note's lines and
+ * that one are on the card without a press, so privacy mode hides their amounts.
  * ⛔ The failure sentence is fixed copy. The error the call threw is logged, never shown.
  */
 import { useContext, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import useDailyNote from '../../../hooks/useDailyNote'
-import useJ2DayDetail from '../../../hooks/useJ2DayDetail'
-import useJ2SelectedAccount from '../../../hooks/useJ2SelectedAccount'
+import { useDayNote } from '../../../hooks/useDailyNote'
 import usePreferences from '../../../../../hooks/usePreferences'
+import PrivateDollars from '../../../../../components/a11y/PrivateDollars'
 import {
   DAILY_FOLDER_NOTICE, DAILY_TEMPLATE_MISSING, DAILY_TEMPLATE_PREF, openDailyNote, queueNotebookNotice,
 } from '../../../lib/dailyNote'
 import { todayET } from '../../../lib/calendar'
-import { effectiveDayBasis } from '../../../lib/dayBasis'
 import { BoardPartContext } from '../../../lib/tabHotkey'
 import p from '../../../components/pageParts.module.css'
 import PanelFrame from './PanelFrame'
 import styles from './panels.module.css'
 
-/** The first line the member wrote on the day's page, by the order of its boxes. */
-const firstWords = (day) => [day?.prepNotes, day?.midDayNotes, day?.recapNotes, day?.notes].map((t) => t?.trim().split('\n')[0]).find(Boolean)
-
 export default function TodayNotePanel() {
   const onBoard = useContext(BoardPartContext)
   const today = onBoard ? todayET() : null
-  const note = useDailyNote(today)
+  const { note, old } = useDayNote(today)
   const lines = Array.isArray(note?.lines) ? note.lines : []
+  const inCalendar = old?.[0]?.lines[0]
+  const blank = note !== undefined && !lines.length && !inCalendar
   const navigate = useNavigate()
   const here = useLocation()
   const { prefs } = usePreferences()
-  // Asked as the checklist beside it asks (ChecklistTodayPanel.jsx): one request for both.
-  const { accountId, account } = useJ2SelectedAccount(onBoard)
-  const day = useJ2DayDetail(today, accountId, effectiveDayBasis(account, prefs))
-  const inCalendar = firstWords(day.notes)
-  const blank = note !== undefined && !lines.length && !inCalendar && !day.isLoading && !day.failed
   const templateId = prefs?.[DAILY_TEMPLATE_PREF] || ''
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -93,12 +86,12 @@ export default function TodayNotePanel() {
     <PanelFrame title="Today's note">
       {lines.length > 0 && (
         <div className={styles.noteLines} data-testid="today-note-lines">
-          {lines.map((l, i) => <p key={i} data-kind={l.kind} data-done={l.done ? '' : undefined}>{l.text}</p>)}
+          {lines.map((l, i) => <p key={i} data-kind={l.kind} data-done={l.done ? '' : undefined}><PrivateDollars text={l.text} /></p>)}
         </div>
       )}
       {inCalendar && (
         <Link className={styles.inCalendar} to={`/journal-2-0/calendar/${today}`} state={{ from: here.pathname + here.search }}>
-          <span>In the calendar:</span> <span>{inCalendar}</span>
+          <span>In the calendar:</span> <span><PrivateDollars text={inCalendar} /></span>
         </Link>
       )}
       {blank && <p className={`${styles.muted} ${styles.noteBlank}`}>Nothing written today yet.</p>}

@@ -5,7 +5,7 @@
  *   calculations.js :: todayReferenceFor (same-day fill → the broker's
  *   prior-session mark under broker marks → the feed's previous close).
  */
-import { closeBeforeFor, currentPriceFor, dayPctFor, todayReferenceFor, positionPnlDollar } from '../../../lib/journal-2-0'
+import { currentPriceFor, dayPctAt, todayReferenceFor, positionPnlDollar } from '../../../lib/journal-2-0'
 
 const fin = (v) => (Number.isFinite(v) ? v : null)
 
@@ -20,7 +20,6 @@ export function buildEquityRows(positions, prices, todayIso, preferBroker = fals
     // ONE grammar with brokerLiveSummary + yourPositionModel: same-day fill →
     // the broker's prior-session mark (under broker marks) → the feed's close.
     const ref = fin(todayReferenceFor(p, snap, todayIso, preferBroker))
-    const before = fin(closeBeforeFor(p, snap, todayIso, preferBroker))
     const livePrice = fin(snap?.price)
     const priced = livePrice != null || preferBroker
     const todayDollar = priced && price != null && ref != null ? signed * (price - ref) : null
@@ -33,13 +32,7 @@ export function buildEquityRows(positions, prices, todayIso, preferBroker = fals
       side: p.side,
       shares: p.shares,
       price,
-      // Under broker marks the feed's own change_pct describes a DIFFERENT
-      // price than the one shown — derive it from the pair actually rendered.
-      // ⛔ From the close before, never from the fill: it stands beside the
-      // stock's price and is the stock's day, not what the member made.
-      changePct: preferBroker && price != null && before
-        ? ((price - before) / before) * 100
-        : fin(dayPctFor(snap, todayIso)),
+      changePct: fin(dayPctAt(price, p, snap, todayIso, preferBroker)),
       todayDollar,
       marketValue: price == null ? null : Math.abs(p.shares || 0) * price,
       totalReturnDollar,

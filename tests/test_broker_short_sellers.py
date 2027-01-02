@@ -155,6 +155,21 @@ def test_the_evening_before_a_short_was_bought_back(desk):  # noqa: F811
     assert [told(desk)[0], *(t[:4] for t in told(desk)[1:])] == [*was, ("Short", 10, 240.0, 230.0)]
 
 
+@pytest.mark.parametrize("back", (day(2), at(2, "09:35")), ids=("the day alone", "with its time"))
+def test_sold_short_before_the_list_and_bought_back_after_it(desk, back):  # noqa: F811
+    """An assigned call took ten in the night, and the list of that night has them below zero. They are bought back at 9:35. The record of the first names
+    the day alone, perhaps that of both. Until 2027-01-02 "Short 10" stood in the account until the next night."""
+    night(desk, 9, *SINCE)
+    night(desk, 2, holds=[(NVDA, -10, 200.0)])
+    assert stands(desk) == [("Short", 10, 200.0)]
+    now(2, "12:00")
+    desk.holds, desk.made = [], at(2, "11:58")
+    desk.syncs(record("s", "SELL", 10, 200.0, day(2)), record("b", "BUY", 10, 202.0, back), full=True)
+    assert stands(desk) == []
+    night(desk, 1)
+    assert (stands(desk), checked(desk)) == ([], (True, []))
+
+
 def test_what_has_stood_here_for_long_is_put_right_after_some_days(desk):  # noqa: F811
     """Ten from before the records were sold, and the stock was traded twice since. Until 2026-12-31 all of that was read as short sales, and so it
     has stood here for weeks. That the first list fits the other reading may be chance. After four days of lists it is not."""
