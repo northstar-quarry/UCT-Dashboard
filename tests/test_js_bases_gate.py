@@ -24,6 +24,9 @@ from api.services import script_js_conversation as js
     "box the deeper bases and arrow the breakout bar",
     "a table that grades trend, momentum and base formation",
     "is the stock basing after its run? mark the base breakout",
+    # (2027-01-01) a base told without its name: a window written by hand boxed the climbs too
+    "it shoots up fast and then sits sideways for some weeks, draw the even ceiling and the pop",
+    "draw the flat top while it builds",
 ])
 def test_an_ask_about_bases_is_handed_the_helper_its_steer_and_its_example(monkeypatch, ask):
     monkeypatch.setenv(rules.RULE_GATE_ENV, "on")
@@ -40,6 +43,7 @@ def test_an_ask_about_bases_is_handed_the_helper_its_steer_and_its_example(monke
     "an ichimoku cloud with the conversion line and the base line",
     "plot the ratio to a base of 100 on the first bar",
     "a moving average based on volume",
+    "colour the candles grey when the market is sideways",
 ])
 def test_CONTROL_a_base_that_is_not_a_growth_stock_base_does_not_name_the_helper(ask):
     assert "bases" not in js.gated_tools(ask)

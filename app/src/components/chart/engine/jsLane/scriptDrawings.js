@@ -124,7 +124,8 @@ export function plotsFromScriptMeta(meta, marker = {}) {
   const shownOf = (o0) => {
     const o = withPercentOf(o0)
     const lg = { ...(PLOT_DECIMALS.includes(o.decimals) ? { decimals: o.decimals } : {}),
-      ...(o.format === 'volume' ? { compact: true } : {}), ...(o.format === 'percent' ? { percent: true } : {}) }
+      ...(o.format === 'volume' ? { compact: true } : {}), ...(o.format === 'percent' ? { percent: true } : {}),
+      ...(o.legend === false ? { hide: true } : {}) }
     // (`valueFormat`: the axis and the crosshair read it, `pool.seriesOptionsForPlot`, as they read a member's own choice)
     return Object.keys(lg).length ? { legend: lg, ...(lg.decimals !== undefined ? { precision: lg.decimals } : {}),
       ...(o.format === 'volume' || o.format === 'percent' ? { valueFormat: o.format } : {}) } : {}
@@ -192,6 +193,8 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     const base = { key, label, ...(o.color ? { color: o.color } : {}), ...shiftOf(o), ...shownOf(o),
       // ⭐⭐ (2026-12-19, plan T3) its value tag on the price axis, where the script says (`axisLabel`, `pool` honours it)
       ...(typeof o.axisLabel === 'boolean' ? { lastValueVisible: o.axisLabel } : {}),
+      // (2027-01-01) its own pane is drawn on a logarithmic axis (`placement.resolvePlacement`)
+      ...(o.logScale === true ? { logScale: true } : {}),
       // (2026-12-30) its latest value goes in the chart's header bar when it is saved (`conversationSave.headerPlots`)
       ...(o.header === true ? { header: true } : {}),
       // (2026-12-20, OUT-36) drawn only while its true/false setting is on: the chart's own setting test
@@ -245,7 +248,7 @@ export function plotsFromScriptMeta(meta, marker = {}) {
       // marks) and is drawn at its price (`marker.at`, the `<key>__at` column); `size` the chart's multiplier
       const at = o.position === 'value' ? { at: `${key}__at` } : {}
       // (2026-12-16) a signal that names no size and carries no text is drawn at the caller's size (`jsScriptAnswer.MARKER_SIZE`)
-      const size = bare ? { size: Math.max(0.25, 0.5 * (Number.isFinite(o.size) ? o.size : 1)) } : Number.isFinite(o.size) ? { size: o.size }
+      const size = bare ? { size: Math.max(0.25, 0.5 * (Number.isFinite(o.size) ? o.size : 1)) } : Number.isFinite(o.size) ? { size: o.size, ...(Number.isFinite(o.px) ? {} : { sized: true }) }
         : Number.isFinite(marker.size) && !at.at && !char.text && !words.text && !from.textFrom ? { size: marker.size } : {}
       // ⭐ (2026-12-22) a ported Deepvue program's size in pixels (`prelude.js`, `m.px`): drawn at Deepvue's scale
       // (`markerPrimitive.dvSide`); a Pine or JavaScript size names a multiplier and never sets it
@@ -268,7 +271,8 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     } else if (o.type === 'candles') {
       plots.push({ key, label, style: 'candles',
         ohlc: { open: `${key}__open`, high: `${key}__high`, low: `${key}__low` },
-        ohlcColors: { body: `${key}__color`, wick: `${key}__color`, border: `${key}__color` } },
+        ohlcColors: { body: o.hollow === true ? `${key}__body` : `${key}__color`, wick: `${key}__color`, border: `${key}__color` } },
+      ...(o.hollow === true ? [hidden(`${key}__body`, `${label} body`)] : []),
       hidden(`${key}__open`, `${label} open`), hidden(`${key}__high`, `${label} high`), hidden(`${key}__low`, `${label} low`),
       hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'fill') {

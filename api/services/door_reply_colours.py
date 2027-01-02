@@ -125,7 +125,7 @@ def _marker_colours(source: str) -> Optional[List[str]]:
     """The colours of the program's ONE visible marker output, read for certain (`chart_key`), or None: no marker, two
     or more, a label or drawn shape that could be the marker said, or a colour the reading cannot settle."""
     from api.services import chart_key                 # noqa: PLC0415
-    if re.search(r"\bbar\.(?:label|polyline)\s*\(", source):
+    if re.search(r"\bbar\.(?:label|shape|polyline)\s*\(", source):
         return None
     program = chart_key._Program(source)
     marks = [o for o in program.outputs if o["type"] in ("marker", "arrow") and not o["hidden"]]

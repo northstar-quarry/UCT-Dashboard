@@ -21,7 +21,7 @@
 import { joinsPriceScaleOf, ownScaleOf } from './placement.js'
 import { columnErrors } from './astColumns.js'
 import { runtimeObjectsOf } from './runtime/runtimeObjects.js'
-import { LABEL_ANCHOR, LABEL_GEOMETRY, labelSizeWord } from './objectCanvas.js'
+import { LABEL_ANCHOR, labelGeometry } from './objectCanvas.js'
 
 export const FINDING = Object.freeze({
   CLIPPED: 'scale:clipped',
@@ -113,7 +113,7 @@ function labelBoxes(cols, v, range) {
     // the chart moves labels standing above / below a bar apart itself (spreadLabels): only the others can collide
     if (anchor.dy !== 0 && pr.color) continue
     const lines = String(pr.text).split('\n')
-    const g = LABEL_GEOMETRY[labelSizeWord(pr.size)]
+    const g = labelGeometry(pr.size)
     const bare = bodiless(pr.color)
     const w = Math.max(...lines.map((l) => l.length)) * g.px * CHAR_EM + (bare ? 0 : g.padW)
     const h = (bare ? g.pitch : g.bodyH) + (lines.length - 1) * g.pitch

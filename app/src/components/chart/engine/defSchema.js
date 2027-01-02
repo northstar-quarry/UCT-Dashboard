@@ -320,6 +320,8 @@ function validateMarker(plot, path, errors) {
       `${MARKER_SIZE_RANGE.max}, got ${fmt(m.size)}`,
     )
   }
+  // (2027-01-01) the size is its author's own word, so one under normal is drawn under normal (`markerPrimitive.sizedSide`)
+  if (m.sized !== undefined && m.sized !== true) errors.push(`${path}.marker.sized: true, or left out, got ${fmt(m.sized)}`)
   // ⭐ (2026-12-22) a ported Deepvue program's own size in pixels (`markerPrimitive.dvSide`)
   if (m.px !== undefined && !(typeof m.px === 'number' && Number.isFinite(m.px) && m.px > 0 && m.px <= 64)) {
     errors.push(`${path}.marker.px: a Deepvue size in pixels, above 0 and at most 64, got ${fmt(m.px)}`)
@@ -3370,6 +3372,7 @@ function validatePlot(plot, index, seenKeys, inputsByKey, errors, presentationKe
     }
   }
   // `legend` — the crosshair chip this plot contributes. See LEGEND_FIELDS.
+  if (plot.logScale !== undefined && plot.logScale !== true) errors.push(`${path}.logScale: true, or left out, got ${fmt(plot.logScale)}`)
   if (plot.legend !== undefined && plot.legend !== null) {
     if (!isPlainObject(plot.legend)) {
       errors.push(`${path}.legend: expected an object, got ${fmt(plot.legend)}`)

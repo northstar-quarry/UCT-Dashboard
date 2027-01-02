@@ -168,6 +168,14 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
     ].filter(Boolean).join(' ')
     // Option A, "quiet line" (owner 12-03): no card, one row on the widget's own canvas: the day in full, the count
     // (fine print on hover), two soft buttons. Every colour comes from the widget theme; no gold (UCT Signature §2b).
+    // What stands behind the day is one sentence of pieces held together by no-break spaces: in a narrow list the
+    // stylesheet lets whole pieces go, from the end, so no word and no number is ever cut. The day says all of it on hover.
+    const held = (text) => text.replaceAll(' ', '\u00a0')
+    const count = result.refused ? null
+      : `${held(` · ${result.total.toLocaleString()} of ${result.universe.toLocaleString()}`)} stocks matched${result.total > rows.length ? ` ${held(`(first ${rows.length.toLocaleString()} shown)`)}` : ''}`
+    const closed = result.market_closed ? [held(` · market closed ${fmtDay(result.requested)}`), held(', showing the day before')] : null
+    const said = `${count || ''}${closed ? closed.join('') : ''}`.replaceAll('\u00a0', ' ').replace(' · ', '')
+    const inFull = said ? `${said}. ${count ? notes : ''}`.trim() : undefined
     banner = (
       <div className={styles.banner} role="status">
         <div className={styles.line}>
@@ -179,13 +187,11 @@ export default function HistoryScanResults({ scanKey, scanName, spec, date, meta
                 aria-label="Next trading day" title={canNext ? `Scan ${fmtDay(nextDay)}` : 'No later day yet'}>›</button>
             </span>
           )}
-          <span className={styles.day}>{fmtLongDay(result.session)}</span>
-          {!result.refused && (
-            <span className={styles.count} title={notes}>
-              {' · '}{result.total.toLocaleString()} of {result.universe.toLocaleString()} stocks matched{result.total > rows.length ? ` (first ${rows.length.toLocaleString()} shown)` : ''}
-            </span>
-          )}
-          {result.market_closed && <span className={styles.count}>{' · '}market closed {fmtDay(result.requested)}, showing the day before</span>}
+          <span className={styles.day} title={inFull}>{fmtLongDay(result.session)}</span>
+          <span className={styles.rest}>
+            {count && <><wbr /><span className={styles.count} title={notes}>{count}</span></>}
+            {closed && <><wbr /><span className={styles.count}>{closed[0]}<wbr />{closed[1]}</span></>}
+          </span>
         </div>
         <span className={styles.actions}>
           {startReplayAt && (

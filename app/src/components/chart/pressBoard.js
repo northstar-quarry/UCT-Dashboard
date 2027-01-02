@@ -25,7 +25,8 @@ import { installLiveUiQueue } from './liveUiQueue'
 import { typedNextFor } from './neighborFrames'
 import { afterPaint } from '../../utils/afterPaint'
 import { setTypedPaceBusyProbe } from './typedPace'
-import { pressOwnDrawOn } from './pressSwitch'
+import { pressOwnDrawOn, resolvePressSwitchOn } from './pressSwitch'
+import { chartSpeedKilled } from '../../lib/chartSpeed'
 
 /** The most shown double-buffered charts one press may pre-render (a board of more draws nothing at the press). */
 export const PRESS_RENDER_MAX_CHARTS = 3
@@ -38,8 +39,8 @@ const _now = () => (typeof performance !== 'undefined' && performance.now ? perf
 const _stats = { big: 0, busy: 0, longEnd: -Infinity, restSlow: 0, restStill: 0, clickDrop: 0, restQuiet: 0, restMoved: 0, restNamed: 0, restOverdue: 0, rests: [] }
 // (the staged preparation) `stages` begun, `steps` run (`pressSteps` of them at a press), `busy` steps held for a long frame,
 // `dropped` queued charts dropped (their row's name gone), `ownLong` long frames that were a step's own, `stepMs` the newest
-// steps' cost (ms), `queued` charts waiting now
-const _prepStats = { stages: 0, steps: 0, pressSteps: 0, busy: 0, dropped: 0, ownLong: 0, stepMs: [], queued: 0 }
+// steps' cost (ms), `queued` charts waiting now, `let` steps run on a busy page (`uct.press.busyPrep`, below)
+const _prepStats = { stages: 0, steps: 0, pressSteps: 0, busy: 0, dropped: 0, ownLong: 0, stepMs: [], queued: 0, let: 0 }
 _stats.prep = _prepStats
 // (`uct.press.ownDraw`, below) `frames` long frames that were a small board's own hidden drawing, `mixed` ones that held such a
 // drawing and PRESS_BUSY_FRAME_MS or more of other work (busy, as before), `let` answers' re-renders the busy rule would have
@@ -59,7 +60,7 @@ export function __resetPressBoardForTests() {
   cancelRowPrep()
   _stats.big = 0; _stats.busy = 0; _stats.longEnd = -Infinity; _stats.restSlow = 0; _stats.restStill = 0; _stats.clickDrop = 0
   _stats.restQuiet = 0; _stats.restMoved = 0; _stats.restNamed = 0; _stats.restOverdue = 0; _stats.rests.length = 0
-  for (const k of ['stages', 'steps', 'pressSteps', 'busy', 'dropped', 'ownLong', 'queued']) _prepStats[k] = 0
+  for (const k of ['stages', 'steps', 'pressSteps', 'busy', 'dropped', 'ownLong', 'queued', 'let']) _prepStats[k] = 0
   _pressUntil = -Infinity
   _prepStats.stepMs.length = 0; _own.length = 0
   _drawn.length = 0; _otherEnd = -Infinity
@@ -348,6 +349,27 @@ export function dropRowPrep(owner) {
 }
 /** Is the queue in a press's window (its steps then skip the input-quiet wait)? */
 const _pressing = () => _now() < _pressUntil && !slowPressDevice()
+// ⭐⭐ (2027-01-02, clicks on a board of eight, recorded: a row named 174 ms before the press, and not one chart prepared until it came; on
+// three more, 42-60 ms of steps in the 260-280 ms before the click) ...AND INSIDE THAT WINDOW A LONG FRAME NO LONGER HOLDS A STEP. The
+// frame was the page's own background work (the rows beside the list's place, drawn ahead), and #5217's rule then stood the queue for up to
+// PRESS_BUSY_WINDOW_MS of the ~200 ms there are: the click drew every chart left, 15-20 ms each, in its one task. A step is a task of its own, so
+// an input waits for one at most, and the same chart left unprepared costs the click that and more. Outside the window (a row no mouse
+// rests on), and on a measured slow device, the rule stands. Switch: localStorage 'uct.press.busyPrep' ('0' off), on for everyone,
+// off under the server's kill (lib/chartSpeed).
+export const PRESS_BUSY_PREP_KEY = 'uct.press.busyPrep'
+let _busyPrep = null
+/** Is a staged row prepared on a busy page too, inside its prompt window? Yes, unless the browser or the server's kill says no. */
+export function pressBusyPrepOn() {
+  if (chartSpeedKilled()) return false
+  if (_busyPrep === null) {
+    let stored = null
+    try { stored = globalThis.localStorage?.getItem(PRESS_BUSY_PREP_KEY) ?? null } catch { /* no storage */ }
+    _busyPrep = resolvePressSwitchOn({ stored })
+  }
+  return _busyPrep
+}
+/** Tests: force the switch (null re-reads it); the kill still wins. */
+export function __setPressBusyPrepForTests(v) { _busyPrep = v === null || v === undefined ? null : !!v }
 function _armPrep() {
   if (_prep.arm || !_prep.q.size) return
   _prep.arm = (_pressing() ? _pressSchedule : _schedule)(_tick)
@@ -356,8 +378,12 @@ function _tick() {
   _prep.arm = null
   if (!_stands()) { cancelRowPrep(); return }
   const now = _now()
-  // #5217's busy rule: no new preparation right after a long frame (a step's own frames excepted: see `_take`)
-  if (pageBusyNow(now)) {
+  // #5217's busy rule: no new preparation right after a long frame (a step's own frames excepted: see `_take`), but for a row a still
+  // mouse or a press named (pressBusyPrepOn)
+  const busy = pageBusyNow(now)
+  const go = busy && _pressing() && pressBusyPrepOn()
+  if (go) _prepStats.let += 1
+  if (busy && !go) {
     _prepStats.busy += 1
     const wait = Math.max(1, Math.ceil(PRESS_BUSY_WINDOW_MS - (now - _stats.longEnd)))
     let t = setTimeout(() => { t = 0; _prep.arm = null; _armPrep() }, wait)

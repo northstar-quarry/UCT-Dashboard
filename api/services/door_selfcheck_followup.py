@@ -63,7 +63,8 @@ def _same_column(a: Any, b: Any) -> bool:
     return len(a) == len(b) and all(dsv._same(x, y) for x, y in zip(a, b))
 
 
-def _run(source: str, rows: List[Mapping[str, Any]], sym: str, tf: str) -> Optional[Dict[str, Any]]:
+def _run(source: str, rows: List[Mapping[str, Any]], sym: str, tf: str,
+         inputs: Optional[Mapping[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """One sandbox run of ``source`` on ``rows`` with the reads it declares, or None when it cannot be run here."""
     from api.services import door_chart_reads as der
     from api.services import door_self_verify as dsv
@@ -76,7 +77,8 @@ def _run(source: str, rows: List[Mapping[str, Any]], sym: str, tf: str) -> Optio
             return None
         # (2026-12-25) the drawings themselves too, when the gone-row branch is on: a table row the follow-up took out
         from api.services import door_followup_kept   # noqa: PLC0415
-        return ssl.run(source, rows, raw_drawings=door_followup_kept.gone_row_on(), **supply(rows))
+        return ssl.run(source, rows, raw_drawings=door_followup_kept.gone_row_on(),
+                       **({"inputs": dict(inputs)} if inputs else {}), **supply(rows))
     except (ssl.ScriptRefused, der.NotSupplied, LookupError):
         return None
 
@@ -150,6 +152,20 @@ def changed_parts(new: Mapping[str, Any], old: Mapping[str, Any], n_bars: int,
     return [{**p, "ok": works(p)} for p in parts]
 
 
+def without_switched_off(parts: List[Dict[str, Any]], new: Mapping[str, Any], run: Any) -> List[Dict[str, Any]]:
+    """(2027-01-01) "Take one name out" left its line behind a switch that starts off, and the reply ended "a line it added has
+    no value on any bar". ``parts`` less each line that is empty only because of such a switch: the follow-up is run once more
+    with every switch that starts off turned on (`door_self_verify.off_by_setting`, the same rule for a whole build)."""
+    from api.services import door_self_verify as dsv
+    empty = {p["key"] for p in parts if p.get("kind") == "line" and not p.get("values")}
+    off = [str(k) for k, spec in ((new.get("meta") or {}).get("inputs") or {}).items()
+           if isinstance(spec, Mapping) and spec.get("type") == "bool" and spec.get("default") is False]
+    if not empty or not off:
+        return parts
+    columns = (run({k: True for k in off}) or {}).get("columns") or {}
+    return [p for p in parts if not (p["key"] in empty and dsv._finite(columns.get(p["key"])))]
+
+
 def works(part: Mapping[str, Any]) -> bool:
     """Did this part of the change do anything on the bars read? A line with no value on any bar, and a marker, a bar
     colour or an alert that fired on none, did not. A level and the drawings are parts only when they are there."""
@@ -200,7 +216,8 @@ def with_changed_parts(verdict: Any, source: Any, prior_source: Any) -> Any:
             if new is not None and old is not None:
                 from api.services import door_followup_kept   # noqa: PLC0415 -- read where it is used
                 kept.append(door_followup_kept.kept_changes(new, old, len(rows)))
-                got.append(changed_parts(new, old, len(rows), source, prior_source))
+                parts = changed_parts(new, old, len(rows), source, prior_source)
+                got.append(without_switched_off(parts, new, lambda on: _run(source, rows, facts["sym"], facts["tf"], on)))
 
         worker = threading.Thread(target=compare, name="door-followup-parts", daemon=True)
         worker.start()

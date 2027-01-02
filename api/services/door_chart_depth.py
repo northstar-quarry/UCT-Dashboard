@@ -134,7 +134,9 @@ def located(facts: Mapping[str, Any], columns: Mapping[str, Any], window: int) -
     return {"events": events,
             "drawn": (drawn.get("word"), drawn.get("back")) if drawn and (drawn.get("back") or 0) < window
             else (None if not drawn else ("older",)),
-            "values": [(v.get("label"), v.get("value"), v.get("on")) for v in facts.get("last_values") or []]}
+            "values": [(v.get("label"), v.get("value"), v.get("on")) for v in facts.get("last_values") or []],
+            # ⭐⭐ (2027-01-01) a backtest's totals are numbers a reply says: 7 trades on six years is not 58 on the chart's
+            "results": [tuple(str(c) for c in row) for row in facts.get("results") or []]}
 
 
 def differs(short: Mapping[str, Any], deep: Mapping[str, Any]) -> List[str]:
@@ -147,6 +149,8 @@ def differs(short: Mapping[str, Any], deep: Mapping[str, Any]) -> List[str]:
             out.append(key)
     if short.get("drawn") != deep.get("drawn"):
         out.append("drawn")
+    if (short.get("results") or []) != (deep.get("results") or []):
+        out.append("results")
     mine, theirs = short.get("values") or [], deep.get("values") or []
     if len(mine) != len(theirs):
         out.append("values")
@@ -176,7 +180,8 @@ def held_over(source: Any, short_facts: Mapping[str, Any], deep_facts: Mapping[s
 def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]], columns: Mapping[str, Any],
              facts: Mapping[str, Any], supply: Callable[[List[Any]], Mapping[str, Any]],
              spent: float, history: Optional[Callable[[], Sequence[Mapping[str, Any]]]] = None,
-             judge: Optional[Callable[[Mapping[str, Any], Mapping[str, Any]], None]] = None) -> Optional[Dict[str, Any]]:
+             judge: Optional[Callable[[Mapping[str, Any], Mapping[str, Any]], None]] = None,
+             told: Optional[Callable[..., None]] = None) -> Optional[Dict[str, Any]]:
     """Run a clean JavaScript build once more on the chart's depth and read it against the run in hand (``rows``,
     ``columns``, ``facts``). ``history``: the check's own read of its longer history (`confirm_cap` bars, read once per
     check); where the store answered that ask with fewer bars it holds nothing deeper, and no further read is made.
@@ -222,9 +227,11 @@ def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]
             judge(meta, cols)                          # what only the chart's whole history shows, whether or not the newest bars differ
         deep_facts: Dict[str, Any] = {**dsv._facts(sym, tf, deep, meta, cols, False, full.get("alerts")),
                                       "lookahead_checked": facts.get("lookahead_checked", False),
-                                      "results": dsv.result_rows(full.get("drawings")),
+                                      "results": dsv.result_rows(full.get("drawings")), "table_rows": dsv.table_rows(full.get("drawings")),
                                       "drawn": dsv.drawn_fact(full.get("drawings"), deep)}
         deep_facts.update(dsv.last_values(meta, cols, deep))
+        if told is not None:                           # (2027-01-01) a member's question is answered from the chart's depth,
+            told(deep_facts, meta, cols, deep, full.get("drawings"))   # whether or not the newest bars differ
         what = differs(located(facts, columns, window), located(deep_facts, cols, window))
         if not what:
             return None

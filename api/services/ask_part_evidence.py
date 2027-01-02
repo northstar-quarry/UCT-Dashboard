@@ -42,7 +42,7 @@ def _fam(said: str, asked: str, shown: str) -> Tuple[str, Any, Any]:
     return said, re.compile(asked, re.I), re.compile(shown, re.I)
 
 
-_SHAPE = _types("marker", "arrow") + r"|bar\.label\("
+_SHAPE = _types("marker", "arrow") + r"|bar\.(?:label|shape)\("
 #: (what the repair is told is absent, the part's words that name it, what in a program is one of it)
 FAMILIES: Tuple[Tuple[str, Any, Any], ...] = (
     _fam("table", r"\b(?:table|heatmap)\b", r"bar\.table\("),

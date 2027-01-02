@@ -4777,6 +4777,17 @@
       ]
     },
     {
+      "key": "uct.press.busyPrep",
+      "store": "localStorage",
+      "scope": "device-local",
+      "surface": "Charts",
+      "kind": "internal",
+      "label": "Chart switching rollout switch",
+      "files": [
+        "app/src/components/chart/pressBoard.js"
+      ]
+    },
+    {
       "key": "uct.press.dateSwap",
       "store": "localStorage",
       "scope": "device-local",

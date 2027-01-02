@@ -40,9 +40,15 @@ export const shortValueName = (n) => (n.length > VALUE_NAME_MAX ? `${n.slice(0, 
  *  ONE value says which line it is when its indicator draws other named lines elsewhere (`plotNameAlone`, `readout.js`).
  *  ⭐ (2026-12-22, dev asks N452, X062) ONE RULE FOR BOTH ROWS: the price chart's row (`IndicatorChip`) named its values and
  *  a pane's own row (`LegendRow`) did not, so a MACD in its pane read "SMA MACD -1.85 -0.23 1.62".
+ *  ⭐ (2027-01-01) THE LEADING VALUE MAY WEAR THE ROW'S OWN NAME. One output called what its indicator is called ("Swing
+ *  Score" in "Swing Score") left all five values bare: "Swing Score 6.97 0.66 0.66 0.66 7". Its name is already printed at
+ *  the head of the row, so as the first value it needs none, and the others keep theirs (`leadName`).
  *  @param {string[]} names  the row's own value's name, then each further value's */
 export const rowNamesItsValues = (names, alone = false) => (names.length > 1 || alone === true)
-  && names.every(Boolean) && new Set(names).size === names.length
+  && names.every((n, i) => Boolean(n) || (i === 0 && names.length > 1)) && new Set(names).size === names.length
+
+/** The leading value's own name as a row prints it: '' when the row already opens with that name. */
+export const leadName = (name, label) => (typeof name === 'string' && name !== label ? name : '')
 
 const NO_MORE = Object.freeze([])
 

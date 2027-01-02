@@ -5754,8 +5754,20 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
           // check dropped a mega/large ticker's gap-fill prints out of EVERY
           // sub-bucket — that's why Mega+Large+Mid-Small didn't sum to All
           // (premium orphaned in Unknown). wlCapCheck falls back to capLookup
-          // to recover the ticker's true band, so the buckets reconcile and
-          // the classification matches the Leaderboard's.
+          // to recover the ticker's true band, so MOST of that premium lands in
+          // a bucket and the classification matches the Leaderboard's.
+          // ⚠️ It does NOT make the three buckets add up to All, and this
+          // comment claimed it did until 2027-01-01. The fallback can only
+          // recover a band when SOME row for that ticker carries mktcap > 0; a
+          // ticker whose every row is gap-filled still resolves "Unknown", and
+          // such a row is counted in All and in no bucket at all.
+          // Measured live 2027-01-01: All 1678 · $214M against
+          // Mega 145 + Large 1136 + Mid-Small 233 = 1514 · ~$203M, so 164
+          // trades and ~$11M sat under no chip.
+          // ⛔ That residue is a DATA gap, not a resolver bug -- but a member
+          // who picks any band silently loses it, so do not read a band's count
+          // as a partition of All, and do not "fix" a mismatch by changing this
+          // resolver: the count and the filter share it (see filterByCap).
           const capThresh = {
             Mega: t=>wlCapCheck({sym:t.S||t.sym, mktcap:t.mktcap})==="Mega",
             Large: t=>wlCapCheck({sym:t.S||t.sym, mktcap:t.mktcap})==="Large",
@@ -9894,6 +9906,18 @@ export default function OptionsFlowDashboard({ initialMode = null, initialGexTic
                   </div>
                 </div>
                 <div style={{ display:"flex", gap:6, flexWrap:"wrap", alignItems:"center" }}>
+                  {/* DELIBERATELY open to every member (owner, 2027-01-01:
+                      "Leave it so that they can take a look for the previous
+                      days"). This is the ONLY ungated control in a header whose
+                      other selects and buttons are all admin-only, so it reads
+                      like a copy-paste omission beside them -- which is exactly
+                      how a deliberate absence gets "tidied" into a gate.
+                      It is a READ and writes nothing: wlLoad calls
+                      GET /api/watchlist/load/{day}, which is require_flow_user,
+                      the same gate members already pass to see this tab.
+                      Gating it would take the back days away from the people
+                      the auto-populate was built for.
+                      Pinned by watchlistAutoPopulate.guard.test.js. */}
                   {wlDates.length>0 && (
                     <select aria-label="Watchlist date" value={wlDate} onChange={e=>wlLoad(e.target.value)}
                       style={{ background:P.al, border:"1px solid "+P.bd, borderRadius:4, color:P.wh, fontSize:10, padding:"5px 14px", fontFamily:"inherit" }}>
