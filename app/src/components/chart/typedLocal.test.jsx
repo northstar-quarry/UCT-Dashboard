@@ -715,6 +715,24 @@ describe('TDm a dominant ticker is decided', () => {
     await wait(10)
     expect(onTypedLocal.mock.calls.at(-1)).toEqual([['GLD', 'GLDM'], { decided: true }])
   })
+  // (2027-01-02) Mutation proofs: `if (index) return true` out of typedDominant -> red at SPX; its history line behind it -> red at the last line
+  it('TDm3 an index typed whole is decided and told first; its longer funds are not it, unless this member opens them', async () => {
+    ;(await import('../../lib/tickerUniverse')).__resetTickerUniverseForTests()
+    const hist = await import('../../lib/typedHistory')
+    hist.__resetTypedHistoryForTests()
+    global.fetch = vi.fn(async (url) => ({ ok: true, json: async () => (String(url).includes('/api/ticker-universe')
+      ? { v: 't5', symbols: ['SPXL', 'SPXS', 'AAPL'], pop: [30, 40, 1] } : { symbols: [] }) }))
+    const { input, onTypedLocal } = await openSearch()
+    expect(typedDecided('spx', 'SPX')).toBe(true)
+    expect(typedDecided('rut', 'RUT'), 'nothing longer').toBe(true)
+    expect(typedDecided('sp', 'SPXL'), 'CONTROL: a prefix of two funds').toBe(false)
+    fireEvent.change(input, { target: { value: 'spx' } })
+    await wait(10)
+    expect(onTypedLocal.mock.calls.at(-1)).toEqual([['SPX', 'SPXL', 'SPXS'], { decided: true }])
+    hist.noteOpened('SPXL', { weight: 5 })
+    expect(typedDominant('SPX'), 'this member opens SPXL').toBe(false)
+    hist.__resetTypedHistoryForTests()
+  })
 })
 // ⭐ (2026-12-17, the slow-PC typed sweeps: the linked 60m chart's copy of the decided name joined the store 250-450 ms after the
 // name, its read having left only at the deciding key; the name re-targeted every layer in the task of its own read, and the
