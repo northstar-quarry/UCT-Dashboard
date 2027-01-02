@@ -4,6 +4,8 @@ partitioning. Uses representative activity fixtures."""
 
 from __future__ import annotations
 
+import pytest
+
 from api.services.journal_two.broker import snaptrade_adapter as ad
 
 
@@ -113,6 +115,16 @@ def test_option_expiration_event():
     ev = ad.to_option_event(act, 1)
     assert ev["eventKind"] == "option_expiration"
     assert ev["side"] is None and ev["openClose"] is None
+
+
+@pytest.mark.parametrize("underlying, cash", [("SPXW", 1250.0), ("$SPX", 1250.0), ("SPX.X", 1250.0), ("AAPL", None)])
+def test_only_an_index_option_ends_in_cash(underlying, cash):
+    """What the record of an exercised AAPL call may name is the price of its shares; their own record has it too."""
+    act = {"id": "e1", "type": "OPTIONEXERCISE", "units": 1, "amount": 1250, "trade_date": "2026-06-19",
+           "option_symbol": {"underlying_symbol": {"symbol": underlying}, "strike_price": 200, "expiration_date": "2026-06-19", "option_type": "CALL"}}
+    assert ad.to_option_event(act, 1)["settledCash"] == cash
+    assert ad.to_option_event({**act, "amount": 0}, 1)["settledCash"] is None
+    assert ad.to_option_event({**act, "type": "SELL"}, 1)["settledCash"] is None
 
 
 # ── partition ────────────────────────────────────────────────────────────────

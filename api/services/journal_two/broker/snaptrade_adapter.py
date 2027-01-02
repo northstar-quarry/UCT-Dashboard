@@ -243,6 +243,18 @@ def option_contract(act: dict) -> dict | None:
     }
 
 
+# Options on these end in cash, never in shares: the S&P 500 and its tenth, the Nasdaq 100 and its parts, the Russell 2000 and its tenth, the VIX,
+# the Dow and the S&P 100.
+_ENDS_IN_CASH = {"SPX", "SPXW", "XSP", "NDX", "NDXP", "XND", "NQX", "RUT", "RUTW", "MRUT", "VIX", "VIXW", "DJX", "OEX", "XEO"}
+
+
+def settled_in_cash(act: dict, underlying: str) -> float | None:
+    """The cash an index option brought (or cost, below zero) when it ended, where the record of its end names it; None for every other one.
+    An option on a stock ends in shares, and what its record may say there is their price, which the shares' own record has too."""
+    root = re.sub(r"[^A-Z]", "", re.sub(r"[.\-][A-Z]$", "", underlying))      # $SPX, .SPX, SPX.X
+    return (_num(act.get("amount")) or None) if root in _ENDS_IN_CASH else None
+
+
 def to_option_event(act: dict, row: int) -> dict | None:
     """Normalize an option activity (trade or lifecycle event) into a flat
     record the option reconstructor (Phase 4) consumes. Returns None if it
@@ -287,6 +299,7 @@ def to_option_event(act: dict, row: int) -> dict | None:
         "fee": fee,
         "date": date,
         "currency": extract_currency(act),
+        "settledCash": None if kind == "option_trade" else settled_in_cash(act, contract["underlying"]),
     }
 
 

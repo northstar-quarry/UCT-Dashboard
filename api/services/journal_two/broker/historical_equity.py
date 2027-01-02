@@ -74,6 +74,7 @@ def replay_timeline(events: list[dict], *, init_stocks: dict | None = None,
                 cash += e.get("cash_delta", 0.0)
             elif k == "option_close":
                 options[e["occ"]] = 0.0
+                cash += e.get("cash_delta", 0.0)
             elif k == "cash":
                 cash += e["amount"]
             elif k == "split":
@@ -154,7 +155,8 @@ def events_from_account(user_id, account_id, broker_account_id, activities, cash
         d = (ev.get("date") or "")[:10]
         occ = occ_symbol(ev["underlying"], ev["expiration"], ev["contractType"], ev["strike"])
         if ev.get("eventKind") in _OPT_LIFECYCLE:
-            events.append({"kind": "option_close", "date": d, "occ": occ})
+            cash = ev.get("settledCash")      # an index option ends in cash
+            events.append({"kind": "option_close", "date": d, "occ": occ, **({"cash_delta": cash} if cash else {})})
             continue
         contracts = ev.get("contracts") or 0
         price = ev.get("price") or 0.0

@@ -14,6 +14,8 @@ record of an assignment or exercise names:
                    leg arrives separately as an equity activity → handled
                    by the equity pipeline; double-counting avoided)
   • exercise    -> status 'closed', option exit 0 (stock leg via equity feed)
+An option on an index ends in cash: where the record of its end names that
+cash, it is the exit (`settledCash`), however it ended.
 
 Unclosed opens become status='open' strategies. Idempotent via a stable
 external_id per strategy (re-running over the same events = 0 duplicates).
@@ -182,11 +184,14 @@ def reconstruct_options(
                       "option_assignment": "assigned",
                       "option_exercise": "closed"}[kind]
             runs_out, ended = kind == "option_expiration", 0.0
+            # ⛔ (2027-01-02) An SPX call that ended $12.50 in the money was a total loss here: no shares come that could hold what it made.
+            cash = ev.get("settledCash")
+            worth = round(abs(cash) / (qty * 100), 6) if cash and qty > 0 else 0.0
             remaining = qty if qty > 0 and not runs_out else math.inf
             while q and remaining > 0:
                 lot = q[0]
                 take = min(lot["qty"], remaining)
-                built.append(_mk_strategy(ev, cur, {**lot, "qty": take}, exit_price=0.0,
+                built.append(_mk_strategy(ev, cur, {**lot, "qty": take}, exit_price=worth,
                                           exit_date=date, exit_fee=0.0, status=status))
                 lot["qty"] -= take
                 remaining, ended = remaining - take, ended + take
@@ -195,10 +200,10 @@ def reconstruct_options(
             if not q:
                 side_of[key] = None
             if runs_out:
-                its = ran_out.setdefault(key, [date, 0.0, 0.0])
+                its = ran_out.setdefault(key, [date, 0.0, 0.0, worth])
                 its[1], its[2] = its[1] + (qty if qty > 0 else math.inf), its[2] + ended
             elif remaining > 0:
-                ends.setdefault(key, []).append(_End(status, date, remaining))
+                ends.setdefault(key, []).append(_End(status, date, remaining, worth))
             continue
 
         # A broker that writes a plain SELL: beside a row from its list that is the end of some of those, not a short of its own. (Until
@@ -244,10 +249,10 @@ def reconstruct_options(
 
     # What ran out of a contract, beyond the lots here: that of a row only the list knew. (Until 2026-12-30 a list that was behind made a row
     # for five that had run out and were booked. The record of the five must not end them once more: every dollar would count twice.)
-    for key, (date, named, ended) in ran_out.items():
+    for key, (date, named, ended, worth) in ran_out.items():
         beyond = named - ended if ended else math.inf
         if beyond > 1e-9:
-            ends.setdefault(key, []).append(_End("expired", date, beyond))
+            ends.setdefault(key, []).append(_End("expired", date, beyond, worth))
 
     # Leftover open lots → open strategies.
     open_built: list[dict] = []

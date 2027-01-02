@@ -117,6 +117,24 @@ def test_assignment_closes_strategy(env):
     assert s["pnl_dollar"] == 200.0
 
 
+@pytest.mark.parametrize("ending, status", [("option_expiration", "expired"), ("option_exercise", "closed"), ("option_assignment", "assigned")])
+def test_an_index_option_ends_with_its_cash(env, ending, status):
+    """Until 2027-01-02 an SPX call that ended $12.50 in the money was a loss of all that was paid for it: no shares come that could hold the rest."""
+    evs = [_ev("option_trade", "buy", "open", 2, 5.0, "2026-06-18T14:00:00Z", underlying="SPXW"),
+           {**_ev(ending, None, None, 2, None, "2026-06-19T20:00:00Z", underlying="SPXW"), "settledCash": 2500.0}]
+    oro.reconstruct_options("u1", "ba", env["j2"], evs)
+    [s] = _strategies()
+    assert (s["status"], s["pnl_dollar"]) == (status, 1500.0)
+
+
+def test_an_index_option_that_was_sold_pays_its_cash(env):
+    evs = [_ev("option_trade", "sell", "open", 1, 5.0, "2026-06-18T14:00:00Z", underlying="SPXW"),
+           {**_ev("option_assignment", None, None, 1, None, "2026-06-19T20:00:00Z", underlying="SPXW"), "settledCash": -1250.0}]
+    oro.reconstruct_options("u1", "ba", env["j2"], evs)
+    [s] = _strategies()
+    assert (s["status"], s["pnl_dollar"]) == ("assigned", -750.0)
+
+
 def test_open_strategy_when_not_closed(env):
     evs = [_ev("option_trade", "buy", "open", 1, 4.0, "2026-04-01")]
     out = oro.reconstruct_options("u1", "ba1", env["j2"], evs)
