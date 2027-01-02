@@ -339,9 +339,10 @@ describe('a dragged price scale: the prepared chart stands as the normal switch 
   it.each([
     ['another ticker', ['BBB', '5'], {}],
     ['another ticker, zoomed by hand before', ['BBB', '5'], { lock: ZOOM }],
-    ['another timeframe, zoomed by hand before', ['SYN', '15'], { lock: ZOOM }],
+    ['another timeframe, zoomed by hand before', ['SYN', '15'], { lock: ZOOM, days: 4 }],   // (rows enough at 15m to fill the zoom)
     ['another ticker after a reload (the proportions from the storage, no drag)', ['BBB', '5'], { lock: { ...ZOOM, top: 0.41, bottom: 0.33 }, gesture: null }],
   ])('%s', async (_, press, how) => {
+    priorDays = how.days ?? 0
     const n = await normal(press, how)
     // the gesture did what a member's does: the range is his, the proportions are kept for the next chart
     expect(n.front.priceAuto, 'the scale counts as set by hand').toBe(false)
