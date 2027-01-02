@@ -15,6 +15,9 @@
 //   K8             a dialog the host opens: while it is there the chart takes nothing, not even when the pressed row goes; closed, it does (red first)
 //   K9 (red first) a row of the ticker's own menu, which is only hidden when it closes
 //   K10            a page that is hidden while its popped-out chart is used: the menu a press opens keeps the keyboard, a timeframe gives it back
+//   K11 (red first) the chart's own settings window gives the keyboard back to the gear when its cross closes it: the chart takes it from there
+//   K12 (red first) beside a card that leaves the page live (the report window) a timeframe and a row of the menu give it back; a window the press
+//                  opens over it keeps it
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { render, cleanup, fireEvent, act } from '@testing-library/react'
@@ -216,17 +219,17 @@ describe('...and so does every other press of the mouse above the chart', () => 
     expect([!!menuOf(), document.activeElement === region, asked.mock.calls.length]).toEqual([true, false, 0])
   })
 
+  function Host() {
+    const [step, setStep] = useState(0)
+    return (<>
+      <button type="button" data-testid="open" onClick={() => setStep(1)}>Open</button>
+      {step > 0 && createPortal(<div role="dialog" aria-modal="true">
+        {step === 1 ? <button key="a" type="button" data-testid="next" onClick={() => setStep(2)}>Next</button>
+          : <button key="b" type="button" data-testid="done" onClick={() => setStep(0)}>Done</button>}
+      </div>, document.body)}
+    </>)
+  }
   it('K8 a dialog: nothing while it is there, the chart when it has closed (red first)', async () => {
-    function Host() {
-      const [step, setStep] = useState(0)
-      return (<>
-        <button type="button" data-testid="open" onClick={() => setStep(1)}>Open</button>
-        {step > 0 && createPortal(<div role="dialog" aria-modal="true">
-          {step === 1 ? <button key="a" type="button" data-testid="next" onClick={() => setStep(2)}>Next</button>
-            : <button key="b" type="button" data-testid="done" onClick={() => setStep(0)}>Done</button>}
-        </div>, document.body)}
-      </>)
-    }
     const { region, asked, getByTestId } = mount({ slots: { top: <Host /> } })
     press(getByTestId('open'))
     await wait(300)
@@ -266,5 +269,36 @@ describe('...and so does every other press of the mouse above the chart', () => 
       press(btn)
       await vi.waitFor(() => expect(document.activeElement).toBe(region))
     } finally { hidden.mockRestore() }
+  })
+
+  it("K11 (red first) the chart's own settings window, closed by its cross", async () => {
+    const { region, container } = mount()
+    const win = () => document.querySelector('[role="dialog"][aria-label="Chart settings"]')
+    press(container.querySelector('button[aria-label="Chart settings"]'))
+    await vi.waitFor(() => expect(win()?.querySelector('[data-modal-close]')).toBeTruthy(), { timeout: 15000 })
+    await wait(300)
+    expect(document.activeElement === region, 'the window is there').toBe(false)
+    press(win().querySelector('[data-modal-close]'))
+    await vi.waitFor(() => expect(document.activeElement).toBe(region))
+    expect(win()).toBeNull()
+    typed('N')
+  }, 40000)
+
+  it('K12 (red first) beside a card that leaves the page live; a window the press opens keeps it', async () => {
+    const card = document.body.appendChild(document.createElement('div'))
+    card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'false')
+    try {
+      const { region, container, btn, asked, getByTestId } = mount({ slots: { top: <Host /> } })
+      press(btn)
+      await vi.waitFor(() => expect(document.activeElement).toBe(region))
+      press(container.querySelector('[aria-label="More timeframes"]'))
+      press([...menuOf().querySelectorAll('button')].find((b) => !b.getAttribute('aria-label') && !b.getAttribute('aria-current') && b.textContent.trim()))
+      await vi.waitFor(() => expect(document.activeElement).toBe(region))
+      expect(menuOf()).toBeNull()
+      asked.mockClear()
+      press(getByTestId('open'))
+      await wait(600)
+      expect([!!getByTestId('next'), asked.mock.calls.length]).toEqual([true, 0])
+    } finally { card.remove() }
   })
 })
