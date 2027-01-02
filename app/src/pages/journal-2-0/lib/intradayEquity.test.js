@@ -217,6 +217,10 @@ describe('the line as it is drawn', () => {
     const late = buildIntradayEquitySeries([{ shares: 10, start: 100, bars: bars([CLOSE + 3600, 100], [CLOSE + 3900, 100], [CLOSE + 4200, 101], [CLOSE + 4500, 101]) }])
     expect(values(lineOfTheDay(late, { value: 2210, made: 210, options: 200, atClose: 200, close: CLOSE, now: CLOSE + 4900 }))).toEqual([2000, 2200, 2200, 2210, 2210, 2210])
   })
+  it('and a note of the evening goes on from there: the $200 a coin had made before its own day turned are no hump in it', () => {
+    const at = CLOSE + 1800, late = buildIntradayEquitySeries([{ shares: 10, start: 103, bars: bars([at, 103]) }]), seen = [1, 2, 3].map((i) => [at / 300 + i, 210, 0, at + 300 * i + 290, 10])
+    expect(values(lineOfTheDay(late, { value: 1040, made: 10, atClose: 0, close: CLOSE, readAt: at + 200, now: at + 1500, seen }))).toEqual([1030, 1030, 1040, 1040, 1040, 1040])
+  })
   it('what the options made grows evenly from 9:30 to the close, and not in the evening: here $300', () => {
     expect(cents(lineOfTheDay(points, { value: 2320, made: 370, options: 300, optionsFrom: OPEN, close: CLOSE }))).toEqual([1950, 2003.85, 2320])
     expect(cents(lineOfTheDay(points, { value: 2500, made: 550, options: 300, optionsFrom: OPEN, close: CLOSE, atClose: 370 }))).toEqual([1950, 2003.85, 2320, 2500])
@@ -323,13 +327,12 @@ describe('the line as it is drawn', () => {
     look('b|friday', 3900, 4020, 7)
     expect([notes.seen('b|friday'), notes.seen('a|friday')]).toEqual([[[13, 7, 0, 4020, null]], []])
   })
-  it('a note of an evening counts only while one is said; where a price was missing for a minute, the evening stands at what it was', () => {
-    // The bell is at the start of slot 24. An evening of $5 is said from slot 25 on, and not in slot 27.
-    const bell = 7200, notes = dayNotes(), seen = (...now) => notes.seen('a', ...now).map(([slot, had, , , evening]) => `${slot}: ${had} ${evening}`)
-    for (let t = 6480; t <= 8640; t += 60) { const evening = t < 7500 || Math.floor(t / 300) === 27 ? null : 5; notes.put('a', t, { made: 10 + (evening ?? 0), evening }) }
-    expect(seen(true, bell)).toEqual(['22: 10 null', '23: 10 null', '24: 10 0', '25: 15 5', '26: 15 5', '27: 15 5', '28: 15 5'])
-    expect(seen(true, bell + 300)[2]).toBe('24: 10 null')                                           // a half day: until 16:00 none is said, and "Today" goes on
-    expect(seen()).toEqual(['22: 10 null', '23: 10 null', '24: 10 null', '27: 10 null'])            // on Saturday
+  it('a note of an evening counts only while one is said; where its price was missing for a minute, the note before it stands', () => {
+    // The bell is at the start of slot 24, something bought after it has made $2 by then. An evening of $5 is said from slot 25 on, and not in slot 27.
+    const notes = dayNotes(), seen = (...now) => notes.seen('a', ...now).map(([slot, had, , , evening]) => `${slot}: ${had} ${evening}`)
+    for (let t = 6480; t <= 8640; t += 60) { const late = t < 7200 ? null : 2, evening = t < 7500 || Math.floor(t / 300) === 27 ? null : 5; notes.put('a', t, { made: 10 + (evening ?? late), evening, late }) }
+    expect(seen(true)).toEqual(['22: 10 null', '23: 10 null', '24: 12 2', '25: 15 5', '26: 15 5', '27: 15 5', '28: 15 5'])
+    expect(seen()).toEqual(['22: 10 null', '23: 10 null', '24: 12 null', '27: 12 null'])            // on Saturday
   })
   it('nothing is noted in the first two minutes, nor in the first two after a pause: the prices are still arriving', () => {
     const notes = dayNotes(), put = (t, made) => notes.put('a', t, { made }), at = () => notes.seen('a').map(([slot, had]) => `${slot}: ${had}`)

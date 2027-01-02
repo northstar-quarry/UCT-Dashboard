@@ -139,7 +139,8 @@ export function buildIntradayEquitySeries(holdings) {
 /**
  * What the day had made, every five minutes, for as long as somebody looks at the page: the line goes on without reading the bars again.
  * `put` is called every minute with what the account says then: what the day `made`, the `options`' part of it, and the `evening`'s where one is
- * said beside "Today". `key`: the account, the session and what is held; another one begins anew.
+ * said beside "Today". Where none is after the bell, `late` is what was bought or sold since then has made (madeAfter). `key`: the account, the
+ * session and what is held; another one begins anew.
  *
  * ⛔ (2027-01-01) Nothing is noted in the first two minutes, nor in the first two after a pause. The prices of the shares, their closes
  * before and the options' prices arrive one after the other then, and a "Today" that lacked some of them stood in the line all day, as a
@@ -148,23 +149,23 @@ export function buildIntradayEquitySeries(holdings) {
 export function dayNotes() {
   let of = null, at = new Map(), since = 0, upTo = 0
   return {
-    put(key, now, { made, options = 0, evening = null }) {
+    put(key, now, { made, options = 0, evening = null, late = null }) {
       if (of !== key) { of = key; at = new Map(); since = now } else if (now - upTo > 120) since = now
       upTo = now
-      if (now - since >= 120) at.set(slotOf(now), [slotOf(now), made, options, now, evening])
+      if (now - since >= 120) at.set(slotOf(now), [slotOf(now), made, options, now, evening, late])
     },
     /** [five-minute slot, what the day had made when it was last seen in it, the options' part of it, that moment, the evening's part or null]
-     *  `said`: is an evening said beside "Today" now? `from`: since when it can be, epoch seconds (16:00, on a half day too). ⛔ (2027-01-02) When none is, a
-     *  note of one speaks of another "Today" and is left out: on Saturday the evening of what is still held stood in the line, which "Today" has not.
-     *  And where a price was missing for a minute, the evening stands at what it was. */
-    seen: (key, said = false, from = Infinity) => {
-      const all = of === key ? [...at.values()] : []
-      if (!said) return all.filter(([, , , , evening]) => evening == null)
-      let stood = 0
-      return all.map(([slot, had, options, t, evening]) => {
-        if (evening == null && slot * SLOT >= from) return [slot, had + stood, options, t, stood]
-        stood = evening ?? stood
-        return [slot, had, options, t, evening]
+     *  `said`: is an evening said beside "Today" now? ⛔ (2027-01-02) When none is, a note of one speaks of another "Today" and is left out: on Saturday the
+     *  evening of what is still held stood in the line, which "Today" has not. And where its price was missing for a minute, the note before it stands;
+     *  before its first price the evening is what `late` says. */
+    seen: (key, said = false) => {
+      let before = null
+      return (of === key ? [...at.values()] : []).flatMap(([slot, had, options, t, evening, late]) => {
+        if (!said) return evening == null ? [[slot, had, options, t, null]] : []
+        if (evening == null && before) return [[slot, before[1], before[2], t, before[4]]]
+        const note = [slot, had, options, t, evening ?? late]
+        if (evening != null) before = note
+        return [note]
       })
     },
   }
@@ -216,8 +217,8 @@ export function lineOfTheDay(points, { value, made = null, options = 0, optionsF
   // Is the session over, and do the bars go to its end? Left open over the close, the page has notes of its own up to it instead.
   const whole = day.length > 0 && (now == null || now >= close) && (readAt == null || readAt >= close) && !later.some((p) => p.t < close)
   // ⛔ (2027-01-02) Then the day stands in the line as "Today" says it now, and a note of the evening goes on from there. What a coin makes in the
-  // evening comes into "Today": held to what "Today" said back then, the line fell behind its last bar and climbed back.
-  const hadIn = (note) => (whole && atClose != null && note.evening != null ? atClose + note.evening : note.had)
+  // evening comes into "Today": held to what "Today" said back then, the line fell behind its last bar and climbed back. The same without a bar by day.
+  const hadIn = (note) => ((whole || !day.length) && atClose != null && note.evening != null ? atClose + note.evening : note.had)
 
   // What the options had made by a moment. The last bar may have been running when it was read, and tells of no later moment than that.
   const end = Math.min(now ?? close, close)

@@ -79,7 +79,7 @@ export default function useIntradayEquityCurve({
   // A page that slept (the computer, or a tab in the background, where the options' prices stand still) has missed bars: read them once
   // more. And five minutes later again, when that failed or the session had no bar yet: a page opened before the market begins the line by
   // itself. A new session is read anyway, below.
-  const slot = Math.floor(serverNow() / 300_000), coinDay = londonDay(serverNow() / 1000)
+  const slot = Math.floor(serverNow() / 300_000), coinDay = londonDay(serverNow() / 1000), today = nyDate(serverNow() / 1000)
   const away = document.hidden
   const coins = symbols.some((s) => prices?.[s]?.asset_class === 'crypto')
   const last = useRef({ slot, session, heldKey, optionsKey, coinDay })
@@ -133,17 +133,19 @@ export default function useIntradayEquityCurve({
       }
       // Each POSITION stands where its own "Today" starts: one bought in this session at its fill, not at the close before. A rule of its
       // own here put a stock without a trade yet at the close of two days ago, and one whose close is missing (the feed says 0) at nothing.
-      const points = buildIntradayEquitySeries(holdingsOfTheDay({ positions: held, sold: gone, barsOf, prices: pricesRef.current, session }, { bell, evening, coinDay }))
+      const pieces = holdingsOfTheDay({ positions: held, sold: gone, barsOf, prices: pricesRef.current, session }, { bell, evening, coinDay }), points = buildIntradayEquitySeries(pieces)
       drawn.current = points && of
-      again.current = points || symbols.some((sym) => barsOf[sym]?.length) ? null : 'empty'      // (there are bars, but none of them counts: later ones will not either)
+      // (No piece of the day is left, or the bars are of a session that is over and none of them counts: later ones will not either.)
+      again.current = points || !pieces.length || (nyDate(at) !== session && symbols.some((sym) => barsOf[sym]?.length)) ? null : 'empty'
       setLine({ account, points, at })
     })
 
     return () => {
       cancelled = true
     }
+    // (`today`: a coin bought in this session counts from its fill until midnight in New York, then from London's like the others.)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, account, heldKey, prevKey, asked, session, bell, evening, coinDay])
+  }, [enabled, account, heldKey, prevKey, asked, session, bell, evening, coinDay, today])
 
   // ⛔ (2027-01-01) Until its own bars are there, an account has no line. It wore the one of the account before it, under its own "Today".
   const mine = line.account === account
