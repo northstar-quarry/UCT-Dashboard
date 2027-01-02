@@ -7,7 +7,7 @@
 // The library stand-in is StockChart.tfFlipLockedParity's, with a price scale that keeps its options and a pane that maps prices to pixels.
 // All prices are synthetic.
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
-import { render, cleanup, act } from '@testing-library/react'
+import { render, cleanup, act, fireEvent } from '@testing-library/react'
 import { pinWallClock } from '../testing/pinnedWallClock'
 // (R1/R2) the plot's width is the widget's (`baseW`) less the price axis (`axisOf(points)`: a test's labels per
 // timeframe); with `lag` the axis is laid out a frame AFTER the data changes, as the library lays out in its paint, so a
@@ -269,6 +269,7 @@ beforeEach(() => {
   deepWhole = false
   latency = 30
   priorDays = 0
+  settings = null
   localStorage.clear()
   for (const v of ['v1', 'v2']) localStorage.setItem(`uct.charts.viewLockHeal.${v}`, '{}')   // the once-per-device clean-up of stored scales has run
   try { localStorage.setItem('barspack.version', '2026-11-10') } catch { /* */ }
@@ -276,11 +277,13 @@ beforeEach(() => {
   try { localStorage.setItem('uct.intradayLoadAnchor.enabled', '1') } catch { /* */ }
 })
 
+let settings = null   // the member's chart settings of a test, one stable object
 /** The widget, as ChartsWorkspace mounts it: newest at the right on a symbol switch, its own view lock. */
 async function mount(sym, tf, paint = null) {
   serve()
   let api = null
-  const el = (s, t) => <LayerPaintContext.Provider value={paint}><StockChart sym={s} tf={t} backgroundWarm={false} forceExtendedHours={false} viewLockKey={KEY} keepPresentOnSymbolChange onDateNavApi={(a) => { if (a) api = a }} /></LayerPaintContext.Provider>
+  const so = settings
+  const el = (s, t) => <LayerPaintContext.Provider value={paint}><StockChart sym={s} tf={t} backgroundWarm={false} forceExtendedHours={false} viewLockKey={KEY} keepPresentOnSymbolChange onDateNavApi={(a) => { if (a) api = a }} settingsOverride={so} onSettingsPersist={so ? () => {} : null} /></LayerPaintContext.Provider>
   const view = render(el(sym, tf))
   await wait(500)
   return { view, api: () => api, meta: () => api.getDateMeta(), press: async (s, t) => { view.rerender(el(s, t)); await wait(700) } }
@@ -297,6 +300,11 @@ async function drag(c, squeeze = 3) {
     T.drag = { top: mid + half, bottom: mid - half }
     host.dispatchEvent(ev('pointerup', 160))
   })
+  await wait(80)
+}
+/** A wheel step that has moved the newest candle `bars` to the right (off the edge: into the past) by the time the chart measures its view. */
+async function scroll(c, bars) {
+  act(() => { T.ts.rightOffset -= bars; fireEvent.wheel(c.view.container.querySelector('[data-guide="chart.plot"]')) })
   await wait(80)
 }
 const stood = (c) => {
@@ -407,6 +415,7 @@ describe('a dragged price scale: the prepared chart stands as the normal switch 
     next({ ...ZOOM, tf: now })
     const c = await mount('SYN', born)
     await c.press('SYN', now)
+    T.ts.rightOffset += 12   // the newest candle well left of its default place, so a lock that frames nothing shows below
     await drag(c)
     const kept = JSON.parse(localStorage.getItem(KEY))
     expect(kept.top, 'NON-VACUITY: the drag wrote the view').not.toBe(null)
@@ -416,6 +425,48 @@ describe('a dragged price scale: the prepared chart stands as the normal switch 
     await c.press('BBB', now)
     const f = c.meta().frame
     expect(r3(f.fromRight / (f.fromRight - f.toRight))).toBe(r3(kept.anchorFrac))
+  }, 20000)
+
+  // (the review of that line) Under the right timeframe more kept views count, those in the PAST too. Such a view frames no next ticker (its newest candle
+  // must be on screen: 2026-08-19), and until 2027-01-02 that ticker got the DEFAULT zoom, and no prepared chart ('view-locked-past'), at every press
+  // until the member brought the newest candle back. Now: the present, with the member's zoom.
+  it('a view moved into the past: the next ticker opens at the present with the zoom kept, and the prepared chart stands so', async () => {
+    const n = await normal(['BBB', '5'], { lock: ZOOM, gesture: (c) => scroll(c, 40) })
+    const was = n.front.frame
+    expect(was.toRight, 'NON-VACUITY: the newest candle is off the right edge').toBeGreaterThan(20)
+    expect(was.lock.anchorFrac).toBeGreaterThan(1)
+    expect(n.after.view.toRight, 'at the present').toBeLessThan(0)
+    expect(n.after.view.fromRight - n.after.view.toRight, 'the zoom kept').toBeCloseTo(was.fromRight - was.toRight, 2)
+    expect(n.after.view.lock, 'and the view still held, for a step back to it').toEqual(was.lock)
+    const p = await prepared(['BBB', '5'], n.front, { lock: ZOOM })
+    expect(p.first, 'NON-VACUITY: not prepared yet').toBe('view-lock')
+    expect(p.parity).toBe('ok')
+    expect(p.again, 'nothing left to mirror').toBe(null)
+    expect(p.after).toEqual(n.after)
+  }, 20000)
+
+  it('after a reload under such a view: the default zoom as ever, the next ticker at that zoom, and the prepared chart stands so', async () => {
+    const lock = { ...ZOOM, anchorFrac: 1.5 }
+    const plain = await normal(['BBB', '5'], { gesture: null })
+    const n = await normal(['BBB', '5'], { lock, gesture: null })
+    expect({ fromRight: n.front.frame.fromRight, toRight: n.front.frame.toRight }, 'opened as with no view kept').toEqual({ fromRight: plain.front.frame.fromRight, toRight: plain.front.frame.toRight })
+    expect(n.front.frame.lock.anchorFrac).toBe(1.5)
+    expect(n.after.view.toRight).toBeLessThan(0)
+    const p = await prepared(['BBB', '5'], n.front, { lock })
+    expect(p.parity).toBe('ok')
+    expect(p.after).toEqual(n.after)
+  }, 20000)
+
+  // The double buffer's pin had the width fraction alone: it moved a hidden chart that stood at the member's margin, and the next ticker showed its newest
+  // candle at the default place.
+  it.each([[12], [0]])("a member's own right margin of %s bars: the next ticker's newest candle stands there, prepared or not", async (gap) => {
+    settings = { scaleTime: { rightMargin: gap } }
+    const n = await normal(['BBB', '5'], { gesture: null })
+    expect(n.front.memberGapBars).toBe(gap)
+    expect(n.after.view.toRight).toBeCloseTo(-gap, 2)
+    const p = await prepared(['BBB', '5'], n.front)
+    expect(p.parity).toBe('ok')
+    expect(p.after).toEqual(n.after)
   }, 20000)
 
   it('UCT Agent puts a view back without a word on the scale: the dragged range stays', async () => {

@@ -25,7 +25,7 @@ import { BoardVisibilityContext, boardIsHiding, boardHiddenNow, boardLoopGate, s
 import { computeBarTime, toChartTime, chartAdjustTime, fromChartTime, seriesCacheTf, barsSessionQuery, barsGridQuery, isRthBar, etDateLabel, etDateOf } from './chart/barTime'
 import { chartReportItem, markersCarryAmounts, pickReportBar, withReportRow } from './chart/barReport'
 import { closeDayOf } from './chart/candleDay'
-import { lastCandlePos, pinNewestRange } from './chart/rightMargin'
+import { lastCandlePos, lockInPast, pinNewestRange } from './chart/rightMargin'
 import { keepNewestOnWheelZoom } from './chart/wheelZoomKeepsNewest'
 import ChartMarginArrows from './chart/ChartMarginArrows'
 import { canvasSampleFor, LIGHT_THEME_BG } from './chart/canvasSample'
@@ -6633,6 +6633,15 @@ function StockChartBody({
   const lockedMargins = () => {
     const l = userLockedViewRef.current
     return !exactDateRange && carryDragPlacement && userViewLockedRef.current && l && l.top != null ? { top: l.top, bottom: l.bottom } : null
+  }
+  // Does the view lock frame the chart a switch draws next? Only under the timeframe it was made on (`width` is in BARS: a daily 232-bar window means
+  // nothing on a weekly chart; a legacy lock with no tf tag applies on any), and not when it stands in the past on a surface that opens every next
+  // chart at the present: there the pin frames it, as with no lock, and the zoom width stays (rightMargin.js lockInPast; chart/doubleBuffer.js
+  // prepares the hidden chart by the same rule).
+  const hLockFrames = () => {
+    const l = userLockedViewRef.current
+    return !!(userViewLockedRef.current && l && l.anchorFrac != null && l.width > 0 && (l.tf == null || l.tf === resolvedTf)
+      && !(keepPresentOnSymbolChange && lockInPast(l)))
   }
   // Restore a persisted lock on mount so a refresh keeps the user's view.
   if (viewLockKey && !userViewLockedRef.current && userLockedViewRef.current === null) {
@@ -16526,12 +16535,7 @@ function StockChartBody({
       // uses the normal default; a plain ticker switch WITHIN replay keeps it locked.
       if (!replayCutoff || tfChanged) { replayViewLockedRef.current = false; replayLockedViewRef.current = null }
       const _replayLocked = replayCutoff && replayViewLockedRef.current
-      // Horizontal view lock is applicable only when its captured timeframe matches
-      // the current one (`width` is in logical BARS — a daily 232-bar window means
-      // nothing on a weekly chart). A legacy lock with no tf tag applies on any tf.
-      const _hLockActive = !!(userViewLockedRef.current && userLockedViewRef.current
-        && userLockedViewRef.current.anchorFrac != null && userLockedViewRef.current.width > 0
-        && (userLockedViewRef.current.tf == null || userLockedViewRef.current.tf === resolvedTf))
+      const _hLockActive = hLockFrames()
       // New symbol/timeframe = a fresh view, so re-arm the pinned-right safety net that a
       // user pan on the PREVIOUS symbol had latched off — EXCEPT under the replay lock,
       // where keeping it latched is exactly what stops the settling/pinned-right guards
@@ -16617,7 +16621,8 @@ function StockChartBody({
           // chart "sent back in time on every search" (the 8/19 RTH incident, exposed
           // once instant paint stopped forcing a view-resetting refetch). Only in-range
           // locks (0 ≤ anchorFrac ≤ 1, newest stays visible) are legitimate to carry;
-          // otherwise re-anchor to the latest-bars default.
+          // otherwise re-anchor to the latest-bars default. (Where `keepPresentOnSymbolChange`
+          // is on, such a lock never comes here: hLockFrames, the pin below frames it.)
           if (to < (newBarCount - 1) - 0.5) {
             const _def = computeDefaultLogicalRange(
               newBarCount, resolvedTf,
@@ -16859,12 +16864,7 @@ function StockChartBody({
         // chart snap back to the default window on the very next live commit —
         // i.e. panning left was impossible. The latch clears on symbol/timeframe
         // change and on an explicit "Reset view" (see userViewMovedRef).
-        // Horizontal lock active for THIS tf (see the same-named var in updateChart;
-        // this settling block is a separate closure, so recompute it locally).
-        const _hLockActive = !!(userViewLockedRef.current && userLockedViewRef.current
-          && userLockedViewRef.current.anchorFrac != null && userLockedViewRef.current.width > 0
-          && (userLockedViewRef.current.tf == null || userLockedViewRef.current.tf === resolvedTf))
-        if (wasViewingLatest && !userViewMovedRef.current && !_hLockActive) {
+        if (wasViewingLatest && !userViewMovedRef.current && !hLockFrames()) {
           let fr = null
           try { fr = chart.timeScale().getVisibleLogicalRange() } catch { /* mid-load */ }
           if (fr) {

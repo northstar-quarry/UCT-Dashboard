@@ -23,7 +23,7 @@
 
 import { chartSpeedKilled } from '../../lib/chartSpeed'
 import { scanNeighborsFor } from './neighborFrames'
-import { lastCandlePos } from './rightMargin'
+import { lastCandlePos, lockInPast } from './rightMargin'
 import { MIN_BAR_SPACING } from './zoomOutLimit'
 import { isIntradayTf } from '../../data/barStore/types'
 import { afterPaint } from '../../utils/afterPaint'
@@ -292,9 +292,8 @@ export function tfPinFrameFor(front, shadow) {
   // axis widths differ, is a pre-existing post-paint shift of the normal path: not copied here.
   const ps = shadow.plotWidthPx
   // ⛔ (2026-12-03, the owner's 30m chart, Right margin 4: every pressed timeframe refused 'view-frame') THE MEMBER'S OWN
-  // RIGHT GAP replaces the width fraction in every pin the chart makes (rightMargin.js pinNewestRange `memberGapBars`):
-  // the switch lands the newest bar that many bars from the axis, so the prepared frame must too
-  const mg = Number.isFinite(shadow.memberGapBars) && shadow.memberGapBars >= 0 ? shadow.memberGapBars : null
+  // RIGHT GAP: the switch lands the newest bar that many bars from the axis, so the prepared frame must too (memberGapOf)
+  const mg = memberGapOf(shadow)
   const g = mg != null ? null : gapFracOf(ps)
   if ((mg == null && g == null) || !Number.isFinite(shadow.pinReserve)) return null
   const toRight = -(mg != null ? mg : w * g)
@@ -467,8 +466,8 @@ export function flipDecision(want, report, barsNow, view) {
 // What frames the NEXT symbol on a normal switch on /charts (StockChart's symbol-switch branch, in this order):
 //   1. a REPLAY VIEW LOCK (a pan or zoom in change-date mode; replay only): `to = rows - barsFromRight`, its width;
 //   2. a VIEW LOCK (a range button writes one, as a pan or a zoom does; tf-tagged): the newest bar at `anchorFrac` of
-//      `width` (`from = lastIdx - anchorFrac x width`); one with the newest bar past the right edge (`anchorFrac > 1`)
-//      is refused by the switch's back-in-time guard, which frames the default instead;
+//      `width` (`from = lastIdx - anchorFrac x width`); one that stands in the past (the newest bar past the right edge,
+//      rightMargin.js `lockInPast`) frames no next symbol, the pin does (2027-01-02; before, the default zoom);
 //   3. otherwise the PIN (`keepPresentOnSymbolChange` -> chart/rightMargin.js `pinNewestRange`): the zoom WIDTH kept,
 //      the newest bar at the right margin (to = lastIdx + reserve + width x gap, the gap a fraction of the plot that
 //      depends only on its pixel width, `reserve` the new SYMBOL's own developing-period slot), from ANY outgoing frame:
@@ -482,6 +481,9 @@ export function flipDecision(want, report, barsNow, view) {
 // ⚰️ (owner, 2026-11-27) Until the view mode, a range, a lock and replay were refused outright: zoomed out (2014-2026) or
 // in change-date mode (a 2006 cutoff) every press was the normal switch.
 const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 0.5
+/** The member's OWN right gap in bars (Chart Settings > Right margin, or its handle on the axis), or null: it replaces the width fraction in
+ *  every pin the chart makes (rightMargin.js pinNewestRange `memberGapBars`), so it does in every pin prepared here. */
+const memberGapOf = (m) => (Number.isFinite(m.memberGapBars) && m.memberGapBars >= 0 ? m.memberGapBars : null)
 const spanOf = (f) => f.fromRight - f.toRight
 const _same = (a, b) => (a == null && b == null) || (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-6)
 /** What overrides a chart's frame whatever its locks. `price` false: the price scale is judged apart (`scaleStands`). */
@@ -521,19 +523,14 @@ const sameLock = (a, b) => (!a && !b) || (!!a && !!b && _same(a.anchorFrac ?? nu
 const sameReplayLock = (a, b) => (!a && !b) || (!!a && !!b && _same(a.barsFromRight, b.barsFromRight) && _same(a.width, b.width))
 const sameLocks = (front, shadow) => !!lockOf(front) === !!lockOf(shadow) && sameLock(lockOf(front), lockOf(shadow))
   && sameReplayLock(front.replayLock ?? null, shadow.replayLock ?? null)
-/**
- * The frame the switch gives the next symbol under the front's locks ({fromRight, toRight}), `{refuse}` when the switch
- * would frame what cannot be proved here (a lock past the newest bar: its default view), or null: no lock frames it (the
- * pin does).
- */
+/** The frame the switch gives the next symbol under the front's locks ({fromRight, toRight}), or null: no lock frames it (the pin does; so it does
+ *  under a lock that stands in the past: rightMargin.js `lockInPast`, StockChart `hLockFrames`). */
 function lockFrameFor(front, tf) {
   const rl = front.replayLock
   if (rl && Number.isFinite(rl.barsFromRight) && rl.width > 0) return { fromRight: rl.barsFromRight - 1 + rl.width, toRight: rl.barsFromRight - 1 }
   const l = lockOf(front)
-  if (l && Number.isFinite(l.anchorFrac) && l.width > 0 && (l.tf == null || l.tf === tf)) {
-    const toRight = (l.anchorFrac - 1) * l.width
-    if (toRight > 0.5) return { refuse: 'view-locked-past' }
-    return { fromRight: l.anchorFrac * l.width, toRight }
+  if (l && Number.isFinite(l.anchorFrac) && l.width > 0 && (l.tf == null || l.tf === tf) && !lockInPast(l)) {
+    return { fromRight: l.anchorFrac * l.width, toRight: (l.anchorFrac - 1) * l.width }
   }
   return null
 }
@@ -546,7 +543,7 @@ function lockFrameFor(front, tf) {
  * the lock's width or the axis's most bars, whichever is less. Unchanged when the axis width is unknown or holds the lock.
  */
 function lockFrameOnAxis(lf, plotWidthPx) {
-  if (!lf || lf.refuse || !(plotWidthPx > 0)) return lf
+  if (!lf || !(plotWidthPx > 0)) return lf
   const most = plotWidthPx / MIN_BAR_SPACING - 1
   const w = lf.fromRight - lf.toRight
   return w > most ? { fromRight: lf.toRight + most, toRight: lf.toRight } : lf
@@ -578,7 +575,6 @@ export function viewParity(front, shadow, ctx = {}) {
   }
   if (!sameLocks(front, shadow)) return 'view-lock'
   const lf = lockFrameFor(front, ctx.tf)
-  if (lf && lf.refuse) return lf.refuse
   if (lf) {
     // the frame the normal switch draws on the hidden chart's own axis (lockFrameOnAxis), bar for bar
     const want = lockFrameOnAxis(lf, shadow.plotWidthPx)
@@ -625,12 +621,19 @@ function gapFracOf(plotWidthPx) {
 function pinFrameFor(front, shadow, w, restate = false) {
   const ws = spanOf(shadow.frame)
   const own = Number.isFinite(shadow.pinReserve) ? Math.max(0, shadow.pinReserve) : null
+  // ⛔ (2027-01-02) the member's own right gap, as in tfPinFrameFor: until then this pin had the width fraction alone, and a ticker press of a member
+  // with a right margin showed the newest candle at the default place
+  const mg = memberGapOf(shadow)
   if (near(w, ws)) {
-    const g = gapFracOf(shadow.plotWidthPx)
+    const g = mg != null ? 0 : gapFracOf(shadow.plotWidthPx)
     if (g == null || own == null) return null
-    const pin = -(own + ws * g)
+    const pin = -(own + (mg ?? ws * g))
     if (!restate && Math.abs(shadow.frame.toRight - pin) <= 0.5) return null
     return { fromRight: pin + ws, toRight: pin }
+  }
+  if (mg != null) {
+    const toRight = -((own ?? Math.max(0, Math.round(-shadow.frame.toRight - mg))) + mg)
+    return { fromRight: toRight + w, toRight }
   }
   const gf = gapFracOf(shadow.plotWidthPx) ?? gapFracOf(front.plotWidthPx)
   // without a plot width, the margin is read from the hidden chart itself (its whole right edge, no reserve)
@@ -643,7 +646,7 @@ function pinFrameFor(front, shadow, w, restate = false) {
  * The frame that prepares the hidden chart in the front's view MODE (StockChart restoreView): the front's locks (view
  * lock, replay view lock) and the frame they give its symbol, or, with none framing it, the front's WIDTH pinned as the
  * switch pins it. null when it is already there, or when nothing may be mirrored (a hand-set price scale, a running
- * replay, a lock past the newest bar). The pin's `reserve` is the one the hidden chart says a switch would use now
+ * replay). The pin's `reserve` is the one the hidden chart says a switch would use now
  * (`pinReserve`, StockChart getDateMeta), or else is read back from its current pin: its right edge minus its width's
  * margin. (review of #2932) The widths alike, the hidden chart is still re-pinned when its right edge is more than half a
  * bar off that pin: the widget was resized while it was hidden (a new plot width, a new margin), or a D/W/M chart got
@@ -672,7 +675,6 @@ export function mirrorFrameFor(front, shadow, ctx = {}) {
   const modeOf = (f) => ({ fromRight: f.fromRight, toRight: f.toRight, activeRange: null, locked: !!l, lock: l ? { ...l } : null,
     replayLock: front.replayLock ? { ...front.replayLock } : null, ...(stands ? {} : { vert: true }) })
   const lf = lockFrameFor(front, ctx.tf)
-  if (lf && lf.refuse) return null
   if (lf) {
     if (!restate && locksAlike && near(shadow.frame.fromRight, lf.fromRight) && near(shadow.frame.toRight, lf.toRight)) return null
     return modeOf(lf)
@@ -698,7 +700,7 @@ export function viewDetail(front, shadow, ctx = {}) {
   })
   let lf = null
   try { lf = front && front.frame ? lockFrameFor(front, ctx.tf) : null } catch { lf = null }
-  return { front: of(front), shadow: of(shadow), lockFrame: lf ? { fromRight: r1(lf.fromRight), toRight: r1(lf.toRight), refuse: lf.refuse ?? null } : null, tf: ctx.tf ?? null }
+  return { front: of(front), shadow: of(shadow), lockFrame: lf ? { fromRight: r1(lf.fromRight), toRight: r1(lf.toRight) } : null, tf: ctx.tf ?? null }
 }
 
 /** (N4) Is the mirror's frame still the front's mode at the write? restoreView writes the hidden chart's view lock under
