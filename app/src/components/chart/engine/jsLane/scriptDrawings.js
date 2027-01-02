@@ -271,7 +271,8 @@ export function plotsFromScriptMeta(meta, marker = {}) {
     } else if (o.type === 'candles') {
       plots.push({ key, label, style: 'candles',
         ohlc: { open: `${key}__open`, high: `${key}__high`, low: `${key}__low` },
-        ohlcColors: { body: `${key}__color`, wick: `${key}__color`, border: `${key}__color` } },
+        ohlcColors: { body: o.hollow === true ? `${key}__body` : `${key}__color`, wick: `${key}__color`, border: `${key}__color` } },
+      ...(o.hollow === true ? [hidden(`${key}__body`, `${label} body`)] : []),
       hidden(`${key}__open`, `${label} open`), hidden(`${key}__high`, `${label} high`), hidden(`${key}__low`, `${label} low`),
       hidden(`${key}__color`, `${label} colour`))
     } else if (o.type === 'fill') {

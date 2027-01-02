@@ -58,7 +58,7 @@ LAST_BAR_NOTE = ("It draws on the last bar only and redraws as that bar updates,
                  "closes.")
 _LAST_BAR = re.compile(r"\bbarstate\.islast\b|\bbar\.isLast\b")
 _DRAWS_ANY = re.compile(r"\b(?:label\.new|line\.new|box\.new|table\.new|table\.cell|plotshape|plotchar|bgcolor|fill|"
-                        r"bar\.(?:label|line|box|table))\s*\(")
+                        r"bar\.(?:label|shape|line|box|table))\s*\(")
 
 
 def _call_args(src: str, open_at: int) -> str:

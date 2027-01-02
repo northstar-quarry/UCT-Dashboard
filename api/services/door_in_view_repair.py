@@ -123,7 +123,7 @@ def asked_all_time(message: Any, earlier: Iterable[Any] = ()) -> bool:
 # --------------------------------------------------------------------------------- the program: removed on a break
 _REMOVE = re.compile(r"\bbar\s*\.\s*remove\s*\(")
 _IF = re.compile(r"\bif\s*\(")
-_DRAW = re.compile(r"\bbar\s*\.\s*(?:line|box|label|polyline)\s*\(")
+_DRAW = re.compile(r"\bbar\s*\.\s*(?:line|box|label|shape|polyline)\s*\(")
 _ALIAS = re.compile(r"\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]+)")
 _ROOT = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)")
 #: a price the bar trades at, read by the program

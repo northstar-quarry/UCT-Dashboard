@@ -500,10 +500,13 @@ ONLY_IN["formula"] += (FORMULA_LATEST_EVENT_RULE, FORMULA_FROM_HIGH_RULE, FORMUL
 #: flat zero across the visible bars, a +/-0.05 axis, nothing on the candles; "want a marker too?" was offered instead
 FORMULA_ALERT_MARK_RULE = (
     "AN ALERT ON A YES/NO CONDITION IS SEEN ON THE CANDLES. When the indicator is that condition and nothing else the "
-    "member asked to see, build it with placement \"price\" and set_marker on the yes/no output (an up shape below the "
+    "member asked to see, build it with placement \"price\" and set_marker on the yes/no output, TRUE ONLY ON THE BAR IT BEGINS (crossUnder, "
+    "or the condition && !(offset 1 of it)), as the alert fires, never on every bar it stays true (an up shape below the "
     "bar for a bullish or oversold condition, a down shape above it for a bearish one), with request_alert on the same "
     "output: never a 0/1 line in a pane of its own. Plot the numbers it compares (the RSI, the average) only when the "
-    "member asks to see them.")
+    "member asks to see them; but a PRICE LINE the condition is measured against (the VWAP, an average, a level) is always an output of its "
+    "own on the candles, never an offer to add it. Say of today's unfinished bar that its mark can come and go until the close and the "
+    "alert waits for the close: never that the mark itself appears only once the bar closes.")
 ONLY_IN["formula"] += (FORMULA_ALERT_MARK_RULE,)
 #: ⭐⭐ (2026-12-10, recreate-from-a-picture run, round 2) THE SHAPES TRADERS EXPECT, for the two lanes that draw boxes and
 #: line segments (a formula draws neither): gap and order-block boxes end where filled, a channel draws both lines,

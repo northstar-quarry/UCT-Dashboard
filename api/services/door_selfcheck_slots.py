@@ -157,7 +157,7 @@ def draw_call_rx(source: Any) -> Optional["re.Pattern[str]"]:
     names = bar_names(source)
     if names == ["bar"]:
         return None
-    return re.compile(r"(?<![\w$.])(?:" + "|".join(re.escape(n) for n in names) + r")\s*\.\s*(label|box|line|table)\s*\(")
+    return re.compile(r"(?<![\w$.])(?:" + "|".join(re.escape(n) for n in names) + r")\s*\.\s*(label|shape|box|line|table)\s*\(")
 
 
 def _blank(value: Any) -> bool:

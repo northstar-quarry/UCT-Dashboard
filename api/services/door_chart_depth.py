@@ -226,7 +226,7 @@ def at_depth(*, source: Any, sym: str, tf: str, rows: Sequence[Mapping[str, Any]
             judge(meta, cols)                          # what only the chart's whole history shows, whether or not the newest bars differ
         deep_facts: Dict[str, Any] = {**dsv._facts(sym, tf, deep, meta, cols, False, full.get("alerts")),
                                       "lookahead_checked": facts.get("lookahead_checked", False),
-                                      "results": dsv.result_rows(full.get("drawings")),
+                                      "results": dsv.result_rows(full.get("drawings")), "table_rows": dsv.table_rows(full.get("drawings")),
                                       "drawn": dsv.drawn_fact(full.get("drawings"), deep)}
         deep_facts.update(dsv.last_values(meta, cols, deep))
         what = differs(located(facts, columns, window), located(deep_facts, cols, window))

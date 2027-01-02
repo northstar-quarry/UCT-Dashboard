@@ -94,6 +94,8 @@ More output types, each drawn by the chart:
 - `offset: -26` on a line, step, area, histogram or marker draws each value 26 bars back (Ichimoku's lagging span); `offset: '<int input>'` follows that setting, and `offset: '-<int input>'` is that setting's value BACK (`offset: '-right'` with `right` 2 draws 2 bars back). A line or step shifted AHEAD (`offset: 26`, or `offset: '<int input>'`) is drawn past the newest bar too: the chart carries its newest values into the space ahead of price, and a `fill` between two lines shifted alike with them (an Ichimoku cloud projected ahead). Never draw that part yourself with `bar.line` or `bar.polyline`.
 - `candles`: candles of your own (Heikin Ashi, a smoothed bar): return `{ open, high, low, close }` (and `color` if you
   want one; otherwise `colorUp` / `colorDown` from the declaration, `'#26A69A'` / `'#EF5350'` by default), or `null`.
+  HOLLOW candles: declare `hollow: true` and an up candle is an outline with an open body; return `hollow: true` or `false` with the bar to choose
+  which ones yourself.
   Candles that REPLACE the chart's own (Heikin Ashi, an opacity or colour set per bar) also HIDE the chart's: declare
   `hide: { type: 'barcolor', color: '#00000000', label: 'Hide chart candles' }` and return `true` for it on every bar, or the chart's solid candles
   show through yours and the look you built cannot be seen.
@@ -148,10 +150,18 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
 - `bar.label(id, x, y, text, { color, textColor, style: 'down'|'up'|'left'|'right'|'none', size, tooltip, bold, italic, align, pill })`: a callout
   (`'down'`, the default, sits above the point and points down to it; `'center'` is a body centred on the point, and
   `'upper_left'`, `'upper_right'`, `'lower_left'`, `'lower_right'` put that corner of the body on it; `'none'` is bare text just ABOVE the point, so a dot ON a point is
-  its own label, `'•'` with `style: 'center', color: '#00000000'`, and its name a second one, `style: 'left'`). Leave `textColor` out on a filled label: it is then written in white or dark, whichever reads. `size` is `'tiny'` to `'huge'` or points (6 to 40);
+  a `bar.shape`, and its name a label, `style: 'left'`). Leave `textColor` out on a filled label: it is then written in white or dark, whichever reads. `size` is `'tiny'` to `'huge'` or points (6 to 40);
   `pill: true` rounds the body's ends (a pill or rounded label; with `style: 'center'` it has no pointer);
   `bold` / `italic` are true or false; `align` is `'left'`, `'center'` or `'right'` (the text's lines); `offsetX` /
   `offsetY` nudge it that many screen pixels from its point (right and down are positive, -200 to 200).
+- `bar.shape(id, x, y, kind, { size, height, angle, color, border, borderWidth, offsetX, offsetY, tooltip, pane })`: a figure centred on
+  its point, `kind` `'circle'`, `'square'`, `'diamond'`, `'triangleUp'`, `'triangleDown'`, `'star'` or `'heart'`, `size` its width in SCREEN PIXELS (2 to 300,
+  12 when left out), `height` another height (an oval: a petal, a flame, a drop), `angle` degrees clockwise. It keeps that size at every zoom.
+  EVERY round or solid thing is one: a dot sized by volume, a bubble, a bulb, a petal, an eye, a wheel, never a typed
+  character (`'●'` in a label is a few pixels wide at any size). A candle is about 8 pixels wide, so a mark meant to be seen is 14 or
+  more, and a picture's parts 20 or more. Shapes on one point make a picture by their `offsetX` / `offsetY` (a flower: 5 circles of 16
+  around a centre of 14, 13 away); a colour fades by its alpha (`'#22d3ee55'`, never under `'55'` where it must be seen on a dark chart).
+  A picture the member wants on the chart, or beside the last candle, stands on the price pane (`x` up to {{MAX_FUTURE_BARS}} bars ahead), not in a pane of its own.
 - `bar.box(id, x1, y1, x2, y2, { border, bg, width, style: 'solid'|'dashed'|'dotted', extend: 'none'|'right'|'left'|'both', text, textColor, textSize })`.
 - `bar.line(id, x1, y1, x2, y2, { color, width, style, extend })`: a trendline, a pivot, a support level
   (`extend: 'right'` carries it on into the future on screen; its points stay on past bars).
@@ -163,6 +173,8 @@ chart, a box over the next session). Only the drawing is placed there; no bar is
   bold, italic }` (`align` `'left'`/`'center'`/`'right'`, `valign` `'top'`/`'middle'`/`'bottom'`, `size` a word or points).
   `border` / `borderWidth` draw the lines between cells, `frame` / `frameWidth` the table's outer edge (pixels, 0 to 10). Draw a
   table on the last bar only: `if (bar.isLast) bar.table('dash', null, [['ADR', adr.toFixed(1) + '%']])`.
+  ⛔ The newest bar of a minute chart is an EVENING or a pre-market bar for most of the day: whatever is drawn on `bar.isLast` (a table, a
+  level's name, a gap label) is drawn before any `return` for a bar outside the session or a time window, from values kept in `bar.state`.
 - `bar.remove(id)`: deletes a drawing that is replaced or asked to go; a broken line stays, ended at its break bar.
 - Sizes are `'tiny'`, `'small'`, `'normal'`, `'large'`, `'huge'`; `width` is 1 to 10 pixels.
 

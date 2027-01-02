@@ -650,7 +650,7 @@ FUTURE_DATE_NOTE = ("Where it sits: anything this draws for the next scheduled r
 #: (2026-12-16) a drawing may now be placed ahead of the bar (`drawingBounds.json` maxFutureBars): a program that does is
 #: not described by the note
 _DRAWS_AHEAD_RX = re.compile(r"\bbar\s*\.\s*(?:index|count)\s*\+")
-_DRAWING_CALL_RX = re.compile(r"\bbar\s*\.\s*(?:line|label|box)\s*\(")
+_DRAWING_CALL_RX = re.compile(r"\bbar\s*\.\s*(?:line|label|shape|box)\s*\(")
 
 
 def future_schedule_reads(source: Any) -> List[str]:

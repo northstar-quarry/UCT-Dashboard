@@ -263,6 +263,13 @@ _STYLE_WORDS = re.compile(r"\b(?:thick\w*|thin\w*|bold\w*|wid(?:e|er|th)\w*|bigg
 _ORDER_WORDS = re.compile(r"\b(?:strong|weak|high|low|larg|small|bigg|new|old|earl|lat|great|few)est\b.{0,30}\b(?:first|last|"
                           r"(?:at|on|to)\s+(?:the\s+)?(?:top|bottom))\b|\b(?:best|worst|most|least)\b.{0,30}\b(?:first|last)\b|"
                           r"\b(?:ascending|descending|sorted|in\s+(?:that\s+)?order|(?:top|bottom)\s+to\s+(?:top|bottom))\b", re.I)
+#: ⭐⭐ (2027-01-01, two blind answers: two numbers called missing under the table that prints them, and
+#: the member's own comparison listed as a part) a comparison, or a clause telling what the stock does or why it is
+#: wanted, is no part of an indicator; a thing named by one letter is matched by that letter standing alone in the program
+_NO_PART = re.compile(r"^(?:(?:and|then|but|so|or)\s+)*(?:(?:like|as\s+(?:if|though)|because|since|so\s+(?:that|i|we|it))\b|"
+                      r"(?:it|they|he|she|price|the\s+(?:stock|price|chart))\s+\w+s\b|(?:goes|stops|starts|keeps|comes|gets|pops|shoots|drops|falls|rises|"
+                      r"moves|runs|sits|holds|breaks)\b)", re.I)
+_ONE_LETTER = re.compile(r"(?<![\w'’])[b-hj-zB-HJ-Z](?!\w)")
 #: the parts a line names before it says how many more (the press carries every one). (2026-12-31) It was 6: a big ask
 #: answered in part told its member "and 6 more", which is not what was left out
 UNBUILT_MAX = 24
@@ -333,6 +340,8 @@ def unbuilt_parts(asked: Any, source: Any, reply: Any = None) -> List[str]:
             # not a part the member named: it is never listed, and neither is the half after it. Unsure is silent.
             half, cut = cut, bool(_DANGLING_END.search(text))
             if half or cut or text.count("(") != text.count(")") or text.count("[") != text.count("]"):
+                continue
+            if _NO_PART.match(text) or any(re.search(rf"(?<!\w){re.escape(t)}(?!\w)", source, re.I) for t in _ONE_LETTER.findall(text)):
                 continue
             words = [w for w in re.findall(r"[a-z][a-z0-9%]{3,}", text.lower()) if w not in _PART_STOP]
             if not words or any(w in code or w.rstrip("s") in code for w in words):
