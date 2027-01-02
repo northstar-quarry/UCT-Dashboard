@@ -7,7 +7,9 @@ Now a copy that holds nothing of the session that runs is read again:
   F2 at most once in 15 seconds, whatever came of it, and once for all who ask at the same moment;
   F3 a vendor that hangs, fails or has nothing yet: the stored copy comes back after a second at the most;
   F4 a follower reads the leader's copy again, and never asks the vendor;
-  F5 not while the index's live price comes: that one draws the candle.
+  F5 not while the index's live price comes: that one draws the candle;
+  F6 SPX keeps its years. Yahoo's sixty days move on with the first candle, and the stored sessions before them are joined anew, which
+     happens on no request: neither this question nor a morning's first read in a request leaves the chart with the sixty days alone.
 """
 import datetime as dt
 import threading
@@ -20,11 +22,12 @@ import pytest
 
 from api import index_bars
 from api.services import bars_api_roles as roles
-from api.services import index_live
+from api.services import fmp_client, index_live
 
 ET = ZoneInfo("America/New_York")
 WED, HALF, FRIDAY_OFF, SATURDAY = (2026, 12, 30), (2026, 12, 24), (2027, 1, 1), (2027, 1, 2)
 STEP = {"1": 60, "5": 300, "15": 900, "30": 1800, "60": 3600}
+WHOLE_READ = index_bars._fetch_full_series
 
 
 def at(hms, day=WED):
@@ -327,3 +330,60 @@ def test_F5_not_while_the_live_price_draws_it(v, monkeypatch, mode, comes, asked
     v.put(at("9:30:07"))
     v.get()
     assert len(v.asked) == asked
+
+
+# -- F6: SPX's years ------------------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def years(v, monkeypatch):
+    """Twelve sessions, all stored but the one that runs. Yahoo has the newest three that have a price, and the same prices."""
+    days = [dt.date(2026, 12, n) for n in (14, 15, 16, 17, 18, 21, 22, 23, 24, 28, 29, 30)]
+    first = {d: index_bars._expected("5", d)[0] for d in days}
+
+    def candle(t, step, upto):
+        fives = range(t, min(t + step, upto), 300)
+        c = [5000.0 + (x // 300) % 97 for x in fives]
+        return {"t": t, "o": c[0] - 1, "h": max(c) + 2, "l": min(c) - 2, "c": c[-1], "v": 0}
+
+    def yahoo(sym, interval, period, divisor):
+        v.asked.append((sym, interval))
+        tf = {"5m": "5", "15m": "15", "30m": "30", "60m": "60"}[interval]
+        has = [d for d in days if first[d] < v.clock.now and (d < days[-1] or v.clock.now >= v.has)][-3:]
+        return [candle(t, STEP[tf], at("13:00:00", HALF) if d == dt.date(*HALF) else t + STEP[tf])
+                for d in has for t in index_bars._expected(tf, d) if t < v.clock.now]
+
+    monkeypatch.setattr(index_bars, "_fetch_full_series", WHOLE_READ)
+    monkeypatch.setattr(index_bars, "_fetch_yf", yahoo)
+    monkeypatch.setattr(index_bars, "_deep_prefix", {})
+    monkeypatch.setattr(index_bars, "_deep_seam_logged", {})
+    monkeypatch.setattr(fmp_client, "get_index_intraday", lambda *a, **k: SimpleNamespace(value=[]))
+    monkeypatch.delenv("INDEX_INTRADAY_DEEP_ENABLED", raising=False)
+    index_bars._save_deep(index_bars._deep_path("^GSPC"), {"changed_at": 1, "days": {
+        d.isoformat(): {"state": "complete", "asked_at": 1.0, "tries": 1,
+                        "bars": [candle(t, 300, t + 300) for t in index_bars._expected("5", d)]} for d in days[:-1]}})
+    v.sessions = lambda tf: [d for d in days if any(index_bars._et_date(b["t"]) == d for b in index_bars.fetch_index_bars("SPX", tf, 50000)["bars"])]
+    v.all = days
+    return v
+
+
+@pytest.mark.parametrize("tf", ["5", "15", "30", "60"])
+def test_F6_the_question_leaves_spx_its_years(years, tf):
+    v = years
+    for hms in ("9:25:00", "9:30:07"):
+        v.clock.now = at(hms)
+        index_bars._refresh("SPX", tf)                     # the warm loop, a moment before Yahoo has the session
+    assert v.sessions(tf) == v.all[:-1]
+    v.clock.now = at("9:30:40")
+    assert v.sessions(tf) == v.all, "today is in it and the years are gone"
+    assert index_bars._load_disk("SPX", tf)["repair"]["deep"]["sessions"] == 9 and v.kicked == []
+
+
+@pytest.mark.parametrize("tf", ["5", "15", "30", "60"])
+def test_F6_a_mornings_first_read_in_a_request_is_followed_by_one_with_the_years(years, tf):
+    v = years
+    v.clock.now = at("9:25:00") - 86400
+    index_bars._refresh("SPX", tf)                         # the last one to open it did so yesterday morning
+    v.clock.now = at("9:33:00")
+    assert v.sessions(tf) == v.all[-3:] and v.kicked == [("SPX", tf)]       # (built off the request: `_merge_deep`)
+    index_bars._refresh("SPX", tf)                         # what was kicked
+    assert v.sessions(tf) == v.all and v.kicked == [("SPX", tf)], "one refresh behind it, not one behind every answer"

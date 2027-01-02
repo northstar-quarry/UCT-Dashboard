@@ -2132,11 +2132,13 @@ def _first_candle(sym: str, tf: str, held: dict, now: float) -> list:
 
 
 def _kick_pending_repair(sym: str, tf: str) -> None:
-    """A refresh on a request thread left sessions the repair vendor has not been asked about
-    (`repair["pending"]`): ask them in the background, off the member's request."""
+    """A refresh on a request thread left something to be done off the member's request: sessions the repair vendor has not been
+    asked about (`repair["pending"]`), or the years before Yahoo's first day. `_merge_deep` builds those anew when that day has
+    moved on, which it does with a morning's first candle (2026-12-31, between 9:27 and 9:32): whoever opened SPX first on 15, 30 or
+    60 minutes got Yahoo's sixty days alone, and so did everybody else until the copy ran out."""
     from api.services.cache import cache
-    entry = cache.get(f"idxbars_{sym}_{tf}") or {}
-    if (entry.get("repair") or {}).get("pending"):
+    repair = (cache.get(f"idxbars_{sym}_{tf}") or {}).get("repair") or {}
+    if repair.get("pending") or (repair.get("deep") or {}).get("pending"):
         _kick_bg_refresh(sym, tf)
 
 
