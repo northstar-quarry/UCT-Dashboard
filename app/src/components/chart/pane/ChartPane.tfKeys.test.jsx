@@ -1,5 +1,5 @@
-// A timeframe chosen by hand gives the keyboard back to its chart (2027-01-02; chart/keysToChart.js), MOUNTED: the real ChartPane with its real
-// timeframe bar and menu around the real StockChart (lightweight-charts and the live feeds stubbed).
+// A press of the mouse above the chart gives the keyboard back to it (2027-01-02; chart/keysToChart.js), MOUNTED: the real ChartPane with its real
+// timeframe bar and menus around the real StockChart (lightweight-charts and the live feeds stubbed).
 //
 // Measured in a browser: 5 of 44 tickers typed after D and 5 were lost, each with the focus on the timeframe button. The bar stands outside the
 // region that hears a typed ticker; only a press shown by a flip of the prepared chart carried the keyboard over.
@@ -8,6 +8,10 @@
 //   K3 (red first) the press hid this pane (a flip): the front's own focus is asked for
 //   K4 CONTROL     pressed with the keyboard the button keeps it; a field the member went to meanwhile keeps it; a pane with no ticker search
 //                  leaves it where it is
+// None of these flips, so each of them lost the ticker typed next:
+//   K5 (red first) Extended Hours, a control of the host in the strip above, and the bare header itself
+//   K6 (red first) a chart type picked in its menu; the button that opened it keeps the keyboard while the menu is there (CONTROL)
+//   K7 CONTROL     what stands below the chart, and a dialog that stays open after the press, keep it
 import { render, cleanup, fireEvent, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
@@ -73,10 +77,10 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const menuOf = () => document.querySelector('[role="dialog"][aria-label="Timeframes"]')
 const wait = (ms) => act(() => new Promise((r) => setTimeout(r, ms)))
 /** The pane in a layer of its own, its region, its timeframe buttons, and how often the chart was asked to take the keyboard. */
-function mount({ onSymbolChange = () => {}, front = null } = {}) {
+function mount({ onSymbolChange = () => {}, front = null, tf = 'D', slots = undefined } = {}) {
   const onTf = vi.fn()
   const view = render(<LayerFrontFocusContext.Provider value={front}><div data-testid="layer">
-    <ChartPane sym="AAPL" tf="D" onTfChange={onTf} onSymbolChange={onSymbolChange} stored={{}} onStore={() => {}} />
+    <ChartPane sym="AAPL" tf={tf} slots={slots} onTfChange={onTf} onSymbolChange={onSymbolChange} stored={{}} onStore={() => {}} />
   </div></LayerFrontFocusContext.Provider>)
   const region = view.container.querySelector('[role="region"][tabindex="0"]')
   const row = view.container.querySelector('[data-guide="chart.timeframe"]')
@@ -145,5 +149,65 @@ describe('a timeframe chosen by hand gives the keyboard back to the chart', () =
     expect(onTf).toHaveBeenCalledWith('5')
     await wait(400)
     expect([document.activeElement === btn, asked.mock.calls.length]).toEqual([true, 0])
+  })
+})
+
+describe('...and so does every other press of the mouse above the chart', () => {
+  const typed = (key) => { fireEvent.keyDown(document.activeElement, { key }); expect(openWith).toHaveBeenLastCalledWith(key) }
+  const top = { top: <div><button type="button" data-testid="tab">AAPL 2</button></div> }
+
+  it.each([
+    ['Extended Hours', (c) => [...c.querySelectorAll('[data-guide="chart.session"] button')].find((b) => /ext/i.test(b.textContent))],
+    ['a control of the host in the strip above', (c) => c.querySelector('[data-testid="tab"]')],
+  ])('K5 (red first) %s', async (_, find) => {
+    const { region, container, asked } = mount({ tf: '5', slots: top })
+    const el = find(container)
+    expect(el, 'NON-VACUITY: it is there').toBeTruthy()
+    press(el, 0)
+    await wait(300)
+    expect([document.activeElement === el, asked.mock.calls.length], 'CONTROL: pressed with the keyboard it keeps it').toEqual([true, 0])
+    press(el)
+    expect([document.activeElement === el, asked.mock.calls.length], 'nothing of it in the press').toEqual([true, 0])
+    await vi.waitFor(() => expect(document.activeElement).toBe(region))
+    typed('N')
+  })
+
+  it('K5 (red first) the bare header: the press leaves the keyboard nowhere, the chart takes it', async () => {
+    const { region, container } = mount()
+    act(() => { region.focus(); region.blur() })   // (what a browser does with a press on something that takes no focus)
+    act(() => { fireEvent.click(container.querySelector('[data-chrome="chart-head"]'), { detail: 1 }) })
+    await vi.waitFor(() => expect(document.activeElement).toBe(region))
+    typed('N')
+  })
+
+  it('K6 (red first) a chart type picked in its menu; while the menu is open its button keeps the keyboard', async () => {
+    const { region, container, asked } = mount()
+    const opener = container.querySelector('button[aria-haspopup="menu"][aria-expanded]')
+    expect(opener, 'NON-VACUITY: the chart type button').toBeTruthy()
+    press(opener)
+    await wait(300)
+    expect([opener.getAttribute('aria-expanded'), document.activeElement === opener, asked.mock.calls.length]).toEqual(['true', true, 0])
+    const rows = [...document.querySelectorAll('[role="menu"] button')].filter((b) => !container.contains(b))
+    expect(rows.length, 'NON-VACUITY: its menu').toBeGreaterThan(2)
+    press(rows.find((b) => /line/i.test(b.textContent)) || rows[rows.length - 1])
+    await vi.waitFor(() => expect(document.activeElement).toBe(region))
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+    typed('a')
+  })
+
+  it('K7 CONTROL below the chart, and in a menu that stays open, nothing changes', async () => {
+    const { region, container, asked } = mount()
+    const below = region.parentElement.appendChild(document.createElement('button'))
+    press(below)
+    await wait(300)
+    expect([document.activeElement === below, asked.mock.calls.length]).toEqual([true, 0])
+    press(container.querySelector('[aria-label="More timeframes"]'))
+    await wait(300)
+    expect(asked, 'the arrow that opened the menu').not.toHaveBeenCalled()
+    const star = [...menuOf().querySelectorAll('button[aria-label]')].find((b) => /favo|star|bar/i.test(b.getAttribute('aria-label')))
+    expect(star, 'NON-VACUITY: a star in the menu').toBeTruthy()
+    press(star)
+    await wait(600)
+    expect([!!menuOf(), document.activeElement === region, asked.mock.calls.length]).toEqual([true, false, 0])
   })
 })
