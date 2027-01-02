@@ -3898,7 +3898,7 @@ export function createBinder({ chart, LWC, scope = '', onSeriesSet = null }) {
       // third this path adds, an owner that stops declaring a fill.
       let hostedFills = (b.from && b.from.hostedFills) || null
       // (2027-01-02) never a line on a scale of its own: a band is placed through its host's scale, and would stand at that line's
-      const isFillHost = !fillHostSeen.has(b.instanceId) && !scaleId.startsWith(PLOT_SCALE_PREFIX)
+      const isFillHost = !fillHostSeen.has(b.instanceId) && !(typeof scaleId === 'string' && scaleId.startsWith(PLOT_SCALE_PREFIX))
       if (isFillHost) fillHostSeen.add(b.instanceId)
       // ⛔ ONE GUARD, NOT TWO. A blanket `b.source !== 'same'` detach here was
       // MEASURED REDUNDANT: disabling it left every case green, because the

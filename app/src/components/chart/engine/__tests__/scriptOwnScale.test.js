@@ -45,7 +45,7 @@ function drawn(def) {
     bars: BARS, adjustTime: (t) => t, plan: { fresh: true }, volOverlaySet: new Set(), resolvePlacement,
     paneLayout: { priceIndex: 0, panes: [{ key: 'u:1', index: 1 }] } })
   return Object.fromEntries(binder.bindings().filter((b) => b.series).map((b) => [b.plotKey || b.key.split(':').pop(), {
-    pane: raw.panes().indexOf(b.series.getPane()), scale: b.series.options().priceScaleId, visible: b.series.priceScale().options().visible, tag: b.series.options().lastValueVisible }]))
+    pane: raw.panes().indexOf(b.series.getPane()), scale: b.series.options().priceScaleId, visible: b.series.priceScale().options().visible, tag: b.series.options().lastValueVisible, bands: b.hostedFills ? b.hostedFills.size : 0 }]))
 }
 
 describe('ownScale', () => {
@@ -64,6 +64,11 @@ describe('ownScale', () => {
     const def = define(program(`${PCT}, ${BETA("'beta'")}, ${two}`, 'own', '{ pct: 60, beta: 1, avg: 1.1 }'), 'u_00000000ab43')
     const got = drawn(def)
     expect([got.beta.scale, got.avg.scale]).toEqual(['plot:u:1:beta', 'plot:u:1:beta'])
+  })
+  it('a shaded band is never placed by a line on a scale of its own', () => {
+    const src = program(`${BETA('true')}, ${PCT}, low: { type: 'line', label: 'Low', color: '#22d3ee' }, f: { type: 'fill', between: ['pct', 'low'], color: '#22d3ee' }`, 'own', '{ beta: 1, pct: 60, low: 40 }')
+    const got = drawn(define(src, 'u_00000000ab44'))
+    expect([got.beta.bands, got.pct.bands]).toEqual([0, 1])
   })
   it('is refused by name where it cannot be', () => {
     const r = '{ pct: 60, beta: 1 }'
