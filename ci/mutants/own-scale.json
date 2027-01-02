@@ -63,6 +63,24 @@
       "to": "return False",
       "rail": "python -m pytest tests/test_own_scale.py",
       "expectRed": "test_THE_CASE_a_small_line_with_its_own_scale_is_not_called_flat"
+    },
+    {
+      "id": "OS-8",
+      "mutant": "a rate is never told to count its cases",
+      "file": "api/services/door_build_rules.py",
+      "from": "(CASES_COUNTED_RULE, r\"how often|hit.?rate|win.?rate|",
+      "to": "(CASES_COUNTED_RULE, r\"zzzz|",
+      "rail": "python -m pytest tests/test_tested_on_the_chart.py",
+      "expectRed": "test_a_rate_brings_the_rule_of_its_count"
+    },
+    {
+      "id": "OS-9",
+      "mutant": "a test is never told what it trades",
+      "file": "api/services/door_build_rules.py",
+      "from": "(TESTED_ON_RULE, r\"back.?test|strateg(y|ies)|buy.{0,40}\\bsell\\b|",
+      "to": "(TESTED_ON_RULE, r\"zzzz|",
+      "rail": "python -m pytest tests/test_tested_on_the_chart.py",
+      "expectRed": "test_a_test_brings_the_rule_of_what_it_trades"
     }
   ]
 }
