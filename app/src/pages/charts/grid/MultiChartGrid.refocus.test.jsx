@@ -7,6 +7,8 @@
  *   F3 somebody else took the keyboard in between: it is not taken back
  *   F4 the keyboard back on the cell that is active already renders nothing, and leaves the chart's own second render for after the paint;
  *      switch off: React does both at once, in the frame (control)
+ *   F5 (2027-01-02) a timeframe pressed with the mouse: the cell's chart has the keyboard after the paint, and the ticker typed next goes into
+ *      that cell (chart/keysToChart.js); pressed with the keyboard, the button keeps it (control)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -128,6 +130,22 @@ describe('the keyboard after a typed ticker', () => {
     type('msft')
     key('Enter')
     expect(shown()).toEqual(['A0', 'AAPL', 'A2', 'MSFT'])
+  })
+
+  it.each([['the mouse', 1], ['the keyboard', 0]])('F5 a timeframe pressed with %s, then a ticker', async (_, detail) => {
+    await open()
+    const btn = [...document.querySelectorAll('[data-grid-cell-id="c2"] [data-guide="chart.timeframe"] button')].find((b) => b.textContent === '5m')
+    expect(btn, 'NON-VACUITY: the cell has a 5m button').toBeTruthy()
+    act(() => { btn.focus() })
+    act(() => { fireEvent.click(btn, { detail }) })
+    expect(document.activeElement, 'nothing of it in the press').toBe(btn)
+    await wait(300)
+    if (!detail) { expect(document.activeElement).toBe(btn); return }
+    expect(document.activeElement).toBe(region(2))
+    type('msft')
+    key('Enter')
+    expect(shown()).toEqual(['A0', 'A1', 'MSFT', 'A3'])
+    expect(lost).toEqual([])
   })
 
   it.each([[true], [false]])('F4 the keyboard back on the cell that is active already: what the chart left for later stays there (switch %s)', async (on) => {

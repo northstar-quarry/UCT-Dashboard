@@ -52,6 +52,7 @@ import CellChartLayers from './CellChartLayers'
 import { createCellTyping } from './gridTypedLayer'
 import { gridAxisKeepOn } from '../../../components/chart/pressSwitch'
 import { refocusAfterPaint } from './refocusAfterPaint'
+import { keysToChart } from '../../../components/chart/keysToChart'
 
 // ⛔ Resolved ONCE at module scope: a lookup inside the handler would re-scan the
 // table on every keystroke, and a miss would silently disable the binding.
@@ -193,6 +194,8 @@ function GridChartCell({
     if (tf === cell.tf) return
     onChange({ ...cell, tf })
   }, [cell, onChange])
+  // (2027-01-02) a timeframe chosen with the mouse or in the menu gives the keyboard back to the cell's chart too
+  const handleTfChosen = useCallback((from) => { keysToChart(focusableRef.current, from) }, [])
 
   // The member's MAIN chart settings — what every cell draws (owner 2026-12-05, 1a). On /charts the board
   // hands the blob from its IN-MEMORY layout (`mainChartSource`): the saved pref lags the board's autosave,
@@ -394,6 +397,7 @@ function GridChartCell({
         metaItems={metaItems}
         isEcon={isEcon}
         onTf={handleTfChange}
+        onTfChosen={handleTfChosen}
         onTfIntent={primeTf}
         onTfsNear={nearTfs}
         persist={persistMainChart}
