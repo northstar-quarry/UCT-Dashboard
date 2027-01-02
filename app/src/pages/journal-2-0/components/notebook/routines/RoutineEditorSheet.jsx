@@ -173,7 +173,7 @@ function RoutineForm({ draft, setDraft, error, mode, say, rebase, starter, zone,
     const { added, over } = mergeLabels(draftRef.current.items, labels)
     if (!added) { say(over ? CHECK.tooMany : 'Your day rules are already in this routine.'); return }
     setDraft((d) => ({ ...d, items: mergeLabels(d.items, labels).items }))
-    const said = `Added ${added} rule${added === 1 ? '' : 's'} from your day notes.`
+    const said = `Added ${added} rule${added === 1 ? '' : 's'} from your day checklists.`
     say(over ? `${said} ${CHECK.tooMany}` : said)
   }
 

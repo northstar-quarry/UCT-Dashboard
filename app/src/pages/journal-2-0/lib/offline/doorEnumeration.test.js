@@ -439,7 +439,10 @@ const SERVER_LEDGER = {
     + 'since S15 (audit 2026-11-05) ALSO reached from notebook_today.today_note_section (GET /api/j2/notes/today, the Today '
     + 'home): create-if-missing with the member\'s template and a seed applied at creation only; it returns no body, '
     + 'and an existing note is never written, so there is nothing for a client to settle; '
-    + 'since 2026-12-31 ALSO asked by voice_journal_tools (daily_note_exists: whether the day has a note), which writes nothing',
+    + 'since 2026-12-31 ALSO asked by voice_journal_tools (daily_note_exists: whether the day has a note), which writes nothing; '
+    + 'since 2027-01-02 add_calendar_words (POST /api/j2/notes/daily/move) adds the words that wait in the Calendar\'s old boxes '
+    + 'of a day at the end of the day\'s note, or makes the note from them: under BEGIN IMMEDIATE with expected_updated_at, and '
+    + 'the boxes\' own memory of it in the same transaction; its one client, components/calendar/DayNote.jsx, settles the answer',
   // Wave 8 (8C; controller ruling on the whole-branch pass): the sample notebook reaches the
   // notes through `import_confirm` and `delete_note`, which the matcher did not name, so the
   // matcher now names every note writer a module outside journal_two.py can call.
@@ -1782,6 +1785,14 @@ const DOOR_CLASSIFICATION = {
     why: 'a manual "Sync now" runs the connector engine\'s sync for one source: the genuine second writer again, so a '
       + 'fork is the correct answer; nothing this tab wrote is overwritten.',
     evidence: ['api/services/journal_two/test_note_connectors_engine.py', 'tests/test_note_sync_router.py'],
+  },
+  // 2027-01-02: the Calendar's day opens the day's note, and what stood in its four old boxes goes into it on a press.
+  'POST /api/j2/notes/daily/move': {
+    class: FORK,
+    why: 'adds headings and paragraphs at the end of the day\'s note: not a SERVER_APPENDED_TYPE, so another tab or '
+      + 'device with unsent words forks, never a clobber. This device is asked first (DayNote.jsx, holdsUnsentWork), and '
+      + 'while it holds unsent words the old ones stay where they are.',
+    evidence: ['tests/test_day_note_words.py'],
   },
   // ── server-side doors with NO client (rail ⑤'s ledger + rail ②'s engine) ──────
   'api/routers/notebook_personal_api.py': {
